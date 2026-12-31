@@ -1,0 +1,296 @@
+schema: sim-spec/v1
+id: cloud-k8s-basics
+version: "1.0.0"
+case_sensitive: true
+title: Pod の複製数とサービスの到達判定
+tool: kubectl（教材内の簡易実行環境、架空クラスター）
+audience: クラウドの基礎を学ぶ人（cloud-scaling と cloud-cli-sandbox を終えた人）
+language: ja
+summary: >
+  kubectl 風のコマンドを書いて実行し、Deployment の複製数（replicas）、
+  Pod のラベルと Ready 状態、Service のセレクタとポート（サービス側のポートと
+  ターゲットポート）から、12 件の到達判定（到達可／到達不可と理由）を確認する
+  1 枚 HTML の教材。scale で複製数を変える、selector で Pod を絞る、
+  Pod を削除しても Deployment が作り直すこと、create deployment と expose で
+  新しい Service を作ること、ClusterIP と NodePort の違いを練習する。全8問。
+  実行ごとに初期クラスターから計算し直すため、何度書き直しても同じ初期状態から始める。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - "kubectl get pods --selector app=api でラベルに一致する Pod だけを表示し、READY 0/1（CrashLoopBackOff）の Pod を区別できる"
+  - "kubectl scale deployment <名前> --replicas=<数> で希望複製数を変え、増えた分は Ready な Pod が追加され、減らすときは番号の大きい Pod から消えることを追える"
+  - "複製数を 0 にすると Service は残ってもエンドポイントがなくなり、到達できなくなることを確認できる"
+  - "kubectl delete pod <Pod名> で Pod を消しても Deployment が Ready な Pod を作り直し、複製数は変わらないことを確認できる"
+  - "kubectl create deployment <名前> --image=<イメージ> --replicas=<数> で Deployment と Pod を作り、Pod のラベル app=<名前> が付くことを確認できる"
+  - "Service の到達は、セレクタにすべて一致する Ready な Pod（エンドポイント）が 1 つ以上あり、かつ指定ポートがサービスのポートと一致するときにだけ成立することを判定できる"
+  - "サービスのポートとターゲットポートは別であり、到達判定に使うのはサービスのポートであることを区別できる"
+  - "kubectl expose deployment <名前> --port=<番号> --target-port=<番号> --type=ClusterIP|NodePort で Service を作り、ClusterIP はクラスター内から、NodePort は外からも（割り当てられたポートで）届くことを確認できる"
+
+prerequisites:
+  - "cloud-scaling: 台数を増減させる考え方。ただし cloud-scaling はインスタンス台数の計算であり、この教材は Pod の複製数と Service の到達判定を扱う"
+  - "cloud-cli-sandbox: コマンドラインでオプション（--image や --replicas など）を指定して実行する読み方"
+  - "ラベル: key=value の形の名前札。セレクタ app=api は app が api の Pod に一致し、app=api,tier=backend は両方に一致する Pod だけに一致する"
+  - "コマンド・リソース名・名前・ラベルキーと値・イメージ名は大文字小文字を区別する（case_sensitive: true。実際の kubectl に合わせる）"
+
+dataset:
+  deployments:
+    - { name: "web", image: "nginx:1.27", replicas: 2, pod_labels: { app: "web", tier: "frontend" } }
+    - { name: "api", image: "example-api:2.4", replicas: 3, pod_labels: { app: "api", tier: "backend" } }
+    - { name: "worker", image: "example-worker:1.8", replicas: 1, pod_labels: { app: "worker", tier: "backend" } }
+  pods:
+    - { name: "web-1", deployment: "web", ready: true, status: "Running" }
+    - { name: "web-2", deployment: "web", ready: true, status: "Running" }
+    - { name: "api-1", deployment: "api", ready: true, status: "Running" }
+    - { name: "api-2", deployment: "api", ready: false, status: "CrashLoopBackOff" }
+    - { name: "api-3", deployment: "api", ready: true, status: "Running" }
+    - { name: "worker-1", deployment: "worker", ready: true, status: "Running" }
+  services:
+    - { name: "web-svc", type: "ClusterIP", selector: { app: "web" }, port: 80, target_port: 8080, cluster_ip: "10.96.0.11", node_port: null }
+    - { name: "api-svc", type: "ClusterIP", selector: { app: "api" }, port: 8080, target_port: 8080, cluster_ip: "10.96.0.12", node_port: null }
+    - { name: "frontend-svc", type: "ClusterIP", selector: { app: "web", tier: "frontend" }, port: 8080, target_port: 8080, cluster_ip: "10.96.0.13", node_port: null }
+  probes:
+    - { n: 1, from: "in", service: "web-svc", port: 80 }
+    - { n: 2, from: "in", service: "web-svc", port: 8080 }
+    - { n: 3, from: "in", service: "api-svc", port: 8080 }
+    - { n: 4, from: "in", service: "api-svc", port: 80 }
+    - { n: 5, from: "in", service: "frontend-svc", port: 8080 }
+    - { n: 6, from: "in", service: "frontend-svc", port: 80 }
+    - { n: 7, from: "in", service: "worker", port: 9000 }
+    - { n: 8, from: "in", service: "worker", port: 9100 }
+    - { n: 9, from: "in", service: "cache", port: 6380 }
+    - { n: 10, from: "in", service: "cache", port: 6379 }
+    - { n: 11, from: "out", service: "worker", port: 30080 }
+    - { n: 12, from: "out", service: "cache", port: 30080 }
+  notes:
+    - "すべてのタスクで同じ初期クラスター（Deployment 3件・Pod 6件・Service 3件）と 12 件の到達プローブを使う。実行ごとに初期状態からやり直すため、タスクを解く順番に影響されない"
+    - "プローブ #1 と #2 は同じ Service でポートだけが違う判別子（web-svc のサービスポートは 80、ターゲットポートは 8080。届くのはサービスポートを指定した #1 のみ）"
+    - "#3 は api-svc への到達。api-2 は READY 0/1（CrashLoopBackOff）なのでエンドポイントから外れ、到達先は api-1 と api-3 の 2 件だけになる。#4 はポート違いの判別子"
+    - "#5 と #6 はセレクタが 2 項目（app=web かつ tier=frontend）の frontend-svc。web の Pod は両方のラベルを持つため #5 は届く。#6 はポート違い"
+    - "#7・#8 は worker Service（まだない）。正しく expose すれば #7（9000）だけが届き、ターゲットポート 9100 を指定した #8 には届かない。#11 は外からの NodePort プローブ（30080）"
+    - "#9・#10 は cache Service（まだない）。正しく作れば #9（6380）だけが届く。#12 は外からの NodePort プローブで、cache が作られていない間も、ClusterIP で作られたときも届かない"
+    - "初期状態の到達ベクトル（#1〜#12 を 1=到達可・0=到達不可）は 1,0,1,0,1,0,0,0,0,0,0,0 である"
+
+kubectl_subset:
+  - "kubectl get deployments|deployment|deploy [名前]（Deployment の一覧。READY は Ready な Pod 数 / 希望複製数、教材では IMAGE と REPLICAS も表示する）"
+  - "kubectl get pods|pod|po [名前] [--selector <k=v[,k=v...]> | --selector=<...> | -l <...>]（この教材で --selector が使えるのは get pods だけ。セレクタはすべての項目に一致する Pod だけを表示する）"
+  - "kubectl get services|service|svc [名前]（Service の一覧。PORT(S) は ClusterIP なら <port>/TCP、NodePort なら <port>:<nodePort>/TCP の形で表示する）"
+  - "kubectl scale deployment/<名前>|deployments/<名前>|deployment <名前>|deploy <名前> --replicas=<0〜10の整数>|--replicas <数>（実際の kubectl は型/名前の形も受ける。存在しない Deployment や範囲外の数値はエラー）"
+  - "kubectl create deployment <名前> --image=<イメージ> [--replicas=<数>]（--replicas 省略時は 1。名前は小文字英数字と - で書き、既存の名前はエラー。Pod のラベルは app=<名前> になる。実際の kubectl create deployment の書式に合わせる）"
+  - "kubectl expose deployment <名前> --port=<1〜65535> [--target-port=<番号>] [--type=ClusterIP|NodePort]（--target-port 省略時は --port と同じ値、--type 省略時は ClusterIP。作られる Service の名前は Deployment 名と同じで、セレクタは app=<Deployment名>。実際の kubectl expose は指定しなければ Service 名を Deployment 名にする。Deployment がない場合と、同じ名前の Service が既にある場合はエラー。NodePort は空いている最小の 30080 から順に割り当てる）"
+  - "kubectl delete pod <Pod名>|pod/<Pod名>|po <Pod名>（Pod を削除する。Deployment がすぐに Ready な Pod を作り直すため複製数は変わらない。存在しない Pod はエラー）"
+  - "縮小の決まり（教材の単純化）: scale で減らすときは番号の大きい Pod から削除する。拡大で増える Pod と、削除された Pod の作り直しは次の番号の名前で Ready な Pod になる。実際の Pod 名はランダムで、どの Pod が消えるかは不定である"
+  - "エンドポイントと到達の決まり: Service のセレクタの項目をすべて持つ Ready な Pod がエンドポイント。プローブの判定順は、Service の有無 → 外部からの場合は種別と NodePort の一致、内部からの場合はサービスのポートの一致 → エンドポイントの有無。ターゲットポートは判定に使わない（表示だけする）"
+  - "1 回の実行は初期クラスターから始め、行を上から順に適用する。空行と # で始まる行は読み飛ばす。エラーがある行で実行を止め、その実行では達成判定をしない（出力はエラー直前まで表示する）"
+  - "大文字小文字は区別する（case_sensitive: true）。全角の英数字と記号は半角にそろえる（NFKC）。未対応のコマンド・オプション、存在しない名前・Pod、範囲外の数値は行番号つきのエラー行に出し、クラッシュしない"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た到達ベクトル（プローブ #1〜#12 の到達可／到達不可の並び。
+    1=到達可・0=到達不可で表す）と tasks[].required_features の要素をすべて満たしたときに
+    達成する。required_features は次のとおり: get-pods-api-selector は実行中のどこかで
+    --selector 付きの get pods が api-1・api-2・api-3 の 3 件だけを表示したこと、
+    scale-web-3 は実行後の web の複製数が 3 であること、scale-api-0 は実行後の api の
+    複製数が 0 であること、scale-api-1 は実行後の api の複製数が 1 であること、
+    delete-web-1-recreated は web-1 が削除され、web-1 がなくなり、web が複製数 2 で
+    Ready な Pod が 2 件であること、create-cache-2 は cache Deployment が
+    イメージ redis:7.2・複製数 2 で作られ Ready な Pod が 2 件であること、
+    expose-cache-clusterip は cache Service がセレクタ app=cache・ポート 6380・
+    ターゲットポート 6379・ClusterIP であること、expose-worker-nodeport は worker Service が
+    セレクタ app=worker・ポート 9000・ターゲットポート 9100・NodePort 30080 であること、
+    get-services-used は get services が実行されていること。
+    複製数だけを変えるタスクは到達ベクトルが初期状態と同じになるため、上記の要素で区別する。
+    タスク文で指定された要素（セレクタの絞り込み、複製数の正確な値、作り直しの結果）は
+    到達ベクトルだけでは区別できない場合があるため、この required_features で確かめる。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    行の順序が結果に効く場合がある（create deployment の前に expose するとエラーになる、
+    scale の後に get pods --selector で確認する形も可）。到達ベクトルと複製数は最終状態で決まるため、
+    互いに影響しない行の順序を入れ替えても結果は変わらない。
+
+input_rules:
+  - "コマンドはテキスト欄に 1 行に 1 コマンドずつ書く（複数行の回答は改行で区切る）"
+  - "コマンド・リソース名・名前・ラベルキーと値・イメージ名・--type の値は大文字小文字を区別する（case_sensitive: true）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ 初期クラスターの表（Deployment・Pod・Service）/ 到達プローブの一覧（12 件）/ コマンド入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 実行結果（コマンド出力と到達判定表）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ kubectl の早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・出力・ヒントと解答の開閉をすべて戻す。
+
+verification_notes:
+  - "到達ベクトルの検算（nodeで独立に再計算）: 初期状態は 1,0,1,0,1,0,0,0,0,0,0,0（#1 web-1,web-2、#3 api-1,api-3、#5 web-1,web-2 が到達可。api-2 は READY 0/1 のためエンドポイントから外れる）"
+  - "scale-api-to-zero の検算（node）: api を 0 にするとエンドポイントがなくなり #3 が不可になるため 1,0,0,0,1,0,0,0,0,0,0,0"
+  - "expose-cache-clusterip の検算（node）: cache（6380/6379、ClusterIP）を作ると #9 だけが可になり 1,0,1,0,1,0,0,0,1,0,0,0。ポートを 6379/6379 にすると #9 が不可・#10 が可になり、6379/6380 と入れ替えても #9 が不可・#10 が可で、正解のベクトルとは異なる"
+  - "expose-worker-nodeport の検算（node）: worker（9000/9100、NodePort 30080）を作ると #7 と #11 が可になり 1,0,1,0,1,0,1,0,0,0,1,0。ClusterIP では #11 が不可のままになる"
+  - "コマンド書式の照合（手元の実際の kubectl、クライアント v1.36.7）: kubectl create deployment cache --image=redis:7.2 --replicas=2 --dry-run=client -o yaml で Deployment（labels app=cache、replicas 2）が生成されることを確認。expose の Service 名は Deployment 名になること、scale の deployment/<名前> の形は kubectl scale --help の例に合わせた"
+  - "全 accept / reject は node で実行し、accept がタスクの到達ベクトルと required_features を満たし、reject が満たさないことを確かめる（ブラウザテストは一時コピーのリポジトリで実施する）"
+
+tasks:
+  - id: get-api-pods-selector
+    type: command
+    prompt: "kubectl get pods に --selector app=api を付けて、api の Pod だけを表示する（api-1・api-2・api-3 の 3 件。api-2 が READY 0/1 でエンドポイントにならないことも確認する）。Deployment や Pod の数は変えない"
+    hint: "--selector は Pod のラベルに一致するものだけを表示します。app=api は api の Pod 3件に一致します。tier=backend だけだと worker-1 も入ってしまいます。READY は Ready なコンテナの数です（0/1 は Ready ではありません）。"
+    required_features: [get-pods-api-selector]
+    accept:
+      - "kubectl get pods --selector app=api"
+      - "kubectl get pods --selector=app=api,tier=backend"
+      - "kubectl get pods -l app=api"
+    reject:
+      - "kubectl get pods"
+      - "kubectl get pods --selector tier=backend"
+      - "kubectl get pods --selector app=web"
+    reference_query: "kubectl get pods --selector app=api"
+    explanation: "Pod は API の 3 件（api-1、api-2、api-3）だけが出ます。api-2 は READY 0/1（CrashLoopBackOff）なので、Service のエンドポイントには入りません。セレクタを付けないと全 6 件、tier=backend だけだと worker-1 も入ります。セレクタの項目はすべて一致しなければならず、app=api,tier=backend も api の 3 件だけに一致します。"
+  - id: scale-web-to-three
+    type: command
+    prompt: "web Deployment を複製数 3 に増やす（kubectl scale）。web-svc（ポート 80）のエンドポイントが web-1・web-2・web-3 の 3 件になること。api には触れない"
+    hint: "書式は kubectl scale deployment web --replicas=3 です（deployment/web の形でも書けます）。増えた分は Ready な Pod が追加され、web-svc のエンドポイントが増えます。複製数はちょうど 3 にしてください。"
+    required_features: [scale-web-3]
+    accept:
+      - "kubectl scale deployment web --replicas=3"
+      - "kubectl scale deployment/web --replicas=3"
+      - |-
+        kubectl scale deployment web --replicas=3
+        kubectl get pods --selector app=web
+    reject:
+      - "kubectl scale deployment web --replicas=2"
+      - "kubectl scale deployment web --replicas=4"
+      - "kubectl scale deployment api --replicas=3"
+    reference_query: "kubectl scale deployment web --replicas=3"
+    explanation: "web は複製数 3 になり、web-3 が Ready な Pod として追加され、web-svc のエンドポイントは 3 件になります。--replicas=2 では何も変わらず、api だけを scale しても web は 2 件のままです。到達の可否だけでは web が 2 件か 3 件か区別できないため、複製数 3 であることも条件にしています。"
+  - id: scale-api-to-zero
+    type: command
+    prompt: "api Deployment を複製数 0 に縮小する（kubectl scale）。api-svc（ポート 8080）は残るが、エンドポイントがなくなり到達できなくなること"
+    hint: "書式は kubectl scale deployment api --replicas=0 です。複製数 0 では Pod がすべて消え、セレクタに一致する Ready な Pod がなくなります。Service 自体は消えません。"
+    required_features: [scale-api-0]
+    accept:
+      - "kubectl scale deployment api --replicas=0"
+      - |-
+        kubectl scale deployment api --replicas=0
+        kubectl get services
+    reject:
+      - "kubectl scale deployment api --replicas=1"
+      - "kubectl scale deployment web --replicas=0"
+      - "kubectl scale deployment api --replicas=3"
+    reference_query: "kubectl scale deployment api --replicas=0"
+    explanation: "api の Pod がすべて消え、api-svc のエンドポイントが 0 になるため、#3（api-svc:8080）は到達不可になります（理由は「Ready な Pod がない」です）。--replicas=1 では api-1 が残り到達できます。web を 0 にする操作では対象が違います。"
+  - id: delete-pod-recreated
+    type: command
+    prompt: "web-1 Pod を削除する（kubectl delete pod web-1）。Deployment が Pod を作り直し、web は複製数 2 のまま Ready な Pod が 2 件あり、web-svc への到達が続くこと"
+    hint: "Pod を消しても Deployment の複製数は変わりません。足りなくなった分は Deployment が Ready な Pod として作り直します（この教材では次の番号の名前になります）。複製数を減らす scale とは違います。"
+    required_features: [delete-web-1-recreated]
+    accept:
+      - "kubectl delete pod web-1"
+      - |-
+        kubectl delete pod web-1
+        kubectl get pods --selector app=web
+    reject:
+      - "kubectl scale deployment web --replicas=1"
+      - "kubectl delete pod web-2"
+      - "kubectl delete pod api-1"
+    reference_query: "kubectl delete pod web-1"
+    explanation: "web-1 は消え、代わりに Ready な Pod（web-3）が作り直されます。web の複製数は 2 のままで、web-svc への到達も続きます。--replicas=1 では web-1 が残ったまま複製数が 1 になり、web-2 の削除では作り直される Pod は増えても web-1 が残るため、このタスクの条件を満たしません。"
+  - id: create-cache-deployment
+    type: command
+    prompt: "kubectl create deployment cache で、イメージ redis:7.2・複製数 2 の cache Deployment を作る。Pod のラベルは app=cache になる。この時点では Service を作らない"
+    hint: "書式は kubectl create deployment cache --image=redis:7.2 --replicas=2 です。イメージ名と複製数を正確に指定します。Service はまだ作らないでください（次のタスクで作ります）。"
+    required_features: [create-cache-2]
+    accept:
+      - "kubectl create deployment cache --image=redis:7.2 --replicas=2"
+      - "kubectl create deployment cache --image redis:7.2 --replicas 2"
+    reject:
+      - "kubectl create deployment cache --image=redis:7.2 --replicas=1"
+      - "kubectl create deployment cache --image=redis:6.2 --replicas=2"
+      - |-
+        kubectl create deployment cache --image=redis:7.2 --replicas=2
+        kubectl expose deployment cache --port=6380 --target-port=6379
+    reference_query: "kubectl create deployment cache --image=redis:7.2 --replicas=2"
+    explanation: "cache Deployment（イメージ redis:7.2、複製数 2）と Ready な Pod が 2 件（cache-1、cache-2、ラベル app=cache）作られます。複製数やイメージが違うとこのタスクの条件を満たしません。Service を作らないため、到達プローブは初期状態のままです。"
+  - id: expose-cache-clusterip
+    type: command
+    prompt: "cache Deployment（redis:7.2、複製数 2）を作り、kubectl expose で Service cache を作る。サービスのポート 6380、ターゲットポート 6379、--type=ClusterIP。cache:6380 には届くが cache:6379（ターゲットポート）には届かないこと"
+    hint: "先に create deployment cache を実行し、その後に expose します。--port はサービスのポート、--target-port は Pod 側のポートです。到達判定に使うのはサービスのポート（6380）だけです。--type は ClusterIP を明示するか省略します。"
+    required_features: [expose-cache-clusterip]
+    accept:
+      - |-
+        kubectl create deployment cache --image=redis:7.2 --replicas=2
+        kubectl expose deployment cache --port=6380 --target-port=6379 --type=ClusterIP
+      - |-
+        kubectl create deployment cache --image=redis:7.2 --replicas=2
+        kubectl expose deployment cache --port=6380 --target-port=6379
+    reject:
+      - |-
+        kubectl create deployment cache --image=redis:7.2 --replicas=2
+        kubectl expose deployment cache --port=6379 --target-port=6379 --type=ClusterIP
+      - "kubectl expose deployment cache --port=6380 --target-port=6379 --type=ClusterIP"
+      - |-
+        kubectl create deployment cache --image=redis:7.2 --replicas=2
+        kubectl expose deployment cache --port=6379 --target-port=6380 --type=ClusterIP
+    reference_query: |-
+      kubectl create deployment cache --image=redis:7.2 --replicas=2
+      kubectl expose deployment cache --port=6380 --target-port=6379 --type=ClusterIP
+    explanation: "cache Service がセレクタ app=cache・ポート 6380・ターゲットポート 6379・ClusterIP で作られ、cache-1 と cache-2 がエンドポイントになります。#9（cache:6380）は到達可で、#10（cache:6379）はサービスのポートが違うため到達不可です。ポートを入れ替えたり揃えたりすると届くプローブが変わります。Deployment を作らずに expose だけを書くとエラーになり、判定されません。"
+  - id: expose-worker-nodeport
+    type: command
+    prompt: "worker Deployment を kubectl expose で Service worker として公開する。サービスのポート 9000、ターゲットポート 9100、--type=NodePort。クラスター内からは worker:9000、外からは NodePort 30080 で届くこと"
+    hint: "書式は kubectl expose deployment worker --port=9000 --target-port=9100 --type=NodePort です。作られる Service 名は worker で、NodePort はこの教材では 30080 が割り当てられます。ClusterIP では外からのプローブに届きません。"
+    required_features: [expose-worker-nodeport]
+    accept:
+      - "kubectl expose deployment worker --port=9000 --target-port=9100 --type=NodePort"
+      - "kubectl expose deployment worker --type NodePort --target-port 9100 --port 9000"
+    reject:
+      - "kubectl expose deployment worker --port=9000 --target-port=9100 --type=ClusterIP"
+      - "kubectl expose deployment worker --port=9100 --target-port=9000 --type=NodePort"
+      - "kubectl expose deployment worker --port=9000 --target-port=9000 --type=NodePort"
+    reference_query: "kubectl expose deployment worker --port=9000 --target-port=9100 --type=NodePort"
+    explanation: "worker Service（セレクタ app=worker、ポート 9000、ターゲットポート 9100、NodePort 30080）が作られ、内部の #7（worker:9000）と外部の #11（worker:30080）の両方が届きます。#8（worker:9100）はターゲットポートであり、サービスのポートではないため届きません。ClusterIP では #11 が届かず、ターゲットポートを 9000 にしても #8 の判別が合わずこのタスクの条件を満たしません。"
+  - id: capstone-scale-and-expose
+    type: command
+    prompt: "次の操作をまとめて実行し、最後に kubectl get services で確認する: (1) web を複製数 3 に増やす、(2) api を複製数 1 に縮小する、(3) worker をポート 9000・ターゲットポート 9100・NodePort で公開する、(4) kubectl get services を実行する。行の順序は変えてよい"
+    hint: "4 行をすべて書きます。api を 1 に縮小するときは番号の大きい Pod から消えるため、残るのは api-1 で、api-svc には引き続き届きます。get services を忘れるとこのタスクの条件を満たしません。"
+    required_features: [scale-web-3, scale-api-1, expose-worker-nodeport, get-services-used]
+    accept:
+      - |-
+        kubectl scale deployment web --replicas=3
+        kubectl scale deployment api --replicas=1
+        kubectl expose deployment worker --port=9000 --target-port=9100 --type=NodePort
+        kubectl get services
+      - |-
+        kubectl expose deployment worker --port=9000 --target-port=9100 --type=NodePort
+        kubectl scale deployment api --replicas=1
+        kubectl scale deployment web --replicas=3
+        kubectl get services
+    reject:
+      - |-
+        kubectl scale deployment web --replicas=3
+        kubectl scale deployment api --replicas=1
+        kubectl expose deployment worker --port=9000 --target-port=9100 --type=NodePort
+      - |-
+        kubectl scale deployment web --replicas=3
+        kubectl scale deployment api --replicas=1
+        kubectl expose deployment worker --port=9000 --target-port=9100 --type=ClusterIP
+        kubectl get services
+      - |-
+        kubectl scale deployment web --replicas=2
+        kubectl scale deployment api --replicas=1
+        kubectl expose deployment worker --port=9000 --target-port=9100 --type=NodePort
+        kubectl get services
+    reference_query: |-
+      kubectl scale deployment web --replicas=3
+      kubectl scale deployment api --replicas=1
+      kubectl expose deployment worker --port=9000 --target-port=9100 --type=NodePort
+      kubectl get services
+    explanation: "web は 3 件（エンドポイント web-1・web-2・web-3）、api は 1 件（残るのは api-1 で、api-2 の NotReady な Pod と api-3 が消えます）、worker Service が NodePort 30080 で公開され、get services の出力で確認できます。get services を省くと達成にならず、ClusterIP では #11（外からの worker:30080）に届きません。"

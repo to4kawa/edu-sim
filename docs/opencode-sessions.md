@@ -96,3 +96,11 @@
 | `ses_llm-rag-check` | `llm-rag-check/` | 完成 v1.0.0（2026-12-31） |
 | `ses_pro-incident-communication` | `pro-incident-communication/` | 完成 v1.0.0（2026-12-31） |
 | `ses_pro-rollback-drill` | `pro-rollback-drill/` | 完成 v1.0.0（2026-12-31） |
+| `ses_net-bgp-path` | `net-bgp-path/` | 完成 v1.0.0（2026-12-31） |
+| `ses_sec-vuln-priority` | `sec-vuln-priority/` | 完成 v1.0.0（2026-12-31） |
+| `ses_cloud-k8s-basics` | `cloud-k8s-basics/` | 完成 v1.0.0（2026-12-31） |
+| `ses_py-pandas-window` | `py-pandas-window/` | 完成 v1.0.0（2026-12-31） |
+| `ses_ml-class-imbalance` | `ml-class-imbalance/` | 完成 v1.0.0（2026-12-31） |
+| `ses_llm-context-budget` | `llm-context-budget/` | 完成 v1.0.0（2026-12-31） |
+| `ses_pro-postmortem` | `pro-postmortem/` | 完成 v1.0.0（2026-12-31） |
+| `ses_pro-release-judgment` | `pro-release-judgment/` | 完成 v1.0.0（2026-12-31） |

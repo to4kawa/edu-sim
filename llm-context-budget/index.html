@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>コンテキスト予算に収める断片の選択</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:#8fa3bf}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid #8fa3bf;outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:#8fa3bf;flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>コンテキスト予算に収める断片の選択 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> コンテキスト長の上限から固定分（システム・指示・履歴・出力の確保）を引いて残り予算を求め、必要な事実をすべて含む断片だけを選んで予算内に収められます。不要な断片、同じ事実の重複、古い値、置き換えられた古い指示、個人情報や認証情報を含む断片を入れない見方が身につきます。</p>
+      <p><strong>前提知識:</strong> 前提教材 llm-token-cost（トークンと料金の見積もり）と llm-rag-check（検索結果と回答の裏付け確認）を確認しておくと読み進めやすくなります。残り予算は「上限 − 固定分」、合計は選んだ断片のトークン数の足し算、超過分は「合計 − 残り予算」です。根拠は各問の条件と断片だけにし、一般知識では補わないでください。</p>
+      <p><strong>進め方:</strong> 各問では上限・固定分・残り予算と、必要な事実が示され、選択肢は断片（または数値）です。複数選択では、必要な事実をすべて含み合計が残り予算以下になる断片をすべて選んでください。個人情報や認証情報を含む断片は、予算に収まっても選ばないでください。単一選択では正しい数値を1つ選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。教材に出てくる断片・サービス名・数値はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>問題（8問。断片を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>予算の見方の早見表</summary>
+      <p><strong>残り予算:</strong> 上限 − 固定分（システム・指示・履歴・出力の確保）です。出力の確保を忘れて残りを大きくしません。</p>
+      <p><strong>合計:</strong> 選んだ断片のトークン数を足し直します。合計が残り予算以下でなければ入りません。</p>
+      <p><strong>必要な事実:</strong> 各問で列挙された事実をすべて含むか確かめます。1つでも欠ければ足りません。</p>
+      <p><strong>重複と長い版:</strong> 同じ事実を重複して入れても新しい事実は増えません。詳細版は長くなり、短い断片や要約版で足りることがあります。</p>
+      <p><strong>古い情報:</strong> 新しい案内の値と古い案内の値、最新の希望と置き換えられた古い希望を見分けます。</p>
+      <p><strong>入れない断片:</strong> 必要な事実を含まない断片、個人情報や認証情報を含む断片は、予算に収まっても入れません。</p>
+      <p><strong>超過分:</strong> 合計 − 残り予算です。合計そのものや残り予算そのものとは違います。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"planetarium-budget", multiple:true, accept:["a","b","d"], reject:["a,b","a,b,c,d"],
+    prompt:"必要な事実（開館時間・入場料・休館日）をすべて含み、残り予算1600トークンに収まる断片をすべて選ぶ",
+    material:["架空のそらまちプラネタリウムの案内です。上限8000トークン、固定分（システム・指示・出力の確保）6400トークンで、断片に使える残りは1600トークンです。","必要な事実：開館時間、入場料、休館日"],
+    hint:"必要な事実を3つに分けて、各断片がどの事実を含むか確かめます。選んだ断片のトークン数を足して1600以下か比べます。同じ事実を重複して含む断片は、新しい事実を足しません。",
+    explanation:"正解は a、b、d です。合計は400+550+600=1550トークンで、残り1600トークン以下に収まります。c は必要な事実を含まず、c を加えると1850トークンで超過します。e は開館時間の重複した詳細版で、同じ事実を増やさず、加えると2050トークン、a と置き換えても500+550+600=1650トークンで超過します。",
+    choices:[
+      { key:"a", text:"断片A（400トークン）: 開館時間は9時から17時までです。", why:"必要な開館時間を含み、正解の断片です。" },
+      { key:"b", text:"断片B（550トークン）: 入場料は一般1回650円です。", why:"必要な入場料を含み、正解の断片です。" },
+      { key:"c", text:"断片C（300トークン）: 駐車場は25台分あります。", why:"駐車場の台数は必要な事実ではなく、加えると1850トークンで残り1600トークンを超過します。" },
+      { key:"d", text:"断片D（600トークン）: 休館日は月曜日です。", why:"必要な休館日を含み、正解の断片です。" },
+      { key:"e", text:"断片E（500トークン）: 開館時間の詳細版（受付の流れや注意事項を含みます）。", why:"開館時間の重複した詳細版で、新しい必要な事実を足しません。a と置き換えても500+550+600=1650トークンで超過します。" } ] },
+  { id:"photo-class-deadline", multiple:true, accept:["b","c","e"], reject:["b,c","b,c,d,e"],
+    prompt:"必要な事実（申込締切・受講料・会場）をすべて含み、残り予算2100トークンに収まる断片をすべて選ぶ",
+    material:["架空のはるかぜ写真教室の案内です。上限9000トークン、固定分6900トークンで、断片に使える残りは2100トークンです。新しい案内（2026年）では申込締切は3月10日、受講料は1人5200円、会場は東ホールです。","古い案内（2025年）では申込締切は2月20日でした。2026年の案内では使いません。","必要な事実：申込締切、受講料、会場"],
+    hint:"締切は新しい案内の日付か古い案内の日付かを見分けます。受講料と会場の断片も混ぜず、合計トークンが2100以下か確かめます。講師紹介は必要な事実に含まれていません。",
+    explanation:"正解は b、c、e です。合計は600+700+500=1800トークンで、残り2100トークン以下に収まります。d は2025年の古い締切で、置き換えると550+700+500=1750トークンで予算内でも締切が誤りになります。a は必要な事実を含まず、加えると2600トークンで超過します。d を加えて4つ選んでも2350トークンで超過します。",
+    choices:[
+      { key:"a", text:"断片A（800トークン）: 講師の紹介と経歴です。", why:"講師紹介は必要な事実ではなく、加えると2600トークンで残り2100トークンを超過します。" },
+      { key:"b", text:"断片B（600トークン）: 申込締切は3月10日です（2026年の新しい案内）。", why:"新しい案内の締切で、必要な申込締切を含みます。" },
+      { key:"c", text:"断片C（700トークン）: 受講料は1人5200円です。", why:"必要な受講料を含み、正解の断片です。" },
+      { key:"d", text:"断片D（550トークン）: 申込締切は2月20日です（2025年の古い案内）。", why:"2025年の古い案内の締切で、2026年の新しい案内では使いません。" },
+      { key:"e", text:"断片E（500トークン）: 会場は東ホールです。", why:"必要な会場を含み、正解の断片です。" } ] },
+  { id:"remaining-for-fragments", multiple:false, accept:["c"], reject:["a","b"],
+    prompt:"上限12000トークン、システム1500トークン・指示900トークン・履歴4200トークン・出力の確保2600トークンのとき、断片に使える残りとして正しいものを1つ選ぶ",
+    material:["架空モデルのコンテキスト長の上限は12000トークンです。固定分はシステム1500トークン、指示900トークン、履歴4200トークン、確保する出力2600トークンです。"],
+    hint:"上限から、固定分の4つをすべて引きます。出力の確保分と履歴も上限の中に収める必要があります。",
+    explanation:"正解は c の2800トークンです。12000−1500−900−4200−2600=2800トークンです。a の5400トークンは出力の確保（2600トークン）を引き忘れた値で、b の7000トークンは履歴（4200トークン）を引き忘れた値、d の4300トークンはシステム（1500トークン）を引き忘れた値です。",
+    choices:[
+      { key:"a", text:"5400トークン", why:"12000−1500−900−4200=5400トークンとなり、出力の確保2600トークンを引き忘れています。" },
+      { key:"b", text:"7000トークン", why:"12000−1500−900−2600=7000トークンとなり、履歴4200トークンを引き忘れています。" },
+      { key:"c", text:"2800トークン", why:"12000−1500−900−4200−2600=2800トークンで、固定分をすべて引いた残りです。" },
+      { key:"d", text:"4300トークン", why:"12000−900−4200−2600=4300トークンとなり、システム1500トークンを引き忘れています。" } ] },
+  { id:"ferry-short-fragment", multiple:true, accept:["b","c","e"], reject:["b,c","a,b,c,e"],
+    prompt:"必要な事実（始発時刻・料金・運休日）をすべて含み、残り予算2000トークンに収まる断片をすべて選ぶ",
+    material:["架空のみなとフェリーの案内です。上限10000トークン、固定分8000トークンで、断片に使える残りは2000トークンです。","必要な事実：始発時刻、料金、運休日"],
+    hint:"始発時刻は短い断片と詳細な断片の両方にあります。詳細な断片は車両や設備の説明も含み長くなります。必要な事実ごとに、短いほうで足りるか確かめます。",
+    explanation:"正解は b、c、e です。合計は450+350+550=1350トークンで、残り2000トークン以下に収まります。a は始発時刻を含む詳細版ですが、c と置き換えると1500+450+550=2500トークンで超過します。d は必要な事実を含まず、加えると1350+700=2050トークンで超過します。",
+    choices:[
+      { key:"a", text:"断片A（1500トークン）: 始発時刻の詳細版（船の設備や座席の説明も含みます）。始発は7時10分です。", why:"始発時刻を含みますが詳細版で長く、短い断片と置き換えると1500+450+550=2500トークンで残り2000トークンを超過します。" },
+      { key:"b", text:"断片B（450トークン）: 料金は大人1人780円です。", why:"必要な料金を含み、正解の断片です。" },
+      { key:"c", text:"断片C（350トークン）: 始発は7時10分です。", why:"必要な始発時刻を短く含む断片で、正解です。" },
+      { key:"d", text:"断片D（700トークン）: 船内設備の案内です。", why:"船内設備は必要な事実ではなく、加えると2050トークンで残り2000トークンを超過します。" },
+      { key:"e", text:"断片E（550トークン）: 運休日は毎週火曜日です。", why:"必要な運休日を含み、正解の断片です。" } ] },
+  { id:"superseded-request", multiple:true, accept:["b","d","e"], reject:["b,d","b,c,d,e"],
+    prompt:"最新の希望・締切・修正指示をすべて含み、残り予算1900トークンに収まる断片をすべて選ぶ",
+    material:["架空の要約作業の会話です。上限8500トークン、固定分6600トークンで、断片に使える残りは1900トークンです。","会話の流れ：最初は5つの要点を希望しましたが、その後3つに絞るよう希望が変わり、最後に表形式で出すよう修正指示がありました。締切は金曜日です。","必要な事実：最新の希望（3つ）、締切、修正指示（表形式）"],
+    hint:"希望は最初と最新の2つがあります。後で変わった希望が今の指示で、最初のは置き換えられています。締切と修正指示も不足なく含むか確かめます。",
+    explanation:"正解は b、d、e です。合計は500+400+450=1350トークンで、残り1900トークン以下に収まります。c は最初に置き換えられた希望で、b と置き換えると600+400+450=1450トークンで予算内でも内容が古くなります。c を加えると1950トークンで超過し、a の雑談を加えると2150トークンで超過します。",
+    choices:[
+      { key:"a", text:"断片A（800トークン）: 作業前の雑談と挨拶です。", why:"雑談は必要な事実ではなく、加えると2150トークンで残り1900トークンを超過します。" },
+      { key:"b", text:"断片B（500トークン）: 要点は3つに絞ってください（最新の希望）。", why:"最新の希望で、必要な事実を含みます。" },
+      { key:"c", text:"断片C（600トークン）: 要点は5つにしてください（最初の希望）。", why:"最初の希望は後に3つへ置き換えられており、今使う内容ではありません。" },
+      { key:"d", text:"断片D（400トークン）: 締切は金曜日です。", why:"必要な締切を含み、正解の断片です。" },
+      { key:"e", text:"断片E（450トークン）: 結果は表形式で出してください（修正指示）。", why:"必要な修正指示を含み、正解の断片です。" } ] },
+  { id:"fan-summary-fragment", multiple:true, accept:["c","d"], reject:["c","a,c,e"],
+    prompt:"必要な事実（価格・保証期間・返品条件）をすべて含み、残り予算1750トークンに収まる断片をすべて選ぶ",
+    material:["架空のそよかぜ扇風機の製品情報です。上限7500トークン、固定分5750トークンで、断片に使える残りは1750トークンです。価格は9800円、保証期間は2年、返品条件は購入後14日以内です。","必要な事実：価格、保証期間、返品条件"],
+    hint:"価格と保証期間は、1つの断片にまとまった要約版と、別々の詳細版があります。必要な事実を3つ数えて、予算内に収まる組み合わせを探します。",
+    explanation:"正解は c、d です。合計は500+750=1250トークンで、残り1750トークン以下に収まります。d は価格と保証期間の両方を含みます。価格だけの詳細版 a と保証だけの詳細版 e と返品条件 c を別々に選ぶと900+850+500=2250トークンで超過します。b は必要な事実を含まず、加えると1850トークンで超過します。",
+    choices:[
+      { key:"a", text:"断片A（900トークン）: 価格の詳細版（価格9800円と、部品ごとの説明を含みます）。", why:"価格を含みますが詳細版で長く、保証の詳細版と合わせて選ぶと2250トークンで残り1750トークンを超過します。" },
+      { key:"b", text:"断片B（600トークン）: 店舗へのアクセス案内です。", why:"店舗アクセスは必要な事実ではなく、加えると1850トークンで残り1750トークンを超過します。" },
+      { key:"c", text:"断片C（500トークン）: 返品条件は購入後14日以内です。", why:"必要な返品条件を含み、正解の断片です。" },
+      { key:"d", text:"断片D（750トークン）: 価格は9800円、保証期間は2年です（要約版）。", why:"必要な価格と保証期間の両方を1つの要約版に含み、正解の断片です。" },
+      { key:"e", text:"断片E（850トークン）: 保証期間の詳細版（保証の範囲の説明を含みます）。保証期間は2年です。", why:"保証期間を含みますが詳細版で長く、価格の詳細版と合わせて選ぶと2250トークンで超過します。" } ] },
+  { id:"privacy-fragments-excluded", multiple:true, accept:["b","d","e"], reject:["b,d","a,b,d,e"],
+    prompt:"必要な事実（仕様・納期・保証）をすべて含み、残り予算1700トークンに収まる断片をすべて選ぶ。個人情報や認証情報を含む断片は、予算に収まっても選ばない",
+    material:["架空の受注作業のメモです。上限7000トークン、固定分5300トークンで、断片に使える残りは1700トークンです。","必要な事実：仕様、納期、保証","注意：顧客の氏名・電話番号などの個人情報や、認証情報を含む断片は入れません。"],
+    hint:"必要な事実を3つ含む断片を選んで合計が1700以下か比べます。個人情報や認証情報を含む断片は、必要な事実を含まないうえ、入れてはいけない情報です。",
+    explanation:"正解は b、d、e です。合計は550+450+500=1500トークンで、残り1700トークン以下に収まります。a は顧客の氏名と電話番号を含む断片で、必要な事実を含まず、加えると1850トークンで超過します。c は認証情報を含む断片で、必要な事実を含まず、加えると1900トークンで超過します。予算に収まる場合でも、個人情報や認証情報を含む断片は選ばないでください。",
+    choices:[
+      { key:"a", text:"断片A（350トークン）: 顧客の氏名と電話番号のメモです。", why:"個人情報を含み、入れてはいけません。必要な事実も含まず、加えると1850トークンで超過します。" },
+      { key:"b", text:"断片B（550トークン）: 仕様は幅60cm、奥行き40cmです。", why:"必要な仕様を含み、正解の断片です。" },
+      { key:"c", text:"断片C（400トークン）: 作業用アカウントの認証情報を含むメモです。", why:"認証情報を含み、入れてはいけません。必要な事実も含まず、加えると1900トークンで超過します。" },
+      { key:"d", text:"断片D（450トークン）: 納期は来週の月曜日です。", why:"必要な納期を含み、正解の断片です。" },
+      { key:"e", text:"断片E（500トークン）: 保証期間は1年です。", why:"必要な保証を含み、正解の断片です。" } ] },
+  { id:"fragment-overflow", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"残り予算2400トークンに対して、断片3つ（900トークン・1100トークン・1300トークン）を選んだときの超過分として正しいものを1つ選ぶ",
+    material:["架空の要約作業です。断片に使える残り予算は2400トークンです。選んだ断片は900トークン、1100トークン、1300トークンの3つです。"],
+    hint:"まず断片の合計を求め、残り予算2400トークンとの差を求めます。合計が予算以下のときの超過はありませんが、今回は合計のほうが大きくなります。",
+    explanation:"正解は a の900トークンです。合計は900+1100+1300=3300トークンで、超過は3300−2400=900トークンです。b の0トークンは、合計が予算以下である場合の値で、今回は合いません。c の3300トークンは断片の合計そのもので、超過分ではありません。d の2400トークンは残り予算そのものです。",
+    choices:[
+      { key:"a", text:"900トークン", why:"合計900+1100+1300=3300トークンで、超過は3300−2400=900トークンです。" },
+      { key:"b", text:"0トークン", why:"合計3300トークンは残り予算2400トークンを超えるため、超過は0ではありません。" },
+      { key:"c", text:"3300トークン", why:"3300トークンは断片の合計で、超過分は3300−2400=900トークンです。" },
+      { key:"d", text:"2400トークン", why:"2400トークンは残り予算そのもので、超過分は3300−2400=900トークンです。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "残り予算に収まり、必要な事実をすべて含む断片をすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "条件と断片: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

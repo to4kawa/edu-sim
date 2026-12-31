@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>脆弱性スキャン結果の優先付け</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f85149;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341;--sel:#5b6b82}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 2px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 10px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  .defs{margin:8px 0 0;padding-left:18px;color:var(--dim);font-size:12px}
+  .defs li{margin:2px 0}
+  .defs strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#121926;border:1px solid var(--line);border-radius:5px;color:var(--text);padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input:focus{border-color:var(--sel);outline:2px solid var(--sel);outline-offset:1px}
+  ::selection{background:var(--sel);color:#fff}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>脆弱性スキャン結果の優先付け <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空の脆弱性スキャン結果8件から、深刻度・公開範囲・対処コスト区分を使って優先度スコアを求め、最も優先する指摘、しきい値以上の件数、1位と2位の差、公開範囲を変えたときの再計算、条件を組み合わせた件数を求められます。深刻度が最大の指摘がそのまま1位になるとは限らないことも確認できます。</p>
+      <p><strong>前提知識:</strong> 前教材「ログの相関分析」（sec-log-correlation）を終えていることを前提にします。ただし本教材はログ検索ではなく、スキャン結果の表を算定する問題です。深刻度（0〜10）は表に与えられた値として使い、ここでは計算し直しません。</p>
+      <p><strong>算定の決まり:</strong> 優先度スコアは「深刻度 × 公開係数 ÷ 対処コスト係数」で求めます（教材で決めた簡易式であり、実際の脆弱性評価のスコアそのものではありません）。公開係数は、インターネット公開が1.5、社内のみが1.0、閉じたネットワーク（外部接続なし）が0.5です。対処コスト係数は、低が1、高が2です。コストでは掛けずに割ります。</p>
+      <p><strong>進め方:</strong> 下のスキャン結果の表と係数を見ながら、各問の入力欄に答えだけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください（優先度スコア、指摘の番号、または件数だけ）。同じ値は同じ扱いです（例: 13.8と13.80、4と4.0は同じ値として判定します）。すべての答えは小数第2位まで正確に表せます（丸めは不要です）。最も優先する指摘を求める問題では、スコアではなく指摘の<strong>番号</strong>だけを入力してください。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし、各指摘のスコアを求める問題（1〜3問目）を先に解くと、順位や件数の問題で数え直しを省けます。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>脆弱性スキャン結果（架空・8件）</h2>
+      <p class="note">すべての問題でこの8件を使います。対象名と内容はすべて架空です。深刻度は表に与えられた値です。優先度スコアは下の式と係数で計算します。</p>
+      <div class="tablewrap"><table id="dataTable"></table></div>
+      <ul class="defs">
+        <li><strong>優先度スコア:</strong> 深刻度 × 公開係数 ÷ 対処コスト係数</li>
+        <li><strong>公開係数:</strong> インターネット公開 1.5 / 社内のみ 1.0 / 閉じたネットワーク 0.5</li>
+        <li><strong>対処コスト係数:</strong> 低 1 / 高 2（対処コスト区分は対策にかかる手間の目安で、教材で2段階に分けたものです）</li>
+        <li><strong>閉じたネットワーク:</strong> 外部からの接続がないネットワークを表します。</li>
+      </ul>
+    </section>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>算定式の早見表</summary>
+      <p class="mono">優先度スコア = 深刻度 × 公開係数 ÷ 対処コスト係数</p>
+      <p class="mono">公開係数: インターネット公開 1.5 / 社内のみ 1.0 / 閉じたネットワーク 0.5</p>
+      <p class="mono">対処コスト係数: 低 1 / 高 2（コストでは割る）</p>
+      <p class="mono">順位としきいは優先度スコアで比べる（深刻度ではない）</p>
+      <p class="mono">しきい値以上は、等しい場合を含む</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"vuln2-priority-score", placeholder:"優先度スコアを入力",
+    prompt:"指摘#2（公開Webサーバ web01、深刻度9.2、インターネット公開、対処コスト区分「低」）の優先度スコアを求める。優先度スコアは深刻度 × 公開係数（インターネット公開は1.5）÷ 対処コスト係数（「低」は1）で求める",
+    hint:"深刻度9.2に、インターネット公開の公開係数1.5を掛けます。対処コスト係数が1の場合は割っても値が変わりません。深刻度の値そのものとは違います。",
+    wrong:"深刻度そのもの（9.2）になっていませんか。また、対処コスト係数で割るのではなく掛けてしまうと大きすぎます。式は「深刻度 × 公開係数 ÷ 対処コスト係数」です。",
+    explanation:"優先度スコアは9.2×1.5÷1=13.8です。インターネット公開で係数1.5が効き、深刻度9.2が最も大きい#1より優先される理由になります。",
+    accept:["13.8"], reject:["9.2","27.6"] },
+  { id:"vuln1-priority-score", placeholder:"優先度スコアを入力",
+    prompt:"指摘#1（社内ファイル共有サーバ file01、深刻度9.8、社内のみ、対処コスト区分「高」）の優先度スコアを求める。優先度スコアは深刻度 × 公開係数（社内のみは1.0）÷ 対処コスト係数（「高」は2）で求める",
+    hint:"まず深刻度9.8に社内のみの公開係数1.0を掛けます（値は変わりません）。次に、対処コスト係数2で割ります。掛けるのではなく割る点に注意してください。",
+    wrong:"深刻度そのもの（9.8）になっていませんか。また、対処コスト係数2を掛けてしまうと19.6になります。式は「深刻度 × 公開係数 ÷ 対処コスト係数」で、コストでは割ります。",
+    explanation:"優先度スコアは9.8×1.0÷2=4.9です。深刻度は8件中で最も大きいものの、社内のみで公開係数が1.0、対処コストも「高」で係数2で割るため、順位は下がります。",
+    accept:["4.9"], reject:["9.8","19.6"] },
+  { id:"vuln8-priority-score", placeholder:"優先度スコアを入力",
+    prompt:"指摘#8（閉域のバックアップサーバ backup01、深刻度5.6、閉じたネットワーク、対処コスト区分「高」）の優先度スコアを求める。優先度スコアは深刻度 × 公開係数（閉じたネットワークは0.5）÷ 対処コスト係数（「高」は2）で求める",
+    hint:"深刻度5.6に閉じたネットワークの公開係数0.5を掛けて半分にします。次に、対処コスト係数2でさらに割ります。2回とも割り算になる点に注意してください。",
+    wrong:"公開係数だけ掛けてコストで割らなかった値（2.8）や、深刻度そのもの（5.6）になっていませんか。公開係数を掛けたうえで、対処コスト係数2でも割ります。",
+    explanation:"優先度スコアは5.6×0.5÷2=1.4です。閉じたネットワークで公開係数が0.5、さらにコスト「高」で2で割るため、8件中で最も小さくなります。",
+    accept:["1.4"], reject:["2.8","5.6"] },
+  { id:"top-priority-number", placeholder:"指摘の番号を入力",
+    prompt:"8件すべてについて優先度スコアを求め、最も大きい指摘の「番号」だけを入力する（深刻度が最も大きい指摘の番号ではない。番号は表の # の数字）",
+    hint:"8件すべてについて、深刻度に公開係数を掛けて対処コスト係数で割ります。深刻度だけの順位と、優先度スコアの順位は違うことがあります。",
+    wrong:"深刻度が最も大きい指摘の番号や、深刻度が2番目に大きい指摘の番号になっていませんか。答えは優先度スコアが最も大きい指摘の番号です。8件すべてを式どおりに計算して比べます。",
+    explanation:"優先度スコアは#1=4.9、#2=13.8、#3=6.6、#4=11.25、#5=4.8、#6=9.6、#7=8.4、#8=1.4です。最も大きいのは#2の13.8なので、答えは2です。深刻度が最も大きい#1（9.8）が1位にはなりません。",
+    accept:["2"], reject:["1","5"] },
+  { id:"count-score-at-least-10", placeholder:"件数を整数で入力",
+    prompt:"優先度スコアが10.0以上である指摘の件数を求める。優先度スコアは深刻度 × 公開係数 ÷ 対処コスト係数で求め、10.0以上の指摘を数える（深刻度が10.0以上である指摘の件数ではない）",
+    hint:"まず8件すべての優先度スコアを求めます。次に、深刻度ではなく優先度スコアが10.0以上かどうかで数えます。",
+    wrong:"深刻度が9.0以上である指摘の件数（3件）や、指摘の総件数になっていませんか。この問題で10.0以上と比較するのは深刻度ではなく優先度スコアです。",
+    explanation:"優先度スコアは#2=13.8と#4=11.25だけが10.0以上です。よって件数は2です。深刻度が9.0以上の#1・#2・#5は、スコアでは#1=4.9と#5=4.8で10.0未満です。",
+    accept:["2"], reject:["3","8"] },
+  { id:"top-two-score-difference", placeholder:"スコアの差を入力",
+    prompt:"優先度スコアが最も大きい指摘と2番目に大きい指摘について、1位の優先度スコアから2位の優先度スコアを引いた差を求める",
+    hint:"まず1位と2位の指摘を、優先度スコアの大きい順に確認します。次に、1位のスコアから2位のスコアを引きます。深刻度の差ではありません。",
+    wrong:"1位の優先度スコアそのもの（13.8）や、深刻度1位と2位の差（0.2）になっていませんか。答えは「1位の優先度スコア − 2位の優先度スコア」です。",
+    explanation:"1位は#2で13.8、2位は#4で11.25です。差は13.8−11.25=2.55です。",
+    accept:["2.55"], reject:["13.8","0.2"] },
+  { id:"vuln3-exposure-changed-score", placeholder:"優先度スコアを入力",
+    prompt:"指摘#3（公開Webサーバ web02、深刻度8.8、対処コスト区分「高」）について、公開範囲がインターネット公開から社内のみに変わったと仮定する。この場合の優先度スコアを求める。優先度スコアは深刻度 × 公開係数（社内のみは1.0）÷ 対処コスト係数（「高」は2）で求める",
+    hint:"深刻度8.8と対処コスト区分「高」は変わりません。公開係数だけをインターネット公開の1.5から社内のみの1.0に替えて計算します。",
+    wrong:"公開範囲を変える前の優先度スコア（6.6）のままになっていませんか。また、深刻度そのものではなく、公開係数1.0を掛けて対処コスト係数2で割ります。",
+    explanation:"新しい優先度スコアは8.8×1.0÷2=4.4です。公開係数が1.5から1.0に下がったため、元の6.6より小さくなります。",
+    accept:["4.4"], reject:["6.6","8.8"] },
+  { id:"count-score-ge5-low-cost", placeholder:"件数を整数で入力",
+    prompt:"優先度スコアが5.0以上であり、対処コスト区分が「低」である指摘の件数を求める。優先度スコアは深刻度 × 公開係数 ÷ 対処コスト係数で求める。2つの条件を両方満たす指摘だけを数える",
+    hint:"まず優先度スコアが5.0以上の指摘を集めます。次に、その中で対処コスト区分が「低」のものだけを数えます。順番に2条件で絞り込むと取り違えが減ります。",
+    wrong:"優先度スコアが5.0以上の指摘の件数そのもの（5件）や、インターネット公開でコスト「低」の指摘の件数になっていませんか。この問題は「スコア5.0以上」と「コスト低」の両方を満たす件数です。",
+    explanation:"優先度スコアが5.0以上は#2（13.8）・#3（6.6）・#4（11.25）・#6（9.6）・#7（8.4）の5件です。このうち対処コスト区分「高」の#3を除くと4件（#2・#4・#6・#7）です。",
+    accept:["4"], reject:["5","3"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 0.3）。単位は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Scan findings (all fictional). Severity is stored in tenths (98 = 9.8)
+// so scores can be checked in exact integer thousandths.
+const EXP = {
+  internet: { label: "インターネット公開", num: 3, den: 2, coeff: "1.5" },
+  internal: { label: "社内のみ", num: 1, den: 1, coeff: "1.0" },
+  closed: { label: "閉じたネットワーク", num: 1, den: 2, coeff: "0.5" }
+};
+const COST = { low: { label: "低", coeff: 1 }, high: { label: "高", coeff: 2 } };
+const FINDINGS = [
+  { n: 1, target: "社内ファイル共有サーバ file01", detail: "共有ライブラリの脆弱性（悪用には認証が必要）", sev: 98, exp: "internal", cost: "high" },
+  { n: 2, target: "公開Webサーバ web01", detail: "認証なしで設定を変更できる不具合", sev: 92, exp: "internet", cost: "low" },
+  { n: 3, target: "公開Webサーバ web02", detail: "入力検証の不備で情報が漏れる不具合", sev: 88, exp: "internet", cost: "high" },
+  { n: 4, target: "公開APIサーバ api01", detail: "認証回避につながる不具合", sev: 75, exp: "internet", cost: "low" },
+  { n: 5, target: "閉域の制御用サーバ ctrl01", detail: "古いコンポーネントの脆弱性", sev: 96, exp: "closed", cost: "low" },
+  { n: 6, target: "公開Webサーバ web03", detail: "クロスサイトスクリプティングにつながる入力処理の不具合", sev: 64, exp: "internet", cost: "low" },
+  { n: 7, target: "社内業務サーバ app01", detail: "権限昇格につながる不具合", sev: 84, exp: "internal", cost: "low" },
+  { n: 8, target: "閉域のバックアップサーバ backup01", detail: "古いサービスの脆弱性", sev: 56, exp: "closed", cost: "high" }
+];
+// priority score x1000: sev/10 * (num/den) / costCoeff * 1000 = sev*num*100/(den*costCoeff)
+const scoreMilli = f => f.sev * EXP[f.exp].num * 100 / (EXP[f.exp].den * COST[f.cost].coeff);
+const scoreAfterExposureMilli = (f, expKey) => f.sev * EXP[expKey].num * 100 / (EXP[expKey].den * COST[f.cost].coeff);
+
+// Independent arithmetic self-checks for the answers above.
+{
+  const millis = FINDINGS.map(scoreMilli);
+  console.assert(millis.join(",") === "4900,13800,6600,11250,4800,9600,8400,1400", "priority scores");
+  console.assert(millis.every(Number.isInteger), "scores are exact in thousandths");
+  const order = [...FINDINGS].sort((a, b) => scoreMilli(b) - scoreMilli(a)).map(f => f.n);
+  console.assert(order.join(",") === "2,4,6,7,3,1,5,8", "order by priority score");
+  const sevOrder = [...FINDINGS].sort((a, b) => b.sev - a.sev).map(f => f.n);
+  console.assert(sevOrder[0] === 1 && sevOrder[1] === 5, "severity order differs from score order");
+  console.assert(FINDINGS.filter(f => scoreMilli(f) >= 10000).length === 2, "score>=10 count");
+  console.assert(FINDINGS.filter(f => f.sev >= 90).length === 3, "severity>=9 trap count");
+  console.assert(scoreMilli(FINDINGS[1]) - scoreMilli(FINDINGS[3]) === 2550, "top-two difference 2.55");
+  console.assert(scoreAfterExposureMilli(FINDINGS[2], "internal") === 4400, "#3 after exposure change");
+  console.assert(scoreMilli(FINDINGS[2]) === 6600, "#3 original score");
+  console.assert(FINDINGS.filter(f => scoreMilli(f) >= 5000 && f.cost === "low").length === 4, "score>=5 and low cost");
+  console.assert(FINDINGS.filter(f => scoreMilli(f) >= 5000).length === 5, "score>=5 count");
+  // Reject traps: severity only, and multiplying by the cost coefficient.
+  console.assert(FINDINGS[1].sev * EXP.internet.num * 100 / EXP.internet.den * COST.low.coeff === 27600, "trap 27.6");
+  console.assert(FINDINGS[0].sev * 100 * COST.high.coeff === 19600, "trap 19.6");
+  console.assert(FINDINGS[7].sev * EXP.closed.num * 100 / EXP.closed.den === 2800, "trap 2.8");
+}
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 13.8, 13.80 and 04, 4.0 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+(function renderData(){
+  const head = el("tr", {},
+    el("th", { className: "num" }, "#"),
+    el("th", {}, "対象"),
+    el("th", {}, "脆弱性の内容"),
+    el("th", { className: "num" }, "深刻度"),
+    el("th", {}, "公開範囲"),
+    el("th", {}, "対処コスト区分"));
+  const body = FINDINGS.map(f => el("tr", {},
+    el("td", { className: "num" }, "#" + f.n),
+    el("td", {}, f.target),
+    el("td", {}, f.detail),
+    el("td", { className: "num" }, (f.sev / 10).toFixed(1)),
+    el("td", {}, EXP[f.exp].label),
+    el("td", {}, COST[f.cost].label)));
+  $("dataTable").append(el("caption", {}, "脆弱性スキャン結果の表（架空・8件）"), el("thead", {}, head), el("tbody", {}, ...body));
+})();
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>不均衡データの再サンプルとクラス重み</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f0883e;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 6px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 12px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:var(--panel2);border:1px solid var(--line);border-radius:5px;color:var(--text);padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>不均衡データの再サンプルとクラス重み <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 学習データのクラス件数から不均衡比と少数クラスの割合を求め、オーバーサンプルで追加する件数とアンダーサンプル後の合計、クラス重み（balanced）を2クラスと3クラスで計算し、目標割合に合わせる追加件数まで求められます。分割前に重複コピーを作る漏えいも見分けられます。</p>
+      <p><strong>前提知識:</strong> 前教材「混同行列と評価指標」（ml-confusion）で、少数クラスが少ないデータでは正解率だけが高く見えることを確認してください。「データの分割と交差検証」（ml-split）で、学習用とテスト用の役割の違いと、テスト情報を学習側に混ぜるデータ漏えい（リーク）を思い出してください。</p>
+      <p><strong>この教材の定義:</strong> ここで数える件数はすべて<strong>分割後の学習データ</strong>の件数です（テストデータは数えず、再サンプルもしません）。不均衡比は「多数クラス÷少数クラス」、少数クラスの割合は「少数クラス÷合計」です。オーバーサンプルは少数クラスを重複コピーで増やすものとして件数を数えます（合成サンプルを作る方法そのものは扱いません）。クラス重み（balanced）は「w = 合計N ÷（クラス数K × そのクラスの件数Nk）」で、Kはそのデータのクラス数です。</p>
+      <p><strong>進め方:</strong> 下のデータA・B・Cの表を見ながら、各問の入力欄に答えだけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位や % は書かないでください（割合は小数で入力します。例: 5%なら0.05）。同じ値は同じ扱いです（例: 20と20.0、0.05と0.050は同じ値として判定します）。すべての答えは整数か小数で正確に表せます（丸めは不要です）。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし、不均衡比と割合（1〜2問目）を先に解くと、再サンプルとクラス重みの問題で件数の意味を確認し直しを省けます。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>データA・B・C（学習データのクラス件数）</h2>
+      <p class="note">すべての問題でこの3つのデータを使います。件数はすべて分割後の学習データの件数で、テストデータは含みません。データAとBは2クラス、データCは3クラスです。</p>
+      <div class="tablewrap"><table id="dataATable"></table></div>
+      <div class="tablewrap"><table id="dataBTable"></table></div>
+      <div class="tablewrap"><table id="dataCTable"></table></div>
+    </section>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>定義と式の早見表</summary>
+      <p class="mono">不均衡比 = 多数クラス ÷ 少数クラス</p>
+      <p class="mono">少数クラスの割合 = 少数クラス ÷ 合計（%を付けず小数で答える）</p>
+      <p class="mono">オーバーサンプル: 少数クラスを増やす（この教材では重複コピーで数える）</p>
+      <p class="mono">追加する件数 = 目標の件数 − 現在の件数</p>
+      <p class="mono">アンダーサンプル: 多数クラスを間引く（合計は間引き後で数える）</p>
+      <p class="mono">クラス重み（balanced）w = 合計N ÷（クラス数K × そのクラスの件数Nk）</p>
+      <p class="mono">目標割合の問題: 増やした後の少数 ÷ 増やした後の合計 = 目標割合</p>
+      <p class="mono">再サンプルは分割後の学習データだけに行う（分割前に重複コピーを作ると漏えい）</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"imbalance-ratio-majority-minority", placeholder:"比を入力（多数÷少数）",
+    prompt:"データA（不正アクセス検知の学習データ）では正常720件・不正36件である。不均衡比（多数クラス÷少数クラス）を求める。不正が少数クラス、正常が多数クラスである",
+    hint:"分母は少数クラスの件数です。合計で割るのではなく、多数クラスを少数クラスで割ります（合計756件はこの計算では使いません）。",
+    wrong:"逆に少数÷多数（0.05）や、合計÷少数（21）と取り違えていませんか。不均衡比の定義は多数÷少数で、合計は分母に入れません。",
+    explanation:"720÷36=20です。正常は不正の20倍あります。0.05は少数÷多数、21は合計756÷36で、いずれも定義と違います。",
+    accept:["20"], reject:["0.05","21"] },
+  { id:"minority-share-of-total", placeholder:"小数を入力（少数÷合計）",
+    prompt:"データB（設備故障予測の学習データ）では正常760件・故障40件・合計800件である。少数クラス（故障）の割合（少数÷合計）を小数で求める",
+    hint:"分子は故障40件、分母は合計800件です。多数クラス760件で割るのではありません。",
+    wrong:"多数÷少数の比19や、少数÷多数（40÷760≈0.0526）と取り違えていませんか。割合の分母は合計800件です。",
+    explanation:"40÷800=0.05です。19は760÷40という比で、40÷760≈0.0526は分母が合計ではない数です。割合は % を付けず小数で入力します（0.05が5%です）。",
+    accept:["0.05"], reject:["19","0.0526"] },
+  { id:"oversample-added-copies", placeholder:"追加する件数を入力",
+    prompt:"データA（正常720件・不正36件）で、不正（少数クラス）を正常と同数になるまで重複コピーで増やすオーバーサンプルを行う。追加するコピーの件数を求める（増やした後の少数クラスの件数ではない）",
+    hint:"目標の少数クラスの件数は多数クラス720件です。追加数は目標から現在の36件を引いた数です。",
+    wrong:"増やした後の件数720や、増やした後の合計1440になっていませんか。求めるのは追加分だけです。",
+    explanation:"720−36=684件の追加です。追加後の少数720件＋正常720件で合計1440件になりますが、答えは追加分684件です。",
+    accept:["684"], reject:["720","1440"] },
+  { id:"undersample-total-after", placeholder:"合計件数を入力",
+    prompt:"データB（正常760件・故障40件）で、正常（多数クラス）を故障と同数まで間引くアンダーサンプルを行う。アンダーサンプル後の合計件数を求める（間引く件数ではない）",
+    hint:"間引いた後の多数クラスの件数は少数クラス40件です。合計は40件と40件を足した数です。",
+    wrong:"間引く件数720や、間引く前の合計800になっていませんか。求めるのは間引いた後の合計です。",
+    explanation:"正常は40件まで減るので、合計は40+40=80件です。間引く件数は760−40=720件でした。",
+    accept:["80"], reject:["720","800"] },
+  { id:"class-weight-minority-binary", placeholder:"クラス重みを入力",
+    prompt:"データA（正常720件・不正36件・合計756件）について、クラス重み（balanced）を求める。定義は w = 合計N ÷（クラス数K × そのクラスの件数Nk）で、K=2とする。不正（少数クラス）の重みを求める",
+    hint:"まず不正の件数36とクラス数2を使います。多数クラスの重みとは分母の件数が違います。",
+    wrong:"多数クラスの重み0.525と取り違えていませんか。また、クラス数で割らずに合計÷件数（756÷36=21）としていませんか。分母はK×Nkです。",
+    explanation:"不正の重みは756÷(2×36)=756÷72=10.5です。正常の重みは756÷(2×720)=0.525で、756÷36=21はクラス数2で割っていません。重みを掛けると36×10.5=378、720×0.525=378とそろいます。",
+    accept:["10.5"], reject:["0.525","21"] },
+  { id:"class-weight-minority-three-class", placeholder:"クラス重みを入力",
+    prompt:"データC（問い合わせ分類の学習データ）は3クラスで、α480件・β160件・γ80件・合計720件である。クラス重み（balanced、w = 合計N ÷（クラス数K × そのクラスの件数Nk））で、少数クラスγの重みを求める。Kは3とする",
+    hint:"クラス数は2ではなく、このデータの3です。γの件数80を分母に入れます。",
+    wrong:"クラス数で割らない720÷80=9や、クラス数を2として計算した4.5と取り違えていませんか。Kは3クラスなので3です。",
+    explanation:"γの重みは720÷(3×80)=720÷240=3です。参考にαは720÷(3×480)=0.5、βは720÷(3×160)=1.5です。Kを省くと9、K=2とすると4.5になります。",
+    accept:["3"], reject:["9","4.5"] },
+  { id:"oversample-to-twenty-percent-added", placeholder:"追加する件数を入力",
+    prompt:"データB（正常760件・故障40件）で、正常はそのままで故障だけを重複コピーで増やす。増やした後の合計の中で故障が20%になるようにする。追加するコピーの件数を求める（増やした後の故障の件数ではない）",
+    hint:"増やした後の故障の件数を未知数と置きます。「故障÷（正常760件＋故障）=0.20」という式を立てます。元の合計800件の20%ではありません。",
+    wrong:"元の合計の20%（160件）を目標にした追加120件や、正常760件の20%（152件）を目標にした追加112件になっていませんか。20%の分母は増やした後の合計で、正常760件も分母に入ります。",
+    explanation:"増やした後の故障をm件とすると、m÷(760+m)=0.20です。これを解くとm=190件です（190÷950=0.20）。現在の40件からの追加は190−40=150件です。",
+    accept:["150"], reject:["120","112"] },
+  { id:"oversample-before-split-step", placeholder:"手順番号を入力",
+    prompt:"次の手順について、データ漏えい（リーク）になる問題の手順番号を答える。手順1は全データを対象に少数クラスを重複コピーで増やす（オーバーサンプル）。手順2はデータを学習用とテスト用に分ける。手順3は学習用データでモデルを学習する。手順4はテスト用データで評価する。",
+    hint:"同じ元のデータのコピーが学習用とテスト用に分かれて入らないかを見ます。コピーを作るタイミングが鍵です。",
+    wrong:"手順2の分割そのものや、手順3の学習そのものになっていませんか。分割の前にコピーを作ると、同じ元のデータの複製が両側に入ります。",
+    explanation:"問題は手順1です。分割前に重複コピーを作ると、同じ元のデータのコピーが学習用とテスト用に分かれて入り、テストが独立した評価ではなくなります。正しくは、先に分割し、オーバーサンプルは学習用データだけに行います。テスト用データは重複させません。",
+    accept:["1"], reject:["2","3"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 0.3）。単位や % は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Class counts in the training data. A: 720 majority / 36 minority (N=756, K=2).
+// B: 760 majority / 40 minority (N=800, K=2). C: 480 / 160 / 80 (N=720, K=3).
+const A_MAJOR = 720, A_MINOR = 36, A_TOTAL = 756;
+const B_MAJOR = 760, B_MINOR = 40, B_TOTAL = 800;
+const C_COUNTS = [480, 160, 80], C_TOTAL = 720;
+const balancedWeight = (total, classes, count) => total / (classes * count);
+
+// Independent arithmetic self-checks for the answers above.
+{
+  console.assert(A_MAJOR + A_MINOR === A_TOTAL && B_MAJOR + B_MINOR === B_TOTAL, "dataset totals A/B");
+  console.assert(C_COUNTS.reduce((s, v) => s + v, 0) === C_TOTAL, "dataset C total");
+  console.assert(A_MAJOR / A_MINOR === 20 && A_MINOR / A_MAJOR === 0.05 && A_TOTAL / A_MINOR === 21, "ratio task");
+  console.assert(B_MINOR / B_TOTAL === 0.05 && B_MAJOR / B_MINOR === 19, "share task");
+  console.assert(A_MAJOR - A_MINOR === 684 && A_MAJOR + A_MAJOR === 1440, "oversample added");
+  console.assert(B_MINOR + B_MINOR === 80 && B_MAJOR - B_MINOR === 720, "undersample total after");
+  console.assert(balancedWeight(A_TOTAL, 2, A_MINOR) === 10.5, "binary minority weight");
+  console.assert(balancedWeight(A_TOTAL, 2, A_MAJOR) === 0.525, "binary majority weight (reject)");
+  console.assert(A_TOTAL / A_MINOR === 21, "forgetting K (reject)");
+  console.assert(A_MINOR * 10.5 === 378 && A_MAJOR * 0.525 === 378, "effective totals match");
+  console.assert(balancedWeight(C_TOTAL, 3, C_COUNTS[2]) === 3, "three-class minority weight");
+  console.assert(balancedWeight(C_TOTAL, 3, C_COUNTS[0]) === 0.5 && balancedWeight(C_TOTAL, 3, C_COUNTS[1]) === 1.5, "three-class other weights");
+  console.assert(C_TOTAL / C_COUNTS[2] === 9 && balancedWeight(C_TOTAL, 2, C_COUNTS[2]) === 4.5, "three-class rejects");
+  const m = 190;
+  console.assert(m / (B_MAJOR + m) === 0.2 && m - B_MINOR === 150, "target-share oversample");
+  console.assert(0.2 * B_TOTAL - B_MINOR === 120 && 0.2 * B_MAJOR - B_MINOR === 112, "target-share rejects (wrong denominators)");
+}
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 20, 20.0, 020 and 0.05, 0.050 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+(function renderDatasets(){
+  const binaryHead = el("tr", {},
+    el("th", {}, "クラス"), el("th", { className: "num" }, "件数"), el("th", {}, "多数・少数"));
+  const mkRow = (label, count, kind) => el("tr", {},
+    el("td", {}, label), el("td", { className: "num" }, String(count)), el("td", {}, kind));
+  $("dataATable").append(
+    el("caption", {}, "データA 不正アクセス検知（学習データ、合計756件、2クラス）"),
+    el("thead", {}, binaryHead),
+    el("tbody", {}, mkRow("正常", A_MAJOR, "多数クラス"), mkRow("不正", A_MINOR, "少数クラス")));
+  $("dataBTable").append(
+    el("caption", {}, "データB 設備故障予測（学習データ、合計800件、2クラス）"),
+    el("thead", {}, binaryHead),
+    el("tbody", {}, mkRow("正常", B_MAJOR, "多数クラス"), mkRow("故障", B_MINOR, "少数クラス")));
+  const cHead = el("tr", {},
+    el("th", {}, "クラス"), el("th", { className: "num" }, "件数"));
+  const cRow = label => { const i = ["α", "β", "γ"].indexOf(label); return el("tr", {},
+    el("td", {}, label), el("td", { className: "num" }, String(C_COUNTS[i]))); };
+  $("dataCTable").append(
+    el("caption", {}, "データC 問い合わせ分類（学習データ、合計720件、3クラス）"),
+    el("thead", {}, cHead),
+    el("tbody", {}, cRow("α"), cRow("β"), cRow("γ")));
+})();
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

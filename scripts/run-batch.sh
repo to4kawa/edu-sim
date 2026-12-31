@@ -4,7 +4,7 @@
 set -u
 cd "$(dirname "$0")/.."
 B=$1
-TSV=docs/proposals/batches-19-30.tsv
+TSV=${TSV:-docs/proposals/batches-19-30.tsv}
 CDP=http://127.0.0.1:9222
 # Lesson sources live under lessons/<id>/ (catalog path stays "<id>/").
 LESSONS_DIR="lessons"
@@ -16,7 +16,7 @@ waitall() { while [ "$(nsess)" -gt 0 ]; do sleep 15; done; }
 
 prompt() {
   local id=$1 line; line=$(awk -F'\t' -v i="$id" '$2==i' "$TSV")
-  echo "教材 ${id} を作ってください。計画の行（batch, id, type, prereq, 題材）: ${line}。docs/roadmap-it-ai.md 6 節の該当行も読む。AGENTS.md と common-spec.yaml に従い、同じ型の既存教材を手本に ${LESSONS_DIR}/${id}/index.html と ${LESSONS_DIR}/${id}/spec.yaml だけを作る。正解は node か実際の道具で検算する。検収は静的な確認と検算だけにし、ブラウザ・Playwright・npm run verify・build は実行しない（ブラウザ検収は人が Blood Browser で行う）。最後に catalog.jsonl に入れる 1 行（id,path,file,tag,title,desc,color,updated,version 1.0.0,track,level,prereq,tasks,minutes）を報告する。catalog.jsonl と docs は編集しない。"
+  echo "教材 ${id} を作ってください。計画の行（batch, id, type, prereq, 題材）: ${line}。docs/roadmap-it-ai.md の該当する計画の行も読む。AGENTS.md と common-spec.yaml に従い、同じ型の既存教材を手本に ${LESSONS_DIR}/${id}/index.html と ${LESSONS_DIR}/${id}/spec.yaml だけを作る。正解は node か実際の道具で検算する。検収は静的な確認と検算だけにし、ブラウザ・Playwright・npm run verify・build は実行しない（ブラウザ検収は人が Blood Browser で行う）。最後に catalog.jsonl に入れる 1 行（id,path,file,tag,title,desc,color,updated,version 1.0.0,track,level,prereq,tasks,minutes）を報告する。catalog.jsonl と docs は編集しない。"
 }
 
 for id in $ids; do
@@ -32,7 +32,7 @@ register() {
   l=$(rg -o '\{"id":"'"$id"'","path"[^\n]*"version":"1\.0\.0"[^\n]*\}' "docs/sessions/$id.log" | tail -1)
   [ -n "$l" ] && echo "$l" >> catalog.jsonl
 }
-btest() { PW_CDP_ENDPOINT=$CDP npx playwright test tests/browser.spec.mjs -g "$1" --workers=2 --reporter=line > "/tmp/edu-test-$1.txt" 2>&1; }
+btest() { PW_CDP_ENDPOINT=$CDP npx playwright test tests/browser.spec.mjs -g "$1" --workers=2 --reporter=line > "/tmp/edu-test-$1.txt" 2>&1 && node scripts/check-overflow.mjs "$1" >> "/tmp/edu-test-$1.txt" 2>&1; }
 
 for id in $ids; do register "$id"; done
 node scripts/build-dist.mjs > /dev/null 2>&1
@@ -75,4 +75,4 @@ $(for id in $ids; do grep -q "\"id\":\"$id\"" catalog.jsonl && echo "- $id"; don
 Co-authored-by: Perplexity <noreply@perplexity.ai>" || exit 1
 git pull -q --rebase || exit 1
 timeout 1200 git push || { echo "batch $B: push failed"; exit 1; }
-echo "BATCH $B DONE: $n/8 $(git log --oneline -1)"
+echo "BATCH $B DONE: $n/$(echo $ids | wc -w) $(git log --oneline -1)"

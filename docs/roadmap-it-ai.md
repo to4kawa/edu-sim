@@ -22,7 +22,7 @@ edu-sim の教材を上から下にたどるための道のりです。
 ### 教材を作る人向け
 
 - 提案は `docs/proposals/*.yaml` に書きます。今ある提案は `fe-additional.yaml`、`batch3-intro.yaml`、`batch4-data.yaml`、`batch5.yaml`、`batch6.yaml`、`batch7.yaml` です。
-- 作るときの流れは 7 節のとおりです（提案 → `spec.yaml` → `index.html` → `npm run verify`）。
+- 作るときの流れは 8 節のとおりです（提案 → `spec.yaml` → `index.html` → `npm run verify`）。
 - `catalog.jsonl` に足す行には `track`・`level`・`prereq`・`tasks`・`minutes` も含めます。前提（`prereq`）に書けるのは、すでにカタログにある教材だけです。
 - この文書のステージと、カタログの `track`・`level` の対応は次のとおりです。
   - `intro` → Stage 0、`fe` → Stage 1（ただし `ap-*` は Stage 2）、`network`／`security`／`cloud`／`data`／`ml`／`llm` → Stage 3 の各系統。ただし `pro-*` はカタログの `track` によらず Stage 4 に数えます。
@@ -722,7 +722,7 @@ flowchart TD
 - **問題数のばらつき**：`catalog.jsonl` の `tasks` と各 `spec.yaml` の問題数を突き合わせ、scenario 型（3 問前後）と value／command／choice 型（8〜10 問前後）の違いが意図どおりか、極端に少ない・多い教材がないかを確認します。
 - **目安時間**：`minutes` が問題数と型に合っているか（例：scenario 3 問で 20 分、value 10 問で 20 分）を確認し、外れ値があれば理由を残すか直します。
 - **前提の連鎖**：`prereq` に循環がないこと（検査で担保）、到達できない教材や前提の深すぎる連鎖がないこと、Stage の修了条件（1 節）と `prereq` の向きがずれないことを確認します。
-- **同じ題材の重なり**：タイトルと説明（`desc`）が似る教材を並べ、同じ操作・同じ問いがないかを確認します。重なりが見つかったら、8 節の「見直す候補の考え方」に沿って差し替え案を明記します。
+- **同じ題材の重なり**：タイトルと説明（`desc`）が似る教材を並べ、同じ操作・同じ問いがないかを確認します。重なりが見つかったら、9 節の「見直す候補の考え方」に沿って差し替え案を明記します。
 
 **初期集計（2026-12-31、カタログ 113 本を集計）**
 
@@ -938,7 +938,262 @@ flowchart TD
 
 ---
 
-## 7. 品質の決まり（今の仕組み）
+## 7. 高度人材への道（レーン分岐）
+
+前提は、入門の第 31 弾（[`batches-31-intro.tsv`](./proposals/batches-31-intro.tsv) の 10 本）と既存 225 本（`catalog.jsonl`）です。
+この上に、高度な IT・AI 人材として必要な知識を、レーン（専門の道）に分けて学べる教材群を設計します。型は value／command／choice／scenario のみを使い、教材はまだ作りません。
+優先度は、セキュリティのレーン分岐（第 32〜37 弾）と、上位レベル（3〜4 相当の深掘り）を厚くすることです。なお、catalog の `level` は 1〜3 のままであり、ここでいう「上位レベル」はロードマップ上の深さの呼び方です。
+
+参照先として挙げるもの（対応は要確認とし、断定しません）：IPA の ITSS+、情報処理安全確保支援士、[応用情報技術者試験](https://www.ipa.go.jp/shiken/kubun/ap.html)、高度試験（ネットワーク、データベース、システムアーキテクト、プロジェクトマネージャ、IT サービスマネージャ、システム監査）、[試験要綱・シラバスの索引](https://www.ipa.go.jp/shiken/syllabus/index.html)、NICE Framework など。
+これらの試験区分やフレームワークの項目と教材の対応は、作る時点で公式ページ等で確認し直してください（要確認）。
+
+各レーンの「使える既存教材」は現在の catalog の id です。「足りない教材」は下の割り付け表（7.4 節）で第 32〜41 弾に割り付けます。機械用には [`batches-32-41.tsv`](./proposals/batches-32-41.tsv) に同じ内容を書いています（列：batch, id, type, prereq, 題材とレーン名と詳しい作り方の指示）。
+
+### 7.1 IT のレーン
+
+**インフラ／SRE**
+
+- 目的：システムを安定して動かし続け、障害時に速く戻す力を付ける。
+- 到達像：監視の設計、展開方式の選択、エラーバジェットを前提とした運用判断ができる。
+- 使える既存教材：`cloud-healthcheck`、`cloud-scaling`、`pro-ops-automation`、`pro-alert-tuning`、`pro-outage-response`、`net-incident-triage`、`cloud-observability`
+- 足りない教材：第 38 弾の `sre-error-budget-policy`、`sre-deployment-strategy`、`sre-observability-design`、`sre-capacity-automation`
+
+**クラウドアーキテクト**
+
+- 目的：クラウド上の構成を設計し、見直せる力を付ける。
+- 到達像：アカウント・ネットワーク・復旧を含めた構成案を作り、不足を指摘できる。
+- 使える既存教材：`cloud-network`、`cloud-iam-policy`、`cloud-size`、`cloud-backup`、`pro-design-review`、`ap-network-redundancy`
+- 足りない教材：第 38 弾の `cloud-well-architected`、`cloud-landing-zone`、`cloud-disaster-design`、`cloud-network-design-review`
+
+**データベース／データ基盤**
+
+- 目的：データの置き場と流れを設計し、性能と復旧を両立させる力を付ける。
+- 到達像：索引・複製・バックアップ方式を選べ、データの流れ（パイプライン）を設計できる。
+- 使える既存教材：`fe-sql`、`fe-normalize`、`fe-index-calc`、`ap-txn-lock`、`db-backup-strategy` 相当の `cloud-backup`、`data-time-series`、`py-pandas-window`
+- 足りない教材：第 39 弾の `db-index-tuning`、`db-replication`、`db-backup-strategy`、`data-pipeline-design`
+
+**ソフトウェア設計・開発**
+
+- 目的：作り方（設計・テスト・出荷）を一通り確かめられる力を付ける。
+- 到達像：アーキテクチャを選べ、テスト戦略を立て、CI/CD の流れを作れる。
+- 使える既存教材：`pro-design-review`、`ap-quality-metrics`、`ap-software-estimation`、`pro-ops-automation`、`fe-pseudocode`、`sw` 系の基礎は `fe-*` 全般
+- 足りない教材：第 39 弾の `sw-architecture-patterns`、`sw-testing-strategy`、`sw-cicd-pipeline`、`sw-code-review-principles`
+
+**IT マネジメント**
+
+- 目的：計画・サービスレベル・変更・監査をマネジメントできる力を付ける。
+- 到達像：見積りとサービスレベルを見直せ、監査と変更管理の体制を設計できる。
+- 使える既存教材：`fe-schedule`、`ap-service-level`、`ap-system-audit`、`pro-change-review`、`pro-change-window`、`ap-risk-quantify`
+- 足りない教材：第 40 弾の `itmgmt-pm-estimation`、`itmgmt-service-level`、`itmgmt-audit-planning`、`itmgmt-change-governance`
+
+### 7.2 AI のレーン
+
+**ML エンジニア／MLOps**
+
+- 目的：学習から運用までを回せる力を付ける。
+- 到達像：モデルの登録・展開・監視・再学習の判断ができる。
+- 使える既存教材：`ml-*` 全般、`mlops` の前提になる `cloud-scaling`、`pro-alert-tuning`、`ml-model-selection`
+- 足りない教材：第 40 弾の `mlops-model-registry`、`mlops-monitoring`、`mlops-retraining`、`mlops-deployment`
+
+**LLM アプリ・エージェント開発**
+
+- 目的：LLM を使ったアプリとエージェントを設計・運用できる力を付ける。
+- 到達像：構成を設計し、ツールの選択・タスク分解・記憶の運用・費用と時間の兼ね合いを判断できる。
+- 使える既存教材：`llm-*` 全般、`agent-*` 全般、`llm-tool-choice`、`llm-context-budget`、`llm-cost-compare`
+- 足りない教材：第 41 弾の `llm-app-architecture`、`llm-agent-evaluation`、`llm-cost-reliability`、`agent-memory-operations`
+
+**AI ガバナンス／リスク**
+
+- 目的：AI 利用のリスクを台帳・規程・報告の形で管理できる力を付ける。
+- 到達像：リスクアセスメントとモデル台帳を作れ、AI インシデントの報告判断と規程の対応付けができる。
+- 使える既存教材：`llm-safe-request`、`llm-answer-review`、`grc-*` 相当の `sec-privacy-handling`、`pro-incident-response`
+- 足りない教材：第 41 弾の `aigov-risk-assessment`、`aigov-model-inventory`、`aigov-incident-reporting`、`aigov-regulation-mapping`
+
+### 7.3 セキュリティのレーン（共通基盤の後に分岐）
+
+共通基盤（第 32 弾）で土台を揃えてから、分岐のレーンに進みます。分岐の教材は、すべて教材内の架空環境・架空の記録で練習し、現実の攻撃手順の再現はしません。
+
+**共通基盤**
+
+- 目的：脅威の見方、身元とデータの扱い、リスクの数え方の土台を揃える。
+- 到達像：脅威モデルを作れ、ゼロトラストの考え方で境界を外し、データ分類と初期設定の確認ができる。
+- 使える既存教材：`sec-*` 全般、`sec-vuln-priority`、`sec-account-audit`、`splunk`
+- 足りない教材：第 32 弾の `sec-threat-modeling`、`sec-zero-trust`、`sec-identity-lifecycle`、`sec-data-classification`、`sec-secure-baseline`、`sec-threat-intel`、`sec-risk-scoring`、`sec-awareness-metrics`
+
+**SOC／ブルーチーム（検知・ハンティング）**
+
+- 目的：検知して、仮説を立てて探せる力を付ける。
+- 到達像：アラートを仕分け、検知ルールを作り、仮説に基づく調査と報告ができる。
+- 使える既存教材：`splunk`、`sec-log-correlation`、`sec-web-log`、`sec-mail-log`、`soc` の前提は共通基盤
+- 足りない教材：第 33 弾の `soc-alert-triage`、`soc-hunt-hypothesis`、`soc-sigma-rules`、`soc-kpi-metrics`、`soc-hunting-query`、`soc-escalation-to-ir`、`soc-baseline-anomaly`、`soc-reporting`
+
+**インシデント対応／フォレンジック**
+
+- 目的：証拠を保全して、対応と復旧を進められる力を付ける。
+- 到達像：メモリ・ディスク・ネットワークの証拠を扱え、封じ込めを検証し、対応後の追跡ができる。
+- 使える既存教材：`pro-incident-response`、`pro-incident-order`、`sec-evidence-handling`、`sec-log-integrity`、`sec-incident-containment`
+- 足りない教材：第 34 弾の `ir-memory-evidence`、`ir-disk-image`、`ir-network-forensic`、`ir-malware-analysis-static`、`ir-ransomware-recovery`、`ir-chain-of-custody`、`ir-containment-validation`、`ir-lessons-learned`
+
+**脆弱性診断・攻撃者視点（演習環境内の安全な題材のみ）**
+
+- 目的：意図的に弱い演習環境の中で、弱さの確認と直し方を学ぶ。
+- 到達像：演習用アプリの弱さを確認して修正でき、再現レポートを書ける。
+- 使える既存教材：`sec-web-log`、`sec-vuln-priority`、`sec-vuln-remediation`、`fe-sql`
+- 足りない教材：第 35 弾の `vuln-lab-web-sqli-lab`、`vuln-lab-xss-lab`、`vuln-lab-auth-bypass-lab`、`vuln-lab-privilege-lab`、`vuln-code-review`、`vuln-config-scan`、`vuln-repro-report`、`vuln-fix-priority-lab`
+
+**クラウド／アプリケーションセキュリティ**
+
+- 目的：クラウドとアプリの両方で、設定とコードの弱さに気付ける力を付ける。
+- 到達像：静的・動的診断の結果を読め、秘密情報・API・依存関係・実行環境を点検できる。
+- 使える既存教材：`cloud-iam-policy`、`cloud-k8s-basics`、`sec-web-log`、`vuln-*`（第 35 弾）、`cloud-credential-rotation`
+- 足りない教材：第 36 弾の `appsec-sast`、`appsec-dast`、`appsec-secret-management`、`appsec-api-security`、`appsec-supply-chain`、`cloudsec-workload-protection`、`appsec-input-validation`、`cloudsec-incident`
+
+**GRC（リスク評価、規程、監査、法令）**
+
+- 目的：リスク・規程・監査・法令の対応付けを管理できる力を付ける。
+- 到達像：リスク台帳と規程を作れ、監査証跡を集めて指摘に対応でき、法令との対応付けができる。
+- 使える既存教材：`ap-risk-quantify`、`ap-system-audit`、`sec-privacy-handling`、`intro-copyright-privacy`（第 31 弾）
+- 足りない教材：第 37 弾の `grc-risk-register`、`grc-policy-writing`、`grc-audit-evidence`、`grc-legal-mapping`、`grc-vendor-risk`、`grc-incident-governance`、`grc-training-metrics`、`grc-audit-finding`
+
+### 7.4 割り付け（第 32〜41 弾、80 本）
+
+選ぶ順番の決まり：(1) 前提は必ず既存教材（225 本）、第 31 弾、先行弾の id にすること、(2) 既存の型（value／command／choice／scenario）で作れること、(3) 既存 225 本と第 31 弾と重ならないこと、(4) セキュリティの分岐を先にし、上位レベル（3〜4 相当）を厚くすること。機械用は [`batches-32-41.tsv`](./proposals/batches-32-41.tsv) です（題材とレーン名と詳しい作り方の指示まで含めています）。
+
+#### 第 32 弾：セキュリティ共通基盤
+
+| 優先順 | id 案 | 題材（レーン） | 型 | 前提 | 重ならないことの確認 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `sec-threat-modeling` | 脅威モデリング（セキュリティ共通基盤） | choice | `sec-vuln-priority`、`pro-design-review` | 優先度算定とは別に資産・脅威・対策の表作りが新しく、重なりません |
+| 2 | `sec-zero-trust` | ゼロトラストの考え方（セキュリティ共通基盤） | choice | `sec-network-isolation`、`cloud-network` | 分離設計とは別に身元と機器の確認が新しく、重なりません |
+| 3 | `sec-identity-lifecycle` | アイデンティティのライフサイクル管理（セキュリティ共通基盤） | choice | `sec-account-audit`、`windows-eventlog` | 棚卸しとは別に時点の判断が新しく、重なりません |
+| 4 | `sec-data-classification` | データ分類と取り扱い区分（セキュリティ共通基盤） | choice | `sec-privacy-handling`、`cloud-storage-tier` | 取り扱い判断とは別に区分付けの選別が新しく、重なりません |
+| 5 | `sec-secure-baseline` | 安全な初期設定の確認（セキュリティ共通基盤） | command | `sec-account-audit`、`cloud-cli-sandbox` | 棚卸しとは別に設定検査の実行が新しく、重なりません |
+| 6 | `sec-threat-intel` | 脅威情報の読み方（セキュリティ共通基盤） | choice | `sec-web-log`、`sec-mail-log` | ログ調査とは別に外部情報との照合が新しく、重なりません |
+| 7 | `sec-risk-scoring` | リスクスコアの算定（セキュリティ共通基盤） | value | `sec-vuln-priority`、`ap-risk-quantify` | 期待損失とは別に順位用スコアの算定が新しく、重なりません |
+| 8 | `sec-awareness-metrics` | 意識向上施策の効果測定（セキュリティ共通基盤） | choice | `sec-phishing-triage`、`pro-postmortem` | 仕分け判断とは別に訓練結果の測定が新しく、重なりません |
+
+#### 第 33 弾：SOC／ブルーチーム
+
+| 優先順 | id 案 | 題材（レーン） | 型 | 前提 | 重ならないことの確認 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `soc-alert-triage` | アラートの仕分け（SOC/ブルーチーム） | choice | `splunk`、`sec-log-correlation` | ログ相関とは別にキュー判断が新しく、重なりません |
+| 2 | `soc-hunt-hypothesis` | ハンティング仮説の立て方（SOC/ブルーチーム） | choice | `sec-log-correlation`、`sec-web-log` | 調査の実行とは別に仮説の立て方が新しく、重なりません |
+| 3 | `soc-sigma-rules` | 検知ルールの作成（SOC/ブルーチーム） | command | `splunk`、`sec-web-log` | SPL の基礎とは別に検知条件の作成が新しく、重なりません |
+| 4 | `soc-kpi-metrics` | 検知運用の指標計算（SOC/ブルーチーム） | value | `pro-slo-design`、`sec-log-correlation` | SLO の計算とは別に検知側の指標が新しく、重なりません |
+| 5 | `soc-hunting-query` | 仮説に基づくログ調査（SOC/ブルーチーム） | command | `sec-log-correlation`、`sec-mail-log` | ルール作成とは別に仮説に沿った調査が新しく、重なりません |
+| 6 | `soc-escalation-to-ir` | SOC からインシデントへのエスカレーション判断（SOC/ブルーチーム） | scenario | `pro-incident-escalation`、`sec-log-correlation` | エスカレーション判断の一般形とは別に、検知側から上げる判断が新しく、重なりません |
+| 7 | `soc-baseline-anomaly` | 通常時ベースラインからの異常検出（SOC/ブルーチーム） | choice | `sec-web-log`、`stats-summary` | 統計の計算とは別に検出判断が新しく、重なりません |
+| 8 | `soc-reporting` | 検知結果の報告（SOC/ブルーチーム） | choice | `pro-incident-communication`、`sec-log-correlation` | 連絡文の見直しとは別に検知報告が新しく、重なりません |
+
+#### 第 34 弾：インシデント対応／フォレンジック
+
+| 優先順 | id 案 | 題材（レーン） | 型 | 前提 | 重ならないことの確認 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `ir-memory-evidence` | メモリ証拠の保全と読み取り（インシデント対応/フォレンジック） | choice | `sec-evidence-handling`、`windows-eventlog` | 保全手順の選択とは別に記録の読み取りが新しく、重なりません |
+| 2 | `ir-disk-image` | ディスクイメージの採取と検証（インシデント対応/フォレンジック） | command | `sec-log-integrity`、`pro-backup-restore-drill` | 復旧演習の実行とは別に採取と検証が新しく、重なりません |
+| 3 | `ir-network-forensic` | ネットワークフォレンジック（通信の再構成）（インシデント対応/フォレンジック） | command | `net-tcp-session`、`sec-log-correlation` | TCP の状態追跡とは別に時系列の再構成が新しく、重なりません |
+| 4 | `ir-malware-analysis-static` | マルウェア静的解析の読み方（インシデント対応/フォレンジック） | choice | `sec-malware-triage`、`sec-phishing-triage` | 判定メモとは別に静的記録の読み方が新しく、実行はしません |
+| 5 | `ir-ransomware-recovery` | ランサムウェアからの復旧判断（インシデント対応/フォレンジック） | scenario | `cloud-backup`、`pro-backup-restore-drill` | 復旧演習とは別に侵害時の判断が新しく、重なりません |
+| 6 | `ir-chain-of-custody` | 証拠の保管連鎖の記録（インシデント対応/フォレンジック） | choice | `sec-evidence-handling`、`sec-log-integrity` | 手順選択とは別に記録点検が新しく、重なりません |
+| 7 | `ir-containment-validation` | 封じ込めの検証（インシデント対応/フォレンジック） | choice | `sec-incident-containment`、`sec-log-correlation` | 封じ込め判断とは別に検証が新しく、重なりません |
+| 8 | `ir-lessons-learned` | 対応後の検証と改善追跡（インシデント対応/フォレンジック） | choice | `pro-postmortem`、`pro-action-tracking` | 振り返り選別とは別に実施確認が新しく、重なりません |
+
+#### 第 35 弾：脆弱性診断・攻撃者視点（演習環境内の安全な題材のみ）
+
+| 優先順 | id 案 | 題材（レーン） | 型 | 前提 | 重ならないことの確認 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `vuln-lab-web-sqli-lab` | 演習用 Web アプリの SQL インジェクション確認（脆弱性診断・攻撃者視点） | command | `sec-web-log`、`fe-sql` | ログ調査とは別に演習画面での確認と修正が新しく、外部への攻撃手順は扱いません |
+| 2 | `vuln-lab-xss-lab` | 演習用 Web アプリの XSS 確認と修正（脆弱性診断・攻撃者視点） | command | `sec-web-log`、`intro-encoding` | 表示の仕組みの確認が新しく、実在サイトへの入力は扱いません |
+| 3 | `vuln-lab-auth-bypass-lab` | 認証回避の確認（演習環境）（脆弱性診断・攻撃者視点） | scenario | `sec-authentication`、`sec-account-audit` | 認証方式の選択とは別に演習環境での確認が新しく、重なりません |
+| 4 | `vuln-lab-privilege-lab` | 権限昇格の確認（演習環境）（脆弱性診断・攻撃者視点） | scenario | `sec-account-audit`、`sec-vuln-remediation` | 棚卸しとは別に権限表での確認が新しく、重なりません |
+| 5 | `vuln-code-review` | 安全でないコードの見直し（脆弱性診断・攻撃者視点） | choice | `sec-web-log`、`fe-pseudocode` | 診断結果の判定とは別にコードの見直しが新しく、攻撃コードは書きません |
+| 6 | `vuln-config-scan` | 設定不備のスキャン結果判定（脆弱性診断・攻撃者視点） | choice | `sec-vuln-priority`、`cloud-observability` | 優先度算定とは別に設定不備の判定が新しく、重なりません |
+| 7 | `vuln-repro-report` | 再現レポートの書き方（脆弱性診断・攻撃者視点） | choice | `sec-patch-verification`、`pro-change-review` | 修正確認とは別にレポートの書き方が新しく、重なりません |
+| 8 | `vuln-fix-priority-lab` | 演習環境での修正優先付け（脆弱性診断・攻撃者視点） | value | `sec-vuln-priority`、`pro-release-judgment` | 算定の基礎とは別に演習結果への適用が新しく、重なりません |
+
+#### 第 36 弾：クラウド／アプリケーションセキュリティ
+
+| 優先順 | id 案 | 題材（レーン） | 型 | 前提 | 重ならないことの確認 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `appsec-sast` | 静的解析結果の読み方（クラウド/アプリケーションセキュリティ） | choice | `vuln-code-review`、`fe-pseudocode` | コード見直しとは別に解析警告の読み方が新しく、重なりません |
+| 2 | `appsec-dast` | 動的診断結果の判定（クラウド/アプリケーションセキュリティ） | choice | `sec-web-log`、`vuln-lab-xss-lab` | 演習での確認とは別に診断記録の判定が新しく、重なりません |
+| 3 | `appsec-secret-management` | シークレット管理の確認（クラウド/アプリケーションセキュリティ） | command | `cloud-credential-rotation`、`pro-ops-automation` | 更新判断とは別に置き場所の検査が新しく、重なりません |
+| 4 | `appsec-api-security` | API の認証と認可の確認（クラウド/アプリケーションセキュリティ） | choice | `cloud-iam-policy`、`llm-structured-output` | ポリシー判定とは別に API の確認が新しく、重なりません |
+| 5 | `appsec-supply-chain` | 依存関係と SBOM の確認（クラウド/アプリケーションセキュリティ） | choice | `pro-ops-automation`、`sec-vuln-priority` | 優先度算定とは別に部品表の確認が新しく、重なりません |
+| 6 | `cloudsec-workload-protection` | ワークロード保護の設定判定（クラウド/アプリケーションセキュリティ） | command | `cloud-k8s-basics`、`cloud-iam-policy` | 到達判定とは別に保護設定の判定が新しく、重なりません |
+| 7 | `appsec-input-validation` | 入力検証の設計（クラウド/アプリケーションセキュリティ） | choice | `llm-structured-output`、`vuln-lab-web-sqli-lab` | 出力検証とは別に入力側の設計が新しく、重なりません |
+| 8 | `cloudsec-incident` | クラウド侵害時の対応判断（クラウド/アプリケーションセキュリティ） | scenario | `cloud-iam-policy`、`pro-incident-response` | 更新判断とは別に侵害時の対応が新しく、重なりません |
+
+#### 第 37 弾：GRC
+
+| 優先順 | id 案 | 題材（レーン） | 型 | 前提 | 重ならないことの確認 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `grc-risk-register` | リスク台帳の作り方（GRC） | choice | `ap-risk-quantify`、`sec-threat-modeling` | 定量化とは別に台帳の作り方が新しく、重なりません |
+| 2 | `grc-policy-writing` | 規程の書き方（GRC） | choice | `pro-design-review`、`sec-privacy-handling` | 文書レビューとは別に規程の書き方が新しく、重なりません |
+| 3 | `grc-audit-evidence` | 監査証跡の集め方（GRC） | choice | `ap-system-audit`、`sec-account-audit` | 棚卸しとは別に証跡集めが新しく、重なりません |
+| 4 | `grc-legal-mapping` | 法令と社内規程の対応付け（GRC） | choice | `sec-privacy-handling`、`intro-copyright-privacy` | 取り扱い判断とは別に対応付けが新しく、法令解釈は断定しません |
+| 5 | `grc-vendor-risk` | 外部委託先リスクの評価（GRC） | choice | `pro-vendor-evaluation`、`sec-threat-modeling` | 導入評価とは別に継続管理が新しく、重なりません |
+| 6 | `grc-incident-governance` | インシデント時の報告判断（GRC） | choice | `pro-incident-response`、`sec-privacy-handling` | 対応進行とは別に報告判断が新しく、重なりません |
+| 7 | `grc-training-metrics` | 教育施策の効果指標（GRC） | value | `sec-awareness-metrics`、`stats-hypothesis` | 選別とは別に数値計算が新しく、重なりません |
+| 8 | `grc-audit-finding` | 監査指摘への対応計画（GRC） | choice | `ap-system-audit`、`pro-postmortem` | 証跡集めとは別に対応計画が新しく、重なりません |
+
+#### 第 38 弾：インフラ／SRE とクラウドアーキテクト
+
+| 優先順 | id 案 | 題材（レーン） | 型 | 前提 | 重ならないことの確認 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `sre-error-budget-policy` | エラーバジェットの使い切り判断（インフラ/SRE） | choice | `pro-slo-design`、`pro-alert-tuning` | 計算とは別に運用判断が新しく、重なりません |
+| 2 | `sre-deployment-strategy` | 展開方式の選択（インフラ/SRE） | choice | `pro-release-judgment`、`cloud-scaling` | 可否判断とは別に方式選択が新しく、重なりません |
+| 3 | `sre-observability-design` | 監視設計（指標・ログ・トレース）（インフラ/SRE） | choice | `cloud-observability`、`cloud-logging-basics` | 指標設計とは別に3面の揃え方が新しく、重なりません |
+| 4 | `sre-capacity-automation` | 容量の自動調整の見直し（インフラ/SRE） | choice | `cloud-cost-optimize`、`pro-capacity-plan` | 計画見直しとは別に自動化設定が新しく、重なりません |
+| 5 | `cloud-well-architected` | アーキテクチャレビュー（クラウドアーキテクト） | choice | `pro-design-review`、`cloud-network` | 設計レビューとは別に観点ごとの点検が新しく、重なりません |
+| 6 | `cloud-landing-zone` | ランディングゾーン設計（クラウドアーキテクト） | choice | `cloud-iam-policy`、`cloud-network` | 個別設定とは別に全体設計が新しく、重なりません |
+| 7 | `cloud-disaster-design` | 災害復旧の設計（クラウドアーキテクト） | value | `cloud-region-failover`、`cloud-backup` | 切替時間の計算とは別に設計時の算定が新しく、重なりません |
+| 8 | `cloud-network-design-review` | ネットワーク設計の見直し（クラウドアーキテクト） | choice | `cloud-network`、`net-ospf-area` | 設定操作とは別に見直し判断が新しく、重なりません |
+
+#### 第 39 弾：データベース／データ基盤とソフトウェア設計・開発
+
+| 優先順 | id 案 | 題材（レーン） | 型 | 前提 | 重ならないことの確認 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `db-index-tuning` | 索引の使い方の見直し（データベース/データ基盤） | command | `fe-index-calc`、`fe-sql-setops` | 段数の計算とは別に実行計画の読みが新しく、重なりません |
+| 2 | `db-replication` | レプリケーションの遅延計算（データベース/データ基盤） | value | `ap-txn-lock`、`cloud-region-failover` | ロックとは別に遅延の計算が新しく、重なりません |
+| 3 | `db-backup-strategy` | バックアップ方式の選択（データベース/データ基盤） | choice | `cloud-backup`、`pro-design-review` | 容量計算とは別に方式選択が新しく、重なりません |
+| 4 | `data-pipeline-design` | パイプラインの設計（データベース/データ基盤） | choice | `data-time-series`、`py-pandas-window` | 異常時の調査とは別に設計時選別が新しく、重なりません |
+| 5 | `sw-architecture-patterns` | アーキテクチャパターンの選択（ソフトウェア設計・開発） | choice | `pro-design-review`、`ap-data-modeling` | 誤り選別とは別に新規設計の選択が新しく、重なりません |
+| 6 | `sw-testing-strategy` | テスト戦略の設計（ソフトウェア設計・開発） | choice | `ap-quality-metrics`、`pro-release-judgment` | 指標計算とは別に設計判断が新しく、重なりません |
+| 7 | `sw-cicd-pipeline` | CI/CD パイプラインの構築（ソフトウェア設計・開発） | command | `pro-ops-automation`、`cloud-cli-sandbox` | 運用自動化とは別に出荷手順が新しく、重なりません |
+| 8 | `sw-code-review-principles` | コードレビューの観点（ソフトウェア設計・開発） | choice | `pro-design-review`、`fe-pseudocode` | 設計レビューとは別にコードが新しく、重なりません |
+
+#### 第 40 弾：IT マネジメントと ML エンジニア／MLOps
+
+| 優先順 | id 案 | 題材（レーン） | 型 | 前提 | 重ならないことの確認 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `itmgmt-pm-estimation` | プロジェクト見積りの見直し（ITマネジメント） | choice | `ap-software-estimation`、`fe-schedule` | 工数算定とは別に見直し判断が新しく、重なりません |
+| 2 | `itmgmt-service-level` | サービスレベルの運用改善（ITマネジメント） | choice | `ap-service-level`、`pro-slo-design` | 目標計算とは別に運用改善が新しく、重なりません |
+| 3 | `itmgmt-audit-planning` | 監査計画の立て方（ITマネジメント） | choice | `ap-system-audit`、`grc-audit-evidence` | 証跡集めとは別に計画作りが新しく、重なりません |
+| 4 | `itmgmt-change-governance` | 変更管理の体制設計（ITマネジメント） | choice | `pro-change-review`、`pro-change-window` | 手順レビューとは別に体制設計が新しく、重なりません |
+| 5 | `mlops-model-registry` | モデル登録と版管理（MLエンジニア/MLOps） | command | `ml-model-selection`、`cloud-cli-sandbox` | モデル選択とは別に登録と版管理が新しく、重なりません |
+| 6 | `mlops-monitoring` | 予測ドリフトの監視（MLエンジニア/MLOps） | value | `ml-calibration`、`pro-alert-tuning` | 確率の較正とは別に入力側のずれが新しく、重なりません |
+| 7 | `mlops-retraining` | 再学習の判断（MLエンジニア/MLOps） | choice | `ml-overfit-curve`、`ml-calibration` | 監視の計算とは別に再学習の判断が新しく、重なりません |
+| 8 | `mlops-deployment` | モデル展開の方式選択（MLエンジニア/MLOps） | choice | `cloud-scaling`、`ml-model-selection` | 登録とは別に展開方式の選択が新しく、重なりません |
+
+#### 第 41 弾：LLM アプリ・エージェント開発と AI ガバナンス
+
+| 優先順 | id 案 | 題材（レーン） | 型 | 前提 | 重ならないことの確認 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `llm-app-architecture` | LLM アプリの構成設計（LLMアプリ・エージェント開発） | choice | `llm-tool-choice`、`agent-task-decomposition` | 道具選別とは別に全体構成が新しく、重なりません |
+| 2 | `llm-agent-evaluation` | エージェントの評価設計（LLMアプリ・エージェント開発） | choice | `agent-run-metrics`、`llm-evaluation` | 生成物評価とは別に手順評価の設計が新しく、重なりません |
+| 3 | `llm-cost-reliability` | 応答時間と費用のトレードオフ設計（LLMアプリ・エージェント開発） | value | `llm-cost-compare`、`llm-token-cost` | 損益分岐とは別に時間の制約が新しく、重なりません |
+| 4 | `agent-memory-operations` | 記憶の運用と更新判断（LLMアプリ・エージェント開発） | choice | `agent-memory-design`、`llm-memory-management` | 記憶設計とは別に運用判断が新しく、重なりません |
+| 5 | `aigov-risk-assessment` | AI リスクアセスメント（AIガバナンス/リスク） | choice | `grc-risk-register`、`llm-safe-request` | 一般リスク台帳とは別に AI 特有項目が新しく、重なりません |
+| 6 | `aigov-model-inventory` | モデル台帳の管理（AIガバナンス/リスク） | choice | `llm-cost-compare`、`grc-audit-evidence` | 費用比較とは別に管理項目が新しく、重なりません |
+| 7 | `aigov-incident-reporting` | AI インシデントの報告判断（AIガバナンス/リスク） | scenario | `pro-incident-response`、`grc-incident-governance` | 一般の対応とは別に AI 特有の報告が新しく、重なりません |
+| 8 | `aigov-regulation-mapping` | AI 規程と法令の対応付け（AIガバナンス/リスク） | choice | `grc-legal-mapping`、`llm-safe-request` | 法令対応付けとは別に AI 規程側の対応付けが新しく、法令解釈は断定しません |
+
+前提はすべて既存教材、第 31 弾、またはそれより前の弾の教材です。この 80 本が揃うと、図の枠線の候補はなくなります。
+
+---
+
+## 8. 品質の決まり（今の仕組み）
 
 ### 6.1 検証の自動化
 
@@ -973,7 +1228,7 @@ flowchart TD
 
 ---
 
-## 8. 進み具合（日付つき）と未決事項
+## 9. 進み具合（日付つき）と未決事項
 
 ### 進み具合（2026-12-31 時点）
 
@@ -1002,7 +1257,7 @@ flowchart TD
 100 本を超える段階では、新しい教材を数えるより、次の見方で残す候補と見直す候補を決めます。
 
 - **残す候補の考え方**：前提がすべてカタログにある教材で揃うこと。既存の型（value／command／choice／scenario）で作れること。既存教材と内容が重ならないこと（5.3 節の表で確認）。系統ごとに不足している操作を埋めること。
-- **見直す候補の考え方**：既存教材と重なることが分かったもの（第 12 弾の `py-pandas-merge` → `py-pandas-clean` の差し替えが先例）。前提教材の内容が変わり前提が崩れたもの。正解の判定があいまいになるもの（`reject` が決められない場合）。7 節の決まり（独立検証、ブラウザテスト、100KB、375px）を満たせないもの。見直すときは、差し替え後の id 案と型を明記し、図・表の候補も差し替えます。
+- **見直す候補の考え方**：既存教材と重なることが分かったもの（第 12 弾の `py-pandas-merge` → `py-pandas-clean` の差し替えが先例）。前提教材の内容が変わり前提が崩れたもの。正解の判定があいまいになるもの（`reject` が決められない場合）。8 節の決まり（独立検証、ブラウザテスト、100KB、375px）を満たせないもの。見直すときは、差し替え後の id 案と型を明記し、図・表の候補も差し替えます。
 - **修了率の見方**：進捗は教材に保存されないため、修了は「各ステージの教材をすべて全問達成したか」で数えます。数を増やすより、前提の連鎖が切れていないことと、全問達成まで進める問題数（8〜10 問前後）であることを優先します。測り方そのものは未決事項 10 に残します。
 
 ### 未決事項

@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小さなCPUを1命令ずつ動かす</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  h3{font-size:13px}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  input,select{background:#0b0f16;border:1px solid var(--line);border-radius:5px;color:var(--text);padding:6px 8px;font-family:Consolas,monospace;font-size:14px}
+  input{flex:1 1 160px;min-width:0;width:100%}
+  input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .dim{color:var(--dim);font-size:12px}
+  .simctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+  .simctl label{color:var(--dim);font-size:12px}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+  .chip{background:#0b0f16;border:1px solid var(--line);border-radius:5px;padding:3px 10px;font-family:Consolas,monospace;font-size:13px}
+  .chip b{color:var(--warn);font-weight:400}
+  .phases{background:#0b0f16;border:1px solid var(--line);border-radius:5px;padding:8px 10px;font-size:12.5px;margin:8px 0}
+  .phases p{margin:3px 0;overflow-wrap:anywhere}
+  .phases b{color:var(--accent);font-weight:600}
+  .tables{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start}
+  .tables figure{margin:0;flex:1 1 230px;min-width:0}
+  .tables figcaption{font-size:12px;color:var(--dim);margin-bottom:4px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px;width:100%}
+  td,th{border:1px solid var(--line);padding:3px 8px;text-align:left}
+  th{color:var(--dim);font-weight:600;background:var(--panel2)}
+  tr.current td{background:#23406b;color:#dbeafe}
+  tr.changed td{background:#4a3a12;color:#ffe9a8}
+  .logbox{margin-top:8px}
+  .logbox ol{margin:4px 0 0;padding-left:22px;max-height:150px;overflow:auto;font-family:Consolas,monospace;font-size:12px;color:var(--dim)}
+  .logbox li{border:none;background:none;padding:1px 4px;border-radius:0}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref table{margin-top:8px}
+</style>
+</head>
+<body>
+<header>
+  <h1>小さなCPUを1命令ずつ動かす <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> CPU の中にある小さな作業場「レジスタ A・B」と、「次に実行する命令の番地」を指すプログラムカウンタ（PC）を画面で見ながら、LOAD・ADD・SUB・STORE・INC・DEC・JMP・JZ・HALT という9種類の命令がどう働くかを学びます。メモリは「番地」と「値」の表で、LOAD は番地の値をレジスタへ、STORE はレジスタの値を番地へ書きます。プログラムを1命令ずつ追って、実行後のレジスタやメモリの値を答えられるようになります。</p>
+      <p><strong>前提知識:</strong> 前提は intro-phone-inside です。そこでスマホの中で CPU が計算し、メモリが作業場所になることを見ました。この教材では本物の CPU を小さくして、実際に1命令ずつ動かします。必要な数学は足し算と引き算だけです。2進数やビット幅は扱わず、値は10進数の整数だけを使います（この小さな CPU では負の数もそのまま計算します）。</p>
+      <p><strong>進め方:</strong> まず真ん中の「小さなCPUで練習する」で例を1つ選び、「1命令実行」を押してください。1回押すごとに、①取り出し（PCの番地の命令を読む）②解読（意味と相手を読む）③実行（レジスタやメモリを変え、PCを次へ進めるかジャンプする）の3つが表示されます。「最後まで実行」で全部走らせることもできます。命令表の黄色い行が「次に実行する命令」です。続いて下の問題（10問）を解きます。各問の入力欄に答えを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示され、タスク一覧と達成数にも反映されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>CPUの約束:</strong> 開始直後は A=0、B=0、PC=0 で、プログラムの0番地から始めます。LOAD A,20 はメモリ番地20の値をAへ、LOAD B,20 はBへ入れます。ADD B は A+B、SUB B は A-B をAに入れます。STORE 21 はAの値をメモリ番地21に書きます。INC A はAを1増やし、DEC A は1減らします。ふつうの命令を実行するとPCは1つ進みます。JMP 5 は無条件で5番地へ進みます。JZ 5 は「Aが0のときだけ」5番地へ進み、0でなければ次の番地へ進みます。HALT は停止し、PCはその番地のままです。画面では、わかりやすくするために「プログラムの表（0番地から）」と「データメモリの表（20〜27番地）」を分けて表示していますが、考え方は1つのメモリの中の番地です。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。答えは求められた値だけを数字で書いてください（例: 12）。「A=12」のようにレジスタ名は付けません。メモリの番地を求める問題でも、その番地に入っている値だけを書きます。空欄では判定しません。各問題文にも、初期のメモリとプログラムが書いてあります。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません（ただし1問目から順に、LOAD・ADD・SUB・STORE・PC、INC、JMP、JZ、最後に繰り返しのプログラムへ進む作りなので、はじめての方は1問目からがおすすめです）。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉と、練習用シミュレータを最初に戻します。</p>
+    </details>
+    <section aria-label="小さなCPUの練習用シミュレータ">
+      <h2>小さなCPUで練習する（例のプログラムを1命令ずつ実行。問題のプログラムとは別の例です）</h2>
+      <div class="simctl">
+        <label for="presetSel">例を選ぶ</label>
+        <select id="presetSel" aria-label="練習用の例"></select>
+        <button id="simReset" type="button">最初に戻す</button>
+        <button id="simStep" type="button">1命令実行</button>
+        <button id="simRun" type="button">最後まで実行</button>
+      </div>
+      <div class="chips">
+        <span class="chip">PC = <b id="stPc">0</b></span>
+        <span class="chip">A = <b id="stA">0</b></span>
+        <span class="chip">B = <b id="stB">0</b></span>
+        <span class="chip">状態 = <b id="stState">実行中</b></span>
+        <span class="chip">実行した命令数 = <b id="stSteps">0</b></span>
+      </div>
+      <div class="phases">
+        <p id="phFetch"><b>① 取り出し:</b>「1命令実行」を押すと、PCの番地から命令を取り出します。</p>
+        <p id="phDecode"><b>② 解読:</b> 命令の意味と、相手のレジスタや番地を読みます。</p>
+        <p id="phExec"><b>③ 実行:</b> レジスタやメモリが変わり、PCが次へ進むか、ジャンプします。</p>
+      </div>
+      <div class="tables">
+        <figure>
+          <figcaption>プログラムの表（命令が入っている番地）</figcaption>
+          <table><thead><tr><th>番地</th><th>命令</th></tr></thead><tbody id="progBody"></tbody></table>
+        </figure>
+        <figure>
+          <figcaption>データメモリの表（20〜27番地の値）</figcaption>
+          <table><thead><tr><th>番地</th><th>値</th></tr></thead><tbody id="dataBody"></tbody></table>
+        </figure>
+      </div>
+      <div class="logbox">
+        <span class="dim">実行履歴（1行が1命令です）</span>
+        <ol id="simLog"></ol>
+      </div>
+      <p class="dim">例2は「残りを繰り返し足して合計を作る」繰り返し、例3は「目標値に近づくまで2ずつ足す」繰り返しです。問題10は例2と同じ形のプログラムですが、初期値が違うので答えも変わります。</p>
+    </section>
+    <section>
+      <h2>問題（10問。「回答」かEnterで判定。答えは数字だけ）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>命令の早見表</summary>
+      <table>
+        <tr><th>命令</th><th>意味</th></tr>
+        <tr><td>LOAD A,20</td><td>メモリ20番の値をAに入れる</td></tr>
+        <tr><td>LOAD B,20</td><td>メモリ20番の値をBに入れる</td></tr>
+        <tr><td>ADD B</td><td>A に B を足して A に入れる（A+B）</td></tr>
+        <tr><td>SUB B</td><td>A から B を引いて A に入れる（A-B）</td></tr>
+        <tr><td>STORE 21</td><td>A の値をメモリ21番に書く</td></tr>
+        <tr><td>INC A</td><td>A を1増やす</td></tr>
+        <tr><td>DEC A</td><td>A を1減らす</td></tr>
+        <tr><td>JMP 5</td><td>無条件で5番地へ進む（PC=5）</td></tr>
+        <tr><td>JZ 5</td><td>A=0 のときだけ5番地へ進む。0でなければ次へ進む</td></tr>
+        <tr><td>HALT</td><td>停止する（PCはその番地のまま）</td></tr>
+      </table>
+      <p class="mono">ふつうの命令のあとは PC が1つ進む。ジャンプするときだけ進み方が変わる</p>
+      <p class="mono">LOAD は「番地の値」を読む。番地の数字そのものを読むのではない</p>
+      <p class="mono">取り出し → 解読 → 実行、を1命令ずつ繰り返すのが CPU の仕事</p>
+      <p class="mono">JZ は「Aが0のときだけ」。無条件の JMP と取り違えに注意</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"load-a-value", format:"int",
+    prompt:"初期状態は A=0、B=0、PC=0 です。メモリ番地20=8、次のプログラムを実行し終えた直後（HALTまで実行）のレジスタAの値を答える。プログラム: 0: LOAD A,20 1: HALT",
+    hint:"LOAD A,20 は、メモリ番地20の値をレジスタAに入れます。番地の数字20そのものではなく、そこに入っている値を確かめてください。",
+    wrong:"番地20と、その番地に入っている値を取り違えていませんか。LOAD は「番地の値」をレジスタに入れます。",
+    explanation:"LOAD A,20 で、メモリ番地20に入っている8がレジスタAに入ります。HALT まで実行し終えた直後の A は 8 です。",
+    accept:["8"], reject:["0","20"] },
+  { id:"add-a-b", format:"int",
+    prompt:"初期状態は A=0、B=0、PC=0 です。メモリ番地20=9、番地21=4、次のプログラムを実行し終えた直後（HALTまで実行）のレジスタAの値を答える。プログラム: 0: LOAD A,20 1: LOAD B,21 2: ADD B 3: HALT",
+    hint:"0番地でAに9、1番地でBに4が入ります。2番地の ADD B は、AにBを足す命令です。",
+    wrong:"9と4を掛けたり、片方の値だけを残したりしていませんか。ADD B は A+B です。",
+    explanation:"LOAD A,20 で A=9、LOAD B,21 で B=4 になります。ADD B で A=9+4=13 になります。",
+    accept:["13"], reject:["36","9"] },
+  { id:"sub-a-b", format:"int",
+    prompt:"初期状態は A=0、B=0、PC=0 です。メモリ番地20=12、番地21=5、次のプログラムを実行し終えた直後（HALTまで実行）のレジスタAの値を答える。プログラム: 0: LOAD A,20 1: LOAD B,21 2: SUB B 3: HALT",
+    hint:"SUB B は A から B を引く命令です。足し算ではありません。",
+    wrong:"ADD B と取り違えて足していませんか。SUB B は A-B で、引く数はレジスタBの値5です。",
+    explanation:"A=12、B=5 のあと SUB B で A=12-5=7 になります。",
+    accept:["7"], reject:["17","12"] },
+  { id:"store-to-memory", format:"int",
+    prompt:"初期状態は A=0、B=0、PC=0 です。メモリ番地20=14、番地21=6、番地22=0、次のプログラムを実行し終えた直後（HALTまで実行）のメモリ番地22の値を答える。プログラム: 0: LOAD A,20 1: LOAD B,21 2: SUB B 3: STORE 22 4: HALT",
+    hint:"STORE 22 は、実行時点のAの値をメモリ番地22に書きます。まずAが何になっているかを追ってください。",
+    wrong:"LOAD しただけではメモリ番地22は変わりません。SUB B のあとのAを、STORE で番地22に書き込んだかどうかを確かめてください。",
+    explanation:"A=14、B=6 のあと SUB B で A=8 になり、STORE 22 でメモリ番地22に8が書き込まれます。",
+    accept:["8"], reject:["14","22"] },
+  { id:"pc-after-first", format:"int",
+    prompt:"初期状態は A=0、B=0、PC=0 です。メモリ番地20=9、次のプログラムで最初の命令（0番地）だけを実行した直後のプログラムカウンタ（PC）の値を答える。プログラム: 0: LOAD A,20 1: LOAD B,20 2: HALT",
+    hint:"PCは、次に実行する命令のある番地を指しています。1つの命令を実行し終えると、PCは通常1つ進みます。",
+    wrong:"実行する前のPCのままではありませんか。LOAD は順番に実行される命令なので、実行後はPCが1つ進みます。",
+    explanation:"0番地の LOAD A,20 を実行し終えると、PCは次の命令がある1番地に進みます。答えは1です。",
+    accept:["1"], reject:["0","20"] },
+  { id:"inc-a", format:"int",
+    prompt:"初期状態は A=0、B=0、PC=0 です。メモリ番地20=9、次のプログラムを実行し終えた直後（HALTまで実行）のレジスタAの値を答える。プログラム: 0: LOAD A,20 1: INC A 2: HALT",
+    hint:"INC A は、レジスタAを1増やす命令です。1減らす DEC A とは反対です。",
+    wrong:"DEC A（1減らす）と取り違えていませんか。INC A は1増やします。",
+    explanation:"LOAD A,20 で A=9 になり、INC A で A=10 になります。",
+    accept:["10"], reject:["8","9"] },
+  { id:"jmp-skip-load", format:"int",
+    prompt:"初期状態は A=0、B=0、PC=0 です。メモリ番地20=4、番地21=99、次のプログラムを実行し終えた直後（HALTまで実行）のレジスタAの値を答える。プログラム: 0: LOAD A,20 1: JMP 3 2: LOAD A,21 3: HALT",
+    hint:"JMP 3 は条件なしで番地3へ進みます。その途中の2番地の命令は実行されません。",
+    wrong:"2番地の LOAD A,21 まで実行してしまったのではないですか。JMP 3 は2番地を飛ばして3番地へ進みます。",
+    explanation:"LOAD A,20 で A=4 になり、JMP 3 で番地3の HALT へ進みます。2番地は実行されないので、Aは4のままです。",
+    accept:["4"], reject:["99","21"] },
+  { id:"jz-not-taken", format:"int",
+    prompt:"初期状態は A=0、B=0、PC=0 です。メモリ番地20=10、番地21=3、番地22=25、次のプログラムを実行し終えた直後（HALTまで実行）のレジスタAの値を答える。プログラム: 0: LOAD A,20 1: LOAD B,21 2: SUB B 3: JZ 5 4: LOAD A,22 5: HALT",
+    hint:"JZ 5 は「Aが0のときだけ」番地5へ進みます。まず JZ の時点のAが0かどうかを確かめてください。",
+    wrong:"JZ は無条件ジャンプではありません。SUB B のあとのAが0ではないので、JZ 5 ではジャンプせず、次の4番地を実行します。",
+    explanation:"A=10、B=3 のあと SUB B で A=7 になります。Aは0ではないので JZ 5 はジャンプせず、LOAD A,22 で A=25 になります。",
+    accept:["25"], reject:["7","10"] },
+  { id:"jz-taken-store", format:"int",
+    prompt:"初期状態は A=0、B=0、PC=0 です。メモリ番地20=6、番地21=6、番地22=99、番地23=1、次のプログラムを実行し終えた直後（HALTまで実行）のメモリ番地23の値を答える。プログラム: 0: LOAD A,20 1: LOAD B,21 2: SUB B 3: JZ 5 4: LOAD A,22 5: STORE 23 6: HALT",
+    hint:"JZ の時点のAが0なら、4番地は飛ばされて5番地から実行されます。STORE 23 が書くのはその時点のAです。",
+    wrong:"4番地の LOAD A,22 を実行したつもりになっていませんか。JZ がジャンプするときは4番地を実行しません。",
+    explanation:"A=6、B=6 のあと SUB B で A=0 になります。JZ 5 で4番地を飛ばし、STORE 23 でメモリ番地23にAの値0を書きます。",
+    accept:["0"], reject:["99","6"] },
+  { id:"loop-sum", format:"int",
+    prompt:"初期状態は A=0、B=0、PC=0 です。メモリ番地20=4、番地21=0、次のプログラムを実行し終えた直後（HALTまで実行）のメモリ番地21の値を答える。プログラム: 0: LOAD A,20 1: JZ 9 2: LOAD B,21 3: ADD B 4: STORE 21 5: LOAD A,20 6: DEC A 7: STORE 20 8: JMP 0 9: HALT",
+    hint:"番地20が残り回数、番地21が合計です。1周ごとに合計へ残りを足して、残りを1減らし、JMP 0 に戻ります。残りが0になったら JZ 9 で抜けます。",
+    wrong:"初期値0のままか、1周目だけの合計で止まっていませんか。例2の合計6をそのまま書いたのではないですか。残りが0になるまで番地0へ戻って繰り返します。",
+    explanation:"残り（番地20）と合計（番地21）の変化は 4と0 → 3と4 → 2と7 → 1と10 → 0と10 です。最後に A=0 で JZ 9 が効いて HALT するので、番地21は10です。",
+    accept:["10"], reject:["4","6"] }
+];
+
+const FORMAT_EXAMPLE = {
+  int:"数字だけを書いてください（例: 12）。「A=12」のような形にはせず、値だけを書いてください"
+};
+const PLACEHOLDER = { int:"例: 12" };
+const FORMAT_RE = { int:/^[+-]?\d+$/ };
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+function normalizeAnswer(format, raw){
+  return stripCommon(raw);
+}
+function formatOk(task, raw){
+  return FORMAT_RE[task.format].test(stripCommon(raw));
+}
+
+// ---- Tiny CPU ----
+// Semantics: A=B=0, PC=0 at start. A normal instruction advances PC by 1.
+// JMP sets PC. JZ sets PC only when A==0. HALT stops with PC unchanged.
+function insLoad(reg, arg){ return { op:"LOAD", reg, arg, text:"LOAD " + reg + "," + arg }; }
+function insStore(arg){ return { op:"STORE", arg, text:"STORE " + arg }; }
+function insJmp(arg){ return { op:"JMP", arg, text:"JMP " + arg }; }
+function insJz(arg){ return { op:"JZ", arg, text:"JZ " + arg }; }
+const INS_ADD = { op:"ADD", text:"ADD B" };
+const INS_SUB = { op:"SUB", text:"SUB B" };
+const INS_INC = { op:"INC", text:"INC A" };
+const INS_DEC = { op:"DEC", text:"DEC A" };
+const INS_HALT = { op:"HALT", text:"HALT" };
+
+const PRESETS = [
+  { id:"add", label:"例1: 足し算（LOAD・ADD・STORE）",
+    program:[insLoad("A",20), insLoad("B",21), INS_ADD, insStore(22), INS_HALT],
+    data:{20:7, 21:5, 22:0} },
+  { id:"loop", label:"例2: 繰り返しで合計（3+2+1）",
+    program:[insLoad("A",20), insJz(9), insLoad("B",21), INS_ADD, insStore(21),
+             insLoad("A",20), INS_DEC, insStore(20), insJmp(0), INS_HALT],
+    data:{20:3, 21:0, 22:0} },
+  { id:"count", label:"例3: 目標まで2ずつ足す（SUB・JZ・INC）",
+    program:[insLoad("A",20), insLoad("B",21), INS_SUB, insJz(12), insLoad("A",22), insLoad("B",23),
+             INS_ADD, insStore(23), insLoad("A",20), INS_INC, insStore(20), insJmp(0), INS_HALT],
+    data:{20:0, 21:3, 22:2, 23:0} }
+];
+const DATA_ADDRS = Array.from({ length:8 }, (_, i) => 20 + i);
+
+function makeState(preset){
+  const mem = {};
+  for (const a of DATA_ADDRS) mem[a] = 0;
+  for (const [k, v] of Object.entries(preset.data)) mem[Number(k)] = v;
+  return { preset, mem, A:0, B:0, pc:0, steps:0, halted:false };
+}
+
+// Executes one instruction in st (fetch -> decode -> execute) and returns the phase texts.
+function execOne(st){
+  const ins = st.preset.program[st.pc];
+  const pcBefore = st.pc;
+  const fetch = "取り出し: PC=" + pcBefore + " の番地から「" + ins.text + "」を取り出した";
+  let decode = "", exec = "", changed = null;
+  if (ins.op === "LOAD") {
+    const val = st.mem[ins.arg] ?? 0;
+    decode = "解読: メモリ番地" + ins.arg + "の値をレジスタ" + ins.reg + "に入れる命令です";
+    if (ins.reg === "A") { exec = "実行: A = " + st.A + " → " + val + "（番地" + ins.arg + "の値）"; st.A = val; }
+    else { exec = "実行: B = " + st.B + " → " + val + "（番地" + ins.arg + "の値）"; st.B = val; }
+    st.pc = pcBefore + 1;
+  } else if (ins.op === "ADD") {
+    decode = "解読: AにBを足す命令です";
+    exec = "実行: A = " + st.A + " + " + st.B + " = " + (st.A + st.B);
+    st.A = st.A + st.B; st.pc = pcBefore + 1;
+  } else if (ins.op === "SUB") {
+    decode = "解読: AからBを引く命令です";
+    exec = "実行: A = " + st.A + " - " + st.B + " = " + (st.A - st.B);
+    st.A = st.A - st.B; st.pc = pcBefore + 1;
+  } else if (ins.op === "STORE") {
+    const old = st.mem[ins.arg] ?? 0;
+    decode = "解読: レジスタAの値をメモリ番地" + ins.arg + "に書く命令です";
+    exec = "実行: メモリ" + ins.arg + "番: " + old + " → " + st.A + "（Aの値を書いた）";
+    st.mem[ins.arg] = st.A; changed = ins.arg; st.pc = pcBefore + 1;
+  } else if (ins.op === "INC") {
+    decode = "解読: Aを1増やす命令です";
+    exec = "実行: A = " + st.A + " → " + (st.A + 1);
+    st.A = st.A + 1; st.pc = pcBefore + 1;
+  } else if (ins.op === "DEC") {
+    decode = "解読: Aを1減らす命令です";
+    exec = "実行: A = " + st.A + " → " + (st.A - 1);
+    st.A = st.A - 1; st.pc = pcBefore + 1;
+  } else if (ins.op === "JMP") {
+    decode = "解読: 条件なしで番地" + ins.arg + "へ進む命令です";
+    exec = "実行: PC = " + pcBefore + " → " + ins.arg + "（途中の命令は実行しない）";
+    st.pc = ins.arg;
+  } else if (ins.op === "JZ") {
+    decode = "解読: Aが0なら番地" + ins.arg + "へ進み、0でなければ次へ進む命令です";
+    if (st.A === 0) {
+      exec = "実行: A=0なのでジャンプした。PC = " + pcBefore + " → " + ins.arg;
+      st.pc = ins.arg;
+    } else {
+      exec = "実行: A=" + st.A + " は0ではないのでジャンプしない。PC = " + pcBefore + " → " + (pcBefore + 1);
+      st.pc = pcBefore + 1;
+    }
+  } else if (ins.op === "HALT") {
+    decode = "解読: 停止する命令です";
+    exec = "実行: 停止した（PCは番地" + pcBefore + "のまま）";
+    st.halted = true;
+  }
+  st.steps++;
+  return { fetch, decode, exec, changed, text:ins.text, pcBefore };
+}
+
+function simulate(preset){
+  const st = makeState(preset);
+  let guard = 0;
+  while (!st.halted && guard++ < 500) execOne(st);
+  return st;
+}
+
+// Self-checks for the simulator presets (the same values checked with node).
+console.assert(simulate(PRESETS[0]).mem[22] === 12, "preset1 add");
+console.assert(simulate(PRESETS[1]).mem[21] === 6 && simulate(PRESETS[1]).mem[20] === 0, "preset2 loop sum");
+console.assert(simulate(PRESETS[2]).mem[23] === 6 && simulate(PRESETS[2]).mem[20] === 3, "preset3 count-up");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+// ---- Simulator UI ----
+let sim = null;
+let simChanged = null;
+const PHASE_INIT = {
+  fetch:"取り出し:「1命令実行」を押すと、PCの番地から命令を取り出します。",
+  decode:"解読: 命令の意味と、相手のレジスタや番地を読みます。",
+  exec:"実行: レジスタやメモリが変わり、PCが次へ進むか、ジャンプします。"
+};
+for (const p of PRESETS) {
+  const opt = el("option", { value:p.id }, p.label);
+  $("presetSel").append(opt);
+}
+function renderSim(){
+  $("stPc").textContent = String(sim.pc);
+  $("stA").textContent = String(sim.A);
+  $("stB").textContent = String(sim.B);
+  $("stState").textContent = sim.halted ? "停止（HALT）" : "実行中";
+  $("stSteps").textContent = String(sim.steps);
+  $("simStep").disabled = sim.halted;
+  $("simRun").disabled = sim.halted;
+  const progBody = $("progBody");
+  progBody.replaceChildren();
+  sim.preset.program.forEach((ins, addr) => {
+    const tr = el("tr", { className: addr === sim.pc ? "current" : "" },
+      el("td", {}, addr === sim.pc ? addr + " ←PC" : String(addr)),
+      el("td", {}, ins.text));
+    progBody.append(tr);
+  });
+  const dataBody = $("dataBody");
+  dataBody.replaceChildren();
+  for (const a of DATA_ADDRS) {
+    const tr = el("tr", { className: a === simChanged ? "changed" : "" },
+      el("td", {}, String(a)),
+      el("td", {}, String(sim.mem[a] ?? 0)));
+    dataBody.append(tr);
+  }
+}
+function setPhases(fetch, decode, exec){
+  $("phFetch").replaceChildren(el("b", {}, "① 取り出し:"), document.createTextNode(fetch.replace(/^取り出し:\s*/, " ")));
+  $("phDecode").replaceChildren(el("b", {}, "② 解読:"), document.createTextNode(decode.replace(/^解読:\s*/, " ")));
+  $("phExec").replaceChildren(el("b", {}, "③ 実行:"), document.createTextNode(exec.replace(/^実行:\s*/, " ")));
+}
+function resetSim(){
+  const preset = PRESETS.find(p => p.id === $("presetSel").value) || PRESETS[0];
+  sim = makeState(preset);
+  simChanged = null;
+  $("simLog").replaceChildren();
+  setPhases(PHASE_INIT.fetch, PHASE_INIT.decode, PHASE_INIT.exec);
+  renderSim();
+}
+function stepSim(){
+  if (!sim || sim.halted) return;
+  const info = execOne(sim);
+  simChanged = info.changed;
+  setPhases(info.fetch, info.decode, info.exec);
+  const li = el("li", {}, sim.steps + ". 番地" + info.pcBefore + ": " + info.text + " → " + info.exec.replace(/^実行:\s*/, ""));
+  $("simLog").append(li);
+  $("simLog").scrollTop = $("simLog").scrollHeight;
+  renderSim();
+}
+$("presetSel").addEventListener("change", resetSim);
+$("simReset").addEventListener("click", resetSim);
+$("simStep").addEventListener("click", stepSim);
+$("simRun").addEventListener("click", () => {
+  let guard = 0;
+  while (sim && !sim.halted && guard++ < 500) stepSim();
+});
+
+// ---- Quiz rows ----
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER[task.format] || "" });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(task.format, a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(row.task.format, raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(row.task, raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(row.task.format, cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("presetSel").value = PRESETS[0].id;
+  resetSim();
+  $("live").textContent = "";
+  updateAll();
+});
+
+resetSim();
+updateAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>メモリと番地</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .prog{white-space:pre-line;font-family:Consolas,monospace;font-size:12.5px;background:#0b0f16;border:1px solid var(--line);border-radius:5px;padding:8px 10px;margin-bottom:8px;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  table.mem{border-collapse:collapse;margin-top:8px;font-family:Consolas,monospace;font-size:12.5px;width:100%}
+  table.mem td,table.mem th{border:1px solid var(--line);padding:4px 8px;text-align:left}
+  table.mem td.val{text-align:right}
+  table.mem td.chg{background:#3a3413;color:var(--warn);font-weight:700}
+  .demo-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+  #demo-desc{font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<header>
+  <h1>メモリと番地 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 変数名ではなく「番地」と「その番地に入っている値」を区別し、同じ番地への上書きで古い値が新しい値に入れ替わる様子を追い、「x ← x + 3」のような読み出し→計算→書き戻しや、配列が先頭の番地から連続して並ぶ様子（添字 i の要素は「先頭の番地 + i」）を、指定の時点の値で答えられるようになります。</p>
+      <p><strong>前提知識:</strong> 前提教材「小さなCPU（intro-tiny-cpu）」で見た、CPUがメモリの番地から値を読み書きすることとメモリ表の見方を確認してください。変数は「名前をつけた入れ物」で、この教材では各変数がどの番地に置かれるかも問題文に明示します。配列は、添字 [0]、[1]、[2] と増える順に、番地も 200、201、202 のように連続して並びます。</p>
+      <p><strong>進め方:</strong> まず上の「練習用メモリ表」で「次へ」を押して、値が入る・上書きされる様子を見てください（これは問題の答えではありません）。そのうえで各問題の手順を上から1行ずつ追い、メモリ表を頭や紙の上で書き換えながら、答えを10進数の整数で入力欄に書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示され、タスク一覧と達成数にも反映されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。空欄では判定しません。答えは10進数の整数だけを書いてください（単位・カンマ・小数は付けません。例: 42）。形式が違う入力には、正しい形式の例を表示します。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いませんが、上の問題ほど短い手順なので、上から順に進めると確実です。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉と練習用メモリ表を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>練習用メモリ表（「次へ」で1行ずつ進めます。問題の答えとは別の数値です）</h2>
+      <table class="mem"><tr><th>番地</th><th>名前</th><th>値</th></tr>
+        <tr><td>100</td><td>x</td><td class="val" id="dv100">―</td></tr>
+        <tr><td>101</td><td>y</td><td class="val" id="dv101">―</td></tr>
+        <tr><td>200</td><td>z[0]</td><td class="val" id="dv200">―</td></tr>
+        <tr><td>201</td><td>z[1]</td><td class="val" id="dv201">―</td></tr>
+        <tr><td>202</td><td>z[2]</td><td class="val" id="dv202">―</td></tr>
+      </table>
+      <div class="demo-row">
+        <button id="demo-prev" type="button">前へ</button>
+        <button id="demo-next" type="button">次へ</button>
+        <button id="demo-reset" type="button">最初に戻す</button>
+      </div>
+      <p id="demo-desc"></p>
+    </section>
+    <section>
+      <h2>問題（「回答」か Enter で判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク</h2><ul id="tasks"></ul></section>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"var-value-at-address", format:"int",
+    prompt:"ステップ1のあと、番地100の値",
+    prog:"1: x ← 7   （x は番地100）\nはじめ: 番地100 は空",
+    hint:"x が置かれる番地(100)を見て、そこに何が入ったかだけを考えます。番地の番号そのものではありません。",
+    wrong:"番地の番号(100)と、番地に入っている値とを取り違えていませんか。問われているのは「100番地の値」です。",
+    explanation:"1行目で x に 7 を入れるので、番地100の値は 7 です。100 は番地の番号であって、値ではありません。",
+    accept:["7"], reject:["100","0"] },
+  { id:"second-var-value", format:"int",
+    prompt:"2ステップのあと、番地101の値",
+    prog:"1: x ← 7   （x は番地100）\n2: y ← 9   （y は番地101）",
+    hint:"番地101の持ち主は x と y のどちらか、手順を上から確認します。",
+    wrong:"隣の変数 x の値(7)と取り違えていませんか。番地101は y の番地です。",
+    explanation:"番地101は y で、2行目で 9 が入るので値は 9 です。番地100の x は 7 のままです。",
+    accept:["9"], reject:["7","101"] },
+  { id:"overwrite-same-address", format:"int",
+    prompt:"最後のあと、番地100の値",
+    prog:"1: x ← 7   （x は番地100）\n2: x ← 12   （同じ番地100）",
+    hint:"同じ番地に2回書いたとき、先に書いたものはどうなるか考えます。",
+    wrong:"上書きされる前の古い値(7)が残ると考えていませんか。同じ番地に書くと、新しい値に入れ替わります。",
+    explanation:"2行目で同じ番地100に 12 を書くので、古い 7 は置き換わり、値は 12 です。",
+    accept:["12"], reject:["7","100"] },
+  { id:"read-add-writeback", format:"int",
+    prompt:"最後のあと、番地100の値",
+    prog:"1: x ← 5   （x は番地100）\n2: x ← x + 3",
+    hint:"2行目は「読む → 計算する → 書き戻す」の順です。まず今の x を読みます。",
+    wrong:"書き戻す前の値(5)か、足した数(3)だけと取り違えていませんか。旧い値を読んでから計算し、結果を書き戻します。",
+    explanation:"番地100から 5 を読み、5+3=8 を計算して書き戻すので、最後の値は 8 です。",
+    accept:["8"], reject:["5","3"] },
+  { id:"array-third-element", format:"int",
+    prompt:"3ステップのあと、番地202の値",
+    prog:"scores は番地200から始まる配列\n1: scores[0] ← 80   （番地200）\n2: scores[1] ← 95   （番地201）\n3: scores[2] ← 70   （番地202）",
+    hint:"配列は先頭から連続して並びます。200、201の次に来る番地と、その行の値を確認します。",
+    wrong:"先頭の要素の値(80)や1つ前の要素の値(95)と取り違えていませんか。番地202は scores[2] です。",
+    explanation:"scores[2] は番地200+2=202に入り、値は 70 です。80 は scores[0]、95 は scores[1] の値です。",
+    accept:["70"], reject:["80","95"] },
+  { id:"array-element-overwrite", format:"int",
+    prompt:"最後のあと、番地201の値",
+    prog:"scores は番地200から始まる配列\n1: scores[0] ← 80\n2: scores[1] ← 95\n3: scores[2] ← 70\n4: scores[1] ← 100   （番地201を書き直す）",
+    hint:"書き直されるのは scores[1] だけです。番地201に最後に書かれた値を確認します。",
+    wrong:"書き直される前の値(95)が残ると考えていませんか。scores[1] だけが 100 に入れ替わります。",
+    explanation:"4行目で scores[1]（番地201）に 100 を書くので値は 100 です。scores[0]=80 と scores[2]=70 は変わりません。",
+    accept:["100"], reject:["95","80"] },
+  { id:"array-element-address", format:"int",
+    prompt:"data[3] が入っている番地",
+    prog:"data は番地300から始まる配列\n1: data[0] ← 11   （番地300）\n2: data[1] ← 22   （番地301）\n3: data[2] ← 33   （番地302）\n4: data[3] ← 44",
+    hint:"添字 i の要素の番地は「先頭の番地 + i」です。i=3 のときを計算します。",
+    wrong:"先頭の番地(300)、添字そのもの(3)、入っている値(44)と取り違えていませんか。300 に 3 を足します。",
+    explanation:"data[3] の番地は 300+3=303 です。3 は添字で、44 はその番地に入っている値です。",
+    accept:["303"], reject:["300","44","3"] },
+  { id:"swap-via-temp", format:"int",
+    prompt:"最後のあと、番地100（a）の値",
+    prog:"1: a ← 3   （a は番地100）\n2: b ← 8   （b は番地101）\n3: tmp ← 0   （tmp は番地102）\n4: tmp ← b\n5: b ← a\n6: a ← tmp",
+    hint:"1行ずつメモリ表を書き換えます。tmp がいったん何を控えたかを見ます。",
+    wrong:"a の最初の値(3)か、tmp の初期値(0)と取り違えていませんか。途中の控え(tmp)が最後に a へ戻ります。",
+    explanation:"tmp ← b で tmp=8、b ← a で b=3、a ← tmp で a=8 になります。最後の番地100（a）の値は 8 です。",
+    accept:["8"], reject:["3","0"] }
+];
+
+// Practice demo: separate numbers from the quiz, stepped one line at a time.
+const DEMO = [
+  { desc:"初期状態: まだ何も入っていません。番地100に x、101に y、200〜202に z[0]〜z[2] を置く予定です。", mem:{}, changed:[] },
+  { desc:"1: x ← 4（番地100に4を入れます）", mem:{100:4}, changed:[100] },
+  { desc:"2: y ← 6（番地101に6を入れます）", mem:{100:4,101:6}, changed:[101] },
+  { desc:"3: x ← x + y（4+6=10を計算し、番地100に上書きします）", mem:{100:10,101:6}, changed:[100] },
+  { desc:"4: z[0] ← 10（配列 z は番地200から始まります）", mem:{100:10,101:6,200:10}, changed:[200] },
+  { desc:"5: z[1] ← 20（番地201に入ります）", mem:{100:10,101:6,200:10,201:20}, changed:[201] },
+  { desc:"6: z[2] ← 99（番地202に入ります）", mem:{100:10,101:6,200:10,201:20,202:99}, changed:[202] },
+  { desc:"7: z[2] ← z[0] + z[1]（10+20=30で番地202を上書きします。99は残りません）", mem:{100:10,101:6,200:10,201:20,202:30}, changed:[202] }
+];
+let demoStep = 0;
+const DEMO_ADDRS = [100, 101, 200, 201, 202];
+
+const FORMAT_EXAMPLE = "半角の数字だけで書いてください(例: 42)";
+const PLACEHOLDER = "例: 42";
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+function normalizeAnswer(task, raw){ return stripCommon(raw); }
+function formatOk(task, raw){ return /^[+-]?\d+$/.test(stripCommon(raw)); }
+
+// Independent simulation self-checks (memory as a plain object address -> value).
+(function(){
+  let m = {}; m[100] = 7;
+  console.assert(m[100] === 7 && TASKS[0].accept.includes("7"), "task1");
+  m = {100:7, 101:9};
+  console.assert(m[101] === 9 && TASKS[1].accept.includes("9"), "task2");
+  m = {100:7}; m[100] = 12;
+  console.assert(m[100] === 12 && TASKS[2].accept.includes("12"), "task3");
+  m = {100:5}; m[100] = m[100] + 3;
+  console.assert(m[100] === 8 && TASKS[3].accept.includes("8"), "task4");
+  m = {}; [80,95,70].forEach((v,i) => { m[200 + i] = v; });
+  console.assert(m[202] === 70 && TASKS[4].accept.includes("70"), "task5");
+  m[201] = 100;
+  console.assert(m[201] === 100 && m[200] === 80 && TASKS[5].accept.includes("100"), "task6");
+  console.assert(300 + 3 === 303 && TASKS[6].accept.includes("303"), "task7");
+  m = {100:3, 101:8, 102:0}; m[102] = m[101]; m[101] = m[100]; m[100] = m[102];
+  console.assert(m[100] === 8 && m[101] === 3 && TASKS[7].accept.includes("8"), "task8");
+  const fin = DEMO[DEMO.length - 1].mem;
+  console.assert(fin[100] === 10 && fin[202] === 30, "demo final");
+  for (const t of TASKS) {
+    console.assert(t.accept.length >= 1 && t.reject.length >= 1, t.id);
+    for (const r of t.reject) console.assert(!t.accept.includes(r), t.id + " reject " + r);
+  }
+})();
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+function makeRow(task, i){
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), el("p", {}, task.hint));
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"prog" }, task.prog),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null, state:{ kind:"none" },
+    acceptSet: new Set(task.accept.map(a => normalizeAnswer(task, a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+}
+
+const rows = TASKS.map((task, i) => makeRow(task, i));
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(row.task, raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(row.task, raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows) {
+    const st = computeState(row);
+    row.state = st;
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok") {
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "(解答表示後に達成)" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad") {
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○(解答後)" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "(自力 " + self + "・解答後 " + after + ")";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(row.task, cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = row.state;
+  if (st.kind === "ok") {
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "(解答表示後に達成)" : "");
+  } else if (st.kind === "bad") {
+    const reason = st.formatOk ? row.task.wrong : FORMAT_EXAMPLE;
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + reason;
+  }
+}
+
+function renderDemo(){
+  const step = DEMO[demoStep];
+  for (const addr of DEMO_ADDRS) {
+    const cell = $("dv" + addr);
+    cell.textContent = addr in step.mem ? String(step.mem[addr]) : "―";
+    cell.classList.toggle("chg", step.changed.includes(addr));
+  }
+  $("demo-desc").textContent = step.desc;
+  $("demo-prev").disabled = demoStep === 0;
+  $("demo-next").disabled = demoStep === DEMO.length - 1;
+}
+$("demo-prev").addEventListener("click", () => { if (demoStep > 0) { demoStep--; renderDemo(); } });
+$("demo-next").addEventListener("click", () => { if (demoStep < DEMO.length - 1) { demoStep++; renderDemo(); } });
+$("demo-reset").addEventListener("click", () => { demoStep = 0; renderDemo(); });
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows) {
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  demoStep = 0;
+  renderDemo();
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+updateAll();
+renderDemo();
+</script>
+</body>
+</html>

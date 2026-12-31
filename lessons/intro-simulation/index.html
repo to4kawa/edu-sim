@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>モデル化とシミュレーション</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b0f16;border:1px solid var(--line);border-radius:5px;color:var(--text);padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .model p{margin:6px 0;color:var(--dim);font-size:12.5px;overflow-wrap:anywhere}
+  .model p strong{color:var(--text)}
+  .subh{font-size:13px;margin:14px 0 4px;font-weight:600}
+  .tablewrap{overflow-x:auto;margin-top:8px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12px;min-width:280px}
+  th,td{border:1px solid var(--line);padding:4px 8px;text-align:right;white-space:nowrap}
+  th{background:var(--panel2);font-weight:600}
+  td.q{color:var(--warn)}
+</style>
+</head>
+<body>
+<header>
+  <h1>モデル化とシミュレーション <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 現実の様子を単純な規則（モデル）に置き換えて、初期条件から表を1ステップずつ進め、指定した時点の値を答えられるようになります。題材は、窓口の待ち行列（1分ごとに到着と対応を進める）、預金の複利（毎年、残高に利息が加わる）、感染の簡単なモデル（毎日、新たに感染する人数を進める）の3つです。各モデルで条件を変え（窓口を1つから2つへ、積立を加える、対策ありで新規感染が半分になる）、結果がどう変わるかも比べます。</p>
+      <p><strong>前提知識:</strong> 前提は intro-program-flow です。そこで変数の値を1ステップずつ更新しながら追跡しました。この教材では、その追跡を「待ち人数」「残高」「感染者総数」という表の列で進めます。百分率（10% は ×0.1 として計算すること）と、表の行を上から順に読むことだけ持っていれば始められます。モデルは現実そのものではなく、規則と条件を単純化したものです（たとえば感染モデルでは、回復や個人の違いを扱いません）。</p>
+      <p><strong>進め方:</strong> 各モデルの規則と表を読んでください。表の最初の1〜2行は進め方の例として埋めてあります。残りの「？」の行を1行ずつ計算しながら進め、各問の入力欄に指定された時点の値だけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。答えは単位（人・円など）やカンマ（桁区切り）を付けず、整数の数値だけを書いてください（例: 150）。人数・残高など、答えはすべて整数です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし各表は上から順に進める作りなので、はじめての方は各モデルで前の問から順に解くのがおすすめです。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section class="model">
+      <h2>1. 窓口の待ち行列モデル（窓口1つ）</h2>
+      <p><strong>規則:</strong> 窓口は1つ。初めの待ち人数は0人です。毎分、まずその分に到着した人が列の最後に並び、次に窓口が列の先頭の1人まで対応して、その人は列から出ます。列に誰もいなければ対応は0人で、待ち人数が負になることはありません。到着人数は1分目3人、2分目1人、3分目2人、4分目0人、5分目3人、6分目2人、7分目0人、8分目1人です。</p>
+      <div class="tablewrap"><table id="queue1-table"></table></div>
+      <p>最初の2行は進め方の例です。「？」の行を1行ずつ進めてください。</p>
+      <div id="quiz-queue"></div>
+      <h3 class="subh">条件を変える：窓口を2つに</h3>
+      <p>到着は同じで、窓口を2つにします。窓口が2つあるときは、1分に最大2人まで対応が終わります（列に2人未満しかいなければ、その人数で止まります）。</p>
+      <div class="tablewrap"><table id="queue2-table"></table></div>
+      <p>最初の2行は進め方の例です。「？」の行を1行ずつ進めてください。</p>
+      <div id="quiz-queue2"></div>
+    </section>
+    <section class="model">
+      <h2>2. 預金の複利モデル（元金100000円、年率10%）</h2>
+      <p><strong>規則:</strong> 初めの残高は100000円です。毎年、その年の利息として「前年末の残高×10%」が残高に加わります。利息が付いた残高に、翌年また利息が付くので、これが複利です。</p>
+      <div class="tablewrap"><table id="deposit1-table"></table></div>
+      <p>0年目と最初の1行は進め方の例です。「？」の行を1年ずつ進めてください。</p>
+      <div id="quiz-deposit"></div>
+      <h3 class="subh">条件を変える：毎年末に積み立てる</h3>
+      <p>元金100000円、年率10%は同じですが、毎年、まず利息を付けてから年末に20000円を積み立てます。積立は利息のあとです（利息の計算には含めません）。</p>
+      <div class="tablewrap"><table id="deposit2-table"></table></div>
+      <p>0年目と最初の1行は進め方の例です。「？」の行を1年ずつ進めてください。</p>
+      <div id="quiz-deposit2"></div>
+    </section>
+    <section class="model">
+      <h2>3. 感染の簡単なモデル（40人中、初めの感染者2人）</h2>
+      <p><strong>規則:</strong> 40人の集団で、初めの感染者は2人です。毎日、感染者全員が未感染者を1人ずつ新たに感染させます。新しく感染した人は翌日からうつす側に入ります。感染した人はその後も感染したままとして、回復は扱いません。現実の感染はこの規則より複雑ですが、条件を変えて比べるための簡単なモデルです。</p>
+      <div class="tablewrap"><table id="infection1-table"></table></div>
+      <p>0日目と最初の1行は進め方の例です。「？」の行を1日ずつ進めてください。</p>
+      <div id="quiz-infection"></div>
+      <h3 class="subh">条件を変える：対策あり</h3>
+      <p>初めの感染者2人は同じですが、対策ありとして、毎日新たに感染する人数は感染者総数の半分（端数は切り捨て）にします。新しく感染した人は翌日からうつす側に入ります。</p>
+      <div class="tablewrap"><table id="infection2-table"></table></div>
+      <p>0日目と最初の1行は進め方の例です。「？」の行を1日ずつ進めてください。</p>
+      <div id="quiz-infection2"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>モデルの進め方の早見表</summary>
+      <p class="mono">待ち人数 = 前分の終わりの待ち人数 ＋ 到着人数 − 対応が終わった人数（0未満にはならない）</p>
+      <p class="mono">残高 = 前年残高 ＋ 利息（利息 = 前年残高 × 年率）。積立があるときは、利息のあとに足す</p>
+      <p class="mono">感染者総数 = 前日総数 ＋ 新たに感染した人数（新規と総数を取り違えない）</p>
+      <p class="mono">残高と、増えた利息の合計も取り違えない（利息合計 = 残高 − 元金）</p>
+      <p>モデルは現実そのものではありません。規則や条件を変えると、結果も変わります。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"queue-cap1-after4", format:"int", container:"quiz-queue",
+    prompt:"窓口モデル（窓口1つ。毎分、到着した人が列に並んだあと先頭の1人まで対応が終わる）で、4分が終わった時点の待ち人数を答える。単位は付けず人数だけを書く（例: 7）",
+    hint:"上の表を1分目から進めます。前分の終わりの待ち人数に、その分の到着人数を足して、対応が終わった人数を引くと次の待ち人数になります。4分目まで進めてください。",
+    wrong:"対応前の人数や、4分までに到着した人数の合計と取り違えていませんか。待ち人数は「前分の終わり＋到着−対応」で、対応した人は列から出ます。",
+    explanation:"表を1分ずつ進めると、待ち人数は1分目 0+3-1=2人、2分目 2+1-1=2人、3分目 2+2-1=3人、4分目 3+0-1=2人です。4分が終わった時点の待ち人数は2人です（4分までの到着合計は6人です）。",
+    accept:["2"], reject:["6","3"] },
+  { id:"queue-cap1-served-by5", format:"int", container:"quiz-queue",
+    prompt:"同じ窓口モデル（窓口1つ）で、5分後までに窓口で対応が終わった人数の合計を答える。単位は付けず人数だけを書く（例: 7）",
+    hint:"上の表の「対応が終わった人数」を1分目から5分目まで足します。窓口1つでは毎分、先頭の1人まで対応が終わります。",
+    wrong:"5分終わりの待ち人数（4人）や、5分までの到着人数の合計（9人）と取り違えていませんか。対応が終わった人数は、毎分の「対応が終わった人数」の合計です。",
+    explanation:"窓口1つでは毎分1人まで対応が終わり、行列は途中で空にならないので、5分後までに終わった人数は1+1+1+1+1=5人です。到着合計9人から終わった5人を引くと、残りは4人で、5分終わりの待ち人数と合います。",
+    accept:["5"], reject:["4","9"] },
+  { id:"queue-cap2-after6", format:"int", container:"quiz-queue2",
+    prompt:"条件を変える。上の表と同じ到着（1分目3人、2分目1人、3分目2人、4分目0人、5分目3人、6分目2人）で、窓口を2つにしたら、6分が終わった時点の待ち人数を答える。単位は付けず人数だけを書く（例: 7）",
+    hint:"窓口2つでは1分に最大2人まで対応が終わります。列に1人しかいなければ1人で止まります。2分目で列が0人になっても、5分目と6分目に到着が増えます。上の2つ目の表を6分目まで進めてください。",
+    wrong:"窓口1つのときの6分終わりの待ち人数（5人）と同じにしていませんか。また、2分目で0人になったからずっと0というわけではありません。5分目と6分の到着で列は再び増えます。",
+    explanation:"窓口2つで1分ずつ進めると、待ち人数は1分目 3-2=1人、2分目 1+1-2=0人、3分目 0+2-2=0人、4分目 0人、5分目 0+3-2=1人、6分目 1+2-2=1人です。6分が終わった時点の待ち人数は1人です。",
+    accept:["1"], reject:["5","0"] },
+  { id:"deposit-compound-3y", format:"int", container:"quiz-deposit",
+    prompt:"預金モデル（元金100000円、年率10%。毎年、残高に「残高×10%」の利息が加わる。利息に利息が付く複利）で、3年後の残高を答える。単位とカンマは付けず、円の数値だけを書く（例: 50000）",
+    hint:"上の表を1年ずつ進めます。その年の利息は前年末の残高×10%、残高は前残高＋利息です。1年目は表に例があります。2年目から進めてください。",
+    wrong:"毎年10000円ずつ増える単利で計算していませんか。複利では、利息が付いた残高に翌年また利息が付きます。また、2年後の残高を答えていませんか。",
+    explanation:"100000円に毎年10%の利息が加わると、1年後110000円、2年後121000円（110000+11000）、3年後133100円（121000+12100）です。単利なら130000円ですが、複利では利息にも利息が付くので133100円になります。",
+    accept:["133100"], reject:["130000","121000"] },
+  { id:"deposit-interest-total-3y", format:"int", container:"quiz-deposit",
+    prompt:"同じ預金モデル（元金100000円、年率10%の複利）で、3年後までに増えた利息の合計を答える。単位とカンマは付けず、円の数値だけを書く（例: 50000）",
+    hint:"毎年の利息を足すか、3年後の残高から元金100000円を引いて求めます。各年の利息は前年末残高×10%です。",
+    wrong:"毎年10000円の単利合計（30000円）や、残高そのもの（133100円）と取り違えていませんか。増えた利息の合計は、残高から元金を引いた額です。",
+    explanation:"毎年の利息は1年目10000円、2年目11000円、3年目12100円で、合計は33100円です。3年後の残高133100円から元金100000円を引いても33100円になります。",
+    accept:["33100"], reject:["30000","133100"] },
+  { id:"deposit-with-deposit-3y", format:"int", container:"quiz-deposit2",
+    prompt:"条件を変える。元金100000円、年率10%で、毎年、まず利息を付けたあと年末に20000円を積み立てる。3年後の年末残高を答える。単位とカンマは付けず、円の数値だけを書く（例: 50000）",
+    hint:"年末残高は「前年残高＋利息（前年残高×10%）＋20000円の積立」です。積立は利息のあとです。上の2つ目の表の1年目が進め方の例です。",
+    wrong:"積立を利息計算の前に加えると順序が変わります（その場合は205920円になります）。3年目の積立を忘れると179300円になります。",
+    explanation:"1年目は100000+10000+20000=130000円、2年目は130000+13000+20000=163000円、3年目は163000+16300+20000=199300円です。積立は利息のあとに入れる順序を守ります。",
+    accept:["199300"], reject:["205920","179300"] },
+  { id:"infection-none-day3-total", format:"int", container:"quiz-infection",
+    prompt:"感染の簡単なモデル（40人中、初めの感染者2人。毎日、感染者全員が未感染者を1人ずつ新たに感染させる。新しく感染した人は翌日からうつす側に入る。感染した人はその後も感染したまま）で、3日後の感染者総数を答える。単位は付けず人数だけを書く（例: 7）",
+    hint:"上の表を1日ずつ進めます。その日に新たに感染する人数は前日の感染者総数で、感染者総数は前日総数＋新規です。0日目の2人から進めてください。",
+    wrong:"その日に新たに感染した人数だけ（8人）や、新規人数の合計（14人）を総数としていませんか。総数には初めの2人も含みます。また、毎日2人ずつ増えるわけではありません。",
+    explanation:"0日目2人から、1日目は新規2人で総数4人、2日目は新規4人で総数8人、3日目は新規8人で総数16人です。3日後の感染者総数は16人です。",
+    accept:["16"], reject:["8","14"] },
+  { id:"infection-measures-day4-total", format:"int", container:"quiz-infection2",
+    prompt:"条件を変える。同じく40人中、初めの感染者2人だが対策ありで、毎日新たに感染する人数は感染者総数の半分（端数は切り捨て）とする。新しく感染した人は翌日からうつす側に入る。4日後の感染者総数を答える。単位は付けず人数だけを書く（例: 7）",
+    hint:"上の2つ目の表を1日ずつ進めます。その日に新たに感染する人数は前日総数の半分（端数切り捨て）で、総数は前日総数＋新規です。",
+    wrong:"対策なしと同じ計算（4日後は32人）で進めていませんか。対策ありでは新規が半分になります。また、3日後の総数で止まっていませんか。",
+    explanation:"0日目2人から、1日目は新規1人（2人の半分）で総数3人、2日目は新規1人（3人の半分は1.5で切り捨て）で総数4人、3日目は新規2人で総数6人、4日目は新規3人で総数9人です。対策なしの3日後16人より少なく抑えられます。",
+    accept:["9"], reject:["32","6"] }
+];
+
+const FORMAT_EXAMPLE = {
+  int:"単位やカンマを付けず、整数だけで書いてください（例: 150）"
+};
+const PLACEHOLDER = { int:"例: 150" };
+const FORMAT_RE = { int:/^\d+$/ };
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/\s+/g, "");
+}
+function normalizeAnswer(format, raw){
+  const s = stripCommon(raw);
+  if (format === "int"){
+    return s.replace(/^0+(?=\d)/, "");
+  }
+  return s;
+}
+function formatOk(task, raw){
+  return FORMAT_RE[task.format].test(stripCommon(raw));
+}
+
+// ---- Models (the same rules stated above; numbers are integers throughout) ----
+const ARRIVALS = [3, 1, 2, 0, 3, 2, 0, 1];
+function simulateQueue(capacity){
+  let queueAfter = 0, servedTotal = 0;
+  return ARRIVALS.map((arrivals, i) => {
+    queueAfter += arrivals;
+    const served = Math.min(capacity, queueAfter);
+    queueAfter -= served;
+    servedTotal += served;
+    return { minute:i + 1, arrivals, served, queueAfter, servedTotal };
+  });
+}
+function simulateDeposit(withDeposit){
+  let balance = 100000;
+  const rows = [{ year:0, interest:null, deposit:0, balance }];
+  for (let year = 1; year <= 3; year++){
+    const interest = balance * 10 / 100;
+    balance += interest;
+    const deposit = withDeposit ? 20000 : 0;
+    balance += deposit;
+    rows.push({ year, interest, deposit, balance });
+  }
+  return rows;
+}
+function simulateInfection(measures){
+  let total = 2;
+  const rows = [{ day:0, newToday:null, total }];
+  const lastDay = measures ? 4 : 3;
+  for (let day = 1; day <= lastDay; day++){
+    const newToday = measures ? Math.floor(total / 2) : total;
+    total += newToday;
+    rows.push({ day, newToday, total });
+  }
+  return rows;
+}
+
+// Independent self-checks for the answers above (recomputed from the rules).
+const queue1 = simulateQueue(1), queue2 = simulateQueue(2);
+console.assert(queue1[3].queueAfter === 2, "queue cap1 after 4 min");
+console.assert(queue1[4].servedTotal === 5, "queue cap1 served by 5 min");
+console.assert(queue2[5].queueAfter === 1, "queue cap2 after 6 min (changed condition)");
+const dep1 = simulateDeposit(false);
+console.assert(dep1[3].balance === 133100, "compound balance after 3 years");
+console.assert(dep1.slice(1).reduce((s, r) => s + r.interest, 0) === 33100, "compound interest total");
+const dep2 = simulateDeposit(true);
+console.assert(dep2[3].balance === 199300, "deposit after interest, balance after 3 years");
+console.assert(simulateInfection(false)[3].total === 16, "infection no measures day 3");
+console.assert(simulateInfection(true)[4].total === 9, "infection measures day 4 (changed condition)");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+function headerRow(table, labels){
+  const tr = el("tr", {});
+  for (const label of labels) tr.append(el("th", {}, label));
+  table.append(tr);
+}
+function bodyRow(table, cells, worked){
+  const tr = el("tr", {});
+  cells.forEach((cell, i) => {
+    const td = el("td", i > 0 && !worked ? { className:"q" } : {}, cell === null ? "—" : String(cell));
+    tr.append(td);
+  });
+  table.append(tr);
+}
+function renderQueueTable(tableId, capacity){
+  const table = $(tableId), rows = simulateQueue(capacity);
+  headerRow(table, ["分", "到着した人数", "対応が終わった人数", "分の終わりの待ち人数"]);
+  rows.forEach((r, i) => {
+    const worked = i < 2;
+    bodyRow(table, [r.minute, r.arrivals, worked ? r.served : "？", worked ? r.queueAfter : "？"], worked);
+  });
+}
+function renderDepositTable(tableId, withDeposit){
+  const table = $(tableId), rows = simulateDeposit(withDeposit);
+  if (withDeposit){
+    headerRow(table, ["年数", "その年の利息（円）", "年末の積立（円）", "年末残高（円）"]);
+    rows.forEach((r, i) => {
+      const worked = i < 2;
+      bodyRow(table, [r.year, worked ? r.interest : "？", worked ? r.deposit : "？", worked ? r.balance : "？"], worked);
+    });
+  } else {
+    headerRow(table, ["年数", "その年の利息（円）", "残高（円）"]);
+    rows.forEach((r, i) => {
+      const worked = i < 2;
+      bodyRow(table, [r.year, worked ? r.interest : "？", worked ? r.balance : "？"], worked);
+    });
+  }
+}
+function renderInfectionTable(tableId, measures){
+  const table = $(tableId), rows = simulateInfection(measures);
+  headerRow(table, ["日数", "新たに感染した人数", "感染者総数"]);
+  rows.forEach((r, i) => {
+    const worked = i < 2;
+    bodyRow(table, [r.day, worked ? r.newToday : "？", worked ? r.total : "？"], worked);
+  });
+}
+renderQueueTable("queue1-table", 1);
+renderQueueTable("queue2-table", 2);
+renderDepositTable("deposit1-table", false);
+renderDepositTable("deposit2-table", true);
+renderInfectionTable("infection1-table", false);
+renderInfectionTable("infection2-table", true);
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER[task.format] || "" });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $(task.container).append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(task.format, a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(row.task.format, raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(row.task, raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(row.task.format, cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

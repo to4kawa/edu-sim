@@ -1,0 +1,736 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Windows イベントログと AD 基礎シミュレータ</title>
+<style>
+  :root{--bg:#0b1119;--panel:#121b27;--panel2:#1a2636;--line:#2a3b52;--text:#dde7f3;--dim:#8fa2ba;--accent:#4aa3df;--accent2:#7cc4ff;--bad:#ff6b6b;--warn:#e3b341;--ok:#4cc38a;--fail:#f07178;--mono:Consolas,"Courier New",monospace;}
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;overflow:hidden}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+  header h1{font-size:15px;margin:0;flex:1 1 auto}
+  header .home{color:var(--dim);text-decoration:none;font-size:12px}
+  header .home:hover{color:var(--accent2)}
+  .dim{color:var(--dim);font-size:12px}
+  .btn{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px}
+  .btn:hover{border-color:var(--accent);color:#fff}
+  .querybar{padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:5px}
+  .qrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .prompt{font-family:var(--mono);color:var(--accent2);font-size:12.5px;white-space:nowrap}
+  #q{flex:1 1 320px;min-width:200px;background:#0a1622;border:1px solid #2b5a80;border-radius:5px;color:#d9efff;padding:6px 9px;font-family:var(--mono);font-size:13px;outline:none}
+  #q.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  #q:focus{border-color:var(--accent2)}
+  .chips{display:flex;gap:4px;flex-wrap:wrap}
+  .chip{padding:2px 7px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);color:var(--dim);cursor:pointer;font-family:var(--mono);font-size:11px}
+  .chip:hover{color:var(--text);border-color:var(--accent)}
+  #err{color:var(--bad);font-size:12px;font-family:var(--mono);white-space:pre-wrap}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,330px);gap:10px;padding:10px;height:calc(100vh - 112px);min-height:520px}
+  @media(max-width:960px){main{grid-template-columns:1fr;height:auto}body{overflow:auto}.left{min-height:640px}}
+  .left{display:grid;grid-template-rows:minmax(0,1.35fr) minmax(0,1fr);gap:10px;min-height:0}
+  .right{display:grid;grid-template-rows:minmax(0,1.25fr) minmax(0,1fr);gap:10px;min-height:0}
+  @media(max-width:960px){.right{grid-template-rows:auto auto}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:7px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+  .card h2{font-size:11px;color:var(--dim);margin:0;padding:7px 10px;font-weight:600;letter-spacing:.04em;border-bottom:1px solid var(--line);background:var(--panel2);display:flex;justify-content:space-between;gap:8px}
+  .scroll{flex:1 1 auto;overflow:auto;min-height:0}
+  table.ev{border-collapse:collapse;width:100%;font-size:12px}
+  table.ev th{position:sticky;top:0;background:#1b2a3d;color:#b9cce2;text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);font-weight:600;white-space:nowrap;z-index:1}
+  table.ev td{padding:4px 8px;border-bottom:1px solid #1e2b3c;white-space:nowrap;font-family:var(--mono);color:#d7e6f8}
+  table.ev tbody tr{cursor:pointer}
+  table.ev tbody tr:hover{background:#17263a}
+  table.ev tbody tr.sel{background:#1d3a57;outline:1px solid var(--accent)}
+  table.ev td.num,table.ev th.num{text-align:right}
+  .lv{display:inline-block;padding:0 5px;border-radius:3px;font-size:11px;border:1px solid transparent}
+  .lv.fail{color:#ffb3b8;border-color:#6e2f36;background:#2a161a}
+  .lv.ok{color:#9fe3c2;border-color:#2c5e48;background:#12241c}
+  .lv.info{color:#a9d4f5;border-color:#2b5274;background:#12202e}
+  tr.id-alert td{color:#ffd28a}
+  .empty{padding:18px;color:var(--dim)}
+  #detail{padding:8px 10px;font-family:var(--mono);font-size:12px;line-height:1.5;white-space:pre;color:#cfe3f7}
+  #detail .k{color:#8fb8dc}
+  #detail .v{color:#f1f6fc}
+  #detail .tag{color:#7f95ad}
+  .explain{border-top:1px solid var(--line);padding:6px 10px;color:var(--dim);font-size:12px;line-height:1.5;background:#101925}
+  .explain b{color:var(--accent2);font-weight:600}
+  ul.tasks{list-style:none;margin:0;padding:8px;display:flex;flex-direction:column;gap:7px;overflow:auto}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:7px 8px;background:var(--panel2)}
+  ul.tasks li.done{border-color:var(--ok);box-shadow:inset 2px 0 0 var(--ok)}
+  .tcheck{display:flex;gap:7px;align-items:flex-start}
+  .tcheck input{pointer-events:none;margin-top:2px}
+  .tprompt{font-size:12.5px;line-height:1.4}
+  .done .tprompt{color:var(--ok)}
+  .thint{display:none;margin-top:5px;color:var(--dim);font-size:11.5px;font-family:var(--mono);word-break:break-word}
+  .thint.show{display:block}
+  .hintbtn{margin-top:5px;font-size:11px;padding:1px 6px;border:1px solid var(--line);background:var(--panel);color:var(--dim);border-radius:4px;cursor:pointer}
+  .hintbtn:hover{color:var(--text)}
+  .ref{padding:6px 10px;font-size:12px;line-height:1.45;overflow:auto}
+  .ref h3{font-size:11.5px;margin:8px 0 3px;color:var(--accent2)}
+  .ref table{border-collapse:collapse;width:100%}
+  .ref td{padding:2px 4px;border-bottom:1px solid #1e2b3c;vertical-align:top}
+  .ref td.c{font-family:var(--mono);color:#f1f6fc;white-space:nowrap;width:1%}
+  .ref p{margin:6px 0 2px;color:var(--dim)}
+</style>
+</head>
+<body>
+<header>
+  <a class="home" href="../">← 一覧</a>
+  <h1>Windows イベントログと AD 基礎シミュレータ</h1>
+  <span id="shown" class="dim"></span>
+  <button class="btn" id="reset">リセット</button>
+</header>
+<div class="querybar">
+  <div class="qrow">
+    <span class="prompt">PS&gt;</span>
+    <input id="q" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例: Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625}">
+    <button class="btn" id="run">実行</button>
+    <button class="btn" id="clear">クリア</button>
+  </div>
+  <div class="chips" id="chips"></div>
+  <div id="err"></div>
+</div>
+<main>
+  <div class="left">
+    <section class="card">
+      <h2><span id="resTitle">イベント</span><span id="resMeta"></span></h2>
+      <div class="scroll" id="results"></div>
+    </section>
+    <section class="card">
+      <h2><span>詳細</span><span id="detailMeta"></span></h2>
+      <div class="scroll" id="detail"></div>
+      <div class="explain" id="explain"></div>
+    </section>
+  </div>
+  <div class="right">
+    <aside class="card">
+      <h2><span>タスク</span><span id="taskCount"></span></h2>
+      <ul class="tasks" id="tasks"></ul>
+    </aside>
+    <aside class="card">
+      <h2><span>リファレンス</span><span>イベント ID / LogonType / SubStatus</span></h2>
+      <div class="ref" id="ref"></div>
+    </aside>
+  </div>
+</main>
+<script>
+(function(){
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const DATE = "2026-12-15";
+
+  // ---- dataset (58 events, 架空) -------------------------------------------
+  const defs = [
+    ["08:01:12","Security",4768,"DC01","TargetUserName=sato;IpAddress=10.20.30.11;Status=0x0;ServiceName=krbtgt"],
+    ["08:01:15","Security",4624,"PC-SATO","TargetUserName=sato;LogonType=2;IpAddress=-;WorkstationName=PC-SATO"],
+    ["08:04:02","Security",4768,"DC01","TargetUserName=suzuki;IpAddress=10.20.30.12;Status=0x0;ServiceName=krbtgt"],
+    ["08:04:05","Security",4624,"PC-SUZUKI","TargetUserName=suzuki;LogonType=2;IpAddress=-;WorkstationName=PC-SUZUKI"],
+    ["08:06:40","Security",4624,"DC01","TargetUserName=svc_backup;LogonType=3;IpAddress=10.20.30.20;WorkstationName=FS01"],
+    ["08:11:22","Security",4624,"PC-TANAKA","TargetUserName=tanaka;LogonType=2;IpAddress=-;WorkstationName=PC-TANAKA"],
+    ["08:18:09","Security",4625,"PC-TANAKA","TargetUserName=tanaka;LogonType=2;IpAddress=-;Status=0xC000006D;SubStatus=0xC000006A"],
+    ["08:18:31","Security",4624,"PC-TANAKA","TargetUserName=tanaka;LogonType=2;IpAddress=-;WorkstationName=PC-TANAKA"],
+    ["08:25:10","Security",4624,"DC01","TargetUserName=admin.ops;LogonType=10;IpAddress=10.20.30.40;WorkstationName=PC-ADMIN"],
+    ["08:25:11","Security",4672,"DC01","SubjectUserName=admin.ops;PrivilegeList=SeSecurityPrivilege SeBackupPrivilege SeDebugPrivilege"],
+    ["08:33:44","Security",4768,"DC01","TargetUserName=tanaka;IpAddress=10.20.30.13;Status=0x0;ServiceName=krbtgt"],
+    ["08:41:02","Security",4624,"FS01","TargetUserName=sato;LogonType=3;IpAddress=10.20.30.11;WorkstationName=PC-SATO"],
+    ["08:55:19","Security",4624,"DC01","TargetUserName=helpdesk;LogonType=3;IpAddress=10.20.30.15;WorkstationName=PC-HELP"],
+    ["09:02:11","Security",4768,"DC01","TargetUserName=yamada;IpAddress=10.20.30.14;Status=0x0;ServiceName=krbtgt"],
+    ["09:02:14","Security",4624,"PC-YAMADA","TargetUserName=yamada;LogonType=2;IpAddress=-;WorkstationName=PC-YAMADA"],
+    ["09:15:40","Security",4624,"WEB01","TargetUserName=svc_backup;LogonType=3;IpAddress=10.20.30.20;WorkstationName=FS01"],
+    ["09:22:08","Security",4625,"DC01","TargetUserName=suzuki;LogonType=3;IpAddress=10.20.30.12;Status=0xC000006D;SubStatus=0xC000006A"],
+    ["09:22:40","Security",4624,"DC01","TargetUserName=suzuki;LogonType=3;IpAddress=10.20.30.12;WorkstationName=PC-SUZUKI"],
+    ["09:48:02","Security",4672,"DC01","SubjectUserName=admin.ops;PrivilegeList=SeSecurityPrivilege SeBackupPrivilege"],
+    ["10:12:03","Security",4625,"DC01","TargetUserName=sato;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC000006A"],
+    ["10:12:18","Security",4625,"DC01","TargetUserName=suzuki;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC000006A"],
+    ["10:12:34","Security",4625,"DC01","TargetUserName=tanaka;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC000006A"],
+    ["10:12:51","Security",4625,"DC01","TargetUserName=yamada;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC000006A"],
+    ["10:13:07","Security",4625,"DC01","TargetUserName=helpdesk;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC000006A"],
+    ["10:13:22","Security",4625,"DC01","TargetUserName=admin.ops;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC000006A"],
+    ["10:13:40","Security",4625,"DC01","TargetUserName=administrator;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC0000064"],
+    ["10:13:58","Security",4625,"DC01","TargetUserName=admin;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC0000064"],
+    ["10:14:15","Security",4625,"DC01","TargetUserName=svc_backup;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC000006A"],
+    ["10:14:44","Security",4771,"DC01","TargetUserName=yamada;IpAddress=203.0.113.77;Status=0x18;ServiceName=krbtgt"],
+    ["10:15:02","Security",4625,"DC01","TargetUserName=sato;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC000006A"],
+    ["10:15:20","Security",4625,"DC01","TargetUserName=suzuki;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC000006A"],
+    ["10:15:39","Security",4625,"DC01","TargetUserName=yamada;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC000006A"],
+    ["10:16:01","Security",4625,"DC01","TargetUserName=tanaka;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC000006A"],
+    ["10:16:22","Security",4771,"DC01","TargetUserName=suzuki;IpAddress=203.0.113.77;Status=0x18;ServiceName=krbtgt"],
+    ["10:17:10","Security",4625,"DC01","TargetUserName=yamada;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC000006A"],
+    ["10:17:28","Security",4625,"DC01","TargetUserName=admin.ops;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC000006A"],
+    ["10:18:05","Security",4740,"DC01","TargetUserName=yamada;CallerComputerName=203.0.113.77;SubjectUserName=DC01$"],
+    ["10:18:06","Security",4625,"DC01","TargetUserName=yamada;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC0000234"],
+    ["10:20:11","Security",4625,"DC01","TargetUserName=helpdesk;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC000006A"],
+    ["11:02:44","Security",4624,"FS01","TargetUserName=sato;LogonType=3;IpAddress=10.20.30.11;WorkstationName=PC-SATO"],
+    ["11:15:09","Security",4768,"DC01","TargetUserName=tanaka;IpAddress=10.20.30.13;Status=0x0;ServiceName=krbtgt"],
+    ["11:30:22","Security",4624,"PC-SUZUKI","TargetUserName=suzuki;LogonType=2;IpAddress=-;WorkstationName=PC-SUZUKI"],
+    ["12:05:18","Security",4624,"DC01","TargetUserName=svc_backup;LogonType=3;IpAddress=10.20.30.20;WorkstationName=FS01"],
+    ["12:40:03","Security",4625,"PC-TANAKA","TargetUserName=tanaka;LogonType=2;IpAddress=-;Status=0xC000006D;SubStatus=0xC000006A"],
+    ["13:42:17","Security",4624,"DC01","TargetUserName=admin.ops;LogonType=10;IpAddress=203.0.113.77;WorkstationName=WIN-K3F9"],
+    ["13:42:18","Security",4672,"DC01","SubjectUserName=admin.ops;PrivilegeList=SeSecurityPrivilege SeBackupPrivilege SeTakeOwnershipPrivilege SeDebugPrivilege"],
+    ["13:48:55","Security",4720,"DC01","SubjectUserName=admin.ops;TargetUserName=svc_update;SamAccountName=svc_update"],
+    ["13:51:12","Security",4728,"DC01","SubjectUserName=admin.ops;TargetUserName=Domain Admins;MemberName=CN=svc_update,CN=Users,DC=corp,DC=local"],
+    ["13:53:40","Security",4732,"WEB01","SubjectUserName=admin.ops;TargetUserName=Administrators;MemberName=CN=svc_update,CN=Users,DC=corp,DC=local"],
+    ["13:58:22","System",7045,"WEB01","SubjectUserName=admin.ops;ServiceName=WinUpdateCheck;ImagePath=C:\\ProgramData\\svc_update.exe;ServiceType=user mode service;StartType=auto start;AccountName=LocalSystem"],
+    ["14:02:09","Security",4688,"WEB01","SubjectUserName=svc_update;NewProcessName=C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe;ProcessName=C:\\ProgramData\\svc_update.exe"],
+    ["14:10:44","Security",1102,"DC01","SubjectUserName=admin.ops;SubjectDomainName=CORP"],
+    ["14:22:10","Security",4624,"PC-SATO","TargetUserName=sato;LogonType=2;IpAddress=-;WorkstationName=PC-SATO"],
+    ["15:01:33","Security",4768,"DC01","TargetUserName=suzuki;IpAddress=10.20.30.12;Status=0x0;ServiceName=krbtgt"],
+    ["15:18:02","Security",4624,"FS01","TargetUserName=tanaka;LogonType=3;IpAddress=10.20.30.13;WorkstationName=PC-TANAKA"],
+    ["16:05:40","Security",4624,"PC-HELP","TargetUserName=helpdesk;LogonType=2;IpAddress=-;WorkstationName=PC-HELP"],
+    ["16:40:12","Security",4624,"DC01","TargetUserName=svc_backup;LogonType=3;IpAddress=10.20.30.20;WorkstationName=FS01"],
+    ["17:02:55","Security",4768,"DC01","TargetUserName=sato;IpAddress=10.20.30.11;Status=0x0;ServiceName=krbtgt"]
+  ];
+  const META = {
+    4624: ["成功の監査", "ログオン", "ログオンに成功しました"],
+    4625: ["失敗の監査", "ログオン", "アカウントがログオンに失敗しました"],
+    4740: ["成功の監査", "ユーザー アカウント管理", "ユーザー アカウントがロックアウトされました"],
+    4768: ["成功の監査", "Kerberos 認証サービス", "Kerberos 認証チケット (TGT) が要求されました"],
+    4771: ["失敗の監査", "Kerberos 認証サービス", "Kerberos 事前認証に失敗しました"],
+    4672: ["成功の監査", "特殊なログオン", "新しいログオンに特権が割り当てられました"],
+    4720: ["成功の監査", "ユーザー アカウント管理", "ユーザー アカウントが作成されました"],
+    4728: ["成功の監査", "セキュリティ グループ管理", "セキュリティが有効なグローバル グループにメンバーが追加されました"],
+    4732: ["成功の監査", "セキュリティ グループ管理", "セキュリティが有効なローカル グループにメンバーが追加されました"],
+    4688: ["成功の監査", "プロセス作成", "新しいプロセスが作成されました"],
+    1102: ["成功の監査", "ログの消去", "監査ログが消去されました"],
+    7045: ["情報", "なし", "サービスがシステムにインストールされました"]
+  };
+  const EXPLAIN = {
+    4624: "ログオン成功。LogonType でログオンの種類(2=対話型、3=ネットワーク、10=リモートデスクトップ)が分かる。",
+    4625: "ログオン失敗。Status は 0xC000006D(ユーザー名かパスワードが違う)が多く、詳しい理由は SubStatus に入る。",
+    4740: "アカウントがロックアウトされた。IpAddress は無く、原因となったコンピューター名が CallerComputerName に入る。",
+    4768: "Kerberos の TGT(チケット保証チケット)要求。ドメインログオンの最初の段階。Status 0x0 は成功。",
+    4771: "Kerberos 事前認証の失敗。Status 0x18 はパスワード誤り。",
+    4672: "管理者など特別な特権を持つログオンの直後に記録される。管理者権限でのログオンの目安。",
+    4720: "ユーザーアカウントが作成された。SubjectUserName が作成した人、TargetUserName が作られたアカウント。",
+    4728: "ドメインのグローバルグループ(Domain Admins など)にメンバーが追加された。TargetUserName がグループ、MemberName が追加されたメンバー。",
+    4732: "ローカルグループ(Administrators など)にメンバーが追加された。",
+    4688: "プロセスが作成された。NewProcessName が起動されたプログラム、ProcessName が起動元。",
+    1102: "Security の監査ログが消去された。SubjectUserName が消去した人。証拠隠滅の可能性がある。",
+    7045: "System ログ。サービスがインストールされた。ImagePath と AccountName を確認する。"
+  };
+  const LOGON_TYPE = { 2: "対話型", 3: "ネットワーク", 10: "リモートデスクトップ" };
+  const SUBSTATUS = { "0xC000006A": "パスワードが違う", "0xC0000064": "ユーザー名が存在しない", "0xC0000234": "アカウントがロックアウト中" };
+
+  const events = defs.map((d, i) => {
+    const [time, log, id, comp, data] = d;
+    const m = META[id];
+    const e = { RecordId: i + 1, TimeCreated: DATE + " " + time, LogName: log, Id: id, Level: m[0],
+      Provider: log === "System" ? "Service Control Manager" : (id === 1102 ? "Microsoft-Windows-Eventlog" : "Microsoft-Windows-Security-Auditing"),
+      Computer: comp, Task: m[1], _data: [] };
+    for (const kv of data.split(";")) {
+      const p = kv.indexOf("=");
+      const k = kv.slice(0, p), v = kv.slice(p + 1);
+      e[k] = /^\d+$/.test(v) ? Number(v) : v;
+      e._data.push([k, v]);
+    }
+    return e;
+  });
+  const newestFirst = events.slice().reverse();
+
+  const SYS_FIELDS = ["RecordId", "TimeCreated", "LogName", "Id", "Level", "Provider", "Computer", "Task"];
+  const FIELD_CANON = {};
+  for (const f of SYS_FIELDS) FIELD_CANON[f.toLowerCase()] = f;
+  for (const e of events) for (const [k] of e._data) FIELD_CANON[k.toLowerCase()] = k;
+  FIELD_CANON["eventid"] = "Id";
+  function canonField(name){
+    const c = FIELD_CANON[String(name).toLowerCase()];
+    if (!c) throw new Error("フィールドが見つかりません: " + name);
+    return c;
+  }
+  function fieldVal(row, f){
+    if (row._group) return row[f] === undefined ? "-" : row[f];
+    const v = row[f];
+    return v === undefined || v === null ? "-" : v;
+  }
+
+  // ---- tokenizer ----------------------------------------------------------
+  function tokenize(s){
+    const out = []; let i = 0;
+    while (i < s.length) {
+      const c = s[i];
+      if (/\s/.test(c)) { i++; continue; }
+      if (c === "'" || c === '"') {
+        let j = i + 1, v = "";
+        while (j < s.length && s[j] !== c) { v += s[j]; j++; }
+        if (j >= s.length) throw new Error("引用符が閉じられていません");
+        out.push({ t: "str", v }); i = j + 1; continue;
+      }
+      if (c === "$") {
+        if (s[i + 1] === "_") { out.push({ t: "var", v: "$_" }); i += 2; continue; }
+        throw new Error("使える変数は $_ だけです");
+      }
+      if (c === "." && out.length && out[out.length - 1].t === "var") { out.push({ t: ".", v: "." }); i++; continue; }
+      if ("@{}();,=".includes(c)) { out.push({ t: c, v: c }); i++; continue; }
+      if (c === "|") { out.push({ t: "|", v: "|" }); i++; continue; }
+      let j = i;
+      while (j < s.length && !/[\s@{}();,='"$|]/.test(s[j])) j++;
+      out.push({ t: "word", v: s.slice(i, j) });
+      i = j;
+    }
+    return out;
+  }
+  function splitPipes(toks){
+    const segs = [[]]; let depth = 0;
+    for (const tk of toks) {
+      if (tk.t === "{" || tk.t === "(") depth++;
+      if (tk.t === "}" || tk.t === ")") depth--;
+      if (tk.t === "|" && depth === 0) { segs.push([]); continue; }
+      segs[segs.length - 1].push(tk);
+    }
+    if (depth !== 0) throw new Error("括弧の対応が取れていません");
+    return segs;
+  }
+  const lc = (x) => String(x).toLowerCase();
+  function litValue(tk){
+    if (!tk) throw new Error("値がありません");
+    if (tk.t === "str") return tk.v;
+    if (tk.t === "word") return tk.v;
+    throw new Error("値を解釈できません: " + tk.v);
+  }
+
+  // ---- Get-WinEvent -------------------------------------------------------
+  function parseGetWinEvent(toks){
+    let rows = newestFirst.slice();
+    let i = 0;
+    if (toks.length) {
+      if (toks[0].t !== "word" || lc(toks[0].v) !== "get-winevent") throw new Error("先頭は Get-WinEvent です: " + toks[0].v);
+      i = 1;
+    }
+    let maxEvents = null;
+    while (i < toks.length) {
+      const tk = toks[i];
+      if (tk.t !== "word" || tk.v[0] !== "-") throw new Error("解釈できない引数: " + tk.v);
+      const p = lc(tk.v);
+      if (p === "-logname") {
+        const v = litValue(toks[i + 1]);
+        rows = filterLog(rows, v); i += 2;
+      } else if (p === "-maxevents") {
+        const v = litValue(toks[i + 1]);
+        maxEvents = toCount(v, "-MaxEvents"); i += 2;
+      } else if (p === "-filterhashtable") {
+        i++;
+        if (!toks[i] || toks[i].t !== "@" || !toks[i + 1] || toks[i + 1].t !== "{") throw new Error("-FilterHashtable は @{ ... } の形で書きます");
+        i += 2;
+        const pairs = [];
+        while (i < toks.length && toks[i].t !== "}") {
+          const key = toks[i];
+          if (key.t !== "word") throw new Error("FilterHashtable のキーを解釈できません: " + key.v);
+          if (!toks[i + 1] || toks[i + 1].t !== "=") throw new Error("FilterHashtable は Key=Value の形で書きます: " + key.v);
+          i += 2;
+          const vals = [litValue(toks[i])]; i++;
+          while (toks[i] && toks[i].t === ",") { vals.push(litValue(toks[i + 1])); i += 2; }
+          pairs.push([lc(key.v), vals]);
+          if (toks[i] && toks[i].t === ";") i++;
+        }
+        if (!toks[i] || toks[i].t !== "}") throw new Error("FilterHashtable の } が閉じられていません");
+        i++;
+        for (const [k, vals] of pairs) {
+          if (k === "logname") { if (vals.length !== 1) throw new Error("LogName は 1 つだけ指定します"); rows = filterLog(rows, vals[0]); }
+          else if (k === "id") {
+            const ids = vals.map(v => { if (!/^\d+$/.test(v)) throw new Error("Id は数値で指定します: " + v); return Number(v); });
+            rows = rows.filter(e => ids.includes(e.Id));
+          } else throw new Error("FilterHashtable の未対応キー: " + k + " (使えるのは LogName と Id)");
+        }
+      } else throw new Error("Get-WinEvent の未対応パラメーター: " + tk.v);
+    }
+    if (maxEvents !== null) rows = rows.slice(0, maxEvents);
+    return rows;
+  }
+  function filterLog(rows, name){
+    const n = lc(name);
+    if (n !== "security" && n !== "system") throw new Error("このシミュレータにあるログは Security と System です: " + name);
+    return rows.filter(e => lc(e.LogName) === n);
+  }
+  function toCount(v, what){
+    if (!/^\d+$/.test(String(v))) throw new Error(what + " には 0 以上の整数が必要です: " + v);
+    return Number(v);
+  }
+
+  // ---- Where-Object -------------------------------------------------------
+  const CMP = ["-eq", "-ne", "-gt", "-ge", "-lt", "-le", "-like", "-notlike"];
+  function likeToRe(pat){
+    let re = "^";
+    for (const ch of String(pat)) {
+      if (ch === "*") re += ".*";
+      else if (ch === "?") re += ".";
+      else re += ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+    }
+    return new RegExp(re + "$", "i");
+  }
+  function isNum(v){ return typeof v === "number" || (typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v)); }
+  function compare(a, op, b){
+    let c;
+    if (isNum(a) && isNum(b)) c = Number(a) - Number(b);
+    else c = lc(a).localeCompare(lc(b));
+    const eq = isNum(a) && isNum(b) ? Number(a) === Number(b) : lc(a) === lc(b);
+    switch (op) {
+      case "-eq": return eq;
+      case "-ne": return !eq;
+      case "-gt": return c > 0;
+      case "-ge": return c >= 0;
+      case "-lt": return c < 0;
+      case "-le": return c <= 0;
+      case "-like": return likeToRe(b).test(String(a));
+      case "-notlike": return !likeToRe(b).test(String(a));
+    }
+    return false;
+  }
+  function parseWhere(toks){
+    if (!toks.length) throw new Error("Where-Object: 条件がありません");
+    if (toks[0].t === "{") {
+      if (toks[toks.length - 1].t !== "}") throw new Error("Where-Object: スクリプトブロックの } が閉じられていません");
+      const body = toks.slice(1, -1);
+      let p = 0;
+      const peek = () => body[p];
+      function parseOr(){
+        let l = parseAnd();
+        while (peek() && peek().t === "word" && lc(peek().v) === "-or") { p++; const r = parseAnd(); const a = l, b = r; l = (row) => a(row) || b(row); }
+        return l;
+      }
+      function parseAnd(){
+        let l = parseUnary();
+        while (peek() && peek().t === "word" && lc(peek().v) === "-and") { p++; const r = parseUnary(); const a = l, b = r; l = (row) => a(row) && b(row); }
+        return l;
+      }
+      function parseUnary(){
+        if (peek() && peek().t === "word" && lc(peek().v) === "-not") { p++; const a = parseUnary(); return (row) => !a(row); }
+        return parsePrimary();
+      }
+      function operand(){
+        const tk = body[p];
+        if (!tk) throw new Error("Where-Object: 条件が途中で終わっています");
+        if (tk.t === "var") {
+          if (!body[p + 1] || body[p + 1].t !== ".") throw new Error("Where-Object: $_.フィールド名 の形で書きます");
+          const f = body[p + 2];
+          if (!f || f.t !== "word") throw new Error("Where-Object: フィールド名がありません");
+          p += 3;
+          const cf = canonField(f.v);
+          return (row) => fieldVal(row, cf);
+        }
+        p++;
+        const v = litValue(tk);
+        return () => v;
+      }
+      function parsePrimary(){
+        if (peek() && peek().t === "(") {
+          p++;
+          const e = parseOr();
+          if (!peek() || peek().t !== ")") throw new Error("Where-Object: ) が閉じられていません");
+          p++;
+          return e;
+        }
+        const l = operand();
+        const op = peek();
+        if (!op || op.t !== "word" || !CMP.includes(lc(op.v))) throw new Error("Where-Object: 比較演算子 (-eq -ne -gt -ge -lt -le -like -notlike) が必要です" + (op ? ": " + op.v : ""));
+        p++;
+        const r = operand();
+        const o = lc(op.v);
+        return (row) => compare(l(row), o, r(row));
+      }
+      const fn = parseOr();
+      if (p !== body.length) throw new Error("Where-Object: 解釈できない条件です: " + body[p].v);
+      return fn;
+    }
+    // 簡易構文: Where-Object Field -eq value
+    if (toks.length !== 3) throw new Error("Where-Object: { $_.Field -eq 'value' } の形で書きます");
+    const cf = canonField(toks[0].v);
+    const op = lc(toks[1].v);
+    if (!CMP.includes(op)) throw new Error("Where-Object: 未対応の演算子: " + toks[1].v);
+    const v = litValue(toks[2]);
+    return (row) => compare(fieldVal(row, cf), op, v);
+  }
+
+  // ---- Group / Sort / Select ----------------------------------------------
+  function propList(toks, cmd){
+    const names = [];
+    for (let i = 0; i < toks.length; i++) {
+      const tk = toks[i];
+      if (tk.t === ",") continue;
+      if (tk.t === "word" && lc(tk.v) === "-property") continue;
+      if (tk.t !== "word" && tk.t !== "str") throw new Error(cmd + ": 解釈できない引数: " + tk.v);
+      names.push(tk.v);
+    }
+    return names;
+  }
+  function getForGroup(res, row, f){
+    if (res.kind === "table") {
+      const i = res.columns.findIndex(c => lc(c) === lc(f));
+      if (i < 0) throw new Error("列が見つかりません: " + f);
+      return row[i];
+    }
+    return fieldVal(row, canonField(f));
+  }
+  function groupObject(res, toks){
+    const props = propList(toks, "Group-Object");
+    if (!props.length) throw new Error("Group-Object: フィールド名が必要です");
+    const src = res.kind === "events" ? res.events : res.rows;
+    const groups = new Map();
+    for (const r of src) {
+      const vals = props.map(f => getForGroup(res, r, f));
+      const key = vals.map(String).join("\u0001");
+      if (!groups.has(key)) groups.set(key, { vals, n: 0 });
+      groups.get(key).n++;
+    }
+    const columns = props.length === 1 ? ["Count", "Name"] : ["Count"].concat(props.map(f => canonOrRaw(f)));
+    const rows = [];
+    for (const g of groups.values()) rows.push(props.length === 1 ? [g.n, g.vals[0]] : [g.n].concat(g.vals));
+    return { kind: "table", columns, rows, grouped: true };
+  }
+  function canonOrRaw(f){ const c = FIELD_CANON[lc(f)]; return c || f; }
+
+  function sortObject(res, toks){
+    let desc = false; const names = [];
+    for (const tk of toks) {
+      if (tk.t === "word" && lc(tk.v) === "-descending") { desc = true; continue; }
+      if (tk.t === "word" && lc(tk.v) === "-ascending") { desc = false; continue; }
+      if (tk.t === "word" && lc(tk.v) === "-property") continue;
+      if (tk.t === ",") continue;
+      if (tk.t !== "word" && tk.t !== "str") throw new Error("Sort-Object: 解釈できない引数: " + tk.v);
+      names.push(tk.v);
+    }
+    if (names.length !== 1) throw new Error("Sort-Object: フィールドを 1 つ指定します");
+    const f = names[0];
+    const val = (row) => {
+      if (res.kind === "table") {
+        const i = res.columns.findIndex(c => lc(c) === lc(f));
+        if (i < 0) throw new Error("Sort-Object: 列が見つかりません: " + f);
+        return row[i];
+      }
+      return fieldVal(row, canonField(f));
+    };
+    const arr = res.kind === "events" ? res.events : res.rows;
+    const keyed = arr.map((r, i) => ({ r, i, v: val(r) }));
+    keyed.sort((a, b) => {
+      let c;
+      if (isNum(a.v) && isNum(b.v)) c = Number(a.v) - Number(b.v);
+      else c = lc(a.v).localeCompare(lc(b.v));
+      if (c === 0) return a.i - b.i;
+      return desc ? -c : c;
+    });
+    const sorted = keyed.map(x => x.r);
+    if (res.kind === "events") return { kind: "events", events: sorted };
+    return Object.assign({}, res, { rows: sorted });
+  }
+
+  function selectObject(res, toks){
+    let first = null, last = null; const names = [];
+    for (let i = 0; i < toks.length; i++) {
+      const tk = toks[i];
+      if (tk.t === ",") continue;
+      if (tk.t === "word" && lc(tk.v) === "-first") { first = toCount(litValue(toks[++i]), "-First"); continue; }
+      if (tk.t === "word" && lc(tk.v) === "-last") { last = toCount(litValue(toks[++i]), "-Last"); continue; }
+      if (tk.t === "word" && lc(tk.v) === "-property") continue;
+      if (tk.t !== "word" && tk.t !== "str") throw new Error("Select-Object: 解釈できない引数: " + tk.v);
+      if (tk.v[0] === "-") throw new Error("Select-Object: 未対応パラメーター: " + tk.v);
+      names.push(tk.v);
+    }
+    let out = res;
+    if (names.length) {
+      if (res.kind === "events") {
+        const cols = names.map(canonField);
+        out = { kind: "table", columns: cols, rows: res.events.map(e => cols.map(c => fieldVal(e, c))), grouped: false };
+      } else {
+        const idx = names.map(n => { const i = res.columns.findIndex(c => lc(c) === lc(n)); if (i < 0) throw new Error("Select-Object: 列が見つかりません: " + n); return i; });
+        out = { kind: "table", columns: idx.map(i => res.columns[i]), rows: res.rows.map(r => idx.map(i => r[i])), grouped: res.grouped };
+      }
+    }
+    const cut = (arr) => { let a = arr; if (first !== null) a = a.slice(0, first); if (last !== null) a = a.slice(Math.max(0, a.length - last)); return a; };
+    if (out.kind === "events") return { kind: "events", events: cut(out.events) };
+    return Object.assign({}, out, { rows: cut(out.rows) });
+  }
+
+  function runQuery(query){
+    const q = query.trim();
+    if (!q) return { kind: "events", events: newestFirst.slice() };
+    const segs = splitPipes(tokenize(q));
+    let res = { kind: "events", events: parseGetWinEvent(segs[0]) };
+    for (let s = 1; s < segs.length; s++) {
+      const seg = segs[s];
+      if (!seg.length) throw new Error("パイプの後にコマンドがありません");
+      const cmd = lc(seg[0].v);
+      const args = seg.slice(1);
+      if (cmd === "where-object" || cmd === "?") {
+        const fn = parseWhere(args);
+        if (res.kind === "events") res = { kind: "events", events: res.events.filter(fn) };
+        else {
+          const cols = res.columns;
+          const rows = res.rows.filter(r => { const o = { _group: true }; cols.forEach((c, i) => { o[c] = r[i]; }); return fn(o); });
+          res = Object.assign({}, res, { rows });
+        }
+      } else if (cmd === "group-object" || cmd === "group") res = groupObject(res, args);
+      else if (cmd === "sort-object" || cmd === "sort") res = sortObject(res, args);
+      else if (cmd === "select-object" || cmd === "select") res = selectObject(res, args);
+      else throw new Error("不明なコマンド: " + seg[0].v);
+    }
+    return res;
+  }
+
+  // ---- tasks --------------------------------------------------------------
+  const TASKS = [
+    { id: "failed-logons", prompt: "Security ログからイベント ID 4625(ログオン失敗)だけを表示する", hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625}", ref: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625}" },
+    { id: "bad-password", prompt: "4625 のうち、パスワード誤り(SubStatus 0xC000006A)だけを表示する", hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Where-Object { $_.SubStatus -eq '0xC000006A' }", ref: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Where-Object { $_.SubStatus -eq '0xC000006A' }" },
+    { id: "spray-source", prompt: "4625 を送信元 IP アドレス(IpAddress)別に集計し、件数の多い順に並べる。最も多い IP がスプレーの送信元", hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Group-Object IpAddress | Sort-Object Count -Descending", ref: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Group-Object IpAddress | Sort-Object Count -Descending" },
+    { id: "lockout", prompt: "アカウントのロックアウト(4740)を表示し、ロックされたアカウント(TargetUserName)を確認する", hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4740}", ref: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4740}" },
+    { id: "rdp-success", prompt: "ログオン成功(4624)のうち、リモートデスクトップ(LogonType 10)だけを表示する。スプレーと同じ送信元 IP からの成功がないか見る", hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624} | Where-Object { $_.LogonType -eq 10 }", ref: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624} | Where-Object { $_.LogonType -eq 10 }" },
+    { id: "account-and-group-changes", prompt: "ユーザー作成(4720)とグループへのメンバー追加(4728 / 4732)を表示する", hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4720,4728,4732}", ref: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4720,4728,4732}" },
+    { id: "service-install", prompt: "System ログのサービスインストール(7045)を表示する", hint: "Get-WinEvent -FilterHashtable @{LogName='System'; Id=7045}", ref: "Get-WinEvent -FilterHashtable @{LogName='System'; Id=7045}" },
+    { id: "log-cleared", prompt: "監査ログの消去(1102)を表示し、誰が(SubjectUserName)いつ消したかを確認する", hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=1102}", ref: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=1102}" }
+  ];
+  function normVal(v){ if (typeof v === "number") return String(v); return v === null || v === undefined ? "-" : String(v).toLowerCase(); }
+  function signature(res, ordered){
+    if (res.kind === "events") return "E" + JSON.stringify(res.events.map(e => e.RecordId));
+    const strs = res.rows.map(r => JSON.stringify(r.map(normVal)));
+    if (!ordered) strs.sort();
+    return "T" + JSON.stringify({ n: res.columns.length, rows: strs });
+  }
+  const hasSort = (q) => /(^|\|)\s*(sort-object|sort)\b/i.test(q);
+  for (const t of TASKS) t.refSig = signature(runQuery(t.ref), hasSort(t.ref));
+  let currentRes = { kind: "events", events: newestFirst.slice() };
+  let currentQuery = "";
+  let selectedId = null;
+
+  // ---- rendering ----------------------------------------------------------
+  function esc(s){ return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c])); }
+  function lvClass(lv){ return lv === "失敗の監査" ? "fail" : lv === "情報" ? "info" : "ok"; }
+  function userOf(e){ return e.TargetUserName !== undefined ? e.TargetUserName : (e.SubjectUserName !== undefined ? e.SubjectUserName : "-"); }
+  function renderResults(){
+    const wrap = $("results");
+    if (currentRes.kind === "events") {
+      const evs = currentRes.events;
+      $("resTitle").textContent = "イベント";
+      $("resMeta").textContent = evs.length + " / " + events.length + " 件";
+      $("shown").textContent = "イベント: " + evs.length + " 件";
+      if (!evs.length) { wrap.innerHTML = '<div class="empty">一致するイベントがありません</div>'; renderDetail(null); return; }
+      if (!evs.some(e => e.RecordId === selectedId)) selectedId = evs[0].RecordId;
+      let h = '<table class="ev"><thead><tr><th>レベル</th><th>日付と時刻</th><th>ソース</th><th>イベント ID</th><th>タスクのカテゴリ</th><th>コンピューター</th><th>ユーザー</th><th>送信元 IP</th></tr></thead><tbody>';
+      for (const e of evs) {
+        const alert = [4625, 4740, 1102, 7045, 4720, 4728, 4732].includes(e.Id) ? " id-alert" : "";
+        h += '<tr data-id="' + e.RecordId + '" class="' + (e.RecordId === selectedId ? "sel" : "") + alert + '">'
+          + '<td><span class="lv ' + lvClass(e.Level) + '">' + esc(e.Level) + '</span></td>'
+          + '<td>' + esc(e.TimeCreated) + '</td><td>' + esc(e.Provider) + '</td><td>' + e.Id + '</td><td>' + esc(e.Task) + '</td>'
+          + '<td>' + esc(e.Computer) + '</td><td>' + esc(userOf(e)) + '</td><td>' + esc(e.IpAddress !== undefined ? e.IpAddress : "-") + '</td></tr>';
+      }
+      wrap.innerHTML = h + "</tbody></table>";
+      wrap.querySelectorAll("tr[data-id]").forEach(tr => tr.addEventListener("click", () => { selectedId = Number(tr.dataset.id); renderResults(); }));
+      renderDetail(evs.find(e => e.RecordId === selectedId));
+    } else {
+      $("resTitle").textContent = currentRes.grouped ? "グループ" : "表";
+      $("resMeta").textContent = currentRes.rows.length + " 行";
+      $("shown").textContent = "表: " + currentRes.rows.length + " 行";
+      if (!currentRes.rows.length) { wrap.innerHTML = '<div class="empty">該当する結果がありません</div>'; }
+      else {
+        let h = '<table class="ev"><thead><tr>';
+        for (const c of currentRes.columns) h += '<th' + (c === "Count" ? ' class="num"' : "") + '>' + esc(c) + '</th>';
+        h += "</tr></thead><tbody>";
+        for (const r of currentRes.rows) {
+          h += "<tr>";
+          r.forEach((v, i) => { h += '<td' + (currentRes.columns[i] === "Count" ? ' class="num"' : "") + '>' + esc(v) + "</td>"; });
+          h += "</tr>";
+        }
+        wrap.innerHTML = h + "</tbody></table>";
+      }
+      $("detail").textContent = "表形式の結果です。行を選んで詳細を見るには、Group-Object / Select-Object を付けずに実行してください。";
+      $("detailMeta").textContent = "";
+      $("explain").textContent = "";
+    }
+  }
+  function renderDetail(e){
+    if (!e) { $("detail").textContent = ""; $("detailMeta").textContent = ""; $("explain").textContent = ""; return; }
+    $("detailMeta").textContent = "RecordId " + e.RecordId + " / ID " + e.Id;
+    const L = [];
+    L.push('<span class="tag">&lt;Event&gt;</span>');
+    L.push('  <span class="tag">&lt;System&gt;</span>');
+    L.push('    <span class="tag">&lt;Provider</span> <span class="k">Name</span>=<span class="v">"' + esc(e.Provider) + '"</span> <span class="tag">/&gt;</span>');
+    L.push('    <span class="tag">&lt;EventID&gt;</span><span class="v">' + e.Id + '</span><span class="tag">&lt;/EventID&gt;</span>');
+    L.push('    <span class="tag">&lt;Level&gt;</span><span class="v">' + esc(e.Level) + '</span><span class="tag">&lt;/Level&gt;</span>');
+    L.push('    <span class="tag">&lt;Task&gt;</span><span class="v">' + esc(e.Task) + '</span><span class="tag">&lt;/Task&gt;</span>');
+    L.push('    <span class="tag">&lt;TimeCreated</span> <span class="k">SystemTime</span>=<span class="v">"' + esc(e.TimeCreated.replace(" ", "T")) + '"</span> <span class="tag">/&gt;</span>');
+    L.push('    <span class="tag">&lt;EventRecordID&gt;</span><span class="v">' + e.RecordId + '</span><span class="tag">&lt;/EventRecordID&gt;</span>');
+    L.push('    <span class="tag">&lt;Channel&gt;</span><span class="v">' + esc(e.LogName) + '</span><span class="tag">&lt;/Channel&gt;</span>');
+    L.push('    <span class="tag">&lt;Computer&gt;</span><span class="v">' + esc(e.Computer) + '.corp.local</span><span class="tag">&lt;/Computer&gt;</span>');
+    L.push('  <span class="tag">&lt;/System&gt;</span>');
+    L.push('  <span class="tag">&lt;EventData&gt;</span>');
+    for (const [k, v] of e._data) {
+      let note = "";
+      if (k === "LogonType" && LOGON_TYPE[v]) note = '  <span class="tag">; ' + LOGON_TYPE[v] + "</span>";
+      if (k === "SubStatus" && SUBSTATUS[v]) note = '  <span class="tag">; ' + SUBSTATUS[v] + "</span>";
+      L.push('    <span class="tag">&lt;Data</span> <span class="k">Name</span>=<span class="v">"' + esc(k) + '"</span><span class="tag">&gt;</span><span class="v">' + esc(v) + '</span><span class="tag">&lt;/Data&gt;</span>' + note);
+    }
+    L.push('  <span class="tag">&lt;/EventData&gt;</span>');
+    L.push('<span class="tag">&lt;/Event&gt;</span>');
+    L.push("");
+    L.push('<span class="tag">' + esc(META[e.Id][2]) + "</span>");
+    $("detail").innerHTML = L.join("\n");
+    $("explain").innerHTML = "<b>" + e.Id + "</b> " + esc(EXPLAIN[e.Id] || "");
+  }
+  function renderTasks(){
+    const ul = $("tasks"); ul.innerHTML = ""; let done = 0;
+    const curSig = signature(currentRes, hasSort(currentQuery));
+    for (const t of TASKS) {
+      const ok = curSig === t.refSig;
+      if (ok) done++;
+      const li = document.createElement("li");
+      li.className = ok ? "done" : "";
+      li.dataset.task = t.id;
+      li.innerHTML = '<label class="tcheck"><input type="checkbox" ' + (ok ? "checked" : "") + ' disabled><span class="tprompt">' + esc(t.prompt) + '</span></label>'
+        + '<button class="hintbtn" type="button">ヒント</button><div class="thint">' + esc(t.hint) + '</div>';
+      li.querySelector(".hintbtn").addEventListener("click", () => li.querySelector(".thint").classList.toggle("show"));
+      ul.appendChild(li);
+    }
+    $("taskCount").textContent = done + "/" + TASKS.length;
+  }
+  function applyQuery(q){
+    const errEl = $("err"), inp = $("q");
+    try {
+      const res = runQuery(q);
+      currentQuery = q.trim();
+      currentRes = res;
+      errEl.textContent = ""; inp.classList.remove("bad");
+      renderResults(); renderTasks();
+    } catch (e) {
+      errEl.textContent = "エラー: " + e.message;
+      inp.classList.add("bad");
+    }
+  }
+  function setQuery(q){ $("q").value = q; applyQuery(q); $("q").focus(); }
+
+  // ---- reference ----------------------------------------------------------
+  (function(){
+    let h = "<h3>イベント ID</h3><table>";
+    for (const id of Object.keys(EXPLAIN)) h += '<tr><td class="c">' + id + "</td><td>" + esc(EXPLAIN[id].split("。")[0]) + "</td></tr>";
+    h += "</table><h3>LogonType (4624 / 4625)</h3><table>";
+    for (const k of Object.keys(LOGON_TYPE)) h += '<tr><td class="c">' + k + "</td><td>" + LOGON_TYPE[k] + (k === "2" ? "(そのコンピューターの前でのログオン)" : k === "3" ? "(ファイル共有など)" : "(RDP)") + "</td></tr>";
+    h += "</table><h3>SubStatus (4625)</h3><table>";
+    for (const k of Object.keys(SUBSTATUS)) h += '<tr><td class="c">' + k + "</td><td>" + SUBSTATUS[k] + "</td></tr>";
+    h += "</table><p>Status 0xC000006D は「ユーザー名またはパスワードが正しくない」の総称。詳しい理由は SubStatus を見る。</p>";
+    h += "<p>書き方: Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Where-Object { $_.IpAddress -eq '203.0.113.77' } | Group-Object TargetUserName | Sort-Object Count -Descending</p>";
+    $("ref").innerHTML = h;
+  })();
+
+  // ---- init ---------------------------------------------------------------
+  const presets = [
+    "Get-WinEvent -LogName Security",
+    "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625}",
+    "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Group-Object IpAddress | Sort-Object Count -Descending",
+    "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624} | Where-Object { $_.LogonType -eq 10 }",
+    "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Group-Object TargetUserName | Sort-Object Count -Descending"
+  ];
+  const cw = $("chips");
+  for (const p of presets) {
+    const b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.textContent = p;
+    b.addEventListener("click", () => setQuery(p));
+    cw.appendChild(b);
+  }
+  $("run").addEventListener("click", () => applyQuery($("q").value));
+  $("clear").addEventListener("click", () => setQuery(""));
+  $("q").addEventListener("keydown", (e) => { if (e.key === "Enter") applyQuery($("q").value); });
+  $("reset").addEventListener("click", () => {
+    $("q").classList.remove("bad"); $("err").textContent = ""; selectedId = null;
+    document.querySelectorAll(".thint.show").forEach(x => x.classList.remove("show"));
+    setQuery("");
+  });
+  applyQuery("");
+  $("q").focus();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,168 @@
+schema: sim-spec/v1
+id: windows-eventlog-ad-basics
+title: Windows イベントログと AD 基礎シミュレータ
+tool: Windows イベント ビューアー / PowerShell (Get-WinEvent)
+audience: 官公庁・自治体の情報システム職員 / Windows・AD 運用担当者
+language: ja
+summary: >
+  小さなドメイン CORP の Security / System ログ 58 件(架空データ)を対象に、
+  PowerShell の Get-WinEvent -FilterHashtable と Where-Object / Group-Object などの
+  パイプラインで絞り込み・集計し、パスワードスプレーからアカウントロックアウト、
+  不審なリモートデスクトップログオン、管理者グループ追加、ログ消去までを追跡する
+  1 枚 HTML の教材。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - イベント ビューアーの一覧(レベル / 日時 / ソース / イベント ID / コンピューター)と詳細(EventData)を読める
+  - Get-WinEvent -FilterHashtable @{LogName=...; Id=...} でログ名とイベント ID を絞り込める
+  - Where-Object { $_.Field -eq ... } で TargetUserName / IpAddress / LogonType / SubStatus を条件にできる
+  - Group-Object と Sort-Object Count -Descending で送信元 IP 別の件数を多い順に集計できる
+  - 4625 の SubStatus で「パスワード誤り」「存在しないユーザー」「ロック中」を見分けられる
+  - 4624 の LogonType (2 / 3 / 10) の意味を説明できる
+  - 4625 の多発 → 4740 → 4624 (LogonType 10) → 4720 / 4728 / 4732 → 7045 → 1102 の流れをインシデントとして追跡できる
+
+dataset:
+  total_events: 58
+  date: 2026-12-15
+  domain: CORP (corp.local)
+  logs:
+    Security: 57
+    System: 1
+  computers: [DC01, PC-SATO, PC-SUZUKI, PC-TANAKA, PC-YAMADA, PC-HELP, FS01, WEB01]
+  accounts: [sato, suzuki, tanaka, yamada, helpdesk, admin.ops, svc_backup, svc_update]
+  source_ips:
+    internal: 10.20.30.0/24 (PC-SATO .11, PC-SUZUKI .12, PC-TANAKA .13, PC-YAMADA .14, PC-HELP .15, FS01 .20, PC-ADMIN .40)
+    attacker: 203.0.113.77 (文書用アドレス。パスワードスプレーと不審な RDP の送信元)
+  event_ids:
+    4624: 19  # ログオン成功 (LogonType 2 / 3 / 10)
+    4625: 20  # ログオン失敗 (SubStatus 0xC000006A / 0xC0000064 / 0xC0000234)
+    4740: 1   # アカウントロックアウト
+    4768: 7   # Kerberos TGT 要求
+    4771: 2   # Kerberos 事前認証失敗
+    4672: 3   # 特別な特権の割り当て
+    4720: 1   # ユーザー作成
+    4728: 1   # グローバルグループにメンバー追加
+    4732: 1   # ローカルグループにメンバー追加
+    4688: 1   # プロセス作成
+    1102: 1   # 監査ログの消去
+    7045: 1   # サービスインストール (System)
+  fields: [RecordId, TimeCreated, LogName, Id, Level, Provider, Computer, Task,
+           TargetUserName, SubjectUserName, IpAddress, LogonType, Status, SubStatus,
+           WorkstationName, CallerComputerName, ServiceName, PrivilegeList, MemberName,
+           SamAccountName, ImagePath, ServiceType, StartType, AccountName, NewProcessName,
+           ProcessName, SubjectDomainName]
+  story:
+    - 08:00-09:50 通常の業務ログオン。tanaka / suzuki の打ち間違いによる 4625 が各 1 件(社内 PC から)
+    - 08:25 admin.ops が PC-ADMIN (10.20.30.40) から DC01 へ RDP (LogonType 10)。これは正規の管理作業
+    - 10:12-10:20 203.0.113.77 から多数のアカウントへ 4625 (パスワードスプレー)。administrator / admin は 0xC0000064
+    - 10:18 yamada がロックアウト (4740)。直後の yamada の 4625 は 0xC0000234 (ロック中)
+    - 13:42 同じ 203.0.113.77 から admin.ops が LogonType 10 でログオン成功。直後に 4672
+    - 13:48-13:53 svc_update を作成し、Domain Admins (4728) と WEB01 の Administrators (4732) に追加
+    - 13:58 WEB01 にサービス WinUpdateCheck をインストール (7045)、14:02 svc_update が powershell.exe を起動 (4688)
+    - 14:10 DC01 で admin.ops により監査ログが消去 (1102)
+    - 14:22 以降は通常のログ
+
+query_subset:
+  start:
+    - "Get-WinEvent                         (全イベント)"
+    - "Get-WinEvent -LogName Security       (ログ名。Security / System、大文字小文字は区別しない)"
+    - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625}"
+    - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4728,4732}   (Id はカンマ区切りで複数可)"
+    - "Get-WinEvent -FilterHashtable @{Id=4625}                            (LogName 省略可)"
+    - "-MaxEvents N                          (先頭 N 件)"
+    - "空のクエリは全イベントを表示する"
+  pipes:
+    - "Where-Object { $_.Field -eq 'value' }   (別名 ?)。演算子 -eq -ne -gt -ge -lt -le -like -notlike"
+    - "Where-Object { $_.A -eq 1 -and $_.B -ne 'x' }、-or、括弧、先頭の -not"
+    - "Where-Object Field -eq 'value'          (簡易構文。1 条件のみ)"
+    - "Group-Object Field[, Field2]            (-Property Field も可)。結果は Count / Name の表"
+    - "Sort-Object Field [-Descending]         (-Property Field も可。数値は数値として比較、安定ソート)"
+    - "Select-Object -First N / -Last N"
+    - "Select-Object Field[, Field2...]        (-Property も可。イベント一覧を表に変換)"
+  values:
+    - "文字列は '...' または \"...\"、数値はそのまま。比較は大文字小文字を区別しない"
+    - "-like は * と ? のワイルドカード"
+    - "フィールド名は大文字小文字を区別しない。そのイベントに無いフィールドは '-' として扱う"
+  errors: 不明なコマンドレット・パラメーター・フィールド・演算子、括弧や引用符の閉じ忘れは赤いエラーで表示し、クラッシュしない
+  semantics: >
+    既定の並びはイベント ビューアーと同じ新しい順(TimeCreated の降順)。
+    Group-Object / Select-Object で列を指定した場合は表(グループ表示)になる。
+    Group-Object のグループ順は最初に現れた順。Sort-Object は安定ソート。
+
+ui:
+  layout:
+    header: title + 表示件数 + reset button
+    query_bar: PowerShell input + 実行 button + クリア + preset chips + error line
+    main_left_top: event list table (レベル / 日付と時刻 / ソース / イベント ID / タスクのカテゴリ / コンピューター / ユーザー / 送信元 IP)、row click selects
+    main_left_bottom: detail pane (XML 風の System / EventData と、そのイベント ID の短い説明)
+    main_left_table: grouped table view (Group-Object / Select-Object の結果)
+    main_right: task checklist (auto-checked by comparing the current result with the task's reference query) + hints + reference panel (Event ID / LogonType / SubStatus の説明)
+  style: dark Windows Event Viewer-like palette (blue accent), monospace details, no external assets
+  feedback: syntax error printed in red; displayed count shown; reset restores initial state
+  reset: restores empty query, all 58 events (newest first), first event selected, unchecked tasks, closed hints
+
+tasks:
+  - id: failed-logons
+    prompt: "Security ログからイベント ID 4625(ログオン失敗)だけを表示する"
+    hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625}"
+    reference_query: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625}"
+  - id: bad-password
+    prompt: "4625 のうち、パスワード誤り(SubStatus 0xC000006A)だけを表示する"
+    hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Where-Object { $_.SubStatus -eq '0xC000006A' }"
+    reference_query: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Where-Object { $_.SubStatus -eq '0xC000006A' }"
+  - id: spray-source
+    prompt: "4625 を送信元 IP アドレス(IpAddress)別に集計し、件数の多い順に並べる。最も多い IP がスプレーの送信元"
+    hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Group-Object IpAddress | Sort-Object Count -Descending"
+    reference_query: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Group-Object IpAddress | Sort-Object Count -Descending"
+  - id: lockout
+    prompt: "アカウントのロックアウト(4740)を表示し、ロックされたアカウント(TargetUserName)を確認する"
+    hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4740}"
+    reference_query: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4740}"
+  - id: rdp-success
+    prompt: "ログオン成功(4624)のうち、リモートデスクトップ(LogonType 10)だけを表示する。スプレーと同じ送信元 IP からの成功がないか見る"
+    hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624} | Where-Object { $_.LogonType -eq 10 }"
+    reference_query: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624} | Where-Object { $_.LogonType -eq 10 }"
+  - id: account-and-group-changes
+    prompt: "ユーザー作成(4720)とグループへのメンバー追加(4728 / 4732)を表示する"
+    hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4720,4728,4732}"
+    reference_query: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4720,4728,4732}"
+  - id: service-install
+    prompt: "System ログのサービスインストール(7045)を表示する"
+    hint: "Get-WinEvent -FilterHashtable @{LogName='System'; Id=7045}"
+    reference_query: "Get-WinEvent -FilterHashtable @{LogName='System'; Id=7045}"
+  - id: log-cleared
+    prompt: "監査ログの消去(1102)を表示し、誰が(SubjectUserName)いつ消したかを確認する"
+    hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=1102}"
+    reference_query: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=1102}"
+
+reference:
+  event_ids:
+    4624: ログオン成功
+    4625: ログオン失敗。理由は SubStatus を見る
+    4740: ユーザーアカウントがロックアウトされた
+    4768: Kerberos 認証チケット(TGT)が要求された
+    4771: Kerberos 事前認証に失敗した(パスワード誤りなど)
+    4672: 新しいログオンに特別な特権が割り当てられた(管理者ログオンの目安)
+    4720: ユーザーアカウントが作成された
+    4728: セキュリティが有効なグローバルグループにメンバーが追加された
+    4732: セキュリティが有効なローカルグループにメンバーが追加された
+    4688: 新しいプロセスが作成された
+    1102: 監査ログが消去された
+    7045: システムにサービスがインストールされた(System ログ)
+  logon_types:
+    2: 対話型(キーボードでのログオン)
+    3: ネットワーク(ファイル共有など)
+    10: RemoteInteractive(リモートデスクトップ)
+  substatus:
+    0xC000006A: パスワードが違う
+    0xC0000064: ユーザー名が存在しない
+    0xC0000234: アカウントがロックアウト中
+  notes:
+    - Status 0xC000006D は「ユーザー名またはパスワードが正しくない」という総称で、詳しい理由は SubStatus に入る
+    - 4740 には IpAddress が無く、ロックアウトの原因となったコンピューター名が CallerComputerName に入る

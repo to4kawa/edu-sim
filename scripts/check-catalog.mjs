@@ -181,6 +181,87 @@ try {
   warn("common-spec.yaml", "既存教材の一覧を読み込めないため、既定の一覧 (" + fallbackLegacy.join(", ") + ") を使います: " + e.message);
 }
 
+// tracks.json / courses.json (top page sections, filters and course pages).
+const FALLBACK_TRACK_IDS = ["intro", "fe", "network", "security", "cloud", "data", "ml", "llm"];
+
+function readJsonFile(relative, where) {
+  const target = path.join(root, relative);
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(target));
+  } catch (e) {
+    error(where, relative + " を読み込めません: " + e.message);
+    return null;
+  }
+  if (text.startsWith("\uFEFF")) {
+    error(where, relative + " に UTF-8 BOM は使用できません");
+    text = text.slice(1);
+  }
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    error(where, relative + " を解析できません: " + e.message);
+    return null;
+  }
+}
+
+const trackIds = new Set(FALLBACK_TRACK_IDS);
+{
+  const data = readJsonFile("tracks.json", "tracks.json");
+  if (data !== null) {
+    if (!isMap(data) || !Array.isArray(data.tracks) || data.tracks.length === 0) {
+      error("tracks.json", "tracks は 1 件以上の配列にしてください");
+    } else {
+      const seen = new Set();
+      const found = new Set();
+      data.tracks.forEach((track, index) => {
+        const where = "tracks.json tracks[" + index + "]";
+        if (!isMap(track)) { error(where, "マップにしてください"); return; }
+        if (!isText(track.id) || !/^[a-z0-9][a-z0-9-]*$/.test(track.id)) {
+          error(where, "id は英小文字・数字・ハイフンで始まる識別子にしてください: " + show(track.id));
+        } else if (seen.has(track.id)) {
+          error(where, "id が重複しています: " + track.id);
+        } else { seen.add(track.id); found.add(track.id); }
+        if (!isText(track.label)) error(where, "label は空でない文字列にしてください: " + show(track.label));
+        if (typeof track.color !== "string" || !/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(track.color)) {
+          error(where, "color は #RRGGBB などの16進カラーにしてください: " + show(track.color));
+        }
+      });
+      if (found.size) { trackIds.clear(); for (const id of found) trackIds.add(id); }
+    }
+  }
+}
+
+let coursesData = null;
+{
+  const data = readJsonFile("courses.json", "courses.json");
+  if (data !== null) {
+    if (!isMap(data) || !Array.isArray(data.courses) || data.courses.length === 0) {
+      error("courses.json", "courses は 1 件以上の配列にしてください");
+    } else {
+      coursesData = data.courses;
+      const seen = new Set();
+      coursesData.forEach((course, index) => {
+        const where = "courses.json courses[" + index + "]";
+        if (!isMap(course)) { error(where, "マップにしてください"); return; }
+        if (!isText(course.id) || !/^[a-z0-9][a-z0-9-]*$/.test(course.id)) {
+          error(where, "id は英小文字・数字・ハイフンで始まる識別子にしてください: " + show(course.id));
+        } else if (seen.has(course.id)) {
+          error(where, "id が重複しています: " + course.id);
+        } else seen.add(course.id);
+        if (!isText(course.title)) error(where, "title は空でない文字列にしてください: " + show(course.title));
+        if ("description" in course && typeof course.description !== "string") {
+          error(where, "description は文字列にしてください: " + show(course.description));
+        }
+        if (!Array.isArray(course.lessons) || course.lessons.length === 0
+          || !course.lessons.every(isText)) {
+          error(where, "lessons は空でない文字列の配列にしてください: " + show(course.lessons));
+        }
+      });
+    }
+  }
+}
+
 function entityDecode(value) {
   const named = {amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: "\u00a0"};
   return value.replace(/&(#x[0-9a-f]+|#\d+|amp|quot|apos|lt|gt|nbsp);?/gi, (whole, entity) => {
@@ -313,6 +394,22 @@ function checkLesson(item, html, where) {
     }
   }
 
+  // catalog.jsonl の tasks は spec.yaml の問題数と一致させる (legacy も対象)。
+  // 通常は tasks の件数。tasks を持たない subnet は quiz と allocation の課題数の合計。
+  if (spec) {
+    let specTasks = null;
+    if (Array.isArray(spec.tasks)) specTasks = spec.tasks.length;
+    else if (Array.isArray(spec.quiz)) {
+      specTasks = spec.quiz.length
+        + (Array.isArray(spec.allocation?.departments) ? spec.allocation.departments.length : 0);
+    }
+    if (specTasks === null) {
+      error(where, specPath + " に tasks がないため、catalog.jsonl の tasks との一致を確かめられません");
+    } else if (item.tasks !== specTasks) {
+      error(where, "tasks (" + show(item.tasks) + ") が " + specPath + " の問題数 (" + specTasks + ") と一致しません");
+    }
+  }
+
   if (legacy.has(item.id)) return;
 
   const statuses = elements.filter(el => (el.attrs.get("role") ?? "")
@@ -370,6 +467,7 @@ if (catalog.startsWith("\uFEFF")) {
 if (catalog.includes("\r")) warn("catalog.jsonl", "改行は LF にしてください");
 
 const ids = new Set();
+const graph = [];
 catalog.split(/\r?\n/).forEach((raw, index) => {
   const line = raw.trim();
   if (!line || line.startsWith("#")) return;
@@ -415,6 +513,25 @@ catalog.split(/\r?\n/).forEach((raw, index) => {
   if ("updated" in item && !validDate(item.updated)) {
     error(where, "updated は YYYY-MM-DD 形式の日付にしてください");
   }
+  // New required catalog fields: track / level / prereq / tasks / minutes.
+  if (!isText(item.track) || !trackIds.has(item.track)) {
+    error(where, "track は tracks.json の id のいずれかにしてください (" + [...trackIds].join(", ") + "): " + show(item.track));
+  }
+  if (!Number.isInteger(item.level) || item.level < 1 || item.level > 3) {
+    error(where, "level は 1〜3 の整数にしてください: " + show(item.level));
+  }
+  if (!Array.isArray(item.prereq) || !item.prereq.every(isText)) {
+    error(where, "prereq は前提教材 id の配列にしてください (なければ []): " + show(item.prereq));
+  } else if (new Set(item.prereq).size !== item.prereq.length) {
+    error(where, "prereq には同じ id を重ねて書かないでください: " + show(item.prereq));
+  }
+  if (!Number.isInteger(item.tasks) || item.tasks < 1) {
+    error(where, "tasks は 1 以上の整数にしてください (spec.yaml の問題数と一致させます): " + show(item.tasks));
+  }
+  if (!Number.isInteger(item.minutes) || item.minutes < 1) {
+    error(where, "minutes は 1 以上の整数 (目安の分数) にしてください: " + show(item.minutes));
+  }
+  if (isText(item.id)) graph.push({ id: item.id, prereq: Array.isArray(item.prereq) ? item.prereq : [], where });
 
   if (!isText(item.path) || !item.path.endsWith("/") || !safeSegments(item.path.slice(0, -1))) {
     error(where, "path は folder/ 形式の相対パスにしてください: " + show(item.path));
@@ -452,6 +569,51 @@ catalog.split(/\r?\n/).forEach((raw, index) => {
     error(where, relative + " を読み込めません: " + e.message);
   }
 });
+
+// prereq の存在と循環の検査 (全行を読み終えてから)。
+{
+  const byId = new Map(graph.map(entry => [entry.id, entry]));
+  for (const entry of graph) {
+    for (const pre of entry.prereq) {
+      if (pre === entry.id) error(entry.where, "prereq に自分自身を指定しています: " + pre);
+      else if (!ids.has(pre)) error(entry.where, "prereq の教材がカタログにありません: " + pre);
+    }
+  }
+  const state = new Map(); // id -> 1: 探索中, 2: 探索済み
+  const stack = [];
+  const reported = new Set();
+  function visit(id) {
+    state.set(id, 1);
+    stack.push(id);
+    for (const pre of byId.get(id)?.prereq ?? []) {
+      if (!byId.has(pre)) continue;
+      if (state.get(pre) === 1) {
+        const cycle = [...stack.slice(stack.indexOf(pre)), pre].join(" → ");
+        if (!reported.has(cycle)) { reported.add(cycle); error("catalog.jsonl", "prereq に循環があります: " + cycle); }
+      } else if (!state.has(pre)) {
+        visit(pre);
+      }
+    }
+    stack.pop();
+    state.set(id, 2);
+  }
+  for (const entry of graph) if (!state.has(entry.id)) visit(entry.id);
+}
+
+// courses.json の lessons が実在することと、コース内の重複がないこと。
+if (coursesData) {
+  for (const course of coursesData) {
+    if (!isMap(course) || !Array.isArray(course.lessons)) continue;
+    const where = "courses.json [" + (isText(course.id) ? course.id : "?") + "]";
+    const seen = new Set();
+    for (const lessonId of course.lessons) {
+      if (!isText(lessonId)) continue;
+      if (seen.has(lessonId)) error(where, "lessons に同じ教材が重複しています: " + lessonId);
+      seen.add(lessonId);
+      if (!ids.has(lessonId)) error(where, "lessons の教材がカタログにありません: " + lessonId);
+    }
+  }
+}
 
 const failed = errors > 0 || (strict && warnings > 0);
 console.log((failed ? "FAILED" : "OK") + ": " + count + " entries (legacy " + legacyCount

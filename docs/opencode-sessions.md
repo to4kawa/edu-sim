@@ -42,3 +42,4 @@
 | `ses_sec-crypto-calc` | `sec-crypto-calc/` | 完成 v1.0.0（2026-12-31） |
 | `ses_llm-token-cost` | `llm-token-cost/` | 完成 v1.0.0（2026-12-31） |
 | `ses_ml-split` | `ml-split/` | 完成 v1.0.0（2026-12-31） |
+| `ses_site` | トップページ・コース・一括ダウンロード | 完了（2026-12-31、未コミット） |

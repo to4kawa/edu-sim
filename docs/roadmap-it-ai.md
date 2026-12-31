@@ -33,6 +33,12 @@
 
 ---
 
+## 進み具合（2026-12-31 更新）
+
+- 基本情報の第 2 弾 5 本（`fe-schedule`、`fe-sort`、`fe-network`、`fe-normalize`、`fe-float`）を公開し、教材は 16 本になった。
+- 候補の `fe-transmission` は `fe-network` に、`fe-project-calc` は `fe-schedule` に含めて作ったので、候補から外す。
+- 第 1 四半期の 3 本（`intro-units`、`intro-spreadsheet`、`intro-csv`）と、第 2 四半期の `stats-summary` を前倒しして作成中（`docs/proposals/batch3-intro.yaml`）。
+
 ## 1. 目的と対象者
 
 ### 1.1 目的

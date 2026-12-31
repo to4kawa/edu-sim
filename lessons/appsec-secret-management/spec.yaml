@@ -1,0 +1,298 @@
+schema: sim-spec/v1
+id: appsec-secret-management
+version: "1.0.0"
+case_sensitive: true
+title: シークレット管理の確認
+tool: 架空リポジトリ shop-app（11ファイル）に対する grep / find / sed / echo の部分集合（教材内の簡易実行環境）
+audience: クラウド資格情報のローテーション判断と運用自動化（bash）を終えた学習者
+language: ja
+summary: >
+  架空リポジトリ shop-app の11ファイルから、教材用のダミー秘密（dummy- を含む架空値だけを使う）や
+  秘密鍵ヘッダーの置き場所を grep で探し、コードや設定ファイルの直書きを環境変数参照へ sed で移し、
+  .gitignore と .env.example を整える command 型の教材。全8問。
+  cloud-credential-rotation は鍵自体の更新・失効の判断であり、本教材は置き場所の検査と環境変数への移し方で対象が別である。
+  pro-ops-automation はログに対する bash 手順であり、本教材はリポジトリ内のファイルに対する検索と書き換えで対象が別である。
+  実在の秘密は一切使わず、画面に出る値はすべて dummy- / replace-me の架空値である。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - grep -rn のような再帰検索で、ダミー秘密を含む行をファイル名と行番号つきで列挙できる
+  - BEGIN PRIVATE KEY のような秘密鍵ヘッダーのパターンで、鍵ファイルの置き場所を探せる
+  - grep -n で対象ファイルを1つに絞り、DB_PASSWORD の直書き行だけを表示できる
+  - os.environ.get(...) のような環境変数参照と、文字列リテラルへの直書きを見分けられる
+  - sed -i でコードファイルの直書きを環境変数参照に置き換え、他の行を壊さずに移せる
+  - JSON 設定ファイルでは秘密の値を外し、環境変数名を示すプレースホルダに置き換えられる
+  - シェルスクリプトのトークン直書きを ${VAR:-} 形式の環境変数参照に移せる
+  - echo による >> 追記で .gitignore に .env と keys/ を加え、.env.example にプレースホルダ行を足せる
+
+prerequisites:
+  - cloud-credential-rotation（資格情報ローテーションの判断。漏えい扱いで作り直すべき鍵と保管場所の悪さを知る教材。本教材はその置き場所の検査と移し方を扱う）
+  - pro-ops-automation（運用作業の自動化。grep・パイプ・リダイレクト・変数の読み方を知る教材。本教材は同じ道具をリポジトリのファイル検索と書き換えに使う）
+  - 環境変数の読み方（この教材の早見表でも確認できる。os.environ.get("名前", "") は設定がなければ空文字を返し、${名前:-} は未設定なら空文字になる）
+
+dataset:
+  root: shop-app
+  files:
+    - path: .env
+      rows:
+        - "DB_PASSWORD=dummy-db-password-001"
+        - "API_KEY=dummy-api-key-002"
+        - "APP_ENV=staging"
+    - path: .env.example
+      rows:
+        - "# .env.example: copy to .env locally. Placeholder values only."
+        - "DB_PASSWORD=replace-me"
+        - "API_KEY=replace-me"
+        - "APP_ENV=staging"
+    - path: .gitignore
+      rows:
+        - "__pycache__/"
+        - "*.pyc"
+    - path: README.md
+      rows:
+        - "# shop-app (fictional training repo)"
+        - "## Configuration"
+        - "Secrets are read from environment variables. Copy `.env.example` to `.env` and fill it locally; never commit `.env`."
+        - "Example: `export API_KEY=\"your-api-key-here\"` (placeholder, not a real key)"
+    - path: config/settings.json
+      rows:
+        - "{"
+        - "  \"service\": \"shop-app\","
+        - "  \"queue\": {"
+        - "    \"endpoint\": \"https://queue.example.invalid\","
+        - "    \"access_key\": \"dummy-queue-key-003\","
+        - "    \"region\": \"ap-northeast-1\""
+        - "  },"
+        - "  \"debug\": false"
+        - "}"
+    - path: keys/dev-key.pem
+      rows:
+        - "-----BEGIN PRIVATE KEY-----"
+        - "dummy-private-key-body-line-a"
+        - "dummy-private-key-body-line-b"
+        - "-----END PRIVATE KEY-----"
+    - path: scripts/deploy.sh
+      rows:
+        - "#!/bin/sh"
+        - "# Fictional deploy script for training."
+        - "TOKEN=\"dummy-deploy-token-004\""
+        - "curl -H \"Authorization: Bearer $TOKEN\" https://deploy.example.invalid/hook"
+        - "echo deployed"
+    - path: src/app.py
+      rows:
+        - "import json"
+        - "import os"
+        - ""
+        - "with open(\"config/settings.json\") as f:"
+        - "    settings = json.load(f)"
+        - "queue_key = settings[\"queue\"][\"access_key\"]"
+        - "print(settings[\"service\"])"
+    - path: src/config.py
+      rows:
+        - "import os"
+        - ""
+        - "DB_HOST = \"db.internal.example\""
+        - "DB_USER = \"shop_user\""
+        - "DB_PASSWORD = \"dummy-db-password-001\""
+        - "API_BASE = \"https://api.example.invalid/v1\""
+        - "DEFAULT_TIMEOUT = 30"
+    - path: src/mailer.py
+      rows:
+        - "import os"
+        - ""
+        - "SMTP_HOST = \"smtp.example.invalid\""
+        - "SMTP_PASSWORD = os.environ.get(\"SMTP_PASSWORD\", \"\")"
+        - "API_KEY = \"dummy-api-key-002\""
+        - "SMTP_PORT = 587"
+    - path: tests/test_config.py
+      rows:
+        - "# placeholder test (fictional)"
+        - "def test_config_imports():"
+        - "    assert True"
+  notes:
+    - "dummy- を含む行は8行ある（.env が2行、config/settings.json が1行、keys/dev-key.pem が2行、scripts/deploy.sh が1行、src/config.py が1行、src/mailer.py が1行）"
+    - ".env はリポジトリにあるが .gitignore の初期状態には .env がなく、keys/ も追記されていない"
+    - ".env.example はプレースホルダだけだが QUEUE_ACCESS_KEY の行がない"
+    - "src/mailer.py の SMTP_PASSWORD の行は os.environ.get による環境変数参照であり、直書きではない（API_KEY の行が直書き）"
+    - "教材に出てくる秘密値はすべて dummy- で始まる架空値か replace-me / your-api-key-here のプレースホルダである。実在の秘密は使わない"
+
+command_subset:
+  - "grep [-r|-R] [-n] [-l] [-c] [-i] [-v] [-E] [-h] パターン [パス…]（-E なしは文字列としての検索、-E ありは正規表現。大文字小文字は既定で区別する。複数ファイル時は ファイル名:行番号:内容 の形で出し、-n なしでは行番号を付けない。パスが . やフォルダのときはその配下を名前順に再帰し、. を対象にしたときは ./ から始まるパスで出す（実際の grep と同じ）。対象が無いパスは標準エラーに出し終了コードは2）"
+  - "cat [ファイル…]（パスを省略したときはパイプの入力をそのまま出す）"
+  - "ls [パス…] / ls -R [パス…]（この教材では -R のとき全ファイルパスを名前順に1行ずつ出す簡易形式）"
+  - "find パス -type f / find パス -name 'パターン'（* と ? のワイルドカード。結果は名前順に1行ずつ出す簡易形式）"
+  - "sed -i 's/OLD/NEW/' ファイル… / sed -i 's/OLD/NEW/g' ファイル…（この教材では OLD と NEW は文字列として扱い、正規表現にはしない。置換は行ごとに、g がなければ最初の1か所だけ）"
+  - "echo [-n] 語…（語を空白でつないで1行にする。変数展開はしないので $TOKEN は文字として出る）、リダイレクト >（作り直す）と >>（追記する）"
+  - "パイプ | につなげる wc -l、sort [-r] [-u]、uniq [-c]、head -n 数"
+  - "複数行の手順（改行区切り）と ; 区切りに対応する。行頭の # から始まる行はコメントとして無視する"
+  - "対応しないコマンド・オプション・構文は実行欄の近くに赤いエラーで出し、途中で止まらずクラッシュしない。実行するごとにリポジトリは初期状態に戻り、編集はその1回の実行の中だけで効く（結果はファイル表示で確認できる）"
+  - "入力は複数行テキスト。全角の英数字と記号は NFKC で半角にそろえる。前後の空白は無視し、語句の区切りの空白は残す"
+
+judging:
+  type: command
+  semantics: >
+    1回の実行の標準出力・標準エラー・終了コード・実行後のファイル状態を全タスクと照らす。
+    検査系タスクは出力の行集合に加えて、grep の実行記録（パターンと対象パス）も合わせて判定する
+    （echo で行を偽装しても達成にしない）。移行系タスクは対象ファイルに環境変数参照の行が入り
+    dummy- の直書きが消え、他の行が残っていることに加えて sed -i の実行記録で判定する。
+    条件を満たしたタスクに「○ 達成」を付け、タスクごとの「✕ 不正解」は出さない。
+    新しい達成がなければ実行欄の近くに1回だけその旨を出す。一度付いた ○ はリセットまで消えない。
+    解答を見てから達成した場合は達成数とタスク一覧で区別する。
+    実行するごとにリポジトリは初期状態に戻るため、タスクは順不同で解ける
+    （複数の編集を1つのタスクでまとめる場合は1回の実行に複数行書く）。
+  ordering_note: >
+    grep の出力行の順序は通常は判定に使わない（行の集合で照合する）。
+    ただし教材内の grep はパスを名前順にたどるため、通常は名前順の並びになる。
+
+input_rules:
+  - "手順は複数行のテキスト欄に書く。「実行」ボタン、または Ctrl+Enter（Cmd+Enter）で実行する（Enter は改行。日本語入力の変換確定の Enter では実行しない）"
+  - "コマンド・パス・変数名・パターンは大文字小文字を区別する（case_sensitive: true）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。進捗は保存しない"
+
+ui:
+  layout:
+    header: title + version + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ リポジトリのファイル表示（ファイル名ボタンと内容）/ 手順の入力欄（textarea）と実行・クリアボタン・プリセット・エラー行・role=status の判定文 / 標準出力・標準エラー・終了コード・ファイルの変化
+    right: task checklist（data-task 容器、ヒント・解答は最初は閉じた状態）+ コマンド早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets, 幅375pxで横にはみ出さない
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    構文エラーや未対応コマンドは実行欄の近く（赤いエラー行）に出し、実行時の標準エラーは出力欄に分けて出す。
+    リセットで入力・判定・ヒントと解答の開閉と、ファイル表示をすべて初期状態に戻す。
+
+verification_notes:
+  - "検査系（実際の道具で検算）: dataset.files を一時フォルダに作り、GNU grep で `grep -rn dummy- .` を実行すると ./.env の2行、./config/settings.json の1行、./keys/dev-key.pem の2行、./scripts/deploy.sh の1行、./src/config.py の1行、./src/mailer.py の1行の計8行が出る（. を対象にするため ./ から始まる）。`grep -rn 'BEGIN PRIVATE KEY' .` は ./keys/dev-key.pem:1 の1行だけになり、`grep -n DB_PASSWORD src/config.py` は 5 行目だけになる"
+  - "移行系（実際の道具で検算）: GNU sed で各 accept の置換を実行すると、src/config.py は DB_PASSWORD = os.environ.get(\"DB_PASSWORD\", \"\") に、src/mailer.py は API_KEY = os.environ.get(\"API_KEY\", \"\") に、config/settings.json は \"access_key\": \"${QUEUE_ACCESS_KEY}\" に、scripts/deploy.sh は TOKEN=\"${DEPLOY_TOKEN:-}\" になり、いずれも dummy- の値が消え、他の行（DB_HOST、SMTP_PASSWORD の行、endpoint と region、curl の行）は残る"
+  - "追記系（実際の道具で検算）: echo の >> で .gitignore に .env と keys/ を追記し、.env.example に QUEUE_ACCESS_KEY=replace-me を追記すると、既存行（__pycache__/ と *.pyc、DB_PASSWORD=replace-me）が残ったまま新しい行が加わる。> で上書きすると既存行が消えるため reject とする"
+  - "accept / reject は教材の JavaScript とは別に、dataset.files の内容から上記の実際の grep / sed / echo の結果で判定し、HTML の判定条件と一致させる"
+  - "第1問（検算）: grep -rn dummy- . の8行が期待値。grep -rn dummy- src/config.py は1行だけ、cat .env はファイル名と行番号が無く対象行も2行だけのため達成しない"
+  - "第2問（検算）: grep -rn 'BEGIN PRIVATE KEY' . は ./keys/dev-key.pem:1 の1行だけ。src 配下の検索は0件、cat keys/dev-key.pem は鍵の本文まで出てしまい1行にならない"
+  - "第3問（検算）: grep -n DB_PASSWORD src/config.py は5行目だけ。src/mailer.py では DB_PASSWORD を含む行は無く、cat src/config.py は7行全部になる"
+  - "第4問（検算）: sed で src/config.py の引用符付きダミー値を os.environ.get(\"DB_PASSWORD\", \"\") に置き換えると直書きが消える。値を別の文字列に置き換えるだけでは環境変数参照にならず、echo でファイル全体を上書きすると DB_HOST の行が消える"
+  - "第5問（検算）: sed で src/mailer.py の引用符付きダミー値を os.environ.get(\"API_KEY\", \"\") に置き換えると直書きが消える。SMTP_PASSWORD の行はもともと環境変数参照であり、書き換えなくてよい"
+  - "第6問（検算）: sed で config/settings.json の \"dummy-queue-key-003\" を \"${QUEUE_ACCESS_KEY}\" に置き換えると JSON には秘密の値が残らない。空文字列にすると環境変数名が分からなくなるため達成にしない"
+  - "第7問（検算）: sed で scripts/deploy.sh の TOKEN の直書きを TOKEN=\"${DEPLOY_TOKEN:-}\" に置き換えるとダミーが消え、curl の行は残る。ダミー値を別の文字列に替えるだけでは環境変数参照にならない"
+  - "第8問（検算）: echo の >> で3行を追記すると .gitignore に .env と keys/ が加わり .env.example に QUEUE_ACCESS_KEY=replace-me が加わる。> で書くと既存行が消えるため達成にしない"
+
+tasks:
+  - id: scan-dummy-secrets
+    type: command
+    prompt: "全ファイルから、教材のダミー秘密を示す dummy- を含む行を、ファイル名と行番号つきで表示する"
+    hint: "grep の再帰オプションと行番号オプションを組み合わせ、対象をカレント全体（.）にします。パターンには dummy- をそのまま書きます。ファイル名と行番号が両方要ります。"
+    required_markers: ["grep:dummy-:recursive"]
+    accept:
+      - "grep -rn dummy- ."
+      - "grep -R -n 'dummy-' ."
+    reject:
+      - "grep -rn dummy- src/config.py"
+      - "cat .env"
+    reference_command: "grep -rn dummy- ."
+    explanation: "dummy- を含む行は8行です（.env が2行、config/settings.json が1行、keys/dev-key.pem が2行、scripts/deploy.sh が1行、src/config.py が1行、src/mailer.py が1行）。src/config.py だけでは1行しか見つからず、cat .env ではファイル名も行番号もなく、対象もそのファイルの2行だけです。この教材ではダミー値に dummy- の印を付けたので見つけやすいですが、実際の検査では PASSWORD=、API_KEY=、TOKEN=、秘密鍵ヘッダーなどのパターンで探します。"
+  - id: find-private-key-header
+    type: command
+    prompt: "秘密鍵のヘッダー BEGIN PRIVATE KEY を含む行を全ファイルから、ファイル名と行番号つきで表示する"
+    hint: "鍵の中身を読む前にヘッダーだけを探します。BEGIN PRIVATE KEY という文字列をパターンにし、ハイフンは行の一部なのでパターンには入れません。"
+    required_markers: ["grep:BEGIN PRIVATE KEY"]
+    accept:
+      - "grep -rn 'BEGIN PRIVATE KEY' ."
+    reject:
+      - "grep -rn 'BEGIN PRIVATE KEY' src"
+      - "cat keys/dev-key.pem"
+    reference_command: "grep -rn 'BEGIN PRIVATE KEY' ."
+    explanation: "./keys/dev-key.pem の1行目だけが当たります（./keys/dev-key.pem:1:-----BEGIN PRIVATE KEY-----）。src 配下には鍵ファイルが無く0件です。cat keys/dev-key.pem は鍵の本文まで出力してしまうため、この課題の1行にはなりません。実際の調査でも、鍵の中身を画面やチケットに貼る必要はなく、ヘッダーとファイル名で場所を特定します。見つけた鍵は cloud-credential-rotation の判断どおり漏えい扱いで作り直し、履歴からの除去も必要になります。"
+  - id: config-db-password-line
+    type: command
+    prompt: "src/config.py の DB_PASSWORD の行だけを、行番号つきで表示する"
+    hint: "対象をファイル1つに絞り、行番号オプションを付けます。DB_PASSWORD は大文字小文字を区別するので、書かれているとおりの大文字で書きます。"
+    required_markers: ["grep:DB_PASSWORD:src/config.py"]
+    accept:
+      - "grep -n DB_PASSWORD src/config.py"
+      - "grep -n 'DB_PASSWORD =' src/config.py"
+    reject:
+      - "grep -n DB_PASSWORD src/mailer.py"
+      - "cat src/config.py"
+    reference_command: "grep -n DB_PASSWORD src/config.py"
+    explanation: "5行目の DB_PASSWORD = \"dummy-db-password-001\" だけが出ます。src/mailer.py には DB_PASSWORD を含む行が無く（あるのは SMTP_PASSWORD の行で、しかも環境変数参照です）、cat src/config.py は7行全部になるため行だけにはなりません。1ファイルに絞ると、ファイル名の接頭辞は付かず、行番号だけが付きます。"
+  - id: migrate-config-password
+    type: command
+    prompt: "src/config.py の DB_PASSWORD の直書きを、DB_PASSWORD = os.environ.get(\"DB_PASSWORD\", \"\") の形に置き換える（import os は既にある。他の行は変えないこと）"
+    hint: "sed -i で文字列を置換します。引用符で囲まれたダミー値ごと置き換えると、行全体が環境変数の形になります。実行後にファイル表示で変わった行を確認できます。"
+    required_markers: ["sed:-i:src/config.py"]
+    accept:
+      - "sed -i 's/\"dummy-db-password-001\"/os.environ.get(\"DB_PASSWORD\", \"\")/' src/config.py"
+      - "sed -i 's/DB_PASSWORD = \"dummy-db-password-001\"/DB_PASSWORD = os.environ.get(\"DB_PASSWORD\", \"\")/' src/config.py"
+    reject:
+      - "sed -i 's/dummy-db-password-001/new-password-999/' src/config.py"
+      - "echo 'DB_PASSWORD = os.environ.get(\"DB_PASSWORD\", \"\")' > src/config.py"
+    reference_command: "sed -i 's/\"dummy-db-password-001\"/os.environ.get(\"DB_PASSWORD\", \"\")/' src/config.py"
+    explanation: "置換後は DB_PASSWORD = os.environ.get(\"DB_PASSWORD\", \"\") になり、dummy-db-password-001 は消えます。ダミー値を別の文字列に替えただけでは直書きのままですし、echo でファイル全体を上書きすると DB_HOST などの他の行が消えてしまいます。値そのものはコードではなく実行環境から渡します。もとのダミー値がリポジトリに残っていた事実は変わらないため、実際の現場では漏えい扱いで作り直しも必要になります。"
+  - id: migrate-mailer-api-key
+    type: command
+    prompt: "src/mailer.py の API_KEY の直書きを、API_KEY = os.environ.get(\"API_KEY\", \"\") の形に置き換える（SMTP_PASSWORD の行と他の行は変えないこと）"
+    hint: "SMTP_PASSWORD の行は os.environ.get を含むので直書きではありません。直書きなのは API_KEY の行だけです。引用符で囲まれたダミー値を環境変数の形に置き換えます。"
+    required_markers: ["sed:-i:src/mailer.py"]
+    accept:
+      - "sed -i 's/\"dummy-api-key-002\"/os.environ.get(\"API_KEY\", \"\")/' src/mailer.py"
+      - "sed -i 's/API_KEY = \"dummy-api-key-002\"/API_KEY = os.environ.get(\"API_KEY\", \"\")/' src/mailer.py"
+    reject:
+      - "sed -i 's/\"dummy-api-key-002\"/os.environ.get(\"SMTP_PASSWORD\", \"\")/' src/mailer.py"
+      - "sed -i 's/\"dummy-api-key-002\"/os.environ.get(\"API_KEY\", \"\")/' src/config.py"
+    reference_command: "sed -i 's/\"dummy-api-key-002\"/os.environ.get(\"API_KEY\", \"\")/' src/mailer.py"
+    explanation: "置換後は API_KEY = os.environ.get(\"API_KEY\", \"\") になり、dummy-api-key-002 は src/mailer.py から消えます。SMTP_PASSWORD の行はもともと環境変数参照なので触りません。変数名を取り違えると、API_KEY ではなく SMTP_PASSWORD を読む別物になります（2つ目の reject は対象ファイル自体を取り違えています）。ファイル名に PASSWORD や KEY を含む行でも、値が環境変数参照か直書きかで対応が変わります。"
+  - id: migrate-settings-placeholder
+    type: command
+    prompt: "config/settings.json の access_key の値を \"${QUEUE_ACCESS_KEY}\" に置き換える（JSON の他の項目は変えないこと）"
+    hint: "JSON は環境変数を直接読まないため、秘密の値そのものではなく環境変数名を示すプレースホルダにします。引用符ごと置き換えます。"
+    required_markers: ["sed:-i:config/settings.json"]
+    accept:
+      - "sed -i 's/\"dummy-queue-key-003\"/\"${QUEUE_ACCESS_KEY}\"/' config/settings.json"
+      - "sed -i 's/dummy-queue-key-003/${QUEUE_ACCESS_KEY}/' config/settings.json"
+    reject:
+      - "sed -i 's/\"dummy-queue-key-003\"/\"\"/' config/settings.json"
+      - "sed -i 's/\"dummy-queue-key-003\"/\"dummy-queue-key-999\"/' config/settings.json"
+    reference_command: "sed -i 's/\"dummy-queue-key-003\"/\"${QUEUE_ACCESS_KEY}\"/' config/settings.json"
+    explanation: "置換後は \"access_key\": \"${QUEUE_ACCESS_KEY}\" になり、dummy-queue-key-003 は settings.json から消えます。空文字列にすると、どの環境変数から値を受け取るかが分からなくなります。別の dummy- 値に替えると直書きのままです。この教材では、読み込み側が起動時に環境変数で置換する約束にしています。endpoint や region などの秘密でない項目はそのまま残ります。"
+  - id: migrate-deploy-token
+    type: command
+    prompt: "scripts/deploy.sh の TOKEN の直書きを、TOKEN=\"${DEPLOY_TOKEN:-}\" の形に置き換える（curl の行と他の行は変えないこと）"
+    hint: "引用符で囲まれたダミー値ごと、${DEPLOY_TOKEN:-} の形に置き換えます。:- は未設定なら空文字にする指定です。1引用符で囲むと $ がシェルで展開されずにそのまま書けます。"
+    required_markers: ["sed:-i:scripts/deploy.sh"]
+    accept:
+      - "sed -i 's/TOKEN=\"dummy-deploy-token-004\"/TOKEN=\"${DEPLOY_TOKEN:-}\"/' scripts/deploy.sh"
+      - "sed -i 's/dummy-deploy-token-004/${DEPLOY_TOKEN:-}/' scripts/deploy.sh"
+    reject:
+      - "sed -i 's/dummy-deploy-token-004/deploy-token-999/' scripts/deploy.sh"
+      - "sed -i 's/dummy-deploy-token-004/${TOKEN:-}/' scripts/deploy.sh"
+    reference_command: "sed -i 's/TOKEN=\"dummy-deploy-token-004\"/TOKEN=\"${DEPLOY_TOKEN:-}\"/' scripts/deploy.sh"
+    explanation: "置換後は TOKEN=\"${DEPLOY_TOKEN:-}\" になり、dummy-deploy-token-004 は消えます。curl の行は $TOKEN を参照するのでそのまま残ります。ダミー値を別の文字列に替えただけでは直書きのままですし、${TOKEN:-} と書くと、スクリプト自身の TOKEN 変数を参照するので環境変数からは受け取れません。実行時に環境変数 DEPLOY_TOKEN を渡す形に移します。"
+  - id: protect-env-files
+    type: command
+    prompt: ".gitignore に .env と keys/ の行を追加し、.env.example に QUEUE_ACCESS_KEY=replace-me の行を追加する（既存の行は残すこと）"
+    hint: "echo で追記します。上書きの > だと既存の行が消えてしまうため、追記の >> を使います。3行とも1回の実行にまとめて書けます。"
+    required_markers: ["redirect:>>:.gitignore", "redirect:>>:.env.example"]
+    accept:
+      - |-
+        echo '.env' >> .gitignore
+        echo 'keys/' >> .gitignore
+        echo 'QUEUE_ACCESS_KEY=replace-me' >> .env.example
+      - |-
+        echo 'QUEUE_ACCESS_KEY=replace-me' >> .env.example
+        echo '.env' >> .gitignore
+        echo 'keys/' >> .gitignore
+    reject:
+      - |-
+        echo '.env' > .gitignore
+        echo 'QUEUE_ACCESS_KEY=replace-me' >> .env.example
+      - "echo '.env' >> .gitignore"
+    reference_command: |-
+      echo '.env' >> .gitignore
+      echo 'keys/' >> .gitignore
+      echo 'QUEUE_ACCESS_KEY=replace-me' >> .env.example
+    explanation: ".gitignore に .env と keys/ が加わり、.env.example に QUEUE_ACCESS_KEY=replace-me が加わります。> で書くと __pycache__/ や *.pyc の既存行が消えてしまうため達成にしません。.env の1行だけ追加しても keys/ と QUEUE_ACCESS_KEY の行が足りません。共有してよいのはプレースホルダだけの .env.example で、本物の .env と鍵ディレクトリは管理対象外にする、という分担にそろえます。"

@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>依存関係と SBOM の確認</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>依存関係と SBOM の確認 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空の注文受付サービス（order-app 3.4.0）の SBOM 抜粋（部品表）と架空の注意喚起5件を突き合わせ、部品名と供給者の同一性、影響する版の範囲（境界を含むか含まないか）、直接／推移（親を経由する）依存、同名部品の版違いの重複行、本番同梱か開発・テストのみか、問題の機能への到達可否を区別して、影響するものを洗い出せます。あわせて、版や同梱区分が欠けて影響を確定できないエントリ、生成時点が古く推移依存を欠く SBOM、ロックファイルと成果物の食い違い、修正後に再生成した SBOM で影響版が消えたことの確認方法が分かります。</p>
+      <p><strong>前提知識:</strong> 前提教材 pro-ops-automation（運用作業の自動化）と sec-vuln-priority（脆弱性スキャン結果の優先付け）を確認しておくと読み進めやすくなります。優先度スコアは計算し直しません。本教材では部品表から影響の有無を確定することに絞ります。SBOM の生成日は2026年12月18日、判定日は2026年12月20日です。根拠は教材内の SBOM 抜粋・注意喚起と各問の定義だけにし、一般知識で補わないでください。</p>
+      <p><strong>進め方:</strong> 各問では観点と定義が示されます。条件に当たるものをすべて選んで「回答」ボタンを押してください。同じ部品が別の問に出ることがありますが、観点（版の範囲・同梱区分・到達の扱い）が違うため選ぶかどうかが変わります。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。部品名・供給者名・注意喚起番号・日付はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>SBOM の見方（部品表の列・注意喚起・判定の順序）</h2>
+      <div class="docsec">
+        <h3>§1 部品表（SBOM 抜粋）の列の意味</h3>
+        <p><strong>部品名と供給者:</strong> 部品の同一性はこの組で見ます。名前が似た別部品や、供給者が違う同名部品は同じ部品とは数えません。</p>
+        <p><strong>版:</strong> 実際に同梱された版です。版の大小は区切りごとの数値で比べます（例: 2.10.0 は 2.6.0 より大きいです。文字列の前後では比べません）。</p>
+        <p><strong>直接／推移と親部品:</strong> 直接は order-app が直接使う部品、推移は親部品を経由して入る部品です（例: order-app → sora-http → mori-crypto）。推移でも本番同梱なら影響の対象になりえます。</p>
+        <p><strong>同梱区分:</strong> 本番同梱／開発のみ／テストのみを示します。<strong>到達:</strong> 問題の機能がその部品の使われ方に届くかどうか（到達する／到達しない／未確認）です。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 注意喚起の読み方</h3>
+        <p><strong>ADV-S1:</strong> Kabuto Works の kabuto-json、版が <strong>2.6.0 未満</strong>（2.6.0 は含まない。修正版は 2.6.0）。<strong>ADV-S2:</strong> Mori Shokai の mori-crypto、<strong>4.2.0 以上 4.2.3 以下</strong>（両端を含む。修正版は 4.2.4）。</p>
+        <p><strong>ADV-S3:</strong> Hani Sangyo の hani-compress、版が <strong>3.1.0 未満</strong>（修正版は 3.1.0）。<strong>ADV-S4:</strong> Hoshi Soft の hoshi-date、版が <strong>5.0.0 未満</strong>（修正版は 5.0.0）。<strong>ADV-S5:</strong> Niji Eizo の niji-image、版が <strong>7.3.0 未満</strong>（修正版は 7.3.0）。</p>
+        <p>対象部品・供給者・影響版の範囲・修正版の4点を確認します。「より小さい」と「以上以下」では境界の扱いが違うため、問題文の定義どおりに判定します。</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 影響を判定するときの順序</h3>
+        <p>① 同一性（部品名と供給者が対象と一致するか）　② 版が影響範囲内か（境界を含むか）　③ 直接／推移と親の経路　④ 本番同梱かどうか　⑤ 問題の機能に到達するか、の順に確かめます。</p>
+        <p>SBOM に載っていること自体は「影響が確定した」ことではありません。到達しないものは影響なし、到達が未確認のものは確定できない、と分けて扱います。同じ部品名に親ごとに版が違う行がある場合は、行（エントリ）単位で判定します。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>SBOM 確認の早見表</summary>
+      <p><strong>同一性:</strong> 部品名と供給者の組で見ます。似た名前の別部品、供給者が違う同名部品は対象と数えません。</p>
+      <p><strong>版の範囲:</strong> 区切りごとの数値で比べます。「2.6.0未満」は2.6.0を含まず、「4.2.0以上4.2.3以下」は両端を含みます。修正版そのものは範囲外です。</p>
+      <p><strong>直接／推移:</strong> 直接は order-app から、推移は親部品を経由して入ります。本番同梱なら推移でも影響の対象です。</p>
+      <p><strong>重複行:</strong> 同じ部品名に親ごとに版違いの行がある場合は行ごとに判定します。古い行が1行でもあればその行を選びます。</p>
+      <p><strong>同梱区分:</strong> 本番同梱／開発のみ／テストのみを分けます。本番影響の問いでは開発・テストのみを除きます。</p>
+      <p><strong>到達:</strong> 到達する／到達しない／未確認を分けます。到達しないは影響なし、未確認は確定できないです。</p>
+      <p><strong>SBOM の欠け:</strong> 同一性・版・同梱区分のいずれかが欠けると、影響の有無を確定できません。</p>
+      <p><strong>生成時点:</strong> 対象版より古い SBOM、推移依存を省略した表、ロックファイルと成果物の版の食い違いが問題になります。</p>
+      <p><strong>修正の確認:</strong> 直接依存を上げただけでは不十分です。再生成した SBOM で影響版の残りが0件、成果物と一致、再スキャンで影響版なし、が揃って初めて確認済みです。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {"id":"affected-version-and-supplier","multiple":true,"accept":["a","e"],"reject":["a","a,b,e"],"prompt":"注意喚起 ADV-S1 の影響版に当たるエントリをすべて選ぶ","material":["ADV-S1 は供給者 Kabuto Works の部品 kabuto-json が対象で、影響するのは版が 2.6.0 より小さいもの（2.6.0 は含みません。修正版は 2.6.0 です）です。","部品の同一性は部品名と供給者の組で見ます。名前が似た別の部品や、供給者が違う同名の部品は、同じ部品とは数えません。","この問では版の範囲と同一性だけを条件にします。直接／推移の別は条件にしません。"],"hint":"まず部品名と供給者が注意喚起の対象と一致するかを確かめ、次に版を数値で比べます。修正版そのものは「より小さい」には入りません。","explanation":"正解は a と e です。a は Kabuto Works の kabuto-json 2.5.9 で2.6.0未満に当たります。e は親の mikan-xml を経由する推移依存の2.4.1で、こちらも範囲内です。b は供給者が Umi Lab のため同一性が違い、c は修正版2.6.0そのもので範囲外、d は kabuto-json-io という別部品、f は mikan-xml という別の部品のため対象外です。","choices":[{"key":"a","text":"kabuto-json（Kabuto Works）2.5.9／直接（order-app から）／本番同梱","why":"供給者と部品名が一致し、2.5.9 は2.6.0未満のため影響版に当たります。"},{"key":"b","text":"kabuto-json（Umi Lab）2.5.9／直接／本番同梱","why":"部品名は同じでも供給者が Kabuto Works ではないため、ADV-S1 の対象とは同一性を満たしません。"},{"key":"c","text":"kabuto-json（Kabuto Works）2.6.0／推移（sora-http 経由）／本番同梱","why":"修正版2.6.0そのもので、「2.6.0より小さい」には当たらないため範囲外です。"},{"key":"d","text":"kabuto-json-io（Kabuto Works）2.5.9／直接／本番同梱","why":"kabuto-json-io は名前が似た別の部品であり、ADV-S1 の対象部品ではありません。"},{"key":"e","text":"kabuto-json（Kabuto Works）2.4.1／推移（mikan-xml 経由）／本番同梱","why":"推移依存ですが供給者と部品名が一致し、2.4.1 は2.6.0未満のため影響版に当たります。"},{"key":"f","text":"mikan-xml（Mikan Soft）1.9.0／直接／本番同梱","why":"親に当たる別の部品であり、ADV-S1 の対象部品ではありません。"}]},
+  {"id":"transitive-affected-range","multiple":true,"accept":["b","d","f"],"reject":["b,d","b,c,d,f"],"prompt":"注意喚起 ADV-S2 の影響を受けるエントリをすべて選ぶ","material":["ADV-S2 は供給者 Mori Shokai の部品 mori-crypto が対象で、影響版は 4.2.0 以上 4.2.3 以下（両端の版を含みます。修正版は 4.2.4 です）です。","直接依存だけでなく、親部品を経由する推移依存も本番同梱として SBOM に載っていれば対象です。各エントリの経路（親部品）まで確認してください。","4.1.9 は下限より小さく、4.2.4 は修正版のため、いずれも影響版には入りません。"],"hint":"版が範囲の内側か外側かを数値で比べ、次に経路が order-app からその部品につながっているかを確認します。親部品そのものは対象部品ではありません。","explanation":"正解は b、d、f です。b は sora-http を経由する4.2.2、d は tori-queue を経由する4.2.3（上限を含む）、f は hinoki-mail を経由する4.2.0（下限を含む）で、いずれも影響版に当たります。a は4.1.9で下限未満、c は修正版4.2.4、e は親部品の sora-http そのもののため対象外です。","choices":[{"key":"a","text":"mori-crypto（Mori Shokai）4.1.9／推移（order-app → yumi-log → mori-crypto）／本番同梱","why":"4.1.9 は影響の下限4.2.0より小さいため影響版には入りません。"},{"key":"b","text":"mori-crypto（Mori Shokai）4.2.2／推移（order-app → sora-http → mori-crypto）／本番同梱","why":"推移依存ですが本番同梱で、4.2.2 は4.2.0以上4.2.3以下の範囲内です。"},{"key":"c","text":"mori-crypto（Mori Shokai）4.2.4／直接（order-app から）／本番同梱","why":"4.2.4 は修正版であり影響範囲の上限4.2.3を超えているため対象外です。"},{"key":"d","text":"mori-crypto（Mori Shokai）4.2.3／推移（order-app → tori-queue → mori-crypto）／本番同梱","why":"上限の4.2.3を含んでいるため影響版に当たります。推移依存であることも含めて対象です。"},{"key":"e","text":"sora-http（Sora Net）6.1.0／直接／本番同梱","why":"mori-crypto を呼ぶ親部品そのものであり、ADV-S2 の対象部品ではありません。"},{"key":"f","text":"mori-crypto（Mori Shokai）4.2.0／推移（order-app → hinoki-mail → mori-crypto）／本番同梱","why":"下限の4.2.0を含んでいるため影響版に当たります。推移依存でも本番同梱なら対象です。"}]},
+  {"id":"production-scope-only","multiple":true,"accept":["b","e"],"reject":["b","a,b,e"],"prompt":"注意喚起 ADV-S3 で、本番環境に影響するものをすべて選ぶ","material":["ADV-S3 は供給者 Hani Sangyo の部品 hani-compress が対象で、影響するのは版が 3.1.0 より小さいもの（3.1.0 は含みません。修正版は 3.1.0 です）です。","この問では本番同梱のエントリだけを対象にします。開発のみ・テストのみのエントリは本番の成果物には同梱されないため含めません（開発環境への影響はこの問では扱いません）。"],"hint":"版の範囲に加えて、同梱区分が「本番同梱」かどうかを見ます。版が範囲内でも、開発のみ・テストのみはこの問の対象外です。","explanation":"正解は b と e です。b は直接依存の3.0.9、e は kumo-report を経由する推移依存の3.0.0で、いずれも3.1.0未満かつ本番同梱です。a は開発のみ、d はテストのみのため本番影響には含めません。c は修正版3.1.0、f は別の部品のため対象外です。","choices":[{"key":"a","text":"hani-compress（Hani Sangyo）3.0.9／直接（開発用ツールから）／開発のみ","why":"版は範囲内ですが開発のみであり、本番の成果物には同梱されないためこの問では対象外です。"},{"key":"b","text":"hani-compress（Hani Sangyo）3.0.9／直接（order-app から）／本番同梱","why":"版が3.1.0未満で本番同梱のため、本番環境に影響します。"},{"key":"c","text":"hani-compress（Hani Sangyo）3.1.0／直接／本番同梱","why":"修正版3.1.0そのもので、「3.1.0より小さい」には当たらないため範囲外です。"},{"key":"d","text":"hani-compress（Hani Sangyo）2.9.0／推移（試験用ハーネス経由）／テストのみ","why":"版は範囲内ですがテストのみであり、本番には同梱されないため対象外です。"},{"key":"e","text":"hani-compress（Hani Sangyo）3.0.0／推移（kumo-report 経由）／本番同梱","why":"推移依存ですが本番同梱で、3.0.0 は3.1.0未満のため本番に影響します。"},{"key":"f","text":"kabuto-json（Kabuto Works）2.5.9／直接／本番同梱","why":"別の部品に対する注意喚起の対象であり、ADV-S3 の対象部品ではありません。"}]},
+  {"id":"duplicate-entries-by-parent","multiple":true,"accept":["a","d"],"reject":["a","a,b,d"],"prompt":"注意喚起 ADV-S4 の影響版に当たる SBOM エントリをすべて選ぶ","material":["ADV-S4 は供給者 Hoshi Soft の部品 hoshi-date が対象で、影響するのは版が 5.0.0 より小さいもの（5.0.0 は含みません。修正版は 5.0.0 です）です。","同じ部品名でも親部品ごとに版が違う行がある場合は、部品全体ではなく行（エントリ）ごとに版を見ます。影響版に当たる行をすべて選びます。"],"hint":"部品名でまとめて判断せず、親部品ごとの行を1行ずつ版で比べます。修正版以上だけが入っている行は選びません。","explanation":"正解は a と d です。a は hinoki-mail 経由の4.9.2、d は umi-template 経由の4.8.0で、いずれも5.0.0未満の行です。b は修正版5.0.0、e は5.1.0で範囲外です。c は hoshi-date-lite という別部品、f は別の部品のため対象外です。部品名が同じ部品に修正版の行があることと、古い行が影響することは別々に判定します。","choices":[{"key":"a","text":"hoshi-date（Hoshi Soft）4.9.2／推移（hinoki-mail 経由）／本番同梱","why":"この行の版4.9.2は5.0.0未満のため、影響版のエントリとして選びます。"},{"key":"b","text":"hoshi-date（Hoshi Soft）5.0.0／推移（kumo-report 経由）／本番同梱","why":"修正版5.0.0の行であり、影響版には当たらないため選びません。"},{"key":"c","text":"hoshi-date-lite（Hoshi Soft）4.9.2／直接／本番同梱","why":"hoshi-date-lite は別部品であり、ADV-S4 の対象部品ではありません。"},{"key":"d","text":"hoshi-date（Hoshi Soft）4.8.0／推移（umi-template 経由）／本番同梱","why":"この行の版4.8.0は5.0.0未満のため、影響版のエントリとして選びます。"},{"key":"e","text":"hoshi-date（Hoshi Soft）5.1.0／推移（sora-http 経由）／本番同梱","why":"5.1.0 は修正版5.0.0以上であり影響版には当たらないため選びません。"},{"key":"f","text":"hani-compress（Hani Sangyo）3.0.9／直接／本番同梱","why":"別の部品であり、ADV-S4 の対象部品ではありません。"}]},
+  {"id":"reachable-affected","multiple":true,"accept":["b","e"],"reject":["b","a,b,e"],"prompt":"注意喚起 ADV-S5 で「影響が確認できる」ものをすべて選ぶ","material":["ADV-S5 は供給者 Niji Eizo の部品 niji-image が対象で、影響するのは版が 7.3.0 より小さいもの（7.3.0 は含みません。修正版は 7.3.0 です）です。","この問で「影響が確認できる」とは、次のすべてを満たすものです。版が範囲内であること、本番同梱であること、問題の機能に到達すること（到達する）。","到達しないと確認できたものは影響なしとして分類します。到達が未確認のものは、影響の有無を確定できないため「確認できる」には含めません。"],"hint":"SBOM に載っていることと、実際に影響することが同じかどうかを考えます。版・同梱区分・到達の3つを順に確かめます。","explanation":"正解は b と e です。b は7.2.9で本番同梱かつ到達が確認でき、e は6.9.9で同じく3条件を満たします。a は到達しないため影響なしに分類され、c は到達が未確認で確定できません。d は開発のみ、f は修正版7.3.0のため対象外です。","choices":[{"key":"a","text":"niji-image（Niji Eizo）7.2.0／直接／本番同梱／到達しない（問題の機能は使われていない）","why":"版は範囲内ですが問題の機能に到達しないため、「影響が確認できる」には含めません。"},{"key":"b","text":"niji-image（Niji Eizo）7.2.9／直接／本番同梱／到達する","why":"版が範囲内で本番同梱、問題の機能への到達も確認できているため影響が確認できます。"},{"key":"c","text":"niji-image（Niji Eizo）7.1.0／直接／本番同梱／到達は未確認","why":"版は範囲内ですが到達が未確認であり、影響の有無を確定できないため含めません。"},{"key":"d","text":"niji-image（Niji Eizo）7.2.5／直接（開発用ツールから）／開発のみ／開発時に到達する","why":"本番同梱ではなく開発のみのため、本番での影響は確認できません。"},{"key":"e","text":"niji-image（Niji Eizo）6.9.9／推移（umi-template 経由）／本番同梱／到達する","why":"推移依存ですが本番同梱で版が範囲内、到達も確認できているため影響が確認できます。"},{"key":"f","text":"niji-image（Niji Eizo）7.3.0／直接／本番同梱／到達する","why":"修正版7.3.0そのものであり影響版には当たらないため対象外です。"}]},
+  {"id":"sbom-incomplete-cannot-determine","multiple":true,"accept":["a","c","e"],"reject":["a,c","a,c,e,f"],"prompt":"SBOM の記載だけでは影響の有無を確定できないものをすべて選ぶ","material":["部品名と供給者（同一性）、版、本番同梱かどうかが揃っていれば、注意喚起の範囲と比べて影響の有無を確定できます。","同一性を特定できない略称だけの名前、版の「不明」、または同梱区分の「不明」は、いずれも確定に必要な情報が欠けています。","情報が揃っているエントリは、影響版に当たる場合も当たらない場合も「確定できる」側であり、この問では選びません。"],"hint":"各エントリで3つの情報（同一性・版・同梱区分）が揃っているかを確認します。欠けているものが1つでもあれば確定できません。","explanation":"正解は a、c、e です。a は版が不明、c は略称だけで同一性を特定できず、e は同梱区分が不明のため、いずれも影響の有無を確定できません。b は修正版3.1.0で影響なしと確定でき、d は4.2.4で影響なし、f は2.5.9で影響ありと確定できるため選びません。","choices":[{"key":"a","text":"sora-http（Sora Net）／版は不明と明記／本番同梱","why":"版が分からないため注意喚起の範囲と比べることができず、影響を確定できません。"},{"key":"b","text":"hani-compress（Hani Sangyo）3.1.0／本番同梱","why":"同一性・版・同梱区分が揃い、修正版3.1.0であることから影響なしと確定できます。"},{"key":"c","text":"json系部品（供給者は未記録）2.5.9／本番同梱","why":"略称だけで部品名と供給者を特定できないため、どの注意喚起に当たるかを確定できません。"},{"key":"d","text":"mori-crypto（Mori Shokai）4.2.4／本番同梱","why":"同一性・版・同梱区分が揃い、修正版4.2.4であることから影響なしと確定できます。"},{"key":"e","text":"mori-crypto（Mori Shokai）4.2.2／同梱区分は不明","why":"版は影響範囲内ですが本番に同梱されるか分からないため、本番影響の有無を確定できません。"},{"key":"f","text":"kabuto-json（Kabuto Works）2.5.9／本番同梱","why":"同一性・版・同梱区分が揃い、ADV-S1 の影響版であることを確定できます（確定できない側ではありません）。"}]},
+  {"id":"sbom-generation-gaps","multiple":true,"accept":["a","c","e"],"reject":["a,c","a,b,c,e"],"prompt":"SBOM の生成時点と対象の面で問題があるものをすべて選ぶ","material":["SBOM は、対象とする製品の版と生成時点が分かり、その時点で実際に配布する成果物に含まれる部品を推移依存も含めて載せる必要があります。","対象より前に生成した SBOM には、その後に追加した部品は載りません。直接依存だけの表は、親を経由する推移依存を見落とします。","ロックファイルは入れる予定の版の記録です。実際に成果物に入った版と食い違う場合は、成果物の SBOM とは言えません。"],"hint":"対象版と生成日、推移依存を含むか、生成元が成果物かロックファイルか、そして成果物との食い違いがないかを順に確かめます。","explanation":"正解は a、c、e です。a は対象が旧版3.3.0で後の追加部品が欠け、c は推移依存を省略し、e はロックファイルの版を転記して成果物と2件食い違っています。b・d・f は対象3.4.0で推移依存を含み、成果物に基づくため問題ありません。","choices":[{"key":"a","text":"2026年12月1日に生成（対象は order-app 3.3.0）／12月10日に追加した部品が載っていない","why":"対象版より前の SBOM であり追加部品が欠けているため、現在の配布物を表す SBOM になっていません。"},{"key":"b","text":"依存変更のたびに対象版3.4.0で再生成し、生成日と推移依存を含めて記録する","why":"対象版・時点が分かり推移依存も含むため、生成の面で問題はありません。"},{"key":"c","text":"対象版3.4.0だが直接依存だけを載せ、推移依存を省略している","why":"親を経由する部品が表から落ちるため、推移依存の影響を見落とす問題があります。"},{"key":"d","text":"対象版3.4.0で配布成果物から生成し、版と供給者を記録している","why":"実際に配布する成果物に基づくため、生成の面で問題はありません。"},{"key":"e","text":"対象版3.4.0だがロックファイルの版だけを転記し、成果物内の版と2件食い違う","why":"入れる予定の版の記録を成果物の部品表としており、実際の同梱版と食い違うため問題があります。"},{"key":"f","text":"対象版3.4.0で生成の入力（配布成果物の一覧）を記録し、版の食い違いがない","why":"対象版と入力が分かり成果物とも一致しているため、生成の面で問題はありません。"}]},
+  {"id":"fix-confirmed-after-upgrade","multiple":true,"accept":["b","d"],"reject":["b","a,b,d"],"prompt":"修正済みと確認できるものをすべて選ぶ","material":["修正の確認には、修正後に再生成した SBOM で影響する版が残っていないこと、再生成の対象が実際に配布する成果物と一致すること、再スキャンで影響版が検出されないことが必要です（教材の定義）。","直接依存を上げた記録だけでは、推移依存で旧版が残る場合を見逃します。ロックファイルだけが新しい場合も、成果物が古いままなら修正済みとは言えません。","担当者の申告だけでは、上の確認条件を満たしたことにはなりません。"],"hint":"再生成したか、成果物と一致しているか、影響版の残りが0件か、再スキャンの結果を順に確かめます。1つでも欠ければ確認済みにはなりません。","explanation":"正解は b と d です。b は ADV-S2 について再生成・成果物との一致・残り0件・再スキャンで影響版なしが揃っています。d は ADV-S1 について、mikan-xml 経由の旧版2.4.1も解消し同じ条件を満たしています。a は推移依存の旧版が残り、c は成果物が古いまま、e は影響版の行が1件残り、f は申告だけで確認の条件がありません。","choices":[{"key":"a","text":"ADV-S2: 直接依存の sora-http を上げた記録のみ。推移依存の mori-crypto 4.2.2 が残っている","why":"直接依存を上げただけでは、推移依存に残った影響版を取り除いたことにはなりません。"},{"key":"b","text":"ADV-S2: 再生成した SBOM で mori-crypto は4.2.4のみとなり、成果物と一致。再スキャンでも影響版なし","why":"再生成・成果物との一致・影響版の残りなし・再スキャンの条件が揃うため修正済みと確認できます。"},{"key":"c","text":"ADV-S2: ロックファイルは4.2.4だが、配布成果物の中は4.2.2のまま","why":"ロックファイルが新しいだけであり、実際に配布する成果物が古いため修正済みとは言えません。"},{"key":"d","text":"ADV-S1: 再生成した SBOM で kabuto-json は2.6.0のみとなり mikan-xml 経由の旧版も解消。成果物と一致し再スキャンでも影響版なし","why":"推移依存の旧版まで解消し、再生成・成果物との一致・再スキャンの条件が揃うため修正済みと確認できます。"},{"key":"e","text":"ADV-S2: 再生成した SBOM に mori-crypto 4.2.2 と4.2.4の両方が残っている","why":"再生成しても影響版4.2.2の行が残っているため、修正済みとは確認できません。"},{"key":"f","text":"ADV-S2: 担当者が修正したと申告した記録のみで、再生成も再スキャンもしていない","why":"申告だけでは再生成・成果物との一致・再スキャンの確認条件を満たさないため、修正済みとは確認できません。"}]}
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "条件に当たるものをすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "対象と根拠: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

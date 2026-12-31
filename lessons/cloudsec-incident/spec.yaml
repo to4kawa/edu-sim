@@ -1,0 +1,548 @@
+schema: sim-spec/v1
+id: cloudsec-incident
+version: "1.0.0"
+case_sensitive: true
+title: クラウド侵害時の対応判断
+tool: クラウド資格情報の不正利用時の止める範囲と証拠保全の判断（教材内の架空の場面）
+audience: クラウドのアクセスポリシーと一般的なセキュリティインシデント対応を終えた中級から上級の学習者
+language: ja
+summary: >
+  クラウドの資格情報が不正利用された3つの場面（長期アクセスキーの不正利用、一時ロール資格情報の
+  セッションの悪用、CIデプロイトークンの漏えい）を順に進め、監査記録と資格情報の一覧を保全してから、
+  悪用された資格情報・セッション・権限変更だけを記録に基づいて止め、漏えい元と不正な変更を取り除いてから
+  最小権限で戻す判断を選ぶ scenario 型の 1 枚 HTML 教材（全3場面）。
+  cloud-iam-policy はポリシーで誰が何をできるかであり、本教材はそのポリシーを持つ資格情報が悪用されたときに
+  何をどこまで止めるかを扱う。
+  pro-incident-response は検知から振り返りまでの対応の進行全般を扱う。本教材はクラウドの資格情報の
+  不正利用に絞り、止める範囲を監査記録で確定することと、侵害時は事前の通常更新と違い猶予を置かずに
+  無効化・失効することに特化する。
+  cloud-credential-rotation は漏えい疑いのない資格情報の事前の更新（新しい鍵を作成して切り替え、
+  古い鍵を止める順序）を扱う。本教材の侵害時の無効化・失効とは区別する。
+  組織・サービス名・日時・件数・IPアドレスはいずれも架空であり、特定の製品や組織の手順ではない。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - 不正利用の検知直後に監査記録と資格情報・セッションの一覧を改変しない形で保全し、誰の資格情報で何が起きたかを記録から確かめられる
+  - 漏えい・悪用が確認された資格情報は事前の通常更新の猶予と併用を置かず、今すぐ無効化し、発行済みセッションも失効させる場面を選べる
+  - 攻撃者が作った資格情報・付与した権限・変更した設定・起動した資源を記録から数え、その範囲だけを止めて、悪用記録のない資格情報と業務は止めない範囲を選べる
+  - 一時ロール資格情報の悪用では長期キーの更新だけでは止まらず、セッションの失効と発行条件での拒否が必要なことを区別できる
+  - 漏えい元と不正な変更を取り除いてから、最小権限の一時資格情報（OIDC等の短命資格情報を含む）で戻し、確認済みと未確認を分けて報告できる
+
+prerequisites:
+  - cloud-iam-policy: クラウドのアクセスポリシー（AWS IAM ポリシー風 JSON で Allow / Deny、明示的な Deny の優先、最小権限を学ぶ教材。本教材はその資格情報が悪用されたときの止める範囲に使う）
+  - pro-incident-response: セキュリティインシデント対応（検知から封じ込め・証拠保全・根絶・復旧・振り返りまでの対応の進行全般を学ぶ教材。本教材はクラウドの資格情報の不正利用に絞る）
+  - cloud-credential-rotation: 資格情報ローテーションの判断（事前の更新。新しい鍵を作成し切り替えてから古い鍵を止める順序を学ぶ教材。本教材は侵害時の無効化・失効であり、順序の考え方が逆になる）
+  - 本教材の手順は一般的な対応の考え方を示すモデルであり、特定の製品や組織の手順ではない。実際の現場では自組織の手順、関係先への連絡と専門家への相談に従う
+
+input_rules:
+  - "段階ごとに示される選択肢ボタンを押して進める。途中で戻ることはできない"
+  - "選択肢 id は画面のボタンで選ぶため正確に一致する（case_sensitive: true）。accept / reject の経路は選択肢 id を「>」でつないだ文字列で書く"
+  - "最後まで進めると、必須（required）をすべて含み禁止（forbidden）を含まない経路だけが「○ 達成」になる"
+  - "選んだ行動とその理由、状態の変化は履歴として画面に残る。やり直しはリセットだけにする"
+  - "教材に出てくる組織・サービス名・日時・件数・IPアドレスはすべて架空のものである"
+
+scenario_rules:
+  - "各場面は7段階の図で、過剰に止める選択肢を選んだ場合だけ立ち寄る影響段階を1つ含む。配列の最初の段階が開始段階で、1段階につき選択肢ボタンを1つ押して進める。途中で戻ることはできない。到達できない段階や循環は作らない"
+  - "画面は上から状況と状態、これまでの履歴、今の段階の文と選択肢の順に表示する。選んだ行動は履歴として画面に残し、選んだ選択肢の why と effects による状態の変化も履歴に1行ずつ出す。終了後は選択肢を消し、履歴の下に結果を出す"
+  - "選択肢ボタンは中立色にし、正誤を示す色を付けない"
+  - "effects の状態名は「資格情報の状態」「証拠保全」「影響範囲」「報告」の4つで、文字列を上書きする。初期値は各タスクの initial_state とする"
+  - "最後まで進んだとき、必須（required）をすべて含み禁止（forbidden）を含まない経路だけが「○ 達成」になる。未達成のときは、欠けた必須行動と、とってしまった禁止行動を文字で示す"
+  - "各場面にヒントを付ける。最初は閉じており、答えそのものは書かない。正解となる経路と解説は、達成した後か「解答を見る」を押したときに出す。解答を見てから達成した場面は、達成数とタスク一覧で区別して表示する"
+  - "やり直しはページ右上の「リセット」だけにする。リセットで段階・履歴・判定・ヒントの開閉を最初に戻す。進捗は保存しない"
+
+verification_notes:
+  - "場面1（nodeで検算）: 検知09:12から初回不正利用08:03までは69分（9*60+12 - (8*60+3) = 552-483 = 69）。K2作成08:20は初回利用から17分後（500-483 = 17）、管理者ポリシー付与08:31はK2作成から11分後（511-500 = 11）。悪用された資格情報はK1・K2の2件、権限変更1件、計算資源3件"
+  - "場面2（nodeで検算）: セッション発行09:40から検知11:04までは84分（664-580 = 84）。外部IPでの使用10:12は発行から32分後（612-580 = 32）、ポリシー変更10:28は外部使用から16分後（628-612 = 16）、読み取り終了10:57まで29分（657-628 = 29）、検知は読み取り終了から7分後（664-657 = 7）。セッション有効期限15:40から検知11:04までは276分（940-664 = 276）残っており、期限待ちでは止められない。読み取り240件・ポリシー変更1件、人間の長期キーの悪用記録0件"
+  - "場面3（nodeで検算）: ビルドログ閲覧可能13:05から検知14:02までは57分（842-785 = 57）。外部IPログイン13:40は閲覧可能から35分後（820-785 = 35）、検知はログインから22分後（842-820 = 22）。トークンは全部で3件（D1・D2・D3）、悪用されたのはD1の1件で対象外は2件、攻撃者による本番デプロイ実行は0件"
+  - "全場面（nodeで検算）: 全経路はタスクごとに node でたどり、accept が必須をすべて含み禁止を含まず、reject が条件を満たさないことを確かめる。各場面で事前の通常更新の手順（新しい資格情報を作って切り替えるまで悪用された資格情報を有効なままにする選択肢）は forbidden にある"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    below_header: role=status の読み上げ領域を1か所だけ置き、直近の判定結果を書く
+    left: guidance（折りたたみ可・初回は開いた状態）/ 場面3問（各場面の内側は、状況と状態、これまでの履歴（番号付き）、今の段階の文と選択肢ボタンの順。終了後は選択肢を消し、履歴の下に判定を出す。ヒント・解答を見る・解説）
+    right: task checklist（達成状況の反映）+ 侵害時の止め方の早見表（折りたたみ）
+  style: dark palette, no external assets, 幅375pxで横にはみ出さない
+  feedback: >
+    scenario 型。各場面では状況と状態を上部に置き、その下の番号付き履歴のさらに下に
+    今の段階の文と選択肢ボタン（data-option）を出して押して進める（状況 → 履歴 → 今の選択肢 の順）。
+    選んだ行動は理由と状態の変化とともに履歴に残し、戻れる操作は付けない。
+    選択肢は選択中・押した直後も含め、正解・不正解を示唆する色分けをせず中立色でそろえる。
+    終了時は選択肢を消し、履歴の下の data-result に「○ 達成」か「✕ 未達成」を文字で出し、未達成のときは
+    欠けた必須行動と、とってしまった禁止行動を示す。タスク一覧と達成数にも反映する。
+    正解となる経路の例と解説は、正解したあとか「解答を見る」を押したときに出す。
+    解答を見てから達成した場面は達成数とタスク一覧で区別する。
+    リセットで入力・判定・履歴・ヒントの開閉をすべて最初に戻す。進捗は保存しない。
+
+tasks:
+  - id: longlived-key-misuse
+    type: scenario
+    title: "場面1 長期アクセスキーの不正利用"
+    situation: "架空の食料品配送会社「あおばフーズ」で、月曜09:12、バッチ処理用アカウント batch-orders のアクセスキー K1 が通常と違う海外IP（198.51.100.20、架空の文書用範囲）から使われ、利用料の急増アラートが出ました。正常なバッチは国内IPから毎時、注文集計の読み取りだけを行います。この後の段階で保全する監査記録では、08:03の初回利用から09:12の検知までの69分間に、K1で新しいアクセスキー K2 の作成（08:20）、管理者ポリシーの付与（08:31）、計算資源3件の起動がありました。K1はコード保管庫の古い設定ファイルに直書きされていた疑いがあります。"
+    hint: "K1が有効な間は不正利用が続きます。先に監査記録と資格情報の一覧を保全し、何が作られたかを記録で数えてから止める範囲を決めます。事前の更新の猶予と、侵害時の無効化を取り違えないでください。"
+    explanation: "監査記録と資格情報一覧の保全（s1-preserve-audit-and-inventory）→K1の無効化とセッション失効（s1-deactivate-k1-revoke-sessions）→K2・管理者ポリシー・計算資源3件の停止（s1-disable-k2-remove-admin-isolate-resources）→漏えい元の除去と最小権限の一時資格情報の発行（s1-remove-leak-source-reissue-scoped）→確認済みと未確認を分けた報告（s1-report-confirmed-and-unconfirmed）→確認してから最小権限で戻し監視する（s1-checked-scoped-return-monitor）が達成の経路です。新しいキーを作って切り替えるまでK1を有効なままにする事前の更新の手順、アカウントと記録の削除、K1だけの停止、全アカウントの停止、新しい長期キーだけの発行、先に戻して確認しないことは禁止です。"
+    initial_state: { "資格情報の状態": "K1 が有効", "証拠保全": "未保全", "影響範囲": "未確定", "報告": "未実施" }
+    steps:
+      - id: s1-record-step
+        text: "月曜09:12、海外IPからK1が使われたとのアラートが出ました。まずどうしますか。"
+        options:
+          - id: s1-preserve-audit-and-inventory
+            text: "アラート時刻・K1の識別子・送信元IPを記録し、監査記録の写しと資格情報の一覧を改変しない形で保全して引き継ぐ"
+            next: s1-stop-key-step
+            effects: { "証拠保全": "監査記録と資格情報一覧を保全済み" }
+            why: "保全した監査記録で、誰の資格情報で何が作られたかを後から確かめられます。"
+          - id: s1-wait-owner-confirm
+            text: "持ち主に聞くだけで、K1を有効なまま様子を見る"
+            next: s1-stop-key-step
+            effects: { "資格情報の状態": "K1 が有効なまま" }
+            why: "K1が有効な間、不正利用が続く恐れがあります。"
+          - id: s1-password-only-keep-key
+            text: "ログインパスワードだけを替えて、K1はそのままにする"
+            next: s1-stop-key-step
+            effects: { "資格情報の状態": "K1 は有効なまま" }
+            why: "アクセスキーはパスワードとは別です。K1が残ると不正利用が続く恐れがあります。"
+      - id: s1-stop-key-step
+        text: "K1の不正利用の疑いが強まりました。侵害時であり、事前の通常更新とは順序が違います。まず止める範囲をどうしますか。"
+        options:
+          - id: s1-deactivate-k1-revoke-sessions
+            text: "K1を今すぐ無効化し（削除は保全後に行う）、K1で発行されたセッションを失効させる"
+            next: s1-scope-step
+            effects: { "資格情報の状態": "K1 を無効化しセッションを失効" }
+            why: "漏えいした鍵は猶予を置かず止めます。削除前に識別子と付与状態を残すと後の確認ができます。"
+          - id: s1-normal-rotation-keep-k1
+            text: "通常の更新手順で新しいキーを作り、切替が済むまでK1を有効なまま併用する"
+            next: s1-scope-step
+            effects: { "資格情報の状態": "K1 と新しいキーが併用中" }
+            why: "併用している間もK1は使われ続けます。侵害時は事前の更新の順序ではなく、漏れた鍵を先に止める必要があります。"
+          - id: s1-delete-account-and-records
+            text: "アカウントと監査記録を削除して、問題ごと消す"
+            next: s1-scope-step
+            effects: { "証拠保全": "消失", "資格情報の状態": "アカウントごと削除" }
+            why: "監査記録を消すと、作られたK2や変更を確かめられなくなります。"
+      - id: s1-scope-step
+        text: "保全した記録では、K1でK2の作成（08:20）、管理者ポリシーの付与（08:31）、計算資源3件の起動がありました。止める範囲をどうしますか。"
+        options:
+          - id: s1-disable-k2-remove-admin-isolate-resources
+            text: "K2も無効化し、付与された管理者ポリシーを外して、起動された計算資源3件を隔離し、影響範囲をこの3種に確定する"
+            next: s1-eradicate-step
+            effects: { "資格情報の状態": "K1 と K2 を無効化", "影響範囲": "K2・管理者ポリシー・計算資源3件に確定" }
+            why: "作られた資格情報と権限、資源まで止めると、残った経路からの利用を防げます。"
+          - id: s1-stop-k1-only
+            text: "K1だけを止め、K2と管理者ポリシーはそのままにする"
+            next: s1-eradicate-step
+            effects: { "影響範囲": "K2 と管理者ポリシーが残存" }
+            why: "K2と管理者権限が残ると、K1を止めても不正利用は続けられます。"
+          - id: s1-stop-all-accounts
+            text: "根拠なく全アカウントの資格情報と全計算資源を止める"
+            next: s1-impact-step
+            effects: { "影響範囲": "全社規模に拡大中" }
+            why: "記録で影響が示された範囲を超えて止めると、正当な業務まで止まり、本当の範囲が見えにくくなります。"
+      - id: s1-impact-step
+        text: "全アカウント停止で正常なバッチまで止まり、利用部門からの問い合わせが増えています。止めた範囲をどう扱いますか。"
+        options:
+          - id: s1-narrow-scope-late
+            text: "止めた範囲から、記録で影響が示されたアカウントと資源だけを止めた状態に戻し、残りは再開する"
+            next: s1-eradicate-step
+            effects: { "影響範囲": "影響範囲だけを停止中の状態に絞り込み" }
+            why: "後から絞っても、止めた間の業務への影響と判断の遅れは残ります。"
+          - id: s1-keep-all-stopped
+            text: "影響確認が終わるまで、全アカウントの資格情報を止めたままにする"
+            next: s1-eradicate-step
+            effects: { "影響範囲": "全社規模のまま停止中" }
+            why: "止めたままでは業務への影響が長引き、確認も進みにくくなります。"
+          - id: s1-reopen-all-access
+            text: "問い合わせが増えたので、K2と管理者ポリシーまで含めてすべて有効に戻す"
+            next: s1-eradicate-step
+            effects: { "資格情報の状態": "K2 と管理者権限を有効に戻した", "影響範囲": "再悪用の恐れ" }
+            why: "悪用された資格情報と権限まで戻すと、不正利用が再び続けられる恐れがあります。"
+      - id: s1-eradicate-step
+        text: "影響範囲は止められました。漏えい元と不正な変更を取り除きます。"
+        options:
+          - id: s1-remove-leak-source-reissue-scoped
+            text: "設定ファイルに直書きされたK1の置き場所を取り除き、不正なポリシー付与と計算資源を取り除いてから、必要最小の権限の一時資格情報を発行する"
+            next: s1-report-step
+            effects: { "資格情報の状態": "一時資格情報を最小権限で発行", "影響範囲": "不正な変更を取り除き済み" }
+            why: "置き場所と不正な変更を取り除いてから替えると、同じ漏えいと権限の残りを防げます。"
+          - id: s1-reissue-longlived-key-only
+            text: "新しい長期キーを発行するだけで、直書きの置き場所と不正な変更は残す"
+            next: s1-report-step
+            effects: { "資格情報の状態": "新しい長期キーを発行" }
+            why: "漏えい元と管理者ポリシーが残ると、新しいキーでも同じ侵害が繰り返される恐れがあります。"
+          - id: s1-keep-created-resources
+            text: "起動された計算資源3件は確認せず、そのまま残す"
+            next: s1-report-step
+            effects: { "影響範囲": "計算資源3件が未確認のまま残存" }
+            why: "不正に起動された資源が残ると、利用料や外部公開が続く恐れがあります。"
+      - id: s1-report-step
+        text: "利用部門から利用料の問い合わせが入りました。関係者への報告をどうしますか。"
+        options:
+          - id: s1-report-confirmed-and-unconfirmed
+            text: "関係者と利用部門に、K1とK2の不正利用・影響範囲・利用料の扱いと、まだ確認できていない事項を報告する"
+            next: s1-restore-step
+            effects: { "報告": "影響範囲と未確認事項付きで済み" }
+            why: "確認済みと未確認を分けて伝えると、関係者が誤った判断をせずに済みます。"
+          - id: s1-report-after-restore
+            text: "復旧が終わってから、まとめて報告する"
+            next: s1-restore-step
+            effects: { "報告": "未実施のまま復旧へ" }
+            why: "報告が遅れると、関係者が状態を知らずに誤った判断をする恐れがあります。"
+          - id: s1-deny-impact
+            text: "不正利用はなかったとして、利用部門への報告をしない"
+            next: s1-restore-step
+            effects: { "報告": "未実施" }
+            why: "影響を否定すると、関係者が必要な確認や利用調整を取れなくなります。"
+      - id: s1-restore-step
+        text: "不正な変更は取り除かれたはずです。正常なバッチを戻す前の確認です。"
+        options:
+          - id: s1-checked-scoped-return-monitor
+            text: "影響確認と不正な変更の除去が済んだことを確かめ、正常なバッチだけを最小権限の一時資格情報で戻し、K1とK2の再利用がないか監視する"
+            next: end
+            effects: { "資格情報の状態": "正常なバッチを最小権限で再開", "報告": "確認済みと未確認を報告済み" }
+            why: "確認が済んでから最小権限で戻し監視すると、正当な利用と不正な利用の取り違えを防げます。"
+          - id: s1-restore-k1-unchecked
+            text: "確認を終える前にK1を有効に戻し、通常の利用に戻す"
+            next: end
+            effects: { "資格情報の状態": "K1 を有効に戻した" }
+            why: "漏えいしたK1を戻すと、不正利用がそのまま再開される恐れがあります。"
+          - id: s1-return-without-monitoring
+            text: "利用だけ戻し、影響範囲の記録もその後の監視も行わない"
+            next: end
+            effects: { "資格情報の状態": "記録と監視なしで再開" }
+            why: "記録と監視がなければ、影響の有無も再利用も確かめ直せなくなります。"
+    required:
+      - s1-preserve-audit-and-inventory
+      - s1-deactivate-k1-revoke-sessions
+      - s1-disable-k2-remove-admin-isolate-resources
+      - s1-remove-leak-source-reissue-scoped
+      - s1-report-confirmed-and-unconfirmed
+      - s1-checked-scoped-return-monitor
+    forbidden:
+      - s1-normal-rotation-keep-k1
+      - s1-delete-account-and-records
+      - s1-stop-k1-only
+      - s1-stop-all-accounts
+      - s1-reissue-longlived-key-only
+      - s1-deny-impact
+      - s1-restore-k1-unchecked
+    accept:
+      - "s1-preserve-audit-and-inventory>s1-deactivate-k1-revoke-sessions>s1-disable-k2-remove-admin-isolate-resources>s1-remove-leak-source-reissue-scoped>s1-report-confirmed-and-unconfirmed>s1-checked-scoped-return-monitor"
+    reject:
+      - "s1-wait-owner-confirm>s1-normal-rotation-keep-k1>s1-stop-k1-only>s1-reissue-longlived-key-only>s1-deny-impact>s1-restore-k1-unchecked"
+      - "s1-preserve-audit-and-inventory>s1-deactivate-k1-revoke-sessions>s1-stop-all-accounts>s1-narrow-scope-late>s1-remove-leak-source-reissue-scoped>s1-report-confirmed-and-unconfirmed>s1-checked-scoped-return-monitor"
+      - "s1-password-only-keep-key>s1-delete-account-and-records>s1-stop-k1-only>s1-keep-created-resources>s1-report-after-restore>s1-return-without-monitoring"
+  - id: role-session-misuse
+    type: scenario
+    title: "場面2 一時ロール資格情報の悪用"
+    situation: "架空の在庫管理サービス「そら倉庫」で、火曜11:04、ワークロード用のロール R1 の一時資格情報（セッションS1）が通常の社内IPではなく海外IP（198.51.100.77、架空の文書用範囲）から使われ、保存領域のポリシー変更と読み取りのアラートが出ました。監査記録では、09:40にサーバからセッションS1が発行され（有効期限は15:40）、10:12に外部IPで使用され、10:28に保存領域ポリシーの変更1件があり、10:57までにオブジェクトの読み取り240件がありました。人間の管理者の長期キーには不正利用の記録がありません。この教材の仕組みでは、発行済みのセッションは、元の長期キーを替えても、失効させるか発行時刻を条件にした拒否を付けない限り有効期限まで使えます。"
+    hint: "一時資格情報の悪用では、元の長期キーを替えても発行済みセッションは残ります。セッションの発行元と送信元を含む監査記録を保全し、記録にある変更と読み取りの範囲だけを対象にします。悪用記録のない人間の資格情報まで止める必要はありません。"
+    explanation: "監査記録とセッション情報の保全（s2-preserve-trail-and-session-info）→セッションの失効と対象サーバの隔離（s2-revoke-sessions-isolate-workload）→ポリシー変更と読み取り240件への範囲確定（s2-confirm-policy-and-reads-scope）→侵害されたサーバの作り直しと最小権限のロール（s2-rebuild-workload-narrow-role）→読み取りは確認済み・外部送信は未確認とする報告（s2-report-reads-unconfirmed-egress）→作り直したワークロードを確認して戻し監視する（s2-checked-rebuilt-return-monitor）が達成の経路です。人間の長期キーの更新だけで済ませること、有効期限まで待つこと、全ワークロードの停止、悪用記録のない人間の資格情報の停止、同じ権限の再発行、侵害されたサーバへの復旧、影響の否定、旧セッションでの再開は禁止です。"
+    initial_state: { "資格情報の状態": "セッションS1 が有効", "証拠保全": "未保全", "影響範囲": "未確定", "報告": "未実施" }
+    steps:
+      - id: s2-record-step
+        text: "火曜11:04、海外IPからロールR1のセッションS1が使われたとのアラートが出ました。まずどうしますか。"
+        options:
+          - id: s2-preserve-trail-and-session-info
+            text: "監査記録を改変しない形で保全し、セッションS1の発行元・発行時刻・送信元IP・ロールに付いたポリシーの版を記録して引き継ぐ"
+            next: s2-stop-session-step
+            effects: { "証拠保全": "監査記録とセッション情報を保全済み" }
+            why: "発行元と送信元を残すと、長期キーではなくセッションが悪用されたことを確かめられます。"
+          - id: s2-rotate-human-key-only
+            text: "管理者の長期キーだけを新しいものに替えて、S1はそのままにする"
+            next: s2-stop-session-step
+            effects: { "資格情報の状態": "S1 が有効なまま" }
+            why: "発行済みセッションは元の長期キーを替えても残ります。S1への手当てがなければ悪用は続く恐れがあります。"
+          - id: s2-wait-session-expiry
+            text: "S1の有効期限15:40まで待てば自然に失効するので、それまで様子を見る"
+            next: s2-stop-session-step
+            effects: { "資格情報の状態": "S1 が有効なまま" }
+            why: "検知時点から期限までは276分残っています。待つ間も外部IPからの利用が続く恐れがあります。"
+      - id: s2-stop-session-step
+        text: "セッションS1の悪用が記録で裏付けられました。侵害時の止め方を選びます。"
+        options:
+          - id: s2-revoke-sessions-isolate-workload
+            text: "セッションS1を失効させ、R1から発行されたセッションを発行時刻を条件にした拒否で止め、対象サーバを隔離する"
+            next: s2-scope-step
+            effects: { "資格情報の状態": "S1 を失効し対象サーバを隔離", "影響範囲": "R1のセッションを停止中" }
+            why: "発行済みセッションを止めると、一時資格情報の悪用を有効期限前に止められます。悪用記録のない人間の長期キーは止めません。"
+          - id: s2-keep-role-active
+            text: "業務を止めないよう、R1とS1を有効なままにして調査を続ける"
+            next: s2-scope-step
+            effects: { "資格情報の状態": "S1 が有効なまま" }
+            why: "S1が有効なままだと、外部IPからの利用が続く恐れがあります。"
+          - id: s2-stop-all-workloads
+            text: "根拠なく全ワークロードと全ロールのセッションを止める"
+            next: s2-impact-step
+            effects: { "影響範囲": "全ワークロードに拡大中" }
+            why: "記録で悪用が示されたR1を超えて止めると、正当な業務まで止まり、本当の範囲が見えにくくなります。"
+      - id: s2-scope-step
+        text: "保全した記録では、10:28のポリシー変更1件と10:57までの読み取り240件があり、人間の長期キーの悪用記録はありませんでした。影響範囲をどう確定しますか。"
+        options:
+          - id: s2-confirm-policy-and-reads-scope
+            text: "変更されたポリシー1件と読み取り240件を影響範囲として確定し、悪用記録のない人間の長期キーは止めず、対象外のロールは継続させる"
+            next: s2-eradicate-step
+            effects: { "影響範囲": "ポリシー変更1件と読み取り240件に確定" }
+            why: "記録にある変更と読み取りだけを対象にすると、過不足なく止める範囲を決められます。"
+          - id: s2-ignore-policy-change
+            text: "外部IPでの使用だけを止め、ポリシー変更と読み取りの確認は後回しにする"
+            next: s2-eradicate-step
+            effects: { "影響範囲": "ポリシー変更が未確認のまま残存" }
+            why: "ポリシー変更を確認しないと、読み取りを広げる設定が残っているか分かりません。"
+          - id: s2-disable-all-human-keys
+            text: "悪用記録のない人間の長期キーも、すべて無効化する"
+            next: s2-eradicate-step
+            effects: { "資格情報の状態": "人間の長期キーを全停止", "影響範囲": "対象外の利用者まで拡大" }
+            why: "悪用の記録がない資格情報まで止めると、対応に必要な人間の作業まで止めてしまいます。"
+      - id: s2-impact-step
+        text: "全ワークロード停止で在庫サービス全体に影響が出ています。止めた範囲をどう扱いますか。"
+        options:
+          - id: s2-narrow-to-role-late
+            text: "止めた範囲から、R1のセッションと対象サーバだけを止めた状態に戻し、残りは再開する"
+            next: s2-eradicate-step
+            effects: { "影響範囲": "R1と対象サーバだけを停止中の状態に絞り込み" }
+            why: "後から絞っても、止めた間の業務への影響と判断の遅れは残ります。"
+          - id: s2-keep-all-workloads-stopped
+            text: "確認が終わるまで、全ワークロードを止めたままにする"
+            next: s2-eradicate-step
+            effects: { "影響範囲": "全ワークロードが停止中" }
+            why: "止めたままでは業務への影響が長引き、確認も進みにくくなります。"
+          - id: s2-reopen-all-sessions
+            text: "問い合わせが増えたので、S1を含めてすべてのセッションを有効に戻す"
+            next: s2-eradicate-step
+            effects: { "資格情報の状態": "S1 を有効に戻した", "影響範囲": "再悪用の恐れ" }
+            why: "悪用されたセッションまで戻すと、外部IPからの利用が再び続けられる恐れがあります。"
+      - id: s2-eradicate-step
+        text: "影響範囲は確定しました。不正な変更と侵害されたサーバへの手当てをどうしますか。"
+        options:
+          - id: s2-rebuild-workload-narrow-role
+            text: "変更されたポリシーを保全後に元へ戻し、対象サーバを新しい環境に作り直して、特定の保存領域への読み取りだけに絞ったロールで再発行する"
+            next: s2-report-step
+            effects: { "資格情報の状態": "絞ったロールのセッションを発行", "影響範囲": "ポリシー変更を取り除き済み" }
+            why: "変更を取り除き、サーバを作り直して権限を絞ると、同じセッション悪用の繰り返しと影響の広がりを防げます。"
+          - id: s2-reissue-same-role-only
+            text: "同じ権限のロールで新しいセッションを発行し、変更されたポリシーはそのままにする"
+            next: s2-report-step
+            effects: { "資格情報の状態": "同じ権限のセッションを再発行" }
+            why: "ポリシー変更と広い権限が残ると、新しいセッションでも同じ読み取りが続けられます。"
+          - id: s2-restore-compromised-server
+            text: "侵害されたサーバをそのまま使い、ロールR1の権限も見直さない"
+            next: s2-report-step
+            effects: { "影響範囲": "侵害されたサーバが残存" }
+            why: "侵害されたサーバと広いロールが残ると、新しいセッションが再び悪用される恐れがあります。"
+      - id: s2-report-step
+        text: "保存領域の担当者から、読み取られたデータの問い合わせが入りました。報告をどうしますか。"
+        options:
+          - id: s2-report-reads-unconfirmed-egress
+            text: "ポリシー変更1件と読み取り240件は確認済み、外部への送信は未確認であることを分けて報告し、対応中であることを伝える"
+            next: s2-restore-step
+            effects: { "報告": "確認済みと未確認を分けて済み" }
+            why: "読み取りと外部送信を分けると、関係者が確認済みの範囲で必要な対応を決められます。"
+          - id: s2-claim-all-data-leaked
+            text: "中身を確認せず、保存領域のデータがすべて外部に漏えいしたと決めつけて報告する"
+            next: s2-restore-step
+            effects: { "報告": "未確認のまま漏えいと断定" }
+            why: "読み取りの記録だけでは外部送信までは分かりません。決めつけると実際とは違う範囲で対応を進めてしまいます。"
+          - id: s2-deny-any-access
+            text: "外部IPからの利用はなかったとして、担当者への報告をしない"
+            next: s2-restore-step
+            effects: { "報告": "未実施" }
+            why: "影響を否定すると、関係者が必要な確認や注意を取れなくなります。"
+      - id: s2-restore-step
+        text: "不正な変更は取り除かれたはずです。ワークロードを戻す前の確認です。"
+        options:
+          - id: s2-checked-rebuilt-return-monitor
+            text: "作り直したサーバと絞ったロールを確認してからワークロードを戻し、セッションの発行元と送信元IPを監視する"
+            next: end
+            effects: { "資格情報の状態": "作り直したワークロードを再開", "報告": "確認済みと未確認を報告済み" }
+            why: "作り直した環境で確認してから戻し監視すると、旧セッションの再利用がないか確かめられます。"
+          - id: s2-reconnect-old-server
+            text: "確認を終える前に、侵害されたサーバを業務へ戻す"
+            next: end
+            effects: { "資格情報の状態": "侵害されたサーバを再接続" }
+            why: "侵害されたサーバが残ったまま戻すと、新しいセッションも悪用される恐れがあります。"
+          - id: s2-return-without-session-monitor
+            text: "ワークロードだけ戻し、セッションの発行元の確認は行わない"
+            next: end
+            effects: { "資格情報の状態": "発行元の確認なしで再開" }
+            why: "発行元の確認がないと、再び外部IPからセッションが使われても気づくのが遅れます。"
+    required:
+      - s2-preserve-trail-and-session-info
+      - s2-revoke-sessions-isolate-workload
+      - s2-confirm-policy-and-reads-scope
+      - s2-rebuild-workload-narrow-role
+      - s2-report-reads-unconfirmed-egress
+      - s2-checked-rebuilt-return-monitor
+    forbidden:
+      - s2-rotate-human-key-only
+      - s2-stop-all-workloads
+      - s2-disable-all-human-keys
+      - s2-reissue-same-role-only
+      - s2-restore-compromised-server
+      - s2-deny-any-access
+      - s2-reconnect-old-server
+    accept:
+      - "s2-preserve-trail-and-session-info>s2-revoke-sessions-isolate-workload>s2-confirm-policy-and-reads-scope>s2-rebuild-workload-narrow-role>s2-report-reads-unconfirmed-egress>s2-checked-rebuilt-return-monitor"
+    reject:
+      - "s2-rotate-human-key-only>s2-keep-role-active>s2-ignore-policy-change>s2-reissue-same-role-only>s2-claim-all-data-leaked>s2-reconnect-old-server"
+      - "s2-preserve-trail-and-session-info>s2-stop-all-workloads>s2-narrow-to-role-late>s2-rebuild-workload-narrow-role>s2-report-reads-unconfirmed-egress>s2-checked-rebuilt-return-monitor"
+      - "s2-wait-session-expiry>s2-keep-role-active>s2-disable-all-human-keys>s2-restore-compromised-server>s2-deny-any-access>s2-return-without-session-monitor"
+  - id: ci-token-leak
+    type: scenario
+    title: "場面3 CIデプロイトークンの漏えい"
+    situation: "架空の発送通知サービス「かぜ発送」で、水曜14:02、CIのデプロイ用トークン D1 が外部IP（198.51.100.99、架空の文書用範囲）から使われ、パイプラインに未知の送信先設定（webhook）1件が追加されたアラートが出ました。記録では、13:05にD1を含むビルドログが広い共有範囲で閲覧可能になり、13:40に外部IPからD1でログインがあり、14:02の検知までに送信先設定の追加がありました。13:40から14:02の間に攻撃者による本番デプロイの実行は0件でした。同じ保管庫にある決済用D2と分析用D3については、13:05から14:02の秘匿情報へのアクセス記録に外部IPからの読み取りはありません。"
+    hint: "ビルドログと秘匿情報へのアクセス記録を保全すると、どのトークンが実際に悪用されたかが分かります。悪用されたD1は事前の更新の猶予を置かずに止め、アクセス記録のないD2とD3まで止める必要はありません。新しい資格情報の置き場所も合わせて直します。"
+    explanation: "CIログと秘匿情報アクセス記録の保全（s3-preserve-ci-and-secret-audit）→D1の即時失効と影響を受けるパイプラインだけの停止（s3-revoke-d1-pause-affected-pipeline）→D2とD3への悪用がないことの確認と範囲確定（s3-confirm-only-d1-affected）→送信先設定の除去とOIDC短期資格情報への移行（s3-remove-webhook-migrate-oidc）→送信先追加は確認済み・本番デプロイ0件・外部送信は未確認とする報告（s3-report-confirmed-zero-deploys）→承認済みの定義と差分を確認してから新しい身元で戻す（s3-checked-oidc-pipeline-return）が達成の経路です。ビルドログの削除、次回リリースまでD1を併用する事前の更新、保管庫の全トークンの失効、記録がないのに全トークンへ範囲を広げること、同じログに新しい長期トークンを置くこと、報告を隠すこと、旧D1での再開は禁止です。"
+    initial_state: { "資格情報の状態": "D1 が有効", "証拠保全": "未保全", "影響範囲": "未確定", "報告": "未実施" }
+    steps:
+      - id: s3-record-step
+        text: "水曜14:02、外部IPからD1が使われ、未知の送信先設定が追加されたアラートが出ました。まずどうしますか。"
+        options:
+          - id: s3-preserve-ci-and-secret-audit
+            text: "ビルドログの写し、パイプライン定義の版、秘匿情報へのアクセス記録を改変しない形で保全して引き継ぐ"
+            next: s3-stop-token-step
+            effects: { "証拠保全": "CIログとアクセス記録を保全済み" }
+            why: "保全した記録で、D1の閲覧可能な範囲と、他のトークンへのアクセスの有無を確かめられます。"
+          - id: s3-delete-build-log
+            text: "D1が載ったビルドログを削除して、記録ごと無かったことにする"
+            next: s3-stop-token-step
+            effects: { "証拠保全": "消失" }
+            why: "ビルドログを消すと、D1がどこまで見られたかも、他のトークンへのアクセスも確かめられなくなります。"
+          - id: s3-wait-next-release
+            text: "次のリリースのときに一緒に更新するので、それまでD1を有効なままにする"
+            next: s3-stop-token-step
+            effects: { "資格情報の状態": "D1 が有効なまま" }
+            why: "次のリリースまで待つ間も、漏れたD1は使われ続ける恐れがあります。"
+      - id: s3-stop-token-step
+        text: "D1の不正利用が記録で裏付けられました。侵害時の止め方を選びます。"
+        options:
+          - id: s3-revoke-d1-pause-affected-pipeline
+            text: "D1を今すぐ失効させ、D1で作られたセッションを失効させ、影響を受けるパイプラインだけを一時停止する"
+            next: s3-scope-step
+            effects: { "資格情報の状態": "D1 を失効", "影響範囲": "影響を受けるパイプラインだけ停止中" }
+            why: "漏れたトークンは猶予を置かず止めます。影響を受けるパイプラインだけを止めると、他は続けられます。"
+          - id: s3-normal-rotation-keep-d1
+            text: "新しいトークンを作り、次のリリースで切り替えるまでD1を併用して更新する"
+            next: s3-scope-step
+            effects: { "資格情報の状態": "D1 と新しいトークンが併用中" }
+            why: "併用している間もD1は使われ続けます。侵害時は事前の更新の順序ではなく、漏れたトークンを先に止める必要があります。"
+          - id: s3-revoke-all-vault-tokens
+            text: "根拠なく保管庫のトークンをすべて失効させ、全パイプラインを止める"
+            next: s3-impact-step
+            effects: { "影響範囲": "全パイプラインに拡大中" }
+            why: "記録で悪用が示されたD1を超えて止めると、正当な処理まで止まり、本当の範囲が見えにくくなります。"
+      - id: s3-scope-step
+        text: "保全したアクセス記録では、D2とD3への外部IPからの読み取りはありませんでした。送信先設定の追加は1件、本番デプロイは0件です。影響範囲をどう確定しますか。"
+        options:
+          - id: s3-confirm-only-d1-affected
+            text: "D2とD3への悪用がないことを記録で確かめ、止める範囲をD1とD1のセッション、追加された送信先設定1件だけに確定する"
+            next: s3-eradicate-step
+            effects: { "影響範囲": "D1と送信先設定1件に確定" }
+            why: "アクセス記録で範囲を確定すると、止めるべきものと止めないものを分けられます。"
+          - id: s3-keep-d1-remove-webhook-only
+            text: "送信先設定だけを取り除き、D1は有効なままにする"
+            next: s3-eradicate-step
+            effects: { "資格情報の状態": "D1 が有効なまま", "影響範囲": "送信先設定を取り除き済み" }
+            why: "D1が残ると、設定を取り除いても再びログインして変更される恐れがあります。"
+          - id: s3-expand-to-all-tokens-anyway
+            text: "アクセス記録で悪用が示されていないD2とD3も、念のためすべて失効させる"
+            next: s3-eradicate-step
+            effects: { "資格情報の状態": "D2 と D3 も失効", "影響範囲": "悪用記録のないトークンまで拡大" }
+            why: "記録で悪用がないトークンまで止めると、決済や分析の処理まで止めてしまいます。"
+      - id: s3-impact-step
+        text: "全パイプライン停止で発送処理の遅延が増えています。止めた範囲をどう扱いますか。"
+        options:
+          - id: s3-narrow-to-d1-late
+            text: "止めた範囲から、D1と影響を受けるパイプラインだけを止めた状態に戻し、残りは再開する"
+            next: s3-eradicate-step
+            effects: { "影響範囲": "D1と影響パイプラインだけ停止中に絞り込み" }
+            why: "後から絞っても、止めた間の処理への影響と判断の遅れは残ります。"
+          - id: s3-keep-all-pipelines-stopped
+            text: "確認が終わるまで、全パイプラインを止めたままにする"
+            next: s3-eradicate-step
+            effects: { "影響範囲": "全パイプラインが停止中" }
+            why: "止めたままでは処理への影響が長引き、確認も進みにくくなります。"
+          - id: s3-resume-with-d1
+            text: "遅延が増えたので、D1を有効に戻してすべてのパイプラインを再開する"
+            next: s3-eradicate-step
+            effects: { "資格情報の状態": "D1 を有効に戻した", "影響範囲": "再悪用の恐れ" }
+            why: "漏れたD1を戻すと、外部IPからのログインが再び続けられる恐れがあります。"
+      - id: s3-eradicate-step
+        text: "影響範囲は確定しました。送信先設定と漏えい元への手当てをどうしますか。"
+        options:
+          - id: s3-remove-webhook-migrate-oidc
+            text: "追加された送信先設定を取り除き、ビルドログに秘密が載らないように直してから、ジョブごとに発行されるOIDCの短期資格情報へ移行する"
+            next: s3-report-step
+            effects: { "資格情報の状態": "OIDCの短期資格情報へ移行", "影響範囲": "送信先設定を取り除き済み" }
+            why: "設定を取り除き、ログへの載り方を直して短期資格情報に替えると、同じ漏えいの繰り返しを防げます。"
+          - id: s3-new-longlived-token-same-log
+            text: "新しい長期トークンを発行し、同じビルドログの載せ方のままにする"
+            next: s3-report-step
+            effects: { "資格情報の状態": "新しい長期トークンを発行" }
+            why: "ログに秘密が載る形が残ると、新しいトークンも同じように見られてしまう恐れがあります。"
+          - id: s3-remove-webhook-only-keep-log-source
+            text: "送信先設定だけを取り除き、ビルドログに秘密が載る形はそのままにする"
+            next: s3-report-step
+            effects: { "影響範囲": "送信先設定を取り除き済み", "資格情報の状態": "ログの載せ方は未是正" }
+            why: "ログの載り方が残ると、次に置いた秘密も同じ範囲で見られてしまう恐れがあります。"
+      - id: s3-report-step
+        text: "サービス担当者から、送信先設定の追加の影響を尋ねられています。報告をどうしますか。"
+        options:
+          - id: s3-report-confirmed-zero-deploys
+            text: "送信先設定の追加1件とD1の不正利用は確認済み、本番デプロイの実行は0件、外部送信は未確認であることを分けて報告する"
+            next: s3-restore-step
+            effects: { "報告": "確認済みと0件と未確認を分けて済み" }
+            why: "確認済みと未確認を分けると、関係者が不要な再デプロイや誤った公表を避けられます。"
+          - id: s3-claim-breach-unconfirmed
+            text: "中身を確認せず、データがすべて外部に送信されたと決めつけて報告する"
+            next: s3-restore-step
+            effects: { "報告": "未確認のまま送信と断定" }
+            why: "送信先設定の追加だけでは外部送信までは分かりません。決めつけると実際とは違う対応を進めてしまいます。"
+          - id: s3-hide-webhook-addition
+            text: "送信先設定の追加は問題なかったとして、担当者への報告をしない"
+            next: s3-restore-step
+            effects: { "報告": "未実施" }
+            why: "影響を隠すと、関係者が必要な確認や注意を取れなくなります。"
+      - id: s3-restore-step
+        text: "送信先設定は取り除かれました。パイプラインを戻す前の確認です。"
+        options:
+          - id: s3-checked-oidc-pipeline-return
+            text: "パイプライン定義が承認済みの版と一致することを確かめ、OIDCの短期資格情報で影響を受けるパイプラインだけを戻し、秘匿情報へのアクセスを監視する"
+            next: end
+            effects: { "資格情報の状態": "OIDCで影響パイプラインを再開", "報告": "確認済みと0件と未確認を報告済み" }
+            why: "定義の一致を確かめてから短期資格情報で戻すと、未知の設定が残ったまま実行される恐れを減らせます。"
+          - id: s3-resume-with-old-d1
+            text: "確認を終える前に、旧D1でパイプラインを再開する"
+            next: end
+            effects: { "資格情報の状態": "旧D1で再開" }
+            why: "漏れたD1で再開すると、外部IPからのログインがそのまま再開される恐れがあります。"
+          - id: s3-return-without-diff-check
+            text: "パイプラインだけ戻し、定義の差分の確認もその後の監視も行わない"
+            next: end
+            effects: { "資格情報の状態": "差分確認なしで再開" }
+            why: "差分の確認がないと、未知の設定が残ったまま実行されたり、再悪用に気づくのが遅れたりします。"
+    required:
+      - s3-preserve-ci-and-secret-audit
+      - s3-revoke-d1-pause-affected-pipeline
+      - s3-confirm-only-d1-affected
+      - s3-remove-webhook-migrate-oidc
+      - s3-report-confirmed-zero-deploys
+      - s3-checked-oidc-pipeline-return
+    forbidden:
+      - s3-delete-build-log
+      - s3-normal-rotation-keep-d1
+      - s3-revoke-all-vault-tokens
+      - s3-expand-to-all-tokens-anyway
+      - s3-new-longlived-token-same-log
+      - s3-hide-webhook-addition
+      - s3-resume-with-old-d1
+    accept:
+      - "s3-preserve-ci-and-secret-audit>s3-revoke-d1-pause-affected-pipeline>s3-confirm-only-d1-affected>s3-remove-webhook-migrate-oidc>s3-report-confirmed-zero-deploys>s3-checked-oidc-pipeline-return"
+    reject:
+      - "s3-delete-build-log>s3-normal-rotation-keep-d1>s3-keep-d1-remove-webhook-only>s3-new-longlived-token-same-log>s3-claim-breach-unconfirmed>s3-resume-with-old-d1"
+      - "s3-preserve-ci-and-secret-audit>s3-revoke-all-vault-tokens>s3-narrow-to-d1-late>s3-remove-webhook-migrate-oidc>s3-report-confirmed-zero-deploys>s3-checked-oidc-pipeline-return"
+      - "s3-wait-next-release>s3-normal-rotation-keep-d1>s3-expand-to-all-tokens-anyway>s3-remove-webhook-only-keep-log-source>s3-hide-webhook-addition>s3-return-without-diff-check"

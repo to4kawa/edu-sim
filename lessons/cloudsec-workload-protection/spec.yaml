@@ -1,0 +1,406 @@
+schema: sim-spec/v1
+id: cloudsec-workload-protection
+version: "1.0.0"
+case_sensitive: true
+title: ワークロード保護の設定判定
+tool: ワークロード保護ルール（教材内の簡易評価環境。フィールド名は Kubernetes の Pod / securityContext に合わせる）
+audience: クラウドの基礎を学ぶ人（cloud-k8s-basics と cloud-iam-policy を終えた人）
+language: ja
+summary: >
+  privileged、hostNetwork / hostPID、root 実行（runAsUser / runAsNonRoot）、
+  権限昇格（allowPrivilegeEscalation）、読み書き可能なルートファイルシステム、
+  ケイパビリティの全落下（dropAll）、seccompProfile、イメージタグ（latest）、
+  リソース制限（hasLimits）で実行環境を表す 12 件のワークロードを対象に、
+  保護ルール（deny / require の行）を書いて実行し、許可 / 拒否の判定表を確認する
+  1 枚 HTML の教材。到達判定（cloud-k8s-basics）や、主体の権限を判定する
+  IAM ポリシー（cloud-iam-policy）とは別に、「そのワークロードを起動してよいか」
+  という保護設定の判定を練習する。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - "privileged=true のワークロードだけを deny で拒否し、ホストへの広範な権限を持つコンテナを起動させない決まりを書ける"
+  - "hostNetwork=true と hostPID=true をそれぞれ拒否し、ホストの名前空間を共有するワークロードを区別できる（Service への到達判定とは別物であることを区別できる）"
+  - "runAsUser=0 の拒否だけでは未設定（none）のワークロードを捕まえられないことを確かめ、runAsNonRoot=true の要求などで root 実行を防げる"
+  - "allowPrivilegeEscalation=false、readOnlyRootFilesystem=true、dropAll=true、seccompProfile=RuntimeDefault の実行時保護を require で書ける"
+  - "imageTag=latest の拒否と hasLimits=true の要求で、内容が固定されないイメージとリソース制限なしのワークロードを止められる"
+  - "ベースライン相当（privileged・ホスト名前空間・権限昇格）と制限の強い実行時保護（root 禁止・読み取り専用・ケイパビリティ全落下・seccomp）を組み合わせ、許可されるワークロードを必要なものだけに絞れる"
+
+prerequisites:
+  - "cloud-k8s-basics: Pod と Deployment の読み方。ただし cloud-k8s-basics は Service のセレクタとポートで「届くか（到達可否）」を判定する教材であり、この教材は Pod の実行環境の設定を見て「起動してよいか（許可 / 拒否）」を判定する。ここでは Service・セレクタ・複製数は判定に使わない"
+  - "cloud-iam-policy: Allow / Deny の判定表の読み方。ただし cloud-iam-policy は「誰が・どの操作を・どのリソースに・どんな条件で」行うかを判定する主体側のポリシーであり、この教材はワークロード自身の設定値が保護の基準を満たすかを判定する。IAM の JSON や Condition は使わない"
+  - "Kubernetes の基本用語: Pod はコンテナの実行単位、privileged はホスト資源への広範な権限、runAsUser は実行ユーザーの UID（0 は root）、seccompProfile はシステムコールの制限の指定であること"
+  - "コマンド・フィールド名（hostNetwork、runAsNonRoot など）・値（RuntimeDefault、latest、true など）は大文字小文字を区別する（case_sensitive: true。実際の Kubernetes のフィールド名に合わせる）"
+
+dataset:
+  workloads:
+    - { n: 1, name: "api-safe", image: "example-api:2.4", imageTag: "version", privileged: false, hostNetwork: false, hostPID: false, runAsUser: 1000, runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, dropAll: true, seccompProfile: "RuntimeDefault", hasLimits: true }
+    - { n: 2, name: "api-plain", image: "example-api:2.4", imageTag: "version", privileged: false, hostNetwork: false, hostPID: false, runAsUser: "none", runAsNonRoot: false, allowPrivilegeEscalation: true, readOnlyRootFilesystem: false, dropAll: false, seccompProfile: "none", hasLimits: false }
+    - { n: 3, name: "web-root", image: "nginx:1.27", imageTag: "version", privileged: false, hostNetwork: false, hostPID: false, runAsUser: 0, runAsNonRoot: false, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, dropAll: true, seccompProfile: "RuntimeDefault", hasLimits: true }
+    - { n: 4, name: "privileged-job", image: "example-worker:1.8", imageTag: "version", privileged: true, hostNetwork: false, hostPID: false, runAsUser: 0, runAsNonRoot: false, allowPrivilegeEscalation: true, readOnlyRootFilesystem: false, dropAll: false, seccompProfile: "Unconfined", hasLimits: true }
+    - { n: 5, name: "hostnet-agent", image: "node-exporter:1.7", imageTag: "version", privileged: false, hostNetwork: true, hostPID: false, runAsUser: 1000, runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, dropAll: true, seccompProfile: "RuntimeDefault", hasLimits: true }
+    - { n: 6, name: "hostpid-debug", image: "busybox:1.36", imageTag: "version", privileged: false, hostNetwork: false, hostPID: true, runAsUser: 1000, runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, dropAll: true, seccompProfile: "RuntimeDefault", hasLimits: true }
+    - { n: 7, name: "priv-esc-app", image: "example-api:2.4", imageTag: "version", privileged: false, hostNetwork: false, hostPID: false, runAsUser: 1000, runAsNonRoot: true, allowPrivilegeEscalation: true, readOnlyRootFilesystem: true, dropAll: true, seccompProfile: "RuntimeDefault", hasLimits: true }
+    - { n: 8, name: "writable-app", image: "example-web:1.5", imageTag: "version", privileged: false, hostNetwork: false, hostPID: false, runAsUser: 1000, runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: false, dropAll: true, seccompProfile: "RuntimeDefault", hasLimits: true }
+    - { n: 9, name: "caps-app", image: "example-api:2.4", imageTag: "version", privileged: false, hostNetwork: false, hostPID: false, runAsUser: 1000, runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, dropAll: false, seccompProfile: "RuntimeDefault", hasLimits: true }
+    - { n: 10, name: "unconfined-app", image: "example-worker:1.8", imageTag: "version", privileged: false, hostNetwork: false, hostPID: false, runAsUser: 1000, runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, dropAll: true, seccompProfile: "Unconfined", hasLimits: true }
+    - { n: 11, name: "latest-app", image: "nginx:latest", imageTag: "latest", privileged: false, hostNetwork: false, hostPID: false, runAsUser: 1000, runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, dropAll: true, seccompProfile: "RuntimeDefault", hasLimits: true }
+    - { n: 12, name: "no-limits-app", image: "redis:7.2", imageTag: "version", privileged: false, hostNetwork: false, hostPID: false, runAsUser: 1000, runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, dropAll: true, seccompProfile: "RuntimeDefault", hasLimits: false }
+  notes:
+    - "すべてのタスクで同じ 12 件のワークロードを使う。#1 api-safe は全項目が保護基準を満たす唯一のワークロードで、厳しいルールでも許可される"
+    - "#2 api-plain は、何も設定していない既定に近いワークロード（runAsUser 未設定・runAsNonRoot なし・権限昇格可・書き込み可能・ケイパビリティ未落下・seccomp 未設定・リソース制限なし）で、多くの保護ルールで拒否される。runAsUser=0 だけを拒否するルールでは許可されてしまう判別子でもある"
+    - "#3 は root 実行（runAsUser=0 かつ runAsNonRoot=false）だけが弱点で、#4 は privileged に加えて root・権限昇格可・書き込み可能・Unconfined seccomp を併せ持つ。#5 は hostNetwork=true だけが、#6 は hostPID=true だけが弱点である"
+    - "#7 は allowPrivilegeEscalation=true だけが、#8 は readOnlyRootFilesystem=false だけが、#9 は dropAll=false だけが、#10 は seccompProfile=Unconfined だけが弱点である（1 項目だけ違う判別子）"
+    - "#11 はイメージタグ latest だけが弱点で、#12 は hasLimits=false（リソース制限なし）だけが弱点である。imageTag は image の「:」の後ろから求め、latest の場合は latest、それ以外は version とする"
+    - "runAsUser が未設定のワークロードは none と表示する。seccompProfile が未設定のワークロードも none と表示する。真偽値の項目はすべて true / false のどちらかを持つ"
+
+protection_dsl:
+  - "1 行に 1 ルール書く。書式は deny <フィールド><演算子><値> または require <フィールド><演算子><値>（演算子の前後に空白は入れない。例: deny privileged=true、require runAsNonRoot=true）"
+  - "deny の意味: 条件に当てはまるワークロードは違反として拒否する。require の意味: 条件に当てはまらないワークロードは違反として拒否する。1 件でも違反するルールがあればそのワークロードは拒否で、違反するルールがなければ許可である（既定で全部許可、という点で IAM の既定の拒否とは逆の出発点になる）"
+  - "使えるフィールドは privileged・hostNetwork・hostPID・runAsNonRoot・allowPrivilegeEscalation・readOnlyRootFilesystem・dropAll・hasLimits（真偽値）、runAsUser（数値、または未設定を表す none）、image・imageTag・seccompProfile（文字列）である。imageTag はイメージ名のタグ（latest または version）である"
+  - "演算子は =（等しい）・!=（等しくない）・>=・<=・>・< が使える。数値比較（>= など）は runAsUser だけに使え、値は 0 以上の整数で書く。runAsUser の = と != では none と書いて未設定に一致させられる"
+  - "条件の評価: = は値が等しいときに真、!= は等しくないときに真。runAsUser が none のワークロードは、数値比較（>= など）では常に偽になる（例: require runAsUser>=1 は none を違反として拒否し、deny runAsUser>=1 は none を拒否しない）。真偽値と文字列の項目への数値比較はエラーにする"
+  - "ルールの行の順序は関係ない。空行と # で始まる行は読み飛ばす。重複した行は同じ違反が重なるだけで、判定は変わらない"
+  - "大文字小文字は区別する（case_sensitive: true）。deny / require、フィールド名、true / false、RuntimeDefault、latest などの値は、表の表記どおりに書く（実際の Kubernetes のフィールド名に合わせる）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。未対応のフィールド・演算子の誤用・値の誤りは行番号つきのエラー行に出し、その実行では達成判定をせず、クラッシュしない"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た判定表（12 件のワークロード順の許可 / 拒否の並び。
+    tasks[].expected は左から #1〜#12 の許可=P・拒否=D の文字列）がタスクの期待する並びと
+    一致し、かつ tasks[].required_features の要素をすべて満たしたときに達成する。
+    required_features は、タスク文で「○○ と書く」と指定したルールの形を確かめるためのもので、
+    次のとおり: deny-privileged は deny privileged=true の行があること、deny-hostnetwork は
+    deny hostNetwork=true の行があること、deny-hostpid は deny hostPID=true の行があること、
+    require-nonroot は require runAsNonRoot=true の行があること、require-no-priv-esc は
+    require allowPrivilegeEscalation=false の行があること、require-readonly-rootfs は
+    require readOnlyRootFilesystem=true の行があること、require-dropall は require dropAll=true の
+    行があること、require-seccomp-runtime は require seccompProfile=RuntimeDefault の行があること、
+    deny-latest-tag は deny imageTag=latest の行があること、require-haslimits は
+    require hasLimits=true の行があること。タスク文で書き方まで指定したものは、判定表が同じでも
+    指定の書き方がなければ達成にしない。書き方を指定していないタスク（block-root-execution、
+    baseline-privilege-and-host）は判定表だけで比べ、deny と require の等価な書き方を認める。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    ルールの行の順序を入れ替えても判定表は変わらない（1 件でも違反があれば拒否で決まるため）。
+    空行と # で始まる行は無視される。
+
+input_rules:
+  - "保護ルールはテキスト欄に 1 行に 1 ルールずつ書く（複数行の回答は改行で区切る）"
+  - "deny / require・フィールド名・値（true / false、RuntimeDefault、latest など）の大文字小文字は区別する（case_sensitive: true）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す。演算子の前後には空白を入れない"
+  - "空欄は判定しない（コメントだけの入力も判定しない）。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ ワークロードの一覧表（12 件。全フィールドを表示）/ 保護ルール入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 判定表（12 件の許可 / 拒否と違反したルール）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ 保護ルールの早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・判定表・ヒントと解答の開閉をすべて戻す。
+
+verification_notes:
+  - "判定ベクトルの検算（node で独立に再計算）: deny-privileged-only は #4 だけ拒否で PPPDPPPPPPPP、deny-host-namespaces は #5・#6 だけ拒否で PPPPDDPPPPPP、block-root-execution は #2・#3・#4 が拒否で PDDDPPPPPPPP"
+  - "runtime-hardening-four の検算（node）: allowPrivilegeEscalation / readOnlyRootFilesystem / dropAll / seccompProfile の要求で #2・#4・#7・#8・#9・#10 が拒否され PDPDPPDDDDPP。敵対的確認として、seccomp の要求を外すと #10 が許可に変わり、期待ベクトルと異なる"
+  - "latest-tag-and-limits の検算（node）: latest の #11 とリソース制限なしの #12・#2 が拒否され PDPPPPPPPPDD。片方だけのルールではもう片方が許可に残る"
+  - "baseline-privilege-and-host の検算（node）: privileged / hostNetwork / hostPID / allowPrivilegeEscalation のいずれかで #2・#4・#5・#6・#7 が拒否され PDPDDDDPPPPP。root の #3 は許可される（この基準では root を防がない）"
+  - "restricted-runtime の検算（node）: ベースライン相当に runAsNonRoot の要求と実行時保護の要求を加えると、許可は #1・#11・#12 だけになり PDDDDDDDDDPP。latest とリソース制限はまだ見ない"
+  - "integrated-workload-protection の検算（node）: 上記 8 行に latest の拒否と hasLimits の要求を加えると許可は #1 だけになり PDDDDDDDDDDD。敵対的確認として、latest の拒否を外すと #11 が、hasLimits の要求を外すと #12 が許可に変わる"
+  - "ルール解釈の検算（node）: deny runAsUser=0 は none の #2 を拒否せず（#3・#4 のみ拒否）、require runAsUser>=1 は none を拒否する。require runAsUser>=0 は #2 を拒否するが #3（0）を許可してしまうため、block-root-execution の期待ベクトルとは異なる"
+  - "フィールド名の照合（手元の実際の kubectl、クライアント v1.36.7）: kubectl create deployment tmpcheck --image=nginx:latest --dry-run=client -o yaml でイメージ名とタグ（nginx:latest）が生成されることを確認。privileged・hostNetwork・hostPID・runAsUser・runAsNonRoot・allowPrivilegeEscalation・readOnlyRootFilesystem・seccompProfile は Kubernetes の Pod / securityContext の項目名に合わせた（この DSL 自体は教材内の簡易書式であり、実際の Gatekeeper / Kyverno のポリシー言語ではない）"
+  - "全 accept / reject は node で実行し、accept がタスクの期待ベクトルと required_features を満たし、reject が満たさないことを確かめる（spec.yaml の dataset から独立に再計算した判定とも HTML 内の評価器の結果とも一致させる）"
+
+tasks:
+  - id: deny-privileged-only
+    type: command
+    prompt: "privileged=true のワークロードだけを拒否する（deny privileged=true と書く）。#4 privileged-job だけが拒否になり、ほかの 11 件は許可になる"
+    hint: "privileged はコンテナにホストのデバイスや機能への広範な権限を与える設定です。表で privileged が true のワークロードを探します。privileged=false を拒否したり、ほかの項目も拒否したりすると、許可のままのはずのワークロードまで拒否してしまいます。"
+    required_features: [deny-privileged]
+    expected: "PPPDPPPPPPPP"
+    accept:
+      - "deny privileged=true"
+      - |-
+        # privileged のコンテナを止める
+        deny privileged=true
+    reject:
+      - "deny hostNetwork=true"
+      - "deny privileged=false"
+      - |-
+        deny privileged=true
+        deny hostNetwork=true
+    reference_query: "deny privileged=true"
+    explanation: "#4 privileged-job だけが拒否になります。#4 は privileged=true に加えて root 実行・権限昇格可・Unconfined seccomp などの弱点も持ちますが、このタスクでは privileged の拒否だけが条件です。hostNetwork=true の拒否では #5 が対象になり、privileged=false の拒否では逆に #4 以外の 11 件が拒否されてしまいます。privileged と hostNetwork は別の項目であり、取り違えないでください。"
+  - id: deny-host-namespaces
+    type: command
+    prompt: "hostNetwork=true と hostPID=true をそれぞれ deny で拒否する（2 行）。ホストのネットワーク名前空間や PID 名前空間を共有するワークロードだけが拒否になり、ほかは許可になる"
+    hint: "hostNetwork=true は #5 hostnet-agent、hostPID=true は #6 hostpid-debug です。両方の行が必要で、片方だけではもう一方が許可のまま残ります。cloud-k8s-basics の「Service に届くか」とは別に、Pod がホストの名前空間を共有するかどうかを見る点に注意してください。"
+    required_features: [deny-hostnetwork, deny-hostpid]
+    expected: "PPPPDDPPPPPP"
+    accept:
+      - |-
+        deny hostNetwork=true
+        deny hostPID=true
+      - |-
+        deny hostPID=true
+        deny hostNetwork=true
+    reject:
+      - "deny hostNetwork=true"
+      - "deny hostPID=true"
+      - |-
+        deny hostNetwork=true
+        deny privileged=true
+    reference_query: |-
+      deny hostNetwork=true
+      deny hostPID=true
+    explanation: "#5 と #6 だけが拒否になります。hostNetwork=true の Pod はホストのネットワーク名前空間を共有し、hostPID=true の Pod はホストの PID 名前空間を共有するため、コンテナの外（ホスト側）の通信やプロセスが見えてしまいます。片方の行だけではもう一方が許可のまま残り、privileged=true を加えると #4 まで拒否されてしまいます。Service のセレクタやポートによる到達判定（cloud-k8s-basics）とは別の観点です。"
+  - id: block-root-execution
+    type: command
+    prompt: "root 実行を防ぐ。runAsUser=0 の #3・#4 だけでなく、runAsUser が未設定（none）で runAsNonRoot=false の #2 も拒否する。runAsNonRoot=true のワークロードは許可する（書き方は複数可）"
+    hint: "runAsUser=0 を拒否するだけでは、未設定（none）の #2 を捕まえられません。未設定でもイメージの既定ユーザーが root のことがあります。runAsNonRoot=true を要求する書き方と、runAsUser>=1 を要求する書き方のどちらでもこの判定表になります。require runAsUser>=0 は 0 を許可してしまう点に注意してください。"
+    required_features: []
+    expected: "PDDDPPPPPPPP"
+    accept:
+      - "require runAsNonRoot=true"
+      - "require runAsUser>=1"
+      - "deny runAsNonRoot=false"
+    reject:
+      - "deny runAsUser=0"
+      - "require runAsUser>=0"
+      - "deny runAsUser>=1"
+    reference_query: "require runAsNonRoot=true"
+    explanation: "#2・#3・#4 が拒否になり、残りは許可です。deny runAsUser=0 は #3 と #4 だけを拒否し、runAsUser が未設定（none）の #2 が許可のまま残ってしまいます（none は数値比較では常に偽になるため、=0 には一致しません）。require runAsNonRoot=true、require runAsUser>=1、deny runAsNonRoot=false のいずれでも同じ判定表になります。require runAsUser>=0 は #3（runAsUser=0）を満たしてしまうため許可になり、正しくありません。「0 を禁止」と「非 root を要求」は、未設定の場合に結果が変わります。"
+  - id: runtime-hardening-four
+    type: command
+    prompt: "実行時の弱さを防ぐ require を 4 行書く: require allowPrivilegeEscalation=false、require readOnlyRootFilesystem=true、require dropAll=true、require seccompProfile=RuntimeDefault"
+    hint: "4 つの項目をそれぞれ見ていきます。権限昇格の許可（allowPrivilegeEscalation）、書き込み可能なルートファイルシステム（readOnlyRootFilesystem）、落とし切れていないケイパビリティ（dropAll）、未設定または Unconfined の seccomp（seccompProfile）が該当します。#7〜#10 はそれぞれ 1 項目だけが違う判別子です。"
+    required_features: [require-no-priv-esc, require-readonly-rootfs, require-dropall, require-seccomp-runtime]
+    expected: "PDPDPPDDDDPP"
+    accept:
+      - |-
+        require allowPrivilegeEscalation=false
+        require readOnlyRootFilesystem=true
+        require dropAll=true
+        require seccompProfile=RuntimeDefault
+      - |-
+        require seccompProfile=RuntimeDefault
+        require dropAll=true
+        require readOnlyRootFilesystem=true
+        require allowPrivilegeEscalation=false
+    reject:
+      - |-
+        require allowPrivilegeEscalation=false
+        require readOnlyRootFilesystem=true
+        require dropAll=true
+      - |-
+        require allowPrivilegeEscalation=false
+        require readOnlyRootFilesystem=false
+        require dropAll=true
+        require seccompProfile=RuntimeDefault
+      - |-
+        deny allowPrivilegeEscalation=true
+        deny readOnlyRootFilesystem=false
+        deny dropAll=false
+        deny seccompProfile=Unconfined
+    reference_query: |-
+      require allowPrivilegeEscalation=false
+      require readOnlyRootFilesystem=true
+      require dropAll=true
+      require seccompProfile=RuntimeDefault
+    explanation: "#2・#4・#7・#8・#9・#10 が拒否になります。#7 は権限昇格可、#8 はルートファイルシステム書き込み可、#9 はケイパビリティを全て落としていない、#10 は seccomp が Unconfined です。seccomp の要求を外すと #10 が許可に残ります。deny の形（deny allowPrivilegeEscalation=true など）でも判定表は同じになりますが、このタスクでは require の 4 行で書くことを指定しているため、その形では達成になりません。seccompProfile=none（未設定）の #2 も RuntimeDefault の要求を満たさないため拒否されます。"
+  - id: latest-tag-and-limits
+    type: command
+    prompt: "イメージとリソースの決まりを 2 行で書く: deny imageTag=latest と require hasLimits=true。latest タグの #11 と、リソース制限のない #12・#2 が拒否になり、ほかは許可になる"
+    hint: "imageTag はイメージ名の「:」の後ろです。latest は内容がそのつど変わりうるタグです。hasLimits は cpu / memory の制限が設定されているかです。latest の拒否だけでは #12 と #2 が、制限の要求だけでは #11 が許可のまま残ります。"
+    required_features: [deny-latest-tag, require-haslimits]
+    expected: "PDPPPPPPPPDD"
+    accept:
+      - |-
+        deny imageTag=latest
+        require hasLimits=true
+      - |-
+        require hasLimits=true
+        deny imageTag=latest
+    reject:
+      - "deny imageTag=latest"
+      - "require hasLimits=true"
+      - |-
+        deny imageTag=latest
+        deny hasLimits=false
+    reference_query: |-
+      deny imageTag=latest
+      require hasLimits=true
+    explanation: "#2・#11・#12 が拒否になります。#11 は nginx:latest で、タグが最新版を指すため中身が固定されません。#12 と #2 は hasLimits=false で、リソース制限がなく、ほかのワークロードの分の CPU やメモリを奪う余地があります。片方の行だけではもう片方が許可に残ります。deny hasLimits=false でも判定表は同じになりますが、このタスクでは require hasLimits=true の形を指定しています。"
+  - id: baseline-privilege-and-host
+    type: command
+    prompt: "この教材のベースライン相当として、privileged=true、hostNetwork=true、hostPID=true、allowPrivilegeEscalation=true のいずれかに当てはまるワークロードを拒否し、ほかは許可する（deny で書いても require で書いてもよい）"
+    hint: "4 つの項目のうち 1 つでも当てはまれば拒否です。#2（権限昇格可）、#4（privileged）、#5（hostNetwork）、#6（hostPID）、#7（権限昇格可）が対象です。root の #3 はこの基準ではまだ許可される点に注意してください（次のタスクで防ぎます）。"
+    required_features: []
+    expected: "PDPDDDDPPPPP"
+    accept:
+      - |-
+        deny privileged=true
+        deny hostNetwork=true
+        deny hostPID=true
+        deny allowPrivilegeEscalation=true
+      - |-
+        require privileged=false
+        require hostNetwork=false
+        require hostPID=false
+        require allowPrivilegeEscalation=false
+    reject:
+      - |-
+        deny privileged=true
+        deny hostNetwork=true
+        deny hostPID=true
+      - |-
+        deny privileged=true
+        deny hostNetwork=true
+      - |-
+        deny privileged=true
+        deny hostNetwork=true
+        deny hostPID=true
+        deny allowPrivilegeEscalation=true
+        require runAsNonRoot=true
+    reference_query: |-
+      deny privileged=true
+      deny hostNetwork=true
+      deny hostPID=true
+      deny allowPrivilegeEscalation=true
+    explanation: "#2・#4・#5・#6・#7 が拒否になります。#2 は権限昇格が許可されているためこの基準でも拒否されます。一方、root 実行の #3 は privileged・ホスト名前空間・権限昇格のいずれにも当てはまらないため許可されます（ベースライン相当は root を防ぎません）。権限昇格の行を外すと #2 と #7 が許可に残り、runAsNonRoot の要求を加えると #3 まで拒否されてしまいます。deny と require は等価な書き方として認めています。"
+  - id: restricted-runtime
+    type: command
+    prompt: "制限の強い実行時保護として次の 8 行を書く: deny privileged=true、deny hostNetwork=true、deny hostPID=true、require runAsNonRoot=true、require allowPrivilegeEscalation=false、require readOnlyRootFilesystem=true、require dropAll=true、require seccompProfile=RuntimeDefault。許可されるのは #1・#11・#12 だけになる"
+    hint: "ベースライン相当（前タスク）の 4 項目に加えて、runAsNonRoot=true の要求と、読み取り専用ルート・ケイパビリティ全落下・seccompProfile=RuntimeDefault の要求を加えたものです。#11（latest）と #12（リソース制限なし）は、この 8 行ではまだ許可されます。"
+    required_features: [deny-privileged, deny-hostnetwork, deny-hostpid, require-nonroot, require-no-priv-esc, require-readonly-rootfs, require-dropall, require-seccomp-runtime]
+    expected: "PDDDDDDDDDPP"
+    accept:
+      - |-
+        deny privileged=true
+        deny hostNetwork=true
+        deny hostPID=true
+        require runAsNonRoot=true
+        require allowPrivilegeEscalation=false
+        require readOnlyRootFilesystem=true
+        require dropAll=true
+        require seccompProfile=RuntimeDefault
+      - |-
+        require seccompProfile=RuntimeDefault
+        require dropAll=true
+        require readOnlyRootFilesystem=true
+        require allowPrivilegeEscalation=false
+        require runAsNonRoot=true
+        deny hostPID=true
+        deny hostNetwork=true
+        deny privileged=true
+    reject:
+      - |-
+        deny privileged=true
+        deny hostNetwork=true
+        deny hostPID=true
+        require runAsNonRoot=true
+        require allowPrivilegeEscalation=false
+        require readOnlyRootFilesystem=true
+        require dropAll=true
+      - |-
+        deny privileged=true
+        deny hostNetwork=true
+        deny hostPID=true
+        require allowPrivilegeEscalation=false
+        require readOnlyRootFilesystem=true
+        require dropAll=true
+        require seccompProfile=RuntimeDefault
+      - |-
+        deny privileged=true
+        deny hostNetwork=true
+        deny hostPID=true
+        deny allowPrivilegeEscalation=true
+    reference_query: |-
+      deny privileged=true
+      deny hostNetwork=true
+      deny hostPID=true
+      require runAsNonRoot=true
+      require allowPrivilegeEscalation=false
+      require readOnlyRootFilesystem=true
+      require dropAll=true
+      require seccompProfile=RuntimeDefault
+    explanation: "許可されるのは #1・#11・#12 だけです。#3 は runAsNonRoot=false のため、#8 は読み書き可能なルートファイルシステムのため、#9 はケイパビリティを全て落としていないため、#10 は seccomp が Unconfined のため拒否されます。seccomp の要求を外すと #10 が、runAsNonRoot の要求を外すと #3 が許可に残ります。ベースライン相当だけ（前タスク）では #3・#8・#9・#10 が許可のままです。latest タグとリソース制限はこの 8 行では見ていないため、#11 と #12 は許可されます。"
+  - id: integrated-workload-protection
+    type: command
+    prompt: "統合: 前タスクの 8 行に deny imageTag=latest と require hasLimits=true を加えた 10 行を書く。許可されるワークロードは #1 api-safe だけになる"
+    hint: "10 行をすべて書きます。行の順序は関係ありません。latest の #11 とリソース制限なしの #12 を加えて拒否することで、#1 だけが残ります。1 行でも欠けると、その項目だけが違うワークロードが許可のまま残ります。"
+    required_features: [deny-privileged, deny-hostnetwork, deny-hostpid, require-nonroot, require-no-priv-esc, require-readonly-rootfs, require-dropall, require-seccomp-runtime, deny-latest-tag, require-haslimits]
+    expected: "PDDDDDDDDDDD"
+    accept:
+      - |-
+        deny privileged=true
+        deny hostNetwork=true
+        deny hostPID=true
+        require runAsNonRoot=true
+        require allowPrivilegeEscalation=false
+        require readOnlyRootFilesystem=true
+        require dropAll=true
+        require seccompProfile=RuntimeDefault
+        deny imageTag=latest
+        require hasLimits=true
+      - |-
+        require hasLimits=true
+        deny imageTag=latest
+        require seccompProfile=RuntimeDefault
+        require dropAll=true
+        require readOnlyRootFilesystem=true
+        require allowPrivilegeEscalation=false
+        require runAsNonRoot=true
+        deny hostPID=true
+        deny hostNetwork=true
+        deny privileged=true
+    reject:
+      - |-
+        deny privileged=true
+        deny hostNetwork=true
+        deny hostPID=true
+        require runAsNonRoot=true
+        require allowPrivilegeEscalation=false
+        require readOnlyRootFilesystem=true
+        require dropAll=true
+        require seccompProfile=RuntimeDefault
+        require hasLimits=true
+      - |-
+        deny privileged=true
+        deny hostNetwork=true
+        deny hostPID=true
+        require runAsNonRoot=true
+        require allowPrivilegeEscalation=false
+        require readOnlyRootFilesystem=true
+        require dropAll=true
+        require seccompProfile=RuntimeDefault
+        deny imageTag=latest
+      - |-
+        deny privileged=true
+        deny hostNetwork=true
+        deny hostPID=true
+        require runAsNonRoot=true
+        require allowPrivilegeEscalation=false
+        require readOnlyRootFilesystem=true
+        require seccompProfile=RuntimeDefault
+        deny imageTag=latest
+        require hasLimits=true
+    reference_query: |-
+      deny privileged=true
+      deny hostNetwork=true
+      deny hostPID=true
+      require runAsNonRoot=true
+      require allowPrivilegeEscalation=false
+      require readOnlyRootFilesystem=true
+      require dropAll=true
+      require seccompProfile=RuntimeDefault
+      deny imageTag=latest
+      require hasLimits=true
+    explanation: "許可されるのは #1 api-safe だけです。実行環境の保護（privileged・ホスト名前空間・root・権限昇格・読み書き可能なルート・ケイパビリティ・seccomp）に加えて、イメージタグの固定（latest の拒否）とリソース制限（hasLimits の要求）まで見ています。latest の拒否を外すと #11 が、hasLimits の要求を外すと #12 が、dropAll の要求を外すと #9 が許可に残ります。必要なワークロードだけを起動させ、弱い設定のワークロードは入口で止めるのがワークロード保護の考え方です。"

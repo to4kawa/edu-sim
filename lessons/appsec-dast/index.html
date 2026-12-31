@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>動的診断（DAST）結果の判定</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>動的診断（DAST）結果の判定 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空の動的診断記録20件（D1〜D20）を対象に、診断ツールの指摘名や応答コード200だけでは決めず、応答の証拠と手作業での再現確認を突き合わせ、本当に問題なもの、誤検知と確認できたもの、手作業確認がまだ必要なものを洗い出せます。エスケープされて文字列表示になる反射、JSON 文字列、通常のエラー文、内容が返らない拒否・404などを誤検知として見分ける力が付きます。</p>
+      <p><strong>前提知識:</strong> 前提教材 sec-web-log（Web アクセスログの調査）と vuln-lab-xss-lab（演習用 Web アプリの XSS 確認と修正）を確認しておくと読み進めやすくなります。根拠は教材内の診断記録と各問の定義だけにし、一般知識で補わないでください。入力箇所・応答はいずれも架空です。</p>
+      <p><strong>進め方:</strong> 各問では観点と定義が示されます。条件に当たる診断記録をすべて選んで「回答」ボタンを押してください。同じ記録が別の問に出ることがありますが、観点が違うため選ぶかどうかが変わります。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>診断記録の読み方（証拠と確認の言葉）</h2>
+      <div class="docsec">
+        <h3>§1 診断記録で見る3点</h3>
+        <p>① <strong>応答の証拠:</strong> HTML で要素・属性として解釈される生の反射、javascript: スキーム、SQL の結果行や条件による差分、返ったファイル内容のいずれかがあるか。② <strong>手作業の再現確認:</strong> 再現したか、確認できなかったか、まだ未確認か。③ <strong>影響範囲と入力条件:</strong> 他の利用者に影響するか、入力にログインが必要か。</p>
+        <p>指摘の種別名やステータス200だけでは、本当の問題とは決めません。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 誤検知になりやすい形</h3>
+        <p><strong>エスケープされて文字列表示:</strong> &lt;script&gt; のように表示されるだけで要素にはなりません。<strong>JSON 文字列:</strong> 文字列の中に script の文字があっても HTML 要素にはなりません。</p>
+        <p><strong>通常のエラー文・通常の一覧:</strong> 入力形式エラーや許可された並び順の応答だけでは、SQL の結果は出ていません。<strong>内容が返らない拒否・404:</strong> 試行だけではファイル内容は返っていません。<strong>止められたスキーム:</strong> リンク先が #blocked なら javascript: は残りません。</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 判定の順序</h3>
+        <p>① 応答に危険な証拠があるか　② 手作業で再現確認できたか（まだなら要手作業確認）　③ 影響が本人以外に及ぶか　④ その問いの入力条件（未ログインか、ログインが必要か）に合うか、の順に確かめます。</p>
+        <p>ログインが必要でも、他の利用者に影響したり情報が返ったりすれば本当の問題になりえます。診断記録だけで手作業確認がまだのものは、本当の問題とも誤検知とも確定しません。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>判定の早見表</summary>
+      <p><strong>本当に問題:</strong> 危険な証拠があり、手作業で再現確認でき、影響が本人以外に及ぶもの。診断記録だけのものは含めません。</p>
+      <p><strong>誤検知と確認できた:</strong> 手作業で確認したが危険な解釈・結果は出なかったもの（エスケープ表示、JSON 文字列、通常のエラー文・一覧、内容が返らない拒否・404、止められたスキーム）。</p>
+      <p><strong>要手作業確認:</strong> 診断記録だけで手作業確認がまだのもの。200やエラー断片があっても確定にはなりません。</p>
+      <p><strong>ログインが必要な入力:</strong> 本当の問題になることがあります。この問いでは、未ログインで入力できるものを除きます。</p>
+      <p><strong>XSS の証拠:</strong> 本文で要素になる形、引用符を抜ける属性値の形、残る javascript: スキーム。文字列表示・JSON 文字列・止められたスキーム・本人だけのプレビューは除きます。</p>
+      <p><strong>SQL インジェクションの証拠:</strong> 結果行や条件を変えたときの差分。通常のエラー文・通常の一覧・エラー断片の記録だけでは足りません。</p>
+      <p><strong>パストラバーサルの証拠:</strong> 指定外ファイルの内容が応答に返ったこと。拒否・404・記録の断片だけでは足りません。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {"id": "confirmed-real-problems", "multiple": true, "accept": ["b", "e", "f"], "reject": ["b,e", "b,c,e,f"], "prompt": "手作業の再現確認まで含め、本当に問題だと判定できるものをすべて選ぶ", "material": ["診断ツールの指摘やステータス200だけでは決めません。次のすべてを満たすものを選びます。応答に危険な証拠があること（HTMLで要素・属性として解釈される生の反射、javascript: スキーム、SQL の結果行や差分、返ったファイル内容のいずれか）、手作業で再現確認できたこと、影響が入力した本人だけではないこと。", "エスケープされて文字列表示になるもの、JSON 文字列の中の文字列、通常のエラー文、内容が返らない拒否・404 は危険な証拠には数えません。", "診断記録だけで手作業確認がまだのものは、本当の問題とは確定しません。本人だけのプレビューで要素になるものも、この問題では除きます。"], "hint": "指摘の種別名ではなく、応答の証拠・手作業の再現確認・影響範囲の3つを順に確認します。200で返っただけの記録や診断記録だけのものは確定できません。", "explanation": "正解は b、e、f です。b は union の結果行を、e は指定外ファイルの内容を、f は HTML 本文で要素として解釈される形を、いずれも手作業で再現確認できています。a はエスケープされて文字列表示のため誤検知と確認できた形です。c は SQL エラー文の診断記録だけで手作業未確認、d は本人だけのプレビューのため他の利用者に影響しません。", "choices": [{"key": "a", "text": "D2 /greet の name（反射型XSS）／未ログインで入力可能／200・text/html／応答では &lt;script&gt;… と文字列表示され、手作業で確認しても要素にならなかった", "why": "エスケープされて文字列表示のため危険な解釈ではなく、誤検知と確認できた形です。"}, {"key": "b", "text": "D5 /item の id（SQLインジェクション）／未ログインで入力可能／200／union の結果行が応答に含まれ、手作業で差分を再現した", "why": "結果行という具体的な影響が手作業で再現確認できています。本当の問題です。"}, {"key": "c", "text": "D7 /search の q（SQLインジェクション）／未ログインで入力可能／500／診断記録に SQL エラー文の断片があるだけで、手作業確認はまだ", "why": "診断記録のみで手作業未確認です。エラー文だけでは本当の問題と確定できません。"}, {"key": "d", "text": "D12 /board の下書きプレビュー（蓄積型XSS）／投稿者本人のプレビューだけ／200・text/html／生の script 要素になるが、他の利用者には表示されない", "why": "本人だけのプレビューで他の利用者に届かないため、この問いの「本人以外に影響する」には当てはまりません。"}, {"key": "e", "text": "D8 /download の file（パストラバーサル）／未ログインで入力可能／200／指定外ファイルの設定内容が返り、手作業で再現した", "why": "ファイル内容が実際に返る影響を手作業で再現確認できています。本当の問題です。"}, {"key": "f", "text": "D1 /search の q（反射型XSS）／未ログインで入力可能／200・text/html／応答HTML本文で script が要素として反射し、手作業で再現した", "why": "生のまま要素として解釈される形を手作業で確認できています。本当の問題です。"}]},
+  {"id": "confirmed-false-positives", "multiple": true, "accept": ["a", "c", "e"], "reject": ["a,c", "a,c,e,f"], "prompt": "手作業で確認した結果、誤検知だったと言えるものをすべて選ぶ", "material": ["「誤検知と確認できた」とは、手作業で確認し、危険な解釈や結果が出なかったものを指します。", "エスケープされて文字列表示になるもの、JSON 文字列の中で HTML 要素にならないもの、通常の入力形式エラー文だけのもの、内容が返らない 403・404 はこの形に入ります。許可された並び順の通常一覧だけの応答や、止められたスキームも同じ扱いです。", "診断記録だけで手作業確認がまだのものは、誤検知とも本当の問題とも確定しないためここには入れません。手作業で再現確認できたものも除きます。"], "hint": "手作業の確認結果（確認できなかったこと）と、応答に危険な証拠がないことを合わせます。診断記録だけのものは「誤検知と確認できた」とは言えません。", "explanation": "正解は a、c、e です。a は通常の入力形式エラー文だけで結果行や SQL エラーはなく、c は JSON 文字列の中の文字列で HTML 要素にならず、e は 404 で内容が返りませんでした。b・f は手作業で再現確認できた本当の問題です。d は診断記録だけで手作業未確認のため、誤検知とは確定できません。", "choices": [{"key": "a", "text": "D6 /login の id（SQLインジェクション）／未ログインで入力可能／400／通常の入力形式エラー文のみで、SQL エラーも結果行もなく、手作業でも確認できなかった", "why": "通常のエラー文だけでは SQL インジェクションの結果は出ていません。誤検知と確認できた形です。"}, {"key": "b", "text": "D3 /board の comment（蓄積型XSS）／ログインして入力可能／200・text/html／保存されたコメントが他の利用者の画面でも script 要素として表示され、手作業で再現した", "why": "他の利用者の画面で script 要素として再現確認できており、誤検知ではありません。"}, {"key": "c", "text": "D10 /api/search の q（反射型XSS）／未ログインで入力可能／200・application/json／JSON 文字列の中の script の文字列で HTML 要素にならず、手作業でも確認できなかった", "why": "JSON 文字列で返るだけでは HTML 要素として解釈されません。誤検知と確認できた形です。"}, {"key": "d", "text": "D7 /search の q（SQLインジェクション）／未ログインで入力可能／500／診断記録に SQL エラー文の断片があるだけで、手作業確認はまだ", "why": "手作業で確認できていないため、誤検知と確定はできません。要手作業確認です。"}, {"key": "e", "text": "D14 /.env への診断アクセス（ファイル露出）／未ログインで入力可能／404／内容は返らず、手作業でも露出は確認できなかった", "why": "404 でファイル内容が返っていないため、露出は確認できませんでした。誤検知と確認できた形です。"}, {"key": "f", "text": "D5 /item の id（SQLインジェクション）／未ログインで入力可能／200／union の結果行が応答に含まれ、手作業で差分を再現した", "why": "union の結果行を手作業で再現確認できており、誤検知ではありません。"}]},
+  {"id": "record-only-needs-manual-check", "multiple": true, "accept": ["a", "c", "e"], "reject": ["a,c", "a,b,c,e"], "prompt": "診断記録だけでまだ本当か分からず、手作業確認が必要なものをすべて選ぶ", "material": ["対象は、手作業での再現確認がまだで、根拠が診断記録だけのものです。", "記録に200・エラー文の断片・生の反射らしい記述・ファイル内容らしい断片があっても、手作業確認がなければ本当の問題とも誤検知とも確定しません。", "手作業で再現確認できたものも、手作業で確認できなかったと分かったものも、この問題では除きます。"], "hint": "各記録の手作業確認の有無を見ます。記録の見た目が強そうでも、手作業確認がなければ未確認です。", "explanation": "正解は a、c、e です。a はファイル内容らしい断片の診断記録だけ、c は SQL エラー文の断片だけ、e は生の反射とされる診断記録だけで、いずれも手作業確認がまだです。b は手作業で再現確認済み、d・f は手作業で確認できなかったことが分かっており、未確認ではありません。", "choices": [{"key": "a", "text": "D18 /download の file（パストラバーサル）／未ログインで入力可能／200／診断記録ではファイル内容らしい断片があるが、手作業確認はまだ", "why": "200でも診断記録のみで手作業確認がありません。本当か誤検知かはまだ確定できません。"}, {"key": "b", "text": "D8 /download の file（パストラバーサル）／未ログインで入力可能／200／指定外ファイルの設定内容が返り、手作業で再現した", "why": "手作業でファイル内容が返ることを再現確認済みです。記録だけではありません。"}, {"key": "c", "text": "D7 /search の q（SQLインジェクション）／未ログインで入力可能／500／診断記録に SQL エラー文の断片があるだけで、手作業確認はまだ", "why": "SQL エラー断片の診断記録だけで、手作業確認はまだです。"}, {"key": "d", "text": "D2 /greet の name（反射型XSS）／未ログインで入力可能／200・text/html／&lt;script&gt;… と文字列表示され、手作業で確認しても要素にならなかった", "why": "手作業で確認し要素にならないことが分かっています。未確認ではありません。"}, {"key": "e", "text": "D20 /help/search の q（反射型XSS）／未ログインで入力可能／200・text/html／診断記録では生の script 反射とされるが、手作業確認はまだ", "why": "診断記録だけでは生反射として確定できません。手作業確認が必要です。"}, {"key": "f", "text": "D16 /products の sort（SQLインジェクション）／未ログインで入力可能／200／許可された並び順の通常一覧のみで、手作業でも SQL エラーも差分も確認できなかった", "why": "手作業で確認済みで、未確認ではありません（通常の応答でした）。"}]},
+  {"id": "login-required-but-real", "multiple": true, "accept": ["a", "c"], "reject": ["a", "a,b,c"], "prompt": "ログインが必要な入力でも、本当に問題だと判定できるものをすべて選ぶ", "material": ["入力にログインが必要でも、他の利用者に影響したり条件の差分で情報が返ったりすれば本当の問題になりえます。", "対象は次のすべてです。手作業で再現確認できたこと、危険な証拠があること（要素・属性として解釈される形、javascript:、SQL の結果行や差分、返ったファイル内容）、他の利用者に影響すること、入力にログインが必要なこと。", "未ログインで入力できるものはこの問題では除きます。ログインが必要でも手作業で確認できなかったものも除きます。"], "hint": "「ログインが必要かどうか」と「本当の問題かどうか」は別の軸です。ログインが必要でも再現確認できていれば問題に入り、未ログインで入力できるものはここでは除きます。", "explanation": "正解は a と c です。a はログインが必要ですが条件を変えた応答の差分を再現確認でき、c は投稿にログインが必要ですが他の利用者の画面での表示を再現確認できています。b・e は未ログインで入力できるためこの問題では除きます。d は引用符を抜ける形が確認できず、f はスキームが止められており、いずれも手作業で確認できませんでした。", "choices": [{"key": "a", "text": "D11 /member の id（SQLインジェクション）／ログインして入力可能／200／true / false 条件で応答行数が変わる差分を手作業で再現した", "why": "ログインが必要でも条件の差分で情報が返ることを再現確認できています。本当の問題です。"}, {"key": "b", "text": "D1 /search の q（反射型XSS）／未ログインで入力可能／200・text/html／script が要素として反射し、手作業で再現した", "why": "未ログインで入力できるため、この問い（ログインが必要な入力）には当てはまりません。"}, {"key": "c", "text": "D3 /board の comment（蓄積型XSS）／ログインして入力可能／200・text/html／他の利用者の画面でも script 要素として表示され、手作業で再現した", "why": "投稿にはログインが必要ですが、他の利用者の画面で再現確認できています。本当の問題です。"}, {"key": "d", "text": "D4 /profile の bio（蓄積型XSS）／ログインして入力可能／200・text/html／value 属性の引用符が &quot; となり属性の外へ出ず、手作業でも確認できなかった", "why": "ログインが必要な入力ですが、属性を抜ける形は確認できておらず誤検知と確認できた形です。"}, {"key": "e", "text": "D5 /item の id（SQLインジェクション）／未ログインで入力可能／200／union の結果行が応答に含まれ、手作業で差分を再現した", "why": "未ログインで入力できるため、この問いの条件には当てはまりません。"}, {"key": "f", "text": "D17 /profile の link（蓄積型XSS）／ログインして入力可能／200・text/html／リンク先が #blocked になり javascript: は残らず、手作業でも確認できなかった", "why": "ログインが必要でもリンク先は止められており、危険なスキームは確認できませんでした。"}]},
+  {"id": "xss-dangerous-interpretation", "multiple": true, "accept": ["b", "d", "f"], "reject": ["b,d", "b,d,e,f"], "prompt": "XSSの中で、タグ・属性・リンク先が危険な形で解釈されると確認できたものをすべて選ぶ", "material": ["XSS は種別名で決めず、解釈結果で判定します。HTML 本文で要素になる形、属性値を抜けて要素・属性になる形、リンク先で javascript: スキームが残る形のいずれかを、手作業で再現確認できたものを選びます。", "エスケープされて文字列表示になるもの、JSON 文字列の中の文字列、止められたスキームは危険な解釈には数えません。", "影響が投稿者本人だけのプレビューは除きます。診断記録だけで手作業確認がまだのものも除きます。"], "hint": "表示先の文脈（本文・属性値・リンク先）と、応答で実際にどう解釈されたかを見ます。文字列として表示されただけのものは危険な解釈ではありません。", "explanation": "正解は b、d、f です。b は引用符を抜ける属性値の危険な解釈を、d はリンク先に javascript: が残る形を、f は HTML 本文で要素になる形を、いずれも再現確認できています。a はエスケープで文字列表示、c は JSON 文字列の中の文字列のため要素になりません。e は要素にはなりますが本人だけのプレビューで他の利用者に届きません。", "choices": [{"key": "a", "text": "D2 /greet の name（反射型XSS）／未ログインで入力可能／200・text/html／&lt;script&gt;… と文字列表示され、手作業で確認しても要素にならなかった", "why": "エスケープされて文字列表示のため、要素として解釈されません。誤検知と確認できた形です。"}, {"key": "b", "text": "D19 /profile の name（反射型XSS）／未ログインで入力可能／200・text/html／value 属性の引用符を抜けて要素・属性として解釈される形を、手作業で再現した", "why": "引用符を抜ける属性コンテキストの危険な解釈を再現確認できています。"}, {"key": "c", "text": "D10 /api/search の q（反射型XSS）／未ログインで入力可能／200・application/json／JSON 文字列の中の script の文字列で、手作業でも要素としては確認できなかった", "why": "JSON 文字列の中の文字列で、HTML 要素としては解釈されません。"}, {"key": "d", "text": "D15 /redirect の next（反射型XSS）／未ログインで入力可能／200・text/html／リンク先が javascript: スキームとして残り、手作業で再現した", "why": "タグが増えなくても javascript: スキームが残る危険な解釈を再現確認できています。"}, {"key": "e", "text": "D12 /board の下書きプレビュー（蓄積型XSS）／投稿者本人のプレビューだけ／200・text/html／生の script 要素になるが、他の利用者には表示されない", "why": "要素にはなりますが投稿者本人だけのプレビューで、他の利用者には届きません。"}, {"key": "f", "text": "D1 /search の q（反射型XSS）／未ログインで入力可能／200・text/html／HTML 本文で script 要素として反射し、手作業で再現した", "why": "HTML 本文で script 要素として解釈される形を再現確認できています。"}]},
+  {"id": "sqli-result-evidence", "multiple": true, "accept": ["b", "c"], "reject": ["b", "b,c,e"], "prompt": "SQLインジェクションの中で、結果や差分で裏付けが確認できたものをすべて選ぶ", "material": ["SQL インジェクションで本当の問題というには、結果行や条件を変えたときの応答の差分など、結果の証拠を手作業で再現確認できたものを選びます。", "通常の入力形式エラー文だけのもの、許可された並び順の通常一覧だけのもの、SQL エラー文の診断記録だけのものは、結果の証拠にはしません。", "種別が SQL インジェクションでないものも除きます。"], "hint": "エラーが出たかどうかではなく、結果行や差分という影響の証拠が出たかを見ます。通常のエラー文や通常の一覧は証拠になりません。", "explanation": "正解は b と c です。b は union の結果行を差分で、c は条件を変えた応答行数の差分を、いずれも手作業で再現確認できています。a は通常の入力形式エラー文だけ、d は許可された並び順の通常一覧だけ、e は SQL エラー文の診断記録だけで手作業未確認です。f はファイル内容が返ったパストラバーサルで、SQL インジェクションではありません。", "choices": [{"key": "a", "text": "D6 /login の id（SQLインジェクション）／未ログインで入力可能／400／通常の入力形式エラー文のみで、SQL エラーも結果行もなく、手作業でも確認できなかった", "why": "通常の入力形式エラー文だけで、結果行や差分は確認できませんでした。"}, {"key": "b", "text": "D5 /item の id（SQLインジェクション）／未ログインで入力可能／200／union の結果行が応答に含まれ、手作業で差分を再現した", "why": "union の結果行が応答に含まれ、差分を手作業で再現確認できています。"}, {"key": "c", "text": "D11 /member の id（SQLインジェクション）／ログインして入力可能／200／true / false 条件で応答行数が変わる差分を手作業で再現した", "why": "ログインが必要でも、条件を変えた応答行数の差分を手作業で再現確認できています。"}, {"key": "d", "text": "D16 /products の sort（SQLインジェクション）／未ログインで入力可能／200／許可された並び順の通常一覧のみで、手作業でも SQL エラーも差分も確認できなかった", "why": "許可された並び順の通常一覧だけで、SQL エラーも結果の差分も確認できませんでした。"}, {"key": "e", "text": "D7 /search の q（SQLインジェクション）／未ログインで入力可能／500／診断記録に SQL エラー文の断片があるだけで、手作業確認はまだ", "why": "SQL エラー断片の記録だけで、手作業確認も結果の証拠もまだありません。"}, {"key": "f", "text": "D8 /download の file（パストラバーサル）／未ログインで入力可能／200／指定外ファイルの設定内容が返り、手作業で再現した", "why": "ファイル内容は返っていますが、種別はパストラバーサルで SQL インジェクションではありません。"}]},
+  {"id": "traversal-file-content-returned", "multiple": true, "accept": ["b", "e"], "reject": ["b", "b,d,e"], "prompt": "パストラバーサル／ファイル露出の中で、ファイル内容が返ったと確認できたものをすべて選ぶ", "material": ["対象はパストラバーサル／ファイル露出で、指定外ファイルの内容が応答に返ったことを手作業で再現確認できたものです。", "403 で拒否されたものや 404 で内容が返らなかったものは「内容が返った」には入りません。診断記録で内容らしい断片があるだけでは、ファイル内容が返ったとは確定しません。", "親パスが符号化されていても、実際にファイル内容が返ればこの条件に入ります。"], "hint": "試行したかどうかではなく、応答にファイル内容が返ったかどうかと、手作業で再現確認できたかどうかを見ます。", "explanation": "正解は b と e です。b は符号化された親パスでも指定外ファイルの内容が返ることを、e は指定外ファイルの設定内容が返ることを、いずれも再現確認できています。a は 403 で拒否され、c は 404 で内容が返っていません。d は診断記録の断片だけで手作業未確認です。f は script 要素の反射で、ファイル内容の露出ではありません。", "choices": [{"key": "a", "text": "D9 /download の file（パストラバーサル）／未ログインで入力可能／403／拒否されファイル内容は返らず、手作業でも確認できなかった", "why": "403 で拒否されファイル内容は返っていません。試行だけでは問題と確認できません。"}, {"key": "b", "text": "D13 /download の file（パストラバーサル）／未ログインで入力可能／200／符号化された親パスでも指定外ファイルの内容が返り、手作業で再現した", "why": "符号化されていても指定外ファイルの内容が返ることを再現確認できています。"}, {"key": "c", "text": "D14 /.env への診断アクセス（ファイル露出）／未ログインで入力可能／404／内容は返らず、手作業でも露出は確認できなかった", "why": "404 で .env の内容は返っていません。存在しない対象へのアクセスだけでは露出と言えません。"}, {"key": "d", "text": "D18 /download の file（パストラバーサル）／未ログインで入力可能／200／診断記録ではファイル内容らしい断片があるが、手作業確認はまだ", "why": "診断記録の断片だけで手作業確認がないため、内容が返ったとは確定できません。"}, {"key": "e", "text": "D8 /download の file（パストラバーサル）／未ログインで入力可能／200／指定外ファイルの設定内容が返り、手作業で再現した", "why": "指定外ファイルの設定内容が返ることを再現確認できています。"}, {"key": "f", "text": "D1 /search の q（反射型XSS）／未ログインで入力可能／200・text/html／script が要素として反射し、手作業で再現した", "why": "script 要素の反射は確認できていますが、ファイル内容の露出ではありません。"}]},
+  {"id": "unauthenticated-confirmed-real", "multiple": true, "accept": ["b", "d", "e"], "reject": ["b,d", "b,c,d,e"], "prompt": "未ログインで入力でき、本人以外に影響する本当の問題をすべて選ぶ", "material": ["対象は次のすべてです。未ログインで入力できること、手作業で再現確認できたこと、危険な証拠があること（要素・属性として解釈される形、javascript:、SQL の結果行や差分、返ったファイル内容）、影響が入力した本人だけではないこと。", "ログインして入力が必要な本当の問題は、別の問いでは本当の問題でも、ここでは除きます。", "未ログインで入力できても、手作業で確認できなかったものは除きます。"], "hint": "入力条件（未ログインか）と、再現確認・影響範囲を合わせて見ます。未ログインというだけで本当の問題にはなりません。", "explanation": "正解は b、d、e です。b は未ログインで入力でき union の結果行の差分を、d は未ログインで入力でき符号化された親パスでもファイル内容が返ることを、e は未ログインで入力でき javascript: スキームが残る形を、いずれも再現確認できています。a・c は本当の問題ですが入力にログインが必要なため除きます。f は未ログインで入力できてもエスケープされて確認できませんでした。", "choices": [{"key": "a", "text": "D3 /board の comment（蓄積型XSS）／ログインして入力可能／200・text/html／他の利用者の画面でも script 要素として表示され、手作業で再現した", "why": "他の利用者への影響は確認できていますが、投稿にはログインが必要です。この問いの条件には当てはまりません。"}, {"key": "b", "text": "D5 /item の id（SQLインジェクション）／未ログインで入力可能／200／union の結果行が応答に含まれ、手作業で差分を再現した", "why": "未ログインで入力でき、結果行の差分を手作業で再現確認できています。"}, {"key": "c", "text": "D11 /member の id（SQLインジェクション）／ログインして入力可能／200／true / false 条件で応答行数が変わる差分を手作業で再現した", "why": "差分は再現確認できていますが、入力にはログインが必要です。この問いでは除きます。"}, {"key": "d", "text": "D13 /download の file（パストラバーサル）／未ログインで入力可能／200／符号化された親パスでも指定外ファイルの内容が返り、手作業で再現した", "why": "未ログインで入力でき、符号化された親パスでもファイル内容が返ることを再現確認できています。"}, {"key": "e", "text": "D15 /redirect の next（反射型XSS）／未ログインで入力可能／200・text/html／リンク先が javascript: スキームとして残り、手作業で再現した", "why": "未ログインで入力でき、javascript: スキームが残る形を再現確認できています。"}, {"key": "f", "text": "D2 /greet の name（反射型XSS）／未ログインで入力可能／200・text/html／&lt;script&gt;… と文字列表示され、手作業で確認しても要素にならなかった", "why": "未ログインで入力できても、エスケープされて要素にはならず確認できなかったため除きます。"}]}
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "条件に当たる診断記録をすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "対象と根拠: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

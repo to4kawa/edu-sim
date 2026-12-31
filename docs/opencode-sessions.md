@@ -34,3 +34,11 @@
 | `ses_ml-error-metrics` | `ml-error-metrics/` | 完成 v1.0.0（2026-12-31） |
 | `ses_fe-os-scheduling` | `fe-os-scheduling/` | 完成 v1.0.0（2026-12-31） |
 | `ses_net-ipv6` | `net-ipv6/` | 完成 v1.0.0（2026-12-31） |
+| `ses_py-pandas-filter` | `py-pandas-filter/` | 完成 v1.0.0（2026-12-31） |
+| `ses_sec-acl` | `sec-acl/` | 完成 v1.0.0（2026-12-31） |
+| `ses_sec-log-correlation` | `sec-log-correlation/` | 完成 v1.0.0（2026-12-31） |
+| `ses_cloud-size` | `cloud-size/` | 完成 v1.0.0（2026-12-31） |
+| `ses_fe-checksum` | `fe-checksum/` | 完成 v1.0.0（2026-12-31） |
+| `ses_sec-crypto-calc` | `sec-crypto-calc/` | 完成 v1.0.0（2026-12-31） |
+| `ses_llm-token-cost` | `llm-token-cost/` | 完成 v1.0.0（2026-12-31） |
+| `ses_ml-split` | `ml-split/` | 完成 v1.0.0（2026-12-31） |

@@ -1,0 +1,189 @@
+schema: sim-spec/v1
+id: sec-log-correlation
+version: "1.0.0"
+case_sensitive: false
+title: ログの相関分析
+tool: Splunk (Search Processing Language)
+audience: ログ分析・SOC 初学者（splunk、windows-eventlog を終えた人）
+language: ja
+summary: >
+  firewall / web / auth の58ログを時刻と送信元 IP でつなぎ、同じ送信元 IP の
+  行動を index 横断で追跡して「総当たり（認証失敗）→ ログイン成功 → 不審な操作」の
+  流れを特定する 1 枚 HTML の教材。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - ファイアウォール・Web・認証の3種のログを、共通の _time と送信元 IP でつないで時系列に追える
+  - 送信元のフィールド名が index によって違うこと（firewall/auth は src_ip、web は clientip）を踏まえて検索できる
+  - index を指定せず IP そのものを検索語にして、3種のログを横断検索できる
+  - 認証失敗の集計（送信元別・user 別）と where によるしきい値での切り分けで、総当たりを特定できる
+  - ログイン成功を転換点として、その前後の Web アクセスの変化（403/404/401 から 200 へ）を読み取れる
+
+prerequisites:
+  - 前教材 splunk の SPL 基礎（index=、field=value、stats count by、sort、head、table）
+  - firewall は action / src_ip / dest_ip / dest_port、auth は action / user / src_ip、web は method / uri / status / bytes / clientip / user というフィールド名
+
+dataset:
+  total_events: 58
+  indexes:
+    web: 17        # host web01/web02, method, uri, status, bytes, clientip, user
+    auth: 19       # host auth01, user, action success/failure, src_ip（失敗14件・成功5件）
+    firewall: 22   # host fw01, action allow/deny, src_ip, dest_ip, dest_port, proto, bytes（deny15件・allow7件）
+  fields: [_time, index, host, source, sourcetype, status, method, uri, bytes, clientip, user, action, src_ip, dest_ip, dest_port, proto]
+  notes:
+    - "時刻は 10:00:05 から 10:10:14 で、全58件とも重複しない。初期表示は時刻順（データの並び）"
+    - "注目 IP 203.0.113.77 は firewall 10件（deny 9＋allow 1）、auth 9件（失敗8＋成功1）、web 6件の計25件"
+    - "203.0.113.77 の firewall deny は dest_port 22 が4件、445 が3件、3389 が2件。auth 失敗は admin 5件、root 2件、test 1件で、直後に 10:07:03 に admin でログイン成功する"
+    - "正常な利用者は alice（192.168.1.30、auth 成功2件）と bob（192.168.1.31、成功1件）。198.51.100.23 は失敗3件・deny 3件あるが成功はしないスキャンで、相関の対照として置く"
+    - "正解・件数はいずれも node でデータと SPL 解釈部をそのまま実行して検算した（リポジトリ外の一時スクリプトで、accept は全て達成・reject はどれも対象タスクを達成しないことを確認）"
+
+spl_subset:
+  search:
+    - "field=value (quoted or bare; trailing/embedded * wildcard)"
+    - "field!=value"
+    - "field>=number / > / <= / < (numeric)"
+    - "bare text term (case-insensitive substring of _raw/fields)"
+    - "先頭の search は省略可（付けてもよい）"
+    - multiple terms are AND
+  pipes:
+    - "stats count [as alias] | stats avg(field) as alias | sum(field) | min(field) | max(field) | dc(field) [by field1, field2]"
+    - "sort [-]<field>  (- = descending; numeric-aware)"
+    - "head <N>"
+    - "table <field>[, <field>...]（区切りはカンマでも空白でもよい）"
+    - "where <field><演算子><値>（stats の後ろで count>=5 のように集計結果へ、イベント結果でも可）"
+    - "top [limit=N] <field>"
+  errors: unknown command, bad syntax must show a readable red error (never crash)
+  semantics: >
+    Default result is Events (log list). Any transforming command (stats/table/top) yields a
+    Statistics table. stats preserves first-seen group order; sort is stable.
+
+judging:
+  type: command
+  semantics: >
+    1回の検索で得た結果（イベントの id の並び、または集計・表の列数と各行の値の組）を
+    タスクの期待結果と比較する。順序を指定したタスク（tasks[].ordered が true）だけは行の
+    順序も含めて比較し、それ以外は行の順序を問わない。tasks[].required_pipes が指定された
+    タスクは、そのパイプ（where / table）を実際に使っていることも達成条件にする
+    （例: where を使わず IP を直接指定して同じ1行を出しても、where のタスクは達成にならない）。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可・初回は開いた状態）/ SPL 入力欄と検索ボタン・クリア・エラ行・role=status の判定文 / 結果（イベント一覧または Statistics 表、初期表示は全58件を時刻順）
+    right: task checklist（ヒント・解答は最初は閉じた状態）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    検索ボタンまたは Enter（変換確定の Enter は除く）で判定する。空欄は判定せず、入力を促す文を出す。
+    全角の英数字と記号は NFKC で半角にそろえる。前後の空白は無視する。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: fw-attacker-ports
+    type: command
+    ordered: true
+    prompt: "送信元 IP 203.0.113.77 からのファイアウォール deny を、宛先ポート dest_port 別に集計して多い順に表示する"
+    hint: "firewall ログで action=deny と src_ip=203.0.113.77 を両方指定します。集計は dest_port 別で、多い順は count に対する降順ソートです。deny の送信元全体ではなく、この IP からのものだけに絞るのがポイントです。"
+    accept:
+      - "index=firewall action=deny src_ip=203.0.113.77 | stats count by dest_port | sort - count"
+    reject:
+      - "index=firewall action=deny src_ip=203.0.113.77 | stats count by src_ip | sort - count"
+      - "index=firewall action=allow src_ip=203.0.113.77 | stats count by dest_port | sort - count"
+    reference_query: "index=firewall action=deny src_ip=203.0.113.77 | stats count by dest_port | sort - count"
+    explanation: "22番ポートが4件、445番が3件、3389番が2件の計9件です。SSH(22)だけでなく SMB(445)や RDP(3389)も探るスキャンになっています。"
+  - id: auth-failure-top
+    type: command
+    ordered: true
+    prompt: "認証失敗（action=failure）を送信元 IP 別に集計し、多い順に上位3件を表示する"
+    hint: "auth ログの失敗だけを対象に、src_ip 別に count を集計して降順ソートし、上位3件だけに絞ります。成功も含めると順位が変わるため action の指定を忘れないでください。"
+    accept:
+      - "index=auth action=failure | stats count by src_ip | sort - count | head 3"
+      - "index=auth action=failure | top limit=3 src_ip"
+    reject:
+      - "index=auth action=failure | stats count by src_ip"
+      - "index=auth action=success | stats count by src_ip | sort - count | head 3"
+    reference_query: "index=auth action=failure | stats count by src_ip | sort - count | head 3"
+    explanation: "203.0.113.77 が8件、198.51.100.23 が3件、192.0.2.44 が1件です。8件の 203.0.113.77 が他を引き離しており、総当たりの送信元候補です。（1件の送信元があと2つあり、いずれも上位3件には入りません）"
+  - id: auth-failure-where
+    type: command
+    ordered: false
+    required_pipes: [where]
+    prompt: "認証失敗を送信元 IP 別に集計し、失敗が5件以上の送信元だけを表示する（where を使う）"
+    hint: "集計した後に結果の count 列へ条件を付けます。where は stats の後ろのパイプとして書きます。集計前の検索条件に件数の条件は書けません。"
+    accept:
+      - "index=auth action=failure | stats count by src_ip | where count>=5"
+      - "index=auth action=failure | stats count by src_ip | where count >= 5"
+    reject:
+      - "index=auth action=failure | stats count by src_ip | where count>=3"
+      - "index=auth action=failure | stats count by src_ip"
+    reference_query: "index=auth action=failure | stats count by src_ip | where count>=5"
+    explanation: "count>=5 を満たすのは 203.0.113.77（8件）だけです。198.51.100.23 は3件で落ちます。「多い順に上位」ではなく「しきい値以上」で切り分ける方法です。"
+  - id: auth-attacker-users
+    type: command
+    ordered: true
+    prompt: "送信元 IP 203.0.113.77 からの認証失敗を、user 別に集計して多い順に表示する"
+    hint: "IP は auth ログでも src_ip です。user 別に集計する前に、失敗とこの送信元で絞り込みます。"
+    accept:
+      - "index=auth action=failure src_ip=203.0.113.77 | stats count by user | sort - count"
+    reject:
+      - "index=auth action=success src_ip=203.0.113.77 | stats count by user | sort - count"
+      - "index=auth action=failure src_ip=203.0.113.77 | stats count by src_ip | sort - count"
+    reference_query: "index=auth action=failure src_ip=203.0.113.77 | stats count by user | sort - count"
+    explanation: "admin が5件、root が2件、test が1件の計8件です。管理者系アカウントを中心に試していることが分かります。"
+  - id: auth-attacker-success
+    type: command
+    ordered: true
+    prompt: "送信元 IP 203.0.113.77 からの認証成功だけを、時刻順に表示する"
+    hint: "失敗の山の中から成功だけを拾います。action=success と src_ip を組み合わせ、時刻で並べます。この IP から成功が出ているかどうかを確認してください。"
+    accept:
+      - "index=auth action=success src_ip=203.0.113.77 | sort _time"
+    reject:
+      - "index=auth action=failure src_ip=203.0.113.77 | sort _time"
+      - "index=auth action=success src_ip=198.51.100.23 | sort _time"
+    reference_query: "index=auth action=success src_ip=203.0.113.77 | sort _time"
+    explanation: "10:07:03 の admin による成功が1件だけあります。直前まで失敗を繰り返していた同じ IP から出ており、総当たりの後にログインできた転換点です。"
+  - id: web-attacker-newest
+    type: command
+    ordered: true
+    prompt: "Web ログで送信元が 203.0.113.77 のイベントだけを、時刻の新しい順に表示する"
+    hint: "Web ログで送信元のフィールド名は index によって違います。結果のフィールドチップで clientip という名前を確認してから、降順（新しい順）に並べ替えます。"
+    accept:
+      - "index=web clientip=203.0.113.77 | sort - _time"
+    reject:
+      - "index=web clientip=203.0.113.77 | sort _time"
+      - "index=web src_ip=203.0.113.77 | sort - _time"
+    reference_query: "index=web clientip=203.0.113.77 | sort - _time"
+    explanation: "6件で、新しい順に /export/users(200)、/api/users(200)、/admin(200)、/login(401)、/missing(404)、/admin(403) です。10:07:03 の成功後に 200 が並ぶ変化に注目してください。"
+  - id: web-attacker-success-table
+    type: command
+    ordered: true
+    required_pipes: [table]
+    prompt: "送信元 203.0.113.77 の Web イベントのうち status=200 のものを、時刻順に _time、uri、status、bytes の列で表示する"
+    hint: "先に IP とステータスで絞って時刻順に並べ、最後に table で列を選びます。列名の区切りはカンマでも空白でも読めます（この教材の実装）。"
+    accept:
+      - "index=web clientip=203.0.113.77 status=200 | sort _time | table _time, uri, status, bytes"
+      - "index=web clientip=203.0.113.77 status=200 | sort _time | table _time uri status bytes"
+    reject:
+      - "index=web clientip=203.0.113.77 status=403 | sort _time | table _time, uri, status, bytes"
+      - "index=web clientip=203.0.113.77 status=200 | sort _time"
+    reference_query: "index=web clientip=203.0.113.77 status=200 | sort _time | table _time, uri, status, bytes"
+    explanation: "10:07:38 /admin 1024、10:08:14 /api/users 4096、10:09:02 /export/users 18432 の3行です。特に /export/users は bytes が大きく、ユーザ一覧の持ち出しを疑う操作で、アクセス自体は 200 で返っています。"
+  - id: all-indexes-timeline
+    type: command
+    ordered: true
+    prompt: "送信元 IP 203.0.113.77 を含むすべてのログを、index を問わず時刻順に表示する"
+    hint: "index= を付けず、IP そのものを検索語にすると全 index の _raw から横断検索できます。最後に時刻順へ並べると、ファイアウォール・認証・Web の出来事が1本の流れになります。"
+    accept:
+      - "203.0.113.77 | sort _time"
+      - "\"203.0.113.77\" | sort _time"
+    reject:
+      - "src_ip=203.0.113.77 | sort _time"
+      - "clientip=203.0.113.77 | sort _time"
+    reference_query: "203.0.113.77 | sort _time"
+    explanation: "25件が時刻順になります。内訳は firewall 10件（deny 9＋allow 1）、auth 9件（失敗8＋成功1）、web 6件です。10:07:03 のログイン成功を境に web の 200 が続く流れが見えます。"

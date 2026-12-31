@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>データの分割と交差検証</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f0883e;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim);font-size:12px}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>データの分割と交差検証 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> データを学習・検証・テストに分ける件数を割合から求め、k分割交差検証の学習件数と評価回数を計算し、層化抽出でクラスごとの件数を保てるようになります。また、テストデータの情報が学習や調整に漏れるデータ漏えい（リーク）の手順を見分けられます。</p>
+      <p><strong>用語の確認:</strong> 学習データはモデルの学習に使い、検証データはしきい値やハイパーパラメータの調整に使います。テストデータは最後の評価にだけ使います。k分割交差検証では、データをk個のフォールドに分け、各フォールドをちょうど1回ずつ評価用にして、残りを学習に使います。層化抽出は、分割後も各クラスの割合が全体とほぼ同じになるようクラスごとに分ける方法です。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に件数（または手順番号）を数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位や%記号は書かないでください（例: 700、2）。同じ値は同じ扱いです（例: 700と700.0）。この教材の件数は割り切れる数にそろえてあるので、丸めは不要です。</p>
+      <p><strong>リークの見方:</strong> 前処理の平均や標準偏差は、分割後に学習データだけで求めるのが原則です。また、テストデータの結果を見ながらしきい値などを調整すると、テストデータが調整に使われてしまい、最後の評価が独立ではなくなります。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>計算の早見表</summary>
+      <p class="mono">学習件数 = 全体件数 × 学習割合</p>
+      <p class="mono">検証件数 = 全体件数 × 検証割合</p>
+      <p class="mono">テスト件数 = 全体件数 × テスト割合</p>
+      <p class="mono">k分割: 1回の評価件数 = 全体件数 ÷ k</p>
+      <p class="mono">k分割: 1回の学習件数 = 全体件数 − 1回の評価件数</p>
+      <p class="mono">k分割: 学習と評価の組の回数 = k</p>
+      <p class="mono">層化抽出: 対象クラスのテスト件数 = そのクラス件数 × テスト割合</p>
+      <p class="mono">層化抽出: 対象クラスの学習件数 = そのクラス件数 − そのクラスのテスト件数</p>
+      <p>データ漏えい（リーク）: テストデータの情報が、前処理や学習、調整の段階に入っていないかを確認します。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"split-train-count", format:"decimal",
+    prompt:"データは合計1000件ある。学習70%・検証15%・テスト15%の割合で分け、件数は割り切れるものとする。学習データの件数を求める",
+    hint:"全体1000件に学習の割合70%を掛けます。検証やテストの件数ではありません。",
+    wrong:"検証データ15%の件数や、検証とテストを合わせた件数になっていませんか。学習は70%です。",
+    explanation:"学習件数は1000×0.70=700件です。検証とテストはそれぞれ1000×0.15=150件で、合計は700+150+150=1000件になります。",
+    accept:["700"], reject:["150","300"] },
+  { id:"split-test-count", format:"decimal",
+    prompt:"データは合計800件ある。学習60%・検証25%・テスト15%の割合で分け、件数は割り切れるものとする。テストデータの件数を求める",
+    hint:"全体800件にテストの割合15%を掛けます。学習60%や検証25%の件数と取り違えないでください。",
+    wrong:"学習データ60%の件数や検証データ25%の件数になっていませんか。テストは15%です。",
+    explanation:"テスト件数は800×0.15=120件です。学習は800×0.60=480件、検証は800×0.25=200件で、合計は480+200+120=800件になります。",
+    accept:["120"], reject:["480","200"] },
+  { id:"kfold-train-count", format:"decimal",
+    prompt:"データは合計1000件ある。これを5分割交差検証に使う。各フォールドは200件で均等に分けるものとする。1回の学習と評価で、評価用に1フォールドを使い、残りを学習に使うとき、学習に使う件数を求める",
+    hint:"まず1フォールドの件数を求めます（全体を5で割る）。次に全体から評価用の1フォールドを除いた残りが学習件数です。",
+    wrong:"評価用1フォールドの件数や全体の件数になっていませんか。学習には評価用以外のフォールドを使います。",
+    explanation:"1フォールドは1000÷5=200件です。残りの4フォールドを学習に使うので、学習件数は200×4=800件です（1000-200=800件）。",
+    accept:["800"], reject:["200","1000"] },
+  { id:"kfold-eval-rounds", format:"decimal",
+    prompt:"データは合計480件ある。これを4分割交差検証に使う。各フォールドは均等に分けるものとする。1つのモデルの設定について学習と評価の組を繰り返す回数を求める。件数ではなく回数を答える",
+    hint:"何分割か注目します。k分割交差検証では、各フォールドがちょうど1回ずつ評価用になるように回します。",
+    wrong:"1回の評価に使う件数や全体の件数になっていませんか。この問題が求めているのは、学習と評価の組を繰り返す回数です。",
+    explanation:"k=4の4分割交差検証では、フォールドを順に評価用にするため学習と評価の組は4回繰り返します。なお1回の評価件数は480÷4=120件で、回数とは別の数です。",
+    accept:["4"], reject:["120","480"] },
+  { id:"stratified-class-a-test", format:"decimal",
+    prompt:"データは合計1000件あり、内訳はクラスAが600件、クラスBが400件である。層化抽出で学習80%・テスト20%に分け、クラスごとの割合を両方に保つものとする。テストデータに含まれるクラスAの件数を求める",
+    hint:"全体のテスト件数ではなく、クラスAの600件に注目します。テスト割合20%を掛けます。",
+    wrong:"クラスAの学習件数や、クラスA・Bを合わせたテスト全体の件数になっていませんか。求めるのはクラスAのテスト分です。",
+    explanation:"クラスAのテスト件数は600×0.20=120件です。クラスBのテスト件数は400×0.20=80件で、テスト全体は120+80=200件になります。層化抽出により、どちらも20%がテストに入ります。",
+    accept:["120"], reject:["480","200"] },
+  { id:"stratified-class-b-train", format:"decimal",
+    prompt:"データは合計1000件あり、内訳はクラスAが600件、クラスBが400件である。層化抽出で学習80%・テスト20%に分け、クラスごとの割合を両方に保つものとする。学習データに含まれるクラスBの件数を求める",
+    hint:"まずクラスBのテスト件数を求めてから、クラスBの全体400件から引くと学習件数が得られます。テスト割合20%をそのまま答えにしないでください。",
+    wrong:"クラスBのテスト件数や、クラスBの全体件数になっていませんか。学習件数はテスト分を除いた残りです。",
+    explanation:"クラスBのテスト件数は400×0.20=80件です。したがって学習件数は400-80=320件です。クラスAの学習件数は600-120=480件で、学習全体は480+320=800件になります。",
+    accept:["320"], reject:["80","400"] },
+  { id:"leakage-normalization-step", format:"decimal",
+    prompt:"次の機械学習の手順について、データ漏えい（リーク）になる問題の手順番号を答える。手順1はデータを学習用とテスト用に分ける。手順2は、全体のデータを使って平均と標準偏差を求め、その値で正規化する。手順3は学習用データでモデルを学習する。手順4はテスト用データでモデルを評価する。",
+    hint:"テスト用データの情報が、学習の前に特徴量の変換へ混ざっていないかを見ます。分割する前に全体で求めた値は、テスト分も含んでいます。",
+    wrong:"手順1の分割そのものや、手順3の学習そのものになっていませんか。テスト分の情報が学習側の前処理に入る手順を探してください。",
+    explanation:"問題は手順2です。全体から平均と標準偏差を求めると、テスト用データの分布が正規化に使われ、学習に情報が漏れています。正しくは、分割後に学習用データだけで平均と標準偏差を求め、その値でテスト用データを変換します。",
+    accept:["2"], reject:["1","3"] },
+  { id:"leakage-threshold-step", format:"decimal",
+    prompt:"次の機械学習の手順について、データ漏えい（リーク）になる問題の手順番号を答える。手順1はデータを学習用、検証用、テスト用に分ける。手順2は学習用データでモデルを学習し、検証用データでしきい値を決める。手順3はテスト用データの精度を見ながら、精度が最も高くなるようしきい値を何度も調整する。手順4は調整後のモデルをテスト用データで評価し、その精度を最終結果として報告する。",
+    hint:"テスト用データは最後の評価のために分けたはずです。モデルやしきい値を選ぶ段階でテスト結果を見ていないか確認してください。",
+    wrong:"手順2で検証用データを使ってしきい値を決めることや、手順4で最後に評価することそのものになっていませんか。テスト結果を見ながら調整する手順を探してください。",
+    explanation:"問題は手順3です。テスト用データで精度を見てしきい値を調整すると、テスト用データがモデルの選択に使われてしまい、未使用の最終評価ではなくなります。正しくは検証用データや学習用データ内の交差検証で調整し、テスト用データは最後の評価まで使わないようにします。",
+    accept:["3"], reject:["2","4"] }
+];
+
+const FORMAT_EXAMPLE = "件数か手順番号を数値だけ書いてください（例: 700、2）。単位や%は不要です";
+const PLACEHOLDER = "例: 700";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 700, 700.0 and 0700 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(1000 * 70 / 100 === 700, "split train count");
+console.assert(800 * 60 / 100 + 800 * 25 / 100 + 800 * 15 / 100 === 800, "split test total");
+console.assert(800 * 15 / 100 === 120, "split test count");
+console.assert(1000 / 5 === 200 && 1000 - 200 === 800, "kfold train count");
+console.assert(480 / 4 === 120, "kfold eval count per fold");
+console.assert(600 * 20 / 100 === 120, "stratified class A test count");
+console.assert(400 - 400 * 20 / 100 === 320, "stratified class B train count");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

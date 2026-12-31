@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>誤り検出とチェックデジット</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#a371f7;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere;white-space:pre-wrap}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>誤り検出とチェックデジット <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> データに付ける偶数・奇数パリティビットを求め、水平垂直パリティで誤りのあるビットの位置を特定し、モジュラス10のチェックデジット（ウェイト3・1など）を計算し、CRC（生成多項式での2進割り算）の余りを求め、2つのビット列のハミング距離を数えられます。</p>
+      <p><strong>前提知識:</strong> 2進数のビット列の読み方と、ビットごとのXOR（異なるビット同士は1、同じビット同士は0）だけを確認してください。パリティビットは、付けた後の1の総数が偶数（偶数パリティ）か奇数（奇数パリティ）になるように付けるビットです。チェックデジットとCRCの計算方法は各問題文に明記してあるので、その定義どおりに計算してください。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白はすべて無視します。全角の英数字と記号は半角にそろえます。パリティビットとチェックデジットは0〜9の数字1文字、水平垂直パリティの位置は「行-列」の形（例として行と列をハイフンでつなぐ形）、CRCの余りは0と1だけで指定された文字数（先頭の0も含めて書く）、ハミング距離は整数を書いてください。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>早見表（定義の確認用）</summary>
+      <p class="mono">偶数パリティビット = 付けた後の1の総数が偶数になるビット</p>
+      <p class="mono">奇数パリティビット = 付けた後の1の総数が奇数になるビット</p>
+      <p class="mono">水平垂直パリティ = 各行・各列の偶数パリティを付け、1の数が奇数の行と列の交点が誤り</p>
+      <p class="mono">チェックデジット（この教材） = (10 - (重み付け合計 mod 10)) mod 10。重みの付け始めは問題文のとおり</p>
+      <p class="mono">CRC = データに0を生成多項式の次数だけ付加し、生成多項式で2進割り算（XOR）した余り</p>
+      <p class="mono">ハミング距離 = 同じ位置でビットが異なる場所の個数</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"even-parity-bit", format:"bit",
+    prompt:"データビット列 1011010 に偶数パリティビットを1ビット付加する。付加した後の1の総数が偶数になるパリティビット（0か1）を求める",
+    hint:"まずデータビット列の中の1の数を数えます。合計がすでに偶数なら、偶数パリティビットは0です。",
+    wrong:"奇数パリティビットや、1の数そのものと取り違えていませんか。偶数パリティでは、付けた後も1の総数が偶数になります。",
+    explanation:"1011010 の1は4個で、すでに偶数です。偶数パリティビットは0で、付けた後も4個（偶数）のままです。",
+    accept:["0"], reject:["1","4"] },
+  { id:"odd-parity-bit", format:"bit",
+    prompt:"データビット列 1100101 に奇数パリティビットを1ビット付加する。付加した後の1の総数が奇数になるパリティビット（0か1）を求める",
+    hint:"データの中の1の数を数えます。合計が偶数なら、1を1つ足して奇数にします。",
+    wrong:"偶数パリティビット（0になる方）と取り違えていませんか。奇数パリティでは付けた後の1の総数が奇数になります。",
+    explanation:"1100101の1は4個で偶数です。奇数パリティビットは1で、付けた後は5個（奇数）になります。",
+    accept:["1"], reject:["0","4"] },
+  { id:"hv-parity-error-position", format:"position",
+    prompt:"水平垂直パリティ（偶数パリティ）を使った受信データ（4行×5列）で、データは左上の3行×4列部分、右端の列が各行のパリティビット、最下行が各列のパリティビット、右下隅はその交点である。受信したビット列は次のとおり。1行目 10111、2行目 01101、3行目 11011、4行目 00101。ただし4行目は各列のパリティビットと右下隅を並べたものである。1ビットだけが誤っている。誤りのあるビットの位置を、データ部分の中での行-列で答える（行は上から1、2、3、列は左から1、2、3、4と数える）",
+    hint:"各行の1の数と各列の1の数を確認します。偶数パリティなので、正しく送られていればどの行・列も1の数は偶数でなければなりません。",
+    wrong:"行と列を取り違えたり、パリティ行・列まで位置に含めたりしていませんか。位置はデータ部分（3行×4列、行と列は1から数える）の中で答え、行-列の順に書きます。",
+    explanation:"1の数が奇数になるのは2行目（01101で1が3個）と3列目（上から1、1、0、1で1が3個）だけです。2行3列のビットが1ビット反転しています。そのため誤りはデータ部分の2-3です。",
+    accept:["2-3"], reject:["3-2","2-4"] },
+  { id:"check-digit-weights-31", format:"digit",
+    prompt:"5桁の番号 47382 のチェックデジット（0〜9の数字1桁）を求める。計算方法は、各桁に左から 3、1、3、1、3 の重みを付け、（桁×重み）の合計を10で割った余りを r とし、チェックデジットを (10 - r) を10で割った余りとする。",
+    hint:"左の桁から順に 3、1 のウェイトを交互に掛けます。最後に合計を10で割った余りから、10との差を取ります。",
+    wrong:"余り r そのものや、ウェイトの付け始めを逆にした値と取り違えていませんか。この問題では左端から3、1、3、1、3と付けます。",
+    explanation:"4×3+7×1+3×3+8×1+2×3 = 12+7+9+8+6 = 42です。42を10で割った余り r は2で、チェックデジットは (10-2) mod10 = 8です。",
+    accept:["8"], reject:["2","6"] },
+  { id:"check-digit-from-right", format:"digit",
+    prompt:"6桁の番号 916304 のチェックデジット（0〜9の数字1桁）を求める。計算方法は、各桁に右端から 3、1、3、1、3、1 の重みを付け、（桁×重み）の合計を10で割った余りを r とし、チェックデジットを (10 - r) を10で割った余りとする。",
+    hint:"重みは右端の桁から3、1の順に付けます。左から書くと1、3、1、3、1、3の順になります。合計を10で割った余りを求めてから10との差を取ります。",
+    wrong:"左端から3、1の順に付けた値や、余り r そのものと取り違えていませんか。この問題では右端から3、1と付けます。",
+    explanation:"右端から4×3+0×1+3×3+6×1+1×3+9×1 = 12+0+9+6+3+9 = 39です。39を10で割った余り r は9で、チェックデジットは (10-9) mod10 = 1です。",
+    accept:["1"], reject:["7","9"] },
+  { id:"crc-remainder-1011", format:"bits3",
+    prompt:"送信データ 110101 に生成多項式 1011（3次）でCRCを付ける。まずデータの右側に0を3個付加して 110101000 とし、生成多項式 1011 で2進数の割り算（引く代わりにビットごとのXORを取る）を行う。最下行に残る3ビットの余りを求める",
+    hint:"生成多項式の先頭の1が来た位で、XORを取ります。最後に残る右側3ビットが余りです。元のデータそのものではありません。",
+    wrong:"生成多項式そのままや、途中の1行と取り違えていませんか。データに0を3個付加してから割り、最後に残る3ビットが答えです。先頭の0も3ビットとして書きます。",
+    explanation:"110101000 を1011で割ると余りは111です。送信するビット列はデータ110101に余り111を付けた110101111で、これを1011で割ると余りは000になります。",
+    accept:["111"], reject:["101","001"] },
+  { id:"crc-fcs-degree4", format:"bits4",
+    prompt:"送信データ 11010 に生成多項式 10011（4次）でCRCを付加する（FCSを付ける）。データの右側に0を生成多項式の次数（4個）付加して 110100000 とし、生成多項式 10011 で2進割り算（XOR）を行い、付加する4ビットのFCS（余り）を求める",
+    hint:"生成多項式10011は4次なので、0を4個付加します。割り算の最後に残る4ビットがFCSで、桁数が足りないときも先頭の0を書きます。",
+    wrong:"0の付加個数やビットの順序を取り違えていませんか。生成多項式は4次なので0を4個付け、余りは4ビットで書きます。",
+    explanation:"110100000 を10011で割ると余りは1000です。送信ビット列は11010に1000を付けた110101000で、これを10011で割ると余りは0000になります。",
+    accept:["1000"], reject:["0001","100"] },
+  { id:"hamming-distance", format:"int",
+    prompt:"2つの8ビットのビット列 11001010 と 11100011 のハミング距離を求める。ハミング距離は、同じ位置で互いに異なるビットの個数である。",
+    hint:"左端から順に1ビットずつ比べ、異なる位置だけを数えます。",
+    wrong:"同じビットの個数や、ビット列の長さと取り違えていませんか。数えるのは異なる位置だけです。",
+    explanation:"左から3ビット目、5ビット目、8ビット目で異なります（11001010 と 11100011）。異なるのは3か所なのでハミング距離は3です。",
+    accept:["3"], reject:["5","8"] }
+];
+
+const FORMAT_RE = {
+  bit: /^[01]$/,
+  position: /^[1-9]-[1-9]$/,
+  digit: /^[0-9]$/,
+  bits3: /^[01]{3}$/,
+  bits4: /^[01]{4}$/,
+  int: /^\d+$/
+};
+const FORMAT_EXAMPLE = {
+  bit: "0か1のどちらか1文字だけを書いてください",
+  position: "行-列の形で書いてください（行と列をハイフンでつなぎます）",
+  digit: "0〜9の数字1文字だけを書いてください",
+  bits3: "0と1だけで3文字書いてください（先頭の0も含めて3文字です）",
+  bits4: "0と1だけで4文字書いてください（先頭の0も含めて4文字です）",
+  int: "整数だけを書いてください"
+};
+const PLACEHOLDER = {
+  bit: "0 か 1 を1文字",
+  position: "行-列の形で入力",
+  digit: "0〜9の数字を1文字",
+  bits3: "0と1で3文字",
+  bits4: "0と1で4文字",
+  int: "整数を入力"
+};
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "").toLowerCase();
+}
+function normalizeAnswer(raw, format){
+  let s = stripCommon(raw);
+  if (format === "int") s = s.replace(/^0+(?=\d)/, "");
+  return s;
+}
+function formatOk(raw, format){
+  return FORMAT_RE[format].test(stripCommon(raw));
+}
+
+// Independent checks (parity, check digit, CRC division, Hamming distance).
+function onesCount(bits){ return [...bits].filter(c => c === "1").length; }
+function evenParityBit(bits){ return onesCount(bits) % 2 === 0 ? "0" : "1"; }
+function oddParityBit(bits){ return onesCount(bits) % 2 === 0 ? "1" : "0"; }
+function checkDigit(digits, weights){
+  let sum = 0;
+  for (let i = 0; i < digits.length; i++) sum += Number(digits[i]) * weights[i % weights.length];
+  return String((10 - (sum % 10)) % 10);
+}
+function crcRemainder(data, gen){
+  const work = (data + "0".repeat(gen.length - 1)).split("");
+  for (let i = 0; i < data.length; i++) {
+    if (work[i] === "1") for (let j = 0; j < gen.length; j++) work[i + j] = work[i + j] === gen[j] ? "0" : "1";
+  }
+  return work.slice(-(gen.length - 1)).join("");
+}
+function crcRemainderOfMessage(message, gen){
+  const work = message.split("");
+  for (let i = 0; i + gen.length <= message.length; i++) {
+    if (work[i] === "1") for (let j = 0; j < gen.length; j++) work[i + j] = work[i + j] === gen[j] ? "0" : "1";
+  }
+  return work.slice(-(gen.length - 1)).join("");
+}
+function hammingDistance(a, b){
+  let n = 0;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++;
+  return n;
+}
+console.assert(evenParityBit("1011010") === "0" && onesCount("1011010") === 4, "even parity");
+console.assert(oddParityBit("1100101") === "1" && onesCount("1100101") === 4, "odd parity");
+console.assert(checkDigit("47382", [3, 1]) === "8", "check digit left 3,1");
+console.assert(checkDigit("916304", [1, 3]) === "1", "check digit right 3,1 (left 1,3)");
+console.assert(crcRemainder("110101", "1011") === "111", "crc remainder 1011");
+console.assert(crcRemainderOfMessage("110101111", "1011") === "000", "crc codeword 1011 divisible");
+console.assert(crcRemainder("11010", "10011") === "1000", "crc fcs 10011");
+console.assert(crcRemainderOfMessage("110101000", "10011") === "0000", "crc codeword 10011 divisible");
+console.assert(hammingDistance("11001010", "11100011") === 3, "hamming distance");
+// Horizontal-vertical parity: only row 2 and column 3 have an odd number of 1s.
+const hvReceived = ["10111", "01101", "11011", "00101"];
+const hvBadRows = hvReceived.map((r, i) => onesCount(r) % 2 === 1 ? i + 1 : 0).filter(Boolean);
+const hvBadCols = [0, 1, 2, 3, 4].map(c => hvReceived.map(r => r[c]).join("")).map((col, i) => onesCount(col) % 2 === 1 ? i + 1 : 0).filter(Boolean);
+console.assert(hvBadRows.length === 1 && hvBadRows[0] === 2 && hvBadCols.length === 1 && hvBadCols[0] === 3, "hv parity position");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER[task.format] });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a, task.format)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw, row.task.format))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw, row.task.format) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned, row.task.format));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

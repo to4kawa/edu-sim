@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ACL の評価</title>
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2430;--line:#2d3a4a;--text:#dbe4f0;--dim:#93a1b5;--accent:#f85149;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341;--mono:Consolas,"Courier New",monospace}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.55}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:820px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary.g{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary.g{cursor:pointer}
+  .guide ul{margin:4px 0 8px;padding-left:18px}
+  .guide li{margin:2px 0}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .aclrow{display:flex;gap:6px;align-items:flex-start}
+  #acl{flex:1 1 auto;min-width:0;width:100%;min-height:6.5em;background:#0b1710;border:1px solid #2f6b4a;border-radius:5px;color:#d7ffe4;padding:7px 9px;font-family:var(--mono);font-size:13px;resize:vertical}
+  #acl.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  #acl:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  #err{color:var(--bad);font-size:12px;min-height:1.2em;margin-top:4px;word-break:break-word}
+  #err:empty{display:none}
+  #status{font-size:12.5px;margin:4px 0 0;min-height:1.2em;color:var(--dim);word-break:break-word}
+  #status.ok{color:var(--ok)}
+  .tablewrap{overflow-x:auto;margin:0 0 10px}
+  .tablewrap:last-child{margin-bottom:2px}
+  table{border-collapse:collapse;font-family:var(--mono);font-size:12px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 8px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.permit{color:var(--ok);font-weight:700}
+  td.deny{color:var(--bad)}
+  td.rule{white-space:normal;min-width:180px;word-break:break-word}
+  .empty{color:var(--dim);padding:6px 0}
+  ul.tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:var(--panel2);min-width:0}
+  ul.tasks li.done{border-color:var(--ok);box-shadow:inset 3px 0 0 var(--ok)}
+  .mark{font-weight:700;color:var(--ok);min-height:1em}
+  .mark:empty{display:none}
+  .prompt{font-size:12.5px;line-height:1.45;margin-top:2px;overflow-wrap:anywhere}
+  .btns{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+  .hint,.answerbox{margin-top:6px;color:var(--dim);font-size:12px;word-break:break-word}
+  .hint[hidden],.answerbox[hidden]{display:none}
+  .answerbox{color:var(--text);background:#121a26;border:1px solid var(--line);border-radius:5px;padding:7px 9px}
+  .answerbox code{display:block;font-family:var(--mono);font-size:12px;color:#9fd0ff;white-space:pre-wrap;word-break:break-word;margin-bottom:5px}
+  .answerbox p{margin:0}
+  .mono{font-family:var(--mono);overflow-wrap:anywhere}
+  .ref p{margin:6px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .ref .mono{color:var(--text)}
+  #count{font-size:12px;color:var(--dim)}
+  #resMeta{font-size:12px;color:var(--dim);font-weight:400}
+</style>
+</head>
+<body>
+<header>
+  <h1>ACL の評価 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count">達成 0 / 8</span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<main>
+  <div class="col">
+    <details class="card guide" open>
+      <summary class="g">はじめに（この教材でできるようになること・進め方）</summary>
+      <ul>
+        <li>できるようになること: Cisco の番号付き拡張 ACL（<span class="mono">access-list 100 permit/deny tcp/udp/ip 送信元 ワイルドカード 宛先 ワイルドカード eq ポート</span>）を書いて、<strong>上から順に評価して最初に一致した行で決まる</strong>こと、<strong>どの行にも一致しないときの暗黙の deny</strong>、ワイルドカードマスク（サブネットマスクの反転）、そして <span class="mono">ip access-group … in/out</span> を理解できます。</li>
+        <li>前提知識: 前教材 subnet の IP アドレスとサブネット（/24 など）・マスクの読み方、前教材 cisco-router の基本設定。宛先ポート番号は 443=HTTPS、80=HTTP、53=DNS、22=SSH のように使います。</li>
+        <li>判定対象のパケット: 下の表の <strong>10 件</strong>です。すべてのタスクで同じ 10 件を使い、方針ごとに「permit になるパケット」が変わります。</li>
+        <li>進め方: 右のタスクを 1 つ選び、実行欄に ACL を書いて「実行」ボタンを押します（テキスト欄のため、Enter は改行、Ctrl+Enter で実行します）。10 件への判定表（各パケットが permit か deny か、どの行に一致したか）が出て、期待どおりのタスクに「○ 達成」が付きます。1 回の実行結果を全タスクと照らします。一度付いた「○ 達成」はリセットするまで消えません。</li>
+        <li>入力の決まり: ACL は 1 行に 1 規則ずつ、改行で区切って書きます。番号は拡張 ACL の 100〜199 を使います（例では 100）。キーワードの大文字小文字は区別しません。全角の英数字と記号は半角にそろえます。前後の空白は無視します。空欄は判定しません。書式違いや未対応の行は赤いエラーで出し、実行は止まりません。</li>
+        <li>判定の細則: 判定は 10 件の permit/deny の並びで行います。タスク文で「ip を使う」「明示的に deny する」「in で適用する」のように書かれた要素は、判定表に一致してもその要素がなければ達成になりません（例: 適用行 <span class="mono">ip access-group</span> がないと、許可の条件が合っていても達成にはなりません）。</li>
+        <li>解く順番: 順不同。どのタスクから始めてもよく、ACL は何度でも書き直せます。進捗は保存されない。再読み込みすると最初に戻る。最初からやり直すときは右上の「リセット」を押す。</li>
+      </ul>
+    </details>
+
+    <section>
+      <h2>パケット（判定対象の 10 件）</h2>
+      <p class="note">送信元・宛先・プロトコル・宛先ポートがこの表のパケットについて、書いた ACL の判定（permit / deny）を確認します。ポート欄の「-」はポートを持たないパケット（ICMP）です。</p>
+      <div class="tablewrap"><table id="packetSheet"></table></div>
+    </section>
+
+    <section>
+      <h2>ACL を実行する</h2>
+      <label for="acl" class="note" style="display:block">ACL を入力する（1 行に 1 規則。例: access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 443）</label>
+      <div class="aclrow">
+        <textarea id="acl" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 443"></textarea>
+        <button id="run" type="button">実行</button>
+        <button id="clear" type="button">クリア</button>
+      </div>
+      <div id="err"></div>
+      <p id="status" role="status"></p>
+    </section>
+
+    <section>
+      <h2>判定表 <span id="resMeta"></span></h2>
+      <div id="result"><div class="empty">ACL を実行すると、10 件のパケットへの判定（permit / deny と一致した行）が出ます。上のパケット表と比べてください。</div></div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section>
+      <h2>タスク</h2>
+      <ul class="tasks" id="tasks"></ul>
+    </section>
+    <details class="card ref">
+      <summary class="g">ACL の早見表（書式とワイルドカード）</summary>
+      <p class="mono">access-list 100 permit tcp 送信元 宛先 eq ポート</p>
+      <p>書式: <span class="mono">access-list &lt;100〜199&gt; permit|deny tcp|udp|ip|icmp &lt;送信元&gt; &lt;宛先&gt; [eq ポート]</span>。送信元・宛先の指定は <span class="mono">any</span>、<span class="mono">host A.B.C.D</span>（1 台だけ）、<span class="mono">A.B.C.D ワイルドカード</span> のいずれかです。eq は tcp / udp の行にだけ付けられます（ip / icmp の行には付けません）。</p>
+      <p><span class="mono">any</span> は <span class="mono">0.0.0.0 255.255.255.255</span> と同じです。<span class="mono">host 10.0.0.5</span> は <span class="mono">10.0.0.5 0.0.0.0</span> と同じです。</p>
+      <p>ワイルドカードマスクはサブネットマスクの反転です（各オクテットを 255 から引きます）。<span class="mono">/24（255.255.255.0）→ 0.0.0.255</span>、<span class="mono">/23（255.255.254.0）→ 0.0.1.255</span>、<span class="mono">/16（255.255.0.0）→ 0.0.255.255</span>。1 のビットの位置が「気にしない」ホストビットです。</p>
+      <p>ポートは数値のほかに名前（www=80、https=443、domain=53、ssh=22、telnet=23）も使えます。</p>
+      <p>ACL は<strong>上から順</strong>に評価され、<strong>最初に一致した行</strong>で permit / deny が決まります。どの行にも一致しないパケットは<strong>暗黙の deny</strong> になります。</p>
+      <p>適用: <span class="mono">ip access-group 100 in</span> はインタフェースに入ってくるパケットに、<span class="mono">out</span> は出ていくパケットに ACL 100 を適用します。</p>
+    </details>
+  </div>
+</main>
+<script>
+(function(){
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); for (const k of kids) { if (k === null || k === undefined) continue; e.append(k.nodeType ? k : document.createTextNode(String(k))); } return e; };
+
+  // ---- IPv4 helpers ---------------------------------------------------------
+  function parseIp(s){
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(s));
+    if (!m || m.slice(1).some(o => Number(o) > 255)) return null;
+    return m.slice(1).reduce((n, o) => (n * 256 + Number(o)) >>> 0, 0);
+  }
+  function ipMatches(addr, spec){
+    return (((addr ^ spec.base) & ~spec.wild) >>> 0) === 0;
+  }
+
+  // ---- packets (10) ---------------------------------------------------------
+  const PACKET_DEFS = [
+    { proto: "tcp", src: "192.168.10.10", dst: "10.0.0.5", dport: 443 },
+    { proto: "tcp", src: "192.168.10.25", dst: "10.0.0.5", dport: 80 },
+    { proto: "tcp", src: "192.168.20.10", dst: "10.0.0.5", dport: 443 },
+    { proto: "udp", src: "192.168.10.10", dst: "10.0.0.53", dport: 53 },
+    { proto: "udp", src: "192.168.10.10", dst: "10.0.0.5", dport: 443 },
+    { proto: "tcp", src: "192.168.10.10", dst: "10.0.0.6", dport: 443 },
+    { proto: "tcp", src: "203.0.113.9", dst: "10.0.0.5", dport: 443 },
+    { proto: "tcp", src: "192.168.10.10", dst: "10.0.0.5", dport: 22 },
+    { proto: "icmp", src: "192.168.10.10", dst: "10.0.0.5", dport: null },
+    { proto: "udp", src: "192.168.11.30", dst: "10.0.0.53", dport: 53 }
+  ];
+  const PACKETS = PACKET_DEFS.map((p, i) => Object.assign({ n: i + 1, srcNum: parseIp(p.src), dstNum: parseIp(p.dst) }, p));
+
+  // ---- ACL parser -------------------------------------------------------------
+  const PORT_NAMES = { www: 80, https: 443, domain: 53, ssh: 22, telnet: 23 };
+  const FORMAT_HINT = "書式: access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 443 のように書いてください";
+
+  function parseAddrSpec(tokens, pos, label, lineNo){
+    const where = lineNo + "行目: ";
+    const tok = tokens[pos];
+    if (tok === undefined) throw new Error(where + label + "の指定がありません。any、host A.B.C.D、A.B.C.D ワイルドカードのいずれかで書いてください");
+    if (tok === "any") return { spec: { base: 0, wild: 4294967295 }, next: pos + 1 };
+    if (tok === "host") {
+      const base = parseIp(tokens[pos + 1] || "");
+      if (base === null) throw new Error(where + label + "の host の後に IP アドレスが必要です（例: host 10.0.0.5）");
+      return { spec: { base, wild: 0 }, next: pos + 2 };
+    }
+    const base = parseIp(tok);
+    const wild = parseIp(tokens[pos + 1] || "");
+    if (base === null || wild === null) throw new Error(where + label + "は any、host A.B.C.D、A.B.C.D ワイルドカード の形で書いてください（付近: " + tok + "）");
+    return { spec: { base, wild }, next: pos + 2 };
+  }
+
+  function parseAcl(text){
+    const rules = [];
+    const groups = [];
+    const lines = String(text).split(/\r?\n/);
+    lines.forEach((rawLine, idx) => {
+      const lineNo = idx + 1;
+      const line = rawLine.trim();
+      if (!line || line.startsWith("!")) return;
+      const tokens = line.split(/\s+/).map(t => t.toLowerCase());
+      if (tokens[0] === "access-list") {
+        const numTok = tokens[1] || "";
+        const num = /^\d+$/.test(numTok) ? Number(numTok) : NaN;
+        if (!Number.isInteger(num) || num < 100 || num > 199) {
+          throw new Error(lineNo + "行目: 拡張 ACL の番号は 100〜199 です（付近: " + (numTok || "なし") + "）。" + FORMAT_HINT);
+        }
+        const action = tokens[2];
+        if (action !== "permit" && action !== "deny") throw new Error(lineNo + "行目: permit か deny が必要です（付近: " + (tokens[2] || "なし") + "）");
+        const proto = tokens[3];
+        if (!["tcp", "udp", "ip", "icmp"].includes(proto)) throw new Error(lineNo + "行目: プロトコルは tcp、udp、ip、icmp のいずれかです（付近: " + (tokens[3] || "なし") + "）");
+        const src = parseAddrSpec(tokens, 4, "送信元", lineNo);
+        const dst = parseAddrSpec(tokens, src.next, "宛先", lineNo);
+        const rest = tokens.slice(dst.next);
+        let eq = null;
+        if (rest.length) {
+          if (rest.length === 2 && rest[0] === "eq") {
+            if (proto !== "tcp" && proto !== "udp") throw new Error(lineNo + "行目: eq は tcp / udp の行にだけ付けられます。" + proto + " の行にはポート条件を付けないでください");
+            if (/^\d+$/.test(rest[1])) {
+              eq = Number(rest[1]);
+              if (eq > 65535) throw new Error(lineNo + "行目: ポート番号は 0〜65535 です（付近: " + rest[1] + "）");
+            } else if (Object.prototype.hasOwnProperty.call(PORT_NAMES, rest[1])) {
+              eq = PORT_NAMES[rest[1]];
+            } else {
+              throw new Error(lineNo + "行目: ポートは数値か名前（www / https / domain / ssh / telnet）で書いてください（付近: " + rest[1] + "）");
+            }
+          } else {
+            throw new Error(lineNo + "行目: 余分な語句や書式の誤りがあります（付近: " + rest.join(" ") + "）。" + FORMAT_HINT);
+          }
+        }
+        rules.push({ num, action, proto, src: src.spec, dst: dst.spec, eq, raw: line, lineNo });
+      } else if (tokens[0] === "ip" && tokens[1] === "access-group") {
+        const numTok = tokens[2] || "";
+        const num = /^\d+$/.test(numTok) ? Number(numTok) : NaN;
+        const dir = tokens[3];
+        if (tokens.length !== 4 || !Number.isInteger(num) || (dir !== "in" && dir !== "out")) {
+          throw new Error(lineNo + "行目: 適用行は ip access-group 100 in（または out）の形で書いてください");
+        }
+        groups.push({ num, dir, lineNo });
+      } else {
+        throw new Error(lineNo + "行目: 解釈できない行です（付近: " + line + "）。使えるのは access-list … と ip access-group … です。" + FORMAT_HINT);
+      }
+    });
+    if (!rules.length) throw new Error("access-list の行がありません。" + FORMAT_HINT);
+    for (const g of groups) {
+      if (!rules.some(r => r.num === g.num)) throw new Error(g.lineNo + "行目: ip access-group " + g.num + " に対応する access-list " + g.num + " の行がありません。先に ACL " + g.num + " を定義してください");
+    }
+    return { rules, groups };
+  }
+
+  // ---- evaluation: top-down, first match wins, implicit deny at the end -------
+  function evaluate(parsed){
+    const verdicts = PACKETS.map(p => {
+      for (let i = 0; i < parsed.rules.length; i++) {
+        const r = parsed.rules[i];
+        const protoOk = r.proto === "ip" || r.proto === p.proto;
+        const portOk = r.eq === null || p.dport === r.eq;
+        if (protoOk && portOk && ipMatches(p.srcNum, r.src) && ipMatches(p.dstNum, r.dst)) {
+          return { action: r.action, ruleIndex: i };
+        }
+      }
+      return { action: "deny", ruleIndex: -1 };
+    });
+    const features = {
+      "group100-in": parsed.groups.some(g => g.num === 100 && g.dir === "in"),
+      "group100-out": parsed.groups.some(g => g.num === 100 && g.dir === "out"),
+      "permit-ip": parsed.rules.some(r => r.action === "permit" && r.proto === "ip"),
+      // The explicit deny foreq22 must be the first matching rule for packet #8.
+      "deny22-first": (() => {
+        const v = verdicts[7];
+        if (v.ruleIndex < 0) return false;
+        const r = parsed.rules[v.ruleIndex];
+        return r.action === "deny" && r.proto === "tcp" && r.eq === 22;
+      })()
+    };
+    return { verdicts, signature: verdicts.map(v => v.action).join(","), features };
+  }
+  function runAcl(text){ const parsed = parseAcl(text); const ev = evaluate(parsed); return { parsed, ev }; }
+
+  // ---- tasks ------------------------------------------------------------------
+  const TASKS = [
+    { id: "permit-tcp-443", permits: 1,
+      prompt: "ACL 100 で、192.168.10.0/24（ワイルドカード 0.0.0.255）から 10.0.0.5 への TCP 443 だけを permit する",
+      hint: "拡張 ACL は「access-list 番号 permit tcp 送信元 宛先 eq ポート」の順に書きます。送信元は 192.168.10.0 とワイルドカードの組で書き、宛先は 1 台だけを指定します。最後に eq 443 を付けます。",
+      ref: "access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 443",
+      answer: "パケット #1 だけ permit で、残りはどの行にも一致せず暗黙の deny です。80 番のパケット #2、UDP の #5、宛先が 10.0.0.6 の #6、SSH の #8 は許可されません。送信元が 192.168.20.x の #3 や外部の #7 も /24 の範囲外です。" },
+    { id: "permit-udp-dns", permits: 1,
+      prompt: "ACL 100 で、192.168.10.0/24 から 10.0.0.53 への UDP 53（DNS）だけを permit する",
+      hint: "プロトコルは udp、宛先は DNS サーバ 10.0.0.53 の 1 台、ポート条件は eq 53 です。送信元のワイルドカード指定は前のタスクと同じ形です。",
+      ref: "access-list 100 permit udp 192.168.10.0 0.0.0.255 host 10.0.0.53 eq 53",
+      answer: "パケット #4 だけ permit です。送信元が 192.168.11.x の #10 は /24 の範囲外なので deny です（/23 のタスクと比べます）。TCP で 53 を書いても UDP の #4 には一致しません。" },
+    { id: "deny-ssh-before-permit", permits: 2, required: ["deny22-first"],
+      prompt: "ACL 100 で、192.168.10.0/24 から 10.0.0.5 への TCP のうち 22 番だけを明示的に deny し、それ以外の TCP は permit する（deny 行を permit 行より上に書く）",
+      hint: "上から順に評価され、最初に一致した行で決まります。eq のない広い permit を先に書くと 22 番も許可されてしまいます。まず eq 22 の deny 行を置き、その後に eq のない permit tcp を置きます。",
+      ref: "access-list 100 deny tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 22\naccess-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5",
+      answer: "パケット #8 は 1 行目の明示的な deny に最初に一致し、#1（443）と #2（80）は 2 行目の permit です。順序を入れ替えると #8 が permit になってしまいます。443 と 80 だけ permit する書き方でも判定表は同じになりますが、22 を明示的に deny していないためこのタスクでは達成になりません。" },
+    { id: "permit-ip-any-proto", permits: 5, required: ["permit-ip"],
+      prompt: "ACL 100 で、192.168.10.0/24 から 10.0.0.5 への IP（プロトコルは問わない）を permit する。eq（ポート条件）は付けない",
+      hint: "permit の次に tcp や udp ではなく ip を書きます。ip の行には eq を付けられません。宛先は 1 台（10.0.0.5）を指定します。",
+      ref: "access-list 100 permit ip 192.168.10.0 0.0.0.255 host 10.0.0.5",
+      answer: "TCP・UDP・ICMP を問わず、送信元が 192.168.10.x で宛先が 10.0.0.5 のパケット #1・#2・#5・#8・#9 が permit です。宛先が 10.0.0.53 の #4 や 10.0.0.6 の #6 は一致せず暗黙の deny です。" },
+    { id: "permit-tcp443-any-src", permits: 3,
+      prompt: "ACL 100 で、送信元は問わず（any）、10.0.0.5 への TCP 443 だけを permit する",
+      hint: "送信元の指定に any を使います。any は 0.0.0.0 255.255.255.255 と同じ意味です。宛先は 1 台、最後に eq 443 を付けます。",
+      ref: "access-list 100 permit tcp any host 10.0.0.5 eq 443",
+      answer: "送信元を問わないため #1（192.168.10.x）・#3（192.168.20.x）・#7（外部 203.0.113.9）が permit です。UDP 443 の #5 は tcp 指定なので一致しません。送信元を /24 に限定した最初のタスクとはここが違います。" },
+    { id: "permit-udp-dns-slash23", permits: 2,
+      prompt: "ACL 100 で、192.168.10.0/23（192.168.10.x と 192.168.11.x をまとめた範囲）から 10.0.0.53 への UDP 53 だけを permit する（ワイルドカードマスクで書く）",
+      hint: "/23 のサブネットマスクは 255.255.254.0 です。ワイルドカードはそのビット反転、つまり各オクテットを 255 から引いた値です。送信元アドレスは 192.168.10.0 のままにして、対応するワイルドカードを付けます。",
+      ref: "access-list 100 permit udp 192.168.10.0 0.0.1.255 host 10.0.0.53 eq 53",
+      answer: "パケット #4（192.168.10.x）と #10（192.168.11.x）の両方が permit です。/24 のワイルドカードでは第 3 オクテットが固定され #10 が落ちます。/23 では第 3 オクテットの最下位ビットが「気にしない」ビットになるため 10 と 11 の両方が範囲に入ります。" },
+    { id: "apply-access-group-in", permits: 1, required: ["group100-in"],
+      prompt: "ACL 100 で、192.168.10.0/24 から 10.0.0.5 への TCP 443 だけを permit し、ip access-group 100 in で適用する",
+      hint: "permit の行に加えて、ACL をインタフェースに適用する行が必要です。方向は in（入ってくるパケットへの適用）を指定します。書式は早見表を見てください。",
+      ref: "access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 443\nip access-group 100 in",
+      answer: "判定表は最初のタスクと同じく #1 だけ permit です。ただし実際の機器では、ACL を定義しただけでは有効になりません。ip access-group 100 in で適用して初めて、入ってくるパケットに ACL 100 が効きます。この教材では適用行（in）があることも達成条件です。" },
+    { id: "permit-443-and-dns-apply-out", permits: 2, required: ["group100-out"],
+      prompt: "ACL 100 で、192.168.10.0/24 から 10.0.0.5 への TCP 443 と、同じ送信元から 10.0.0.53 への UDP 53 を permit し、ip access-group 100 out で適用する",
+      hint: "permit の行が 2 行必要です（TCP 443 と UDP 53）。最後に、方向 out（出ていくパケットへの適用）の適用行を加えます。書式は早見表を見てください。",
+      ref: "access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 443\naccess-list 100 permit udp 192.168.10.0 0.0.0.255 host 10.0.0.53 eq 53\nip access-group 100 out",
+      answer: "パケット #1 と #4 が permit で、残りは暗黙の deny です。2 つの許可は宛先もプロトコルもポートも異なるため、2 行に分けて書きます。ip access-group 100 out で、出ていくパケットに適用します。in ではなく out の指定がこのタスクの条件です。" }
+  ];
+
+  function taskSatisfied(task, parsed, ev){
+    if (ev.signature !== task.refSig) return false;
+    for (const req of (task.required || [])) if (!ev.features[req]) return false;
+    return true;
+  }
+  for (const t of TASKS) {
+    const r = runAcl(t.ref);
+    t.refSig = r.ev.signature;
+    t.refOk = taskSatisfied(t, r.parsed, r.ev);
+    t.refPermits = r.ev.verdicts.filter(v => v.action === "permit").length;
+  }
+  console.assert(TASKS.every(t => t.refOk), "sec-acl: reference ACLs satisfy their tasks");
+  console.assert(TASKS.every(t => t.refPermits === t.permits), "sec-acl: reference permit counts");
+  // Independent spot-checks: 192.168.11.x is in /23 but not /24; order matters for #8.
+  console.assert(ipMatches(parseIp("192.168.11.30"), { base: parseIp("192.168.10.0"), wild: parseIp("0.0.1.255") }), "sec-acl: /23 includes 11.x");
+  console.assert(!ipMatches(parseIp("192.168.11.30"), { base: parseIp("192.168.10.0"), wild: parseIp("0.0.0.255") }), "sec-acl: /24 excludes 11.x");
+  console.assert(runAcl("access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5\naccess-list 100 deny tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 22").ev.verdicts[7].action === "permit", "sec-acl: reversed order permits #8");
+
+  // ---- rendering --------------------------------------------------------------
+  const errEl = $("err"), statusEl = $("status"), countEl = $("count"), aclInput = $("acl"), resultEl = $("result"), resMetaEl = $("resMeta");
+  const RESULT_PLACEHOLDER = "ACL を実行すると、10 件のパケットへの判定（permit / deny と一致した行）が出ます。上のパケット表と比べてください。";
+
+  (function renderPackets(){
+    const head = el("tr", {},
+      el("th", {}, "#"), el("th", {}, "プロトコル"), el("th", {}, "送信元"), el("th", {}, "宛先"), el("th", {}, "宛先ポート"));
+    const body = PACKETS.map(p => el("tr", {},
+      el("td", {}, String(p.n)), el("td", {}, p.proto), el("td", {}, p.src), el("td", {}, p.dst),
+      el("td", {}, p.dport === null ? "-" : String(p.dport))));
+    $("packetSheet").append(el("caption", {}, "判定対象パケット（10 件）"), el("thead", {}, head), el("tbody", {}, ...body));
+  })();
+
+  function renderResult(res){
+    resultEl.replaceChildren();
+    resMetaEl.textContent = "";
+    if (!res) { resultEl.append(el("div", { className: "empty" }, RESULT_PLACEHOLDER)); return; }
+    const head = el("tr", {},
+      el("th", {}, "#"), el("th", {}, "パケット"), el("th", {}, "判定"), el("th", {}, "一致した行"));
+    const body = PACKETS.map((p, i) => {
+      const v = res.ev.verdicts[i];
+      const pkt = p.proto + " " + p.src + " → " + p.dst + (p.dport === null ? "" : ":" + p.dport);
+      const verdictCell = v.action === "permit"
+        ? el("td", { className: "permit" }, "permit（許可）")
+        : el("td", { className: "deny" }, "deny（拒否）");
+      const ruleText = v.ruleIndex >= 0
+        ? (v.ruleIndex + 1) + " 行目: " + res.parsed.rules[v.ruleIndex].raw
+        : "暗黙の deny（どの行にも一致しない）";
+      return el("tr", {}, el("td", {}, String(p.n)), el("td", {}, pkt), verdictCell, el("td", { className: "rule" }, ruleText));
+    });
+    resultEl.append(el("div", { className: "tablewrap" }, el("table", {}, el("thead", {}, head), el("tbody", {}, ...body))));
+    const permits = res.ev.verdicts.filter(v => v.action === "permit").length;
+    const groupsText = res.parsed.groups.length
+      ? "　適用: " + res.parsed.groups.map(g => "ACL " + g.num + " " + g.dir).join(", ")
+      : "　適用行なし";
+    resMetaEl.textContent = "permit " + permits + " 件 / deny " + (PACKETS.length - permits) + " 件（全 " + PACKETS.length + " パケット）" + groupsText;
+  }
+
+  const taskStates = TASKS.map(t => {
+    const mark = el("div", { className: "mark" });
+    const hintBox = el("div", { className: "hint", hidden: true }, t.hint);
+    const answerBox = el("div", { className: "answerbox", hidden: true },
+      el("code", {}, t.ref), el("p", {}, t.answer));
+    const hintBtn = el("button", { type: "button" }, "ヒント");
+    const ansBtn = el("button", { type: "button" }, "解答を見る");
+    const state = { task: t, mark, hintBox, answerBox, hintBtn, ansBtn, achieved: false, seenBeforeAnswer: false, seenBeforeAchieved: false };
+    hintBtn.addEventListener("click", () => {
+      hintBox.hidden = !hintBox.hidden;
+      hintBtn.textContent = hintBox.hidden ? "ヒント" : "ヒントを隠す";
+    });
+    ansBtn.addEventListener("click", () => {
+      const opening = answerBox.hidden;
+      answerBox.hidden = !opening;
+      if (opening && !state.achieved) state.seenBeforeAnswer = true;
+      ansBtn.textContent = opening ? "解答を隠す" : "解答を見る";
+    });
+    const li = el("li", {},
+      mark,
+      el("div", { className: "prompt" }, t.prompt),
+      el("div", { className: "btns" }, hintBtn, ansBtn),
+      hintBox, answerBox);
+    state.li = li;
+    $("tasks").append(li);
+    return state;
+  });
+
+  function setStatus(text, ok){
+    statusEl.textContent = text || "";
+    statusEl.className = ok ? "ok" : "";
+  }
+  function updateTasks(){
+    let done = 0, seenDone = 0;
+    for (const s of taskStates) {
+      s.li.classList.toggle("done", s.achieved);
+      s.mark.textContent = s.achieved ? (s.seenBeforeAchieved ? "○ 達成（解答を見て達成）" : "○ 達成") : "";
+      if (s.achieved) { done++; if (s.seenBeforeAchieved) seenDone++; }
+    }
+    countEl.textContent = "達成 " + done + " / " + TASKS.length + (seenDone ? "（うち解答を見て達成 " + seenDone + "）" : "");
+  }
+
+  function applyAcl(raw){
+    const q = String(raw || "").normalize("NFKC").trim();
+    if (!q) {
+      errEl.textContent = "";
+      aclInput.classList.remove("bad");
+      setStatus("ACL を入力して「実行」を押してください。");
+      return;
+    }
+    try {
+      const res = runAcl(q);
+      errEl.textContent = "";
+      aclInput.classList.remove("bad");
+      renderResult(res);
+      const newly = [];
+      for (const s of taskStates) {
+        if (!s.achieved && taskSatisfied(s.task, res.parsed, res.ev)) newly.push(s);
+      }
+      for (const s of newly) {
+        s.achieved = true;
+        s.seenBeforeAchieved = s.seenBeforeAnswer;
+        s.answerBox.hidden = false;
+        s.ansBtn.textContent = "解答を隠す";
+      }
+      updateTasks();
+      if (newly.length) setStatus("○ 達成: " + newly.map(s => s.task.prompt).join(" / "), true);
+      else setStatus("新しい達成はありませんでした。判定表（permit / deny と一致した行）をタスクの方針と比べてください。タスク文で指定された要素（明示的な deny、適用方向など）も確認してください。");
+    } catch (e) {
+      errEl.textContent = "ACL エラー: " + (e && e.message ? e.message : String(e));
+      aclInput.classList.add("bad");
+      setStatus("実行できませんでした。エラーのメッセージを見て、書き直して再実行してください。");
+    }
+  }
+
+  $("run").addEventListener("click", () => applyAcl(aclInput.value));
+  $("clear").addEventListener("click", () => { aclInput.value = ""; aclInput.focus(); });
+  aclInput.addEventListener("keydown", e => {
+    // Textarea: plain Enter inserts a newline; Ctrl/Cmd+Enter executes.
+    // IME composition Enter must not execute (common-spec answering rules).
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); applyAcl(aclInput.value); }
+  });
+  $("reset").addEventListener("click", () => {
+    aclInput.value = "";
+    aclInput.classList.remove("bad");
+    errEl.textContent = "";
+    setStatus("");
+    renderResult(null);
+    document.querySelector("details.guide").open = true;
+    for (const s of taskStates) {
+      s.achieved = false; s.seenBeforeAnswer = false; s.seenBeforeAchieved = false;
+      s.hintBox.hidden = true; s.hintBtn.textContent = "ヒント";
+      s.answerBox.hidden = true; s.ansBtn.textContent = "解答を見る";
+    }
+    updateTasks();
+    aclInput.focus();
+  });
+
+  renderResult(null);
+  updateTasks();
+})();
+</script>
+</body>
+</html>

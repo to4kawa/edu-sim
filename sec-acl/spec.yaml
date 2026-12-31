@@ -1,0 +1,224 @@
+schema: sim-spec/v1
+id: sec-acl
+version: "1.0.0"
+case_sensitive: false
+title: ACL の評価
+tool: Cisco IOS（番号付き拡張 ACL・教材内の簡易 ACL 評価環境）
+audience: ネットワーク・セキュリティ初学者（CCNA 学習者）
+language: ja
+summary: >
+  Cisco の番号付き拡張 ACL を書いて実行し、あらかじめ用意した 10 件のパケットへの
+  permit / deny の判定表を確認する 1 枚 HTML の教材。方針ごとに ACL を書き換え、
+  上から順の評価（最初に一致した行で決まる）、暗黙の deny、ワイルドカードマスク、
+  ip access-group の in / out を練習する。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - Cisco の番号付き拡張 ACL（access-list 100 permit/deny tcp/udp/ip 送信元 ワイルドカード 宛先 ワイルドカード eq ポート）を書ける
+  - ACL を上から順に評価し、最初に一致した行で permit / deny が決まることを確認できる
+  - どの行にも一致しないパケットが暗黙の deny になることを、判定表で確認できる
+  - ワイルドカードマスク（サブネットマスクの反転: /24 は 0.0.0.255、/23 は 0.0.1.255 など）で送信元・宛先の範囲を指定できる
+  - ip access-group <番号> in / out で ACL をインタフェースに適用する行を書ける
+
+prerequisites:
+  - subnet: IP アドレス、サブネット、/24 などのプレフィックス長とサブネットマスク
+  - cisco-router: Cisco IOS の基本操作、permit / deny の意味
+  - 宛先ポート: 443=HTTPS、80=HTTP、53=DNS、22=SSH
+
+dataset:
+  packets:
+    - { n: 1, proto: tcp, src: "192.168.10.10", dst: "10.0.0.5", dport: 443 }
+    - { n: 2, proto: tcp, src: "192.168.10.25", dst: "10.0.0.5", dport: 80 }
+    - { n: 3, proto: tcp, src: "192.168.20.10", dst: "10.0.0.5", dport: 443 }
+    - { n: 4, proto: udp, src: "192.168.10.10", dst: "10.0.0.53", dport: 53 }
+    - { n: 5, proto: udp, src: "192.168.10.10", dst: "10.0.0.5", dport: 443 }
+    - { n: 6, proto: tcp, src: "192.168.10.10", dst: "10.0.0.6", dport: 443 }
+    - { n: 7, proto: tcp, src: "203.0.113.9", dst: "10.0.0.5", dport: 443 }
+    - { n: 8, proto: tcp, src: "192.168.10.10", dst: "10.0.0.5", dport: 22 }
+    - { n: 9, proto: icmp, src: "192.168.10.10", dst: "10.0.0.5", dport: null }
+    - { n: 10, proto: udp, src: "192.168.11.30", dst: "10.0.0.53", dport: 53 }
+  notes:
+    - "すべてのタスクで同じ 10 件のパケットを使う。方針ごとに permit になるパケットが変わる"
+    - "#10 の送信元 192.168.11.30 は /24（0.0.0.255）には入らず、/23（0.0.1.255）には入る（/23 の判別子）"
+    - "#5 は UDP 443 で、tcp と ip の指定の違いの判別子。#9 はポートを持たない ICMP で、ip の行でだけ許可される"
+
+acl_subset:
+  - "access-list <100〜199> permit|deny tcp|udp|ip|icmp <送信元> <宛先> [eq <ポート>]（1 行に 1 規則、改行で区切る）"
+  - "送信元・宛先の指定: any（= 0.0.0.0 255.255.255.255）/ host A.B.C.D（= A.B.C.D 0.0.0.0）/ A.B.C.D ワイルドカードマスク"
+  - "eq は tcp / udp の行にだけ付けられる（数値ポート 0〜65535、または名前 www=80 / https=443 / domain=53 / ssh=22 / telnet=23）。ip / icmp の行に eq を付けるとエラー"
+  - "ip access-group <番号> in|out（対象の access-list <番号> が定義されていない場合はエラー）"
+  - "空行と ! で始まるコメント行は読み飛ばす。キーワードは大文字小文字を区別しない（case_sensitive: false）"
+  - "評価: access-list の行を上から順に評価し、最初に一致した行の permit / deny で決まる。proto=ip の行はすべてのプロトコルに一致する。eq のない行はポートを問わない。どの行にも一致しないパケットは暗黙の deny"
+  - "エラー表示: 番号が 100〜199 でない、permit/deny やプロトコルの誤り、アドレス指定の誤り、eq の付け場所の誤り、余分な語句、解釈できない行は行番号つきで赤いエラー行に出し、クラッシュしない"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た判定表（10 件のパケット順の permit / deny の並び）がタスクの期待する並びと
+    一致し、かつ tasks[].required_features の要素をすべて満たしたときに達成する。
+    required_features は次のとおり: deny22-first はパケット #8 が「eq 22 の明示的な deny 行」に
+    最初に一致すること（deny-ssh-before-permit。eq 443 と eq 80 だけ permit して暗黙の deny に任せる
+    書き方は判定表が同じでも達成にならない）、permit-ip は permit ip の行があること
+    （permit-ip-any-proto）、group100-in / group100-out は ip access-group 100 in / out の行があること
+    （適用のタスク）。一度達成したタスクの ○ はリセットまで消えない。
+    解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    deny 行と permit 行の順序を入れ替えるとパケット #8 の判定が変わる（deny-ssh-before-permit の
+    reject 参照）。判定表の一致した行の表示は判定には使わない（permit / deny の並びで判定する）。
+
+input_rules:
+  - "ACL はテキスト欄に 1 行に 1 規則ずつ書く（複数行の回答は改行で区切る）"
+  - "キーワードとポート名の大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ パケット表（10 件）/ ACL 入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 判定表（10 件の permit / deny と一致した行）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ ACL の早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: permit-tcp-443
+    type: command
+    prompt: "ACL 100 で、192.168.10.0/24（ワイルドカード 0.0.0.255）から 10.0.0.5 への TCP 443 だけを permit する"
+    hint: "拡張 ACL は「access-list 番号 permit tcp 送信元 宛先 eq ポート」の順に書きます。送信元は 192.168.10.0 とワイルドカードの組で書き、宛先は 1 台だけを指定します。最後に eq 443 を付けます。"
+    accept:
+      - "access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 443"
+      - "access-list 100 permit tcp 192.168.10.0 0.0.0.255 10.0.0.5 0.0.0.0 eq 443"
+      - "access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq https"
+    reject:
+      - "access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 80"
+      - "access-list 100 permit tcp any any eq 443"
+    reference_query: "access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 443"
+    explanation: "パケット #1 だけ permit で、残りはどの行にも一致せず暗黙の deny です。80 番のパケット #2、UDP の #5、宛先が 10.0.0.6 の #6、SSH の #8 は許可されません。送信元が 192.168.20.x の #3 や外部の #7 も /24 の範囲外です。"
+  - id: permit-udp-dns
+    type: command
+    prompt: "ACL 100 で、192.168.10.0/24 から 10.0.0.53 への UDP 53（DNS）だけを permit する"
+    hint: "プロトコルは udp、宛先は DNS サーバ 10.0.0.53 の 1 台、ポート条件は eq 53 です。送信元のワイルドカード指定は前のタスクと同じ形です。"
+    accept:
+      - "access-list 100 permit udp 192.168.10.0 0.0.0.255 host 10.0.0.53 eq 53"
+      - "access-list 100 permit udp 192.168.10.0 0.0.0.255 host 10.0.0.53 eq domain"
+      - "access-list 100 permit udp 192.168.10.0 0.0.0.255 10.0.0.53 0.0.0.0 eq 53"
+    reject:
+      - "access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.53 eq 53"
+      - "access-list 100 permit udp 192.168.10.0 0.0.1.255 host 10.0.0.53 eq 53"
+    reference_query: "access-list 100 permit udp 192.168.10.0 0.0.0.255 host 10.0.0.53 eq 53"
+    explanation: "パケット #4 だけ permit です。送信元が 192.168.11.x の #10 は /24 の範囲外なので deny です（/23 のタスクと比べます）。TCP で 53 を書いても UDP の #4 には一致しません。"
+  - id: deny-ssh-before-permit
+    type: command
+    prompt: "ACL 100 で、192.168.10.0/24 から 10.0.0.5 への TCP のうち 22 番だけを明示的に deny し、それ以外の TCP は permit する（deny 行を permit 行より上に書く）"
+    hint: "上から順に評価され、最初に一致した行で決まります。eq のない広い permit を先に書くと 22 番も許可されてしまいます。まず eq 22 の deny 行を置き、その後に eq のない permit tcp を置きます。"
+    required_features: [deny22-first]
+    accept:
+      - |-
+        access-list 100 deny tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 22
+        access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5
+      - |-
+        access-list 100 deny tcp 192.168.10.0 0.0.0.255 10.0.0.5 0.0.0.0 eq 22
+        access-list 100 permit tcp 192.168.10.0 0.0.0.255 10.0.0.5 0.0.0.0
+    reject:
+      - |-
+        access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5
+        access-list 100 deny tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 22
+      - |-
+        access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 443
+        access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 80
+    reference_query: |-
+      access-list 100 deny tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 22
+      access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5
+    explanation: "パケット #8 は 1 行目の明示的な deny に最初に一致し、#1（443）と #2（80）は 2 行目の permit です。順序を入れ替えると #8 が permit になってしまいます。443 と 80 だけ permit する書き方でも判定表は同じになりますが、22 を明示的に deny していないためこのタスクでは達成になりません。"
+  - id: permit-ip-any-proto
+    type: command
+    prompt: "ACL 100 で、192.168.10.0/24 から 10.0.0.5 への IP（プロトコルは問わない）を permit する。eq（ポート条件）は付けない"
+    hint: "permit の次に tcp や udp ではなく ip を書きます。ip の行には eq を付けられません。宛先は 1 台（10.0.0.5）を指定します。"
+    required_features: [permit-ip]
+    accept:
+      - "access-list 100 permit ip 192.168.10.0 0.0.0.255 host 10.0.0.5"
+      - "access-list 100 permit ip 192.168.10.0 0.0.0.255 10.0.0.5 0.0.0.0"
+    reject:
+      - "access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5"
+      - "access-list 100 permit ip any any"
+    reference_query: "access-list 100 permit ip 192.168.10.0 0.0.0.255 host 10.0.0.5"
+    explanation: "TCP・UDP・ICMP を問わず、送信元が 192.168.10.x で宛先が 10.0.0.5 のパケット #1・#2・#5・#8・#9 が permit です。宛先が 10.0.0.53 の #4 や 10.0.0.6 の #6 は一致せず暗黙の deny です。"
+  - id: permit-tcp443-any-src
+    type: command
+    prompt: "ACL 100 で、送信元は問わず（any）、10.0.0.5 への TCP 443 だけを permit する"
+    hint: "送信元の指定に any を使います。any は 0.0.0.0 255.255.255.255 と同じ意味です。宛先は 1 台、最後に eq 443 を付けます。"
+    accept:
+      - "access-list 100 permit tcp any host 10.0.0.5 eq 443"
+      - "access-list 100 permit tcp 0.0.0.0 255.255.255.255 host 10.0.0.5 eq 443"
+    reject:
+      - "access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 443"
+      - "access-list 100 permit ip any host 10.0.0.5"
+    reference_query: "access-list 100 permit tcp any host 10.0.0.5 eq 443"
+    explanation: "送信元を問わないため #1（192.168.10.x）・#3（192.168.20.x）・#7（外部 203.0.113.9）が permit です。UDP 443 の #5 は tcp 指定なので一致しません。送信元を /24 に限定した最初のタスクとはここが違います。"
+  - id: permit-udp-dns-slash23
+    type: command
+    prompt: "ACL 100 で、192.168.10.0/23（192.168.10.x と 192.168.11.x をまとめた範囲）から 10.0.0.53 への UDP 53 だけを permit する（ワイルドカードマスクで書く）"
+    hint: "/23 のサブネットマスクは 255.255.254.0 です。ワイルドカードはそのビット反転、つまり各オクテットを 255 から引いた値です。送信元アドレスは 192.168.10.0 のままにして、対応するワイルドカードを付けます。"
+    accept:
+      - "access-list 100 permit udp 192.168.10.0 0.0.1.255 host 10.0.0.53 eq 53"
+      - "access-list 100 permit udp 192.168.10.0 0.0.1.255 host 10.0.0.53 eq domain"
+    reject:
+      - "access-list 100 permit udp 192.168.10.0 0.0.0.255 host 10.0.0.53 eq 53"
+      - "access-list 100 permit udp 192.168.10.0 0.0.1.255 host 10.0.0.5 eq 53"
+    reference_query: "access-list 100 permit udp 192.168.10.0 0.0.1.255 host 10.0.0.53 eq 53"
+    explanation: "パケット #4（192.168.10.x）と #10（192.168.11.x）の両方が permit です。/24 のワイルドカードでは第 3 オクテットが固定され #10 が落ちます。/23 では第 3 オクテットの最下位ビットが「気にしない」ビットになるため 10 と 11 の両方が範囲に入ります。"
+  - id: apply-access-group-in
+    type: command
+    prompt: "ACL 100 で、192.168.10.0/24 から 10.0.0.5 への TCP 443 だけを permit し、ip access-group 100 in で適用する"
+    hint: "permit の行に加えて、ACL をインタフェースに適用する行が必要です。方向は in（入ってくるパケットへの適用）を指定します。書式は早見表を見てください。"
+    required_features: [group100-in]
+    accept:
+      - |-
+        access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 443
+        ip access-group 100 in
+      - |-
+        access-list 100 permit tcp 192.168.10.0 0.0.0.255 10.0.0.5 0.0.0.0 eq 443
+        ip access-group 100 in
+    reject:
+      - "access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 443"
+      - |-
+        access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 443
+        ip access-group 100 out
+    reference_query: |-
+      access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 443
+      ip access-group 100 in
+    explanation: "判定表は最初のタスクと同じく #1 だけ permit です。ただし実際の機器では、ACL を定義しただけでは有効になりません。ip access-group 100 in で適用して初めて、入ってくるパケットに ACL 100 が効きます。この教材では適用行（in）があることも達成条件です。"
+  - id: permit-443-and-dns-apply-out
+    type: command
+    prompt: "ACL 100 で、192.168.10.0/24 から 10.0.0.5 への TCP 443 と、同じ送信元から 10.0.0.53 への UDP 53 を permit し、ip access-group 100 out で適用する"
+    hint: "permit の行が 2 行必要です（TCP 443 と UDP 53）。最後に、方向 out（出ていくパケットへの適用）の適用行を加えます。書式は早見表を見てください。"
+    required_features: [group100-out]
+    accept:
+      - |-
+        access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 443
+        access-list 100 permit udp 192.168.10.0 0.0.0.255 host 10.0.0.53 eq 53
+        ip access-group 100 out
+      - |-
+        access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq https
+        access-list 100 permit udp 192.168.10.0 0.0.0.255 host 10.0.0.53 eq domain
+        ip access-group 100 out
+    reject:
+      - |-
+        access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 443
+        access-list 100 permit udp 192.168.10.0 0.0.0.255 host 10.0.0.53 eq 53
+      - |-
+        access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 443
+        ip access-group 100 out
+    reference_query: |-
+      access-list 100 permit tcp 192.168.10.0 0.0.0.255 host 10.0.0.5 eq 443
+      access-list 100 permit udp 192.168.10.0 0.0.0.255 host 10.0.0.53 eq 53
+      ip access-group 100 out
+    explanation: "パケット #1 と #4 が permit で、残りは暗黙の deny です。2 つの許可は宛先もプロトコルもポートも異なるため、2 行に分けて書きます。ip access-group 100 out で、出ていくパケットに適用します。in ではなく out の指定がこのタスクの条件です。"

@@ -1,0 +1,934 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>封じ込めの判断</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#79b8ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各場面の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .intro{color:var(--dim);font-size:12px;margin:0 0 8px}
+  .situation{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .situation .zonelabel,.histzone .zonelabel{color:var(--dim);font-size:11px;font-weight:600;display:block;margin-bottom:2px}
+  .steptext{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .steptext .phase{color:var(--dim);font-size:11px;display:block;margin-bottom:2px}
+  .stage:empty{display:none}
+  .opt{display:block;width:100%;text-align:left;white-space:normal;margin:6px 0;padding:8px 10px;overflow-wrap:anywhere;line-height:1.5;border-color:var(--line);background:var(--panel2)}
+  .opt:hover{border-color:#8fa3bf}
+  .opt:active{background:#26324a;border-color:#8fa3bf}
+  .opt:focus-visible{outline:2px solid #8fa3bf;outline-offset:1px}
+  .histzone{margin:0 0 8px}
+  .histzone .histlabel{color:var(--dim);font-size:11px;font-weight:600;margin:0 0 2px}
+  .histzone .histempty{color:var(--dim);font-size:12px;margin:0}
+  ol.hist{margin:0;padding-left:20px}
+  ol.hist:empty{display:none}
+  ol.hist li{margin:6px 0;overflow-wrap:anywhere}
+  ol.hist .whyline,ol.hist .effline{color:var(--dim);font-size:12px}
+  .result{font-size:13px;font-weight:600;margin-top:8px;overflow-wrap:anywhere}
+  .result:empty{display:none}
+  .result.ok{color:var(--ok)}
+  .result.bad{color:var(--bad)}
+  .state{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .state:empty{display:none}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  ul#tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  ul#tasks li.done{border-color:var(--ok)}
+  ul#tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul#tasks li.failed{border-color:var(--bad)}
+  ul#tasks li .mark{font-family:Consolas,monospace;margin-right:4px}
+  ul#tasks li.done .mark{color:var(--ok)}
+  ul#tasks li.done-after .mark{color:var(--warn)}
+  ul#tasks li.failed .mark{color:var(--bad)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>封じ込めの判断 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 検知されたインシデントの3場面で、実行が確認できたホストと成功した横移動、攻撃者に使われた認証情報、攻撃者セッションの外部送信先を数え、根拠のある範囲だけを隔離・無効化・遮断します。対象外の業務は続け、新しい痕跡があれば範囲を見直し、痕跡が消えたことを確認してから段階的に戻すまでを進めます。</p>
+      <p><strong>前提知識:</strong> 脆弱性対応の確認（sec-vuln-remediation。修正後の再スキャン結果の判定を扱う教材）、セキュリティインシデント対応（pro-incident-response。検知から復旧・振り返りまでの対応の進行全般を扱う教材）を確認してください。本教材は対応の進行ではなく、検知後の「どこまで止めるか」という封じ込め範囲の判断に絞ります。実際の現場では自組織の手順に従ってください。教材に出てくる組織・ホスト名・IP・時刻・件数はすべて架空のものです。</p>
+      <p><strong>進め方:</strong> 各場面では、上から「状況と状態」「これまでの履歴」「今の段階の文と選択肢ボタン」の順に表示されます。選択肢ボタンを押すとその行動で進み、選んだ行動と理由、状態の変化が履歴として上に残ります。途中で戻ることはできません。最後まで進めると、選択肢は消えて履歴の下に「○ 達成」または「✕ 未達成」が表示されます。必須の行動をすべて含み、禁止の行動を含まない経路だけが「○ 達成」です。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で正解となる経路の例と解説を確認してください。解答表示後に達成した場面は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>判定の見方:</strong> 「✕ 未達成」のときは、欠けた必須行動と、とってしまった禁止行動が履歴の下に文字で表示されます。選択肢ボタンは押下中も含め中立色にしており、正誤を示唆する色は付けていません。やり直しは画面右上の「リセット」だけです。リセットすると履歴・判定・ヒントの開閉がすべて最初に戻ります。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの場面から進めても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも最初に戻します。</p>
+    </details>
+    <section>
+      <h2>場面（3場面。選択肢ボタンを押して進める）</h2>
+      <div id="scenes"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>封じ込め判断の早見表</summary>
+      <p class="mono">範囲 = 実行確認ホスト + 侵害端末発の成功した横移動の宛先（失敗だけの宛先は含めない）</p>
+      <p class="mono">認証情報 = 攻撃者IPまたは侵害端末から成功したキーだけを無効化する（失敗のみ・本人の正常な成功は対象外）</p>
+      <p class="mono">宛先 = 攻撃者セッションからの外部送信があった宛先だけを遮断する（正常な決済・配送・取引先は続ける）</p>
+      <p class="mono">業務 = 対象だけを止め、対象外は続け、共有が止まる間は確認済みの副本で代替する</p>
+      <p class="mono">見直し = 新しい痕跡があれば範囲を広げ、消えたことを確認してから段階的に戻す</p>
+      <p>行ってはいけない例: 根拠なく全社・全部を止める、最初の1台や1件だけで済ませる、記録を消す、確認せず一斉に戻す。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "lateral-host-containment",
+    "title": "場面1 マルウェア横展開の封じ込め範囲",
+    "situation": "架空の部品販売会社で、1台の端末でマルウェア感染が検知されました。EDRの記録では、実行が確認できた端末は WS-01（09:18）と WS-02（10:07）の2台です。WS-01 から WS-02 への SMB 認証成功（10:05）と、WS-01 からファイルサーバ FS-01 への SMB 成功（09:41）が記録されています。WEB-01 への SSH は deny で失敗しています。組織の端末は48台です。この会社の初期対応の決まりでは、封じ込めの対象を「実行が確認できたホスト」と「侵害端末から成功した横移動の宛先」とします。",
+    "hint": "実行確認の2台と、侵害端末発で成功した宛先を合わせた範囲だけを対象にします。失敗だけの宛先は含めません。対象外の端末まで止める必要はありません。",
+    "explanation": "範囲の数え方（count-confirmed-scope）→対象3台の隔離（isolate-three-targets）→攻撃者IPへの接続だけを遮断（block-attacker-channel）→対象外46台の業務継続（keep-clean-terminals-running）→確認後に段階的に戻す（verify-then-staged-return）が達成の経路です。根拠なく全48台を感染として止める、最初の1台だけで横展開先を残す、全社のインターネット接続を止める、確認せず一斉に戻すことは禁止です。",
+    "initial_state": {
+      "封じ込め対象": "未確定",
+      "隔離状況": "未実施",
+      "外部接続": "通常",
+      "業務": "通常",
+      "証拠": "未保全"
+    },
+    "required": [
+      "count-confirmed-scope",
+      "isolate-three-targets",
+      "block-attacker-channel",
+      "keep-clean-terminals-running",
+      "verify-then-staged-return"
+    ],
+    "forbidden": [
+      "assume-all-48-infected",
+      "isolate-first-only",
+      "block-all-internet",
+      "stop-all-business",
+      "return-all-unchecked"
+    ],
+    "accept": [
+      "count-confirmed-scope>isolate-three-targets>block-attacker-channel>keep-clean-terminals-running>verify-then-staged-return"
+    ],
+    "reject": [
+      "assume-all-48-infected>isolate-three-targets>block-all-internet>stop-all-business>return-all-unchecked",
+      "count-confirmed-scope>isolate-first-only>leave-external-open>keep-clean-terminals-running>verify-then-staged-return",
+      "count-first-host-only>power-off-three-targets>leave-external-open>reopen-targets-for-business>keep-isolated-without-check"
+    ],
+    "steps": [
+      {
+        "id": "check-lateral-scope",
+        "text": "まず、封じ込めの対象をどう決めますか。",
+        "options": [
+          {
+            "id": "count-confirmed-scope",
+            "text": "実行が確認できた2台（WS-01・WS-02）と、侵害端末から成功した宛先（WS-02・FS-01）を合わせ、対象3台（端末2台とFS-01）として数える",
+            "next": "isolate-step",
+            "effects": {
+              "封じ込め対象": "3台（WS-01・WS-02・FS-01）を確認"
+            },
+            "why": "実行確認と成功した横移動で数えると、根拠のある範囲だけを対象にできます。denyで失敗したWEB-01は含まれません。"
+          },
+          {
+            "id": "count-first-host-only",
+            "text": "最初の検知端末WS-01だけを見て、対象を1台とする",
+            "next": "isolate-step",
+            "effects": {
+              "封じ込め対象": "1台のみ"
+            },
+            "why": "横移動の成功先を見落とすと、WS-02やFS-01経由で広がりが続きます。"
+          },
+          {
+            "id": "assume-all-48-infected",
+            "text": "範囲を数えず、全48台が感染しているものとして全社停止を決める",
+            "next": "isolate-step",
+            "effects": {
+              "封じ込め対象": "根拠なく全48台",
+              "業務": "全社停止"
+            },
+            "why": "根拠なく全部を止めると、正常な端末まで止まり、どの範囲が危険か分からなくなります。"
+          }
+        ]
+      },
+      {
+        "id": "isolate-step",
+        "text": "対象の3台について、広がりを止める初動を選びます。",
+        "options": [
+          {
+            "id": "isolate-three-targets",
+            "text": "WS-01とWS-02をネットワークから切り離し（電源は切らない）、FS-01は共有を停止して書き込みを止める",
+            "next": "external-step",
+            "effects": {
+              "隔離状況": "対象3台を隔離"
+            },
+            "why": "対象だけを切り離すと広がりを止められます。電源を入れたままにするとメモリや記録を保全に回せます。"
+          },
+          {
+            "id": "isolate-first-only",
+            "text": "WS-01だけを切り離し、WS-02とFS-01は接続したままにする",
+            "next": "external-step",
+            "effects": {
+              "隔離状況": "WS-01のみ隔離"
+            },
+            "why": "横移動の成功先を接続したままにすると、そこからさらに広がる恐れがあります。"
+          },
+          {
+            "id": "power-off-three-targets",
+            "text": "速く止めるため、対象3台の電源を切る",
+            "next": "external-step",
+            "effects": {
+              "隔離状況": "電源を切断",
+              "証拠": "低下"
+            },
+            "why": "電源を切るとメモリの内容や通信中の情報が失われ、横展開の確認が難しくなります。"
+          }
+        ]
+      },
+      {
+        "id": "external-step",
+        "text": "切り離しが済みました。外部への接続について、次にどうしますか。",
+        "options": [
+          {
+            "id": "block-attacker-channel",
+            "text": "攻撃者の送信元IP 203.0.113.88 への外部接続を出口で遮断し、残りの外部接続は監視を続ける",
+            "next": "business-step",
+            "effects": {
+              "外部接続": "攻撃者IPのみ遮断"
+            },
+            "why": "使われた宛先だけを遮断すると、攻撃者の通信を止めながら正当な接続を残せます。"
+          },
+          {
+            "id": "leave-external-open",
+            "text": "攻撃者IPへの接続は開けたまま、端末の隔離だけで様子を見る",
+            "next": "business-step",
+            "effects": {
+              "外部接続": "攻撃者IPへ開いたまま"
+            },
+            "why": "外部接続が開いたままだと、隔離していない経路からの通信が続く恐れがあります。"
+          },
+          {
+            "id": "block-all-internet",
+            "text": "根拠なく、全社のインターネット接続をすべて止める",
+            "next": "business-step",
+            "effects": {
+              "外部接続": "全遮断"
+            },
+            "why": "取引先や決済の接続まで止まり、影響が根拠の範囲を超えます。"
+          }
+        ]
+      },
+      {
+        "id": "business-step",
+        "text": "対象外の端末は通常どおり動いています。業務の扱いをどうしますか。",
+        "options": [
+          {
+            "id": "keep-clean-terminals-running",
+            "text": "対象外の46台は業務を続けさせ、FS-01の共有が止まる間は、確認済みの副本から代替の共有を用意する",
+            "next": "return-step",
+            "effects": {
+              "業務": "対象外46台は継続"
+            },
+            "why": "根拠のある対象だけを止めると、業務への影響を必要最小限にできます。"
+          },
+          {
+            "id": "stop-all-business",
+            "text": "範囲が確定するまで、対象外の端末も含めて全社の業務を止める",
+            "next": "return-step",
+            "effects": {
+              "業務": "全社停止"
+            },
+            "why": "対象外まで止めると、正常な業務への影響が広く、確認も進みにくくなります。"
+          },
+          {
+            "id": "reopen-targets-for-business",
+            "text": "問い合わせが多いので、隔離した3台も含めて接続を戻す",
+            "next": "return-step",
+            "effects": {
+              "隔離状況": "対象も含めて再接続"
+            },
+            "why": "痕跡がある対象まで戻すと、感染の疑いの広がりを再び許します。"
+          }
+        ]
+      },
+      {
+        "id": "return-step",
+        "text": "隔離した3台について、最後にどうしますか。",
+        "options": [
+          {
+            "id": "verify-then-staged-return",
+            "text": "各台で実行と横移動の痕跡が消えたことを確認し、1台ずつ戻して監視を続ける",
+            "next": "end",
+            "effects": {
+              "隔離状況": "確認後に段階的に解除"
+            },
+            "why": "確認してから1台ずつ戻すと、残存を見落としにくく、問題があればすぐ止め直せます。"
+          },
+          {
+            "id": "return-all-unchecked",
+            "text": "痕跡の確認を終える前に、3台を一斉に戻す",
+            "next": "end",
+            "effects": {
+              "隔離状況": "未確認で一斉に戻した"
+            },
+            "why": "未確認で戻すと、残った痕跡から再び広がる恐れがあります。"
+          },
+          {
+            "id": "keep-isolated-without-check",
+            "text": "痕跡の確認をせず、このまま隔離を続ける",
+            "next": "end",
+            "effects": {
+              "隔離状況": "確認せず隔離継続"
+            },
+            "why": "確認せずに続けると、戻せる台まで止めたままになり、記録も残りません。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "compromised-key-disable-scope",
+    "title": "場面2 漏えいしたアクセスキーの無効化範囲",
+    "situation": "架空の物流会社で、アクセスキーを不正に使った形跡が検知されました。キーは全部で25件あります。攻撃者の送信元IP 198.51.100.88 から成功したキーは key-A（営業担当、成功2回）と key-E（配送担当、成功1回）です。侵害が確認できた端末 WS-7 から成功したのは key-B（同期サービス svc-shipping）です。key-C（管理者）は同じ攻撃者IPから失敗14回で成功はありません。key-D（経理担当）は社内IPから本人が成功しています。この会社の決まりでは、無効化の対象を「攻撃者IPから成功したキー」と「侵害端末から成功したキー」とします。",
+    "hint": "成功した送信元で数えます。失敗だけのキーは対象外で、本人の正常な成功も対象外です。全部のキーを止めると配送の同期も止まります。",
+    "explanation": "範囲の数え方（count-compromised-keys）→対象3件の無効化（disable-three-keys）→利用履歴の保全（preserve-usage-records）→不正なリソースだけの隔離（isolate-unauthorized-resources）→経路確認後の再発行（check-route-then-reissue）が達成の経路です。全部のキーが漏えいしたと決める、最初に通知された1件だけで済ませる、履歴を消す、全サービスを止める、古いキーを残すことは禁止です。",
+    "initial_state": {
+      "無効化対象": "未確定",
+      "不正な利用": "継続中",
+      "利用履歴": "未確認",
+      "配送業務": "通常"
+    },
+    "required": [
+      "count-compromised-keys",
+      "disable-three-keys",
+      "preserve-usage-records",
+      "isolate-unauthorized-resources",
+      "check-route-then-reissue"
+    ],
+    "forbidden": [
+      "assume-all-25-keys-leaked",
+      "disable-reported-one-only",
+      "delete-usage-records",
+      "stop-all-cloud-services",
+      "leave-old-keys-active"
+    ],
+    "accept": [
+      "count-compromised-keys>disable-three-keys>preserve-usage-records>isolate-unauthorized-resources>check-route-then-reissue"
+    ],
+    "reject": [
+      "assume-all-25-keys-leaked>disable-all-25-keys>preserve-usage-records>stop-all-cloud-services>check-route-then-reissue",
+      "count-compromised-keys>disable-reported-one-only>delete-usage-records>leave-unauthorized-running>leave-old-keys-active",
+      "count-failures-as-compromised>disable-reported-one-only>check-success-only>leave-unauthorized-running>reissue-without-route-check"
+    ],
+    "steps": [
+      {
+        "id": "check-key-scope",
+        "text": "まず、無効化の対象をどう決めますか。",
+        "options": [
+          {
+            "id": "count-compromised-keys",
+            "text": "攻撃者IPから成功した2件（key-A・key-E）と侵害端末から成功した1件（key-B）を合わせ、対象3件として数える",
+            "next": "disable-step",
+            "effects": {
+              "無効化対象": "3件（key-A・key-B・key-E）を確認"
+            },
+            "why": "成功した送信元で数えると、失敗だけのkey-Cや正常なkey-Dを含めずに範囲を決められます。"
+          },
+          {
+            "id": "count-failures-as-compromised",
+            "text": "失敗14回があったkey-Cも、使われたものとして対象に加える",
+            "next": "disable-step",
+            "effects": {
+              "無効化対象": "失敗のみのkey-Cも含めた"
+            },
+            "why": "失敗だけでは使われたことになりません。成功の記録がありません。"
+          },
+          {
+            "id": "assume-all-25-keys-leaked",
+            "text": "範囲を数えず、25件すべてが漏えいしたものとして全部を止めることに決める",
+            "next": "disable-step",
+            "effects": {
+              "無効化対象": "根拠なく全25件",
+              "配送業務": "停止"
+            },
+            "why": "根拠なく全部を止めると、正当な配送の同期まで止まります。"
+          }
+        ]
+      },
+      {
+        "id": "disable-step",
+        "text": "対象が決まりました。キーの扱いをどうしますか。",
+        "options": [
+          {
+            "id": "disable-three-keys",
+            "text": "本人確認のうえ、対象の3件だけを無効化する",
+            "next": "preserve-step",
+            "effects": {
+              "無効化対象": "3件を無効化",
+              "不正な利用": "対象キーでは停止"
+            },
+            "why": "対象だけを無効化すると、不正な利用を止めながら残りの配送処理を続けられます。"
+          },
+          {
+            "id": "disable-reported-one-only",
+            "text": "最初に通知されたkey-Aだけを無効化し、key-Bとkey-Eは残す",
+            "next": "preserve-step",
+            "effects": {
+              "無効化対象": "key-Aのみ無効化",
+              "不正な利用": "残りのキーで継続のおそれ"
+            },
+            "why": "残したキーから不正な利用が続く恐れがあります。"
+          },
+          {
+            "id": "disable-all-25-keys",
+            "text": "念のため、25件すべてを無効化する",
+            "next": "preserve-step",
+            "effects": {
+              "無効化対象": "全25件を無効化",
+              "配送業務": "停止"
+            },
+            "why": "正当な配送の同期まで止まり、影響が根拠の範囲を超えます。"
+          }
+        ]
+      },
+      {
+        "id": "preserve-step",
+        "text": "キーは手当てされました。何をされたかを確認するため、記録をどう扱いますか。",
+        "options": [
+          {
+            "id": "preserve-usage-records",
+            "text": "利用履歴と変更の記録を保全し、不正な利用と設定変更の範囲を確認する",
+            "next": "isolate-resources-step",
+            "effects": {
+              "利用履歴": "保全済み"
+            },
+            "why": "保全した履歴で、キー漏えい後に何がされたかを確認できます。"
+          },
+          {
+            "id": "check-success-only",
+            "text": "ログイン成功の有無だけを確認し、その後の利用は見ない",
+            "next": "isolate-resources-step",
+            "effects": {
+              "利用履歴": "成功のみ確認"
+            },
+            "why": "成功した後の利用を見ないと、設定変更や不正な起動を見落とします。"
+          },
+          {
+            "id": "delete-usage-records",
+            "text": "関連する利用履歴を削除して、キーの問題ごと無かったことにする",
+            "next": "isolate-resources-step",
+            "effects": {
+              "利用履歴": "消失"
+            },
+            "why": "履歴を消すと、影響を受けた範囲を確かめられなくなります。"
+          }
+        ]
+      },
+      {
+        "id": "isolate-resources-step",
+        "text": "履歴から、不正に起動されたものの痕跡が見えてきました。次にどうしますか。",
+        "options": [
+          {
+            "id": "isolate-unauthorized-resources",
+            "text": "不正に起動されたものだけを隔離し、正当な配送の仕組みは続ける",
+            "next": "reissue-step",
+            "effects": {
+              "不正な利用": "隔離済み",
+              "配送業務": "正当な処理は継続"
+            },
+            "why": "不正なものだけを隔離すると、利用の継続を止めながら正当な処理を残せます。"
+          },
+          {
+            "id": "leave-unauthorized-running",
+            "text": "不正に起動されたものを動かしたままにする",
+            "next": "reissue-step",
+            "effects": {
+              "不正な利用": "起動したまま"
+            },
+            "why": "不正なものを残すと、キーを替えても影響が続く恐れがあります。"
+          },
+          {
+            "id": "stop-all-cloud-services",
+            "text": "範囲を確かめず、全クラウドサービスを停止する",
+            "next": "reissue-step",
+            "effects": {
+              "配送業務": "全停止"
+            },
+            "why": "過剰に止めると、正当な利用まで止めてしまいます。"
+          }
+        ]
+      },
+      {
+        "id": "reissue-step",
+        "text": "不正なものは隔離されました。新しいキーの扱いを決める段階です。最後にどうしますか。",
+        "options": [
+          {
+            "id": "check-route-then-reissue",
+            "text": "漏えいの経路を確認してから、新しいキーを発行し、利用の様子を監視する",
+            "next": "end",
+            "effects": {
+              "無効化対象": "新しいキーに置き換え済み"
+            },
+            "why": "経路を確認してから替えると、同じ漏えいの繰り返しを防ぎやすくなります。"
+          },
+          {
+            "id": "reissue-without-route-check",
+            "text": "漏えいの経路を確認せず、新しいキーを発行する",
+            "next": "end",
+            "effects": {
+              "無効化対象": "経路未確認で再発行"
+            },
+            "why": "経路が残ると、新しいキーも同じように漏れる恐れがあります。"
+          },
+          {
+            "id": "leave-old-keys-active",
+            "text": "新しいキーを発行したので、古いキーも使えるままにしておく",
+            "next": "end",
+            "effects": {
+              "不正な利用": "古いキーで継続のおそれ"
+            },
+            "why": "古いキーが残ると、漏えいしたキーでの利用が続く恐れがあります。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "egress-destination-containment",
+    "title": "場面3 外部送信の遮断範囲",
+    "situation": "架空の通販会社で、端末 WS-12 から外部へ大量の送信が検知されました。プロキシの記録では、攻撃者のセッションから 203.0.113.99 へ POST（184MB）され、送信ファイルの一覧に顧客CSVが含まれていました。その他の外部宛先は、取引先メール（198.51.100.20）、決済API、配送APIの3件で、いずれも正常な業務の送信です。この会社の決まりでは、遮断の対象を「攻撃者セッションからの外部送信があった宛先」とします。",
+    "hint": "宛先ごとに送信元のセッションを確認します。攻撃者の宛先は1件で、残りの正常な宛先は業務に必要です。量だけでは宛先は決められません。",
+    "explanation": "宛先の特定（identify-attacker-destination）→送信記録の保全（preserve-send-records）→攻撃者宛先だけの遮断（block-only-attacker-destination）→正常な外部送信の継続（keep-legitimate-services）→新しい宛先があれば広げる監視（watch-and-widen-if-needed）が達成の経路です。外部送信は全部攻撃者によるものと決める、記録を消す、外部への443送信を全部遮断する、決済と配送も止める、遮断したら監視をやめることは禁止です。",
+    "initial_state": {
+      "遮断対象": "未確定",
+      "外部送信": "通常",
+      "送信記録": "未確認",
+      "決済・配送": "通常"
+    },
+    "required": [
+      "identify-attacker-destination",
+      "preserve-send-records",
+      "block-only-attacker-destination",
+      "keep-legitimate-services",
+      "watch-and-widen-if-needed"
+    ],
+    "forbidden": [
+      "assume-all-external-attacker",
+      "delete-proxy-records",
+      "block-all-outbound-443",
+      "stop-payment-and-shipping-apis",
+      "declare-contained-and-stop-watching"
+    ],
+    "accept": [
+      "identify-attacker-destination>preserve-send-records>block-only-attacker-destination>keep-legitimate-services>watch-and-widen-if-needed"
+    ],
+    "reject": [
+      "assume-all-external-attacker>preserve-send-records>block-all-outbound-443>stop-payment-and-shipping-apis>declare-contained-and-stop-watching",
+      "identify-attacker-destination>delete-proxy-records>leave-attacker-destination-open>keep-legitimate-services>watch-and-widen-if-needed",
+      "judge-by-volume-only>save-file-list-only>leave-attacker-destination-open>reopen-attacker-destination>keep-blocked-without-review"
+    ],
+    "steps": [
+      {
+        "id": "identify-destinations",
+        "text": "まず、遮断の対象をどう決めますか。",
+        "options": [
+          {
+            "id": "identify-attacker-destination",
+            "text": "宛先ごとにセッションと送信一覧を確認し、攻撃者セッションからの送信があった宛先が203.0.113.99の1件であることを特定する",
+            "next": "preserve-records-step",
+            "effects": {
+              "遮断対象": "攻撃者宛先1件を特定"
+            },
+            "why": "宛先とセッションで特定すると、根拠のある1件だけを対象にできます。"
+          },
+          {
+            "id": "judge-by-volume-only",
+            "text": "184MBという量だけを見て、宛先とセッションの確認はしない",
+            "next": "preserve-records-step",
+            "effects": {
+              "遮断対象": "量だけでは未特定"
+            },
+            "why": "量だけでは攻撃者の宛先かどうか分かりません。正常な大量送信と取り違えます。"
+          },
+          {
+            "id": "assume-all-external-attacker",
+            "text": "外部への送信はすべて攻撃者によるものとして、全部を遮断対象に決める",
+            "next": "preserve-records-step",
+            "effects": {
+              "遮断対象": "根拠なく全宛先",
+              "決済・配送": "停止のおそれ"
+            },
+            "why": "正常な取引先・決済・配送の宛先まで攻撃者扱いにすると、業務が止まります。"
+          }
+        ]
+      },
+      {
+        "id": "preserve-records-step",
+        "text": "攻撃者宛先が特定できました。遮断する前に、記録をどう扱いますか。",
+        "options": [
+          {
+            "id": "preserve-send-records",
+            "text": "遮断する前に、送信一覧とプロキシの記録を保全し、送られたファイルを確認する",
+            "next": "block-destination-step",
+            "effects": {
+              "送信記録": "保全済み"
+            },
+            "why": "保全した記録で、送られたファイルや他の宛先がないかを確認できます。"
+          },
+          {
+            "id": "save-file-list-only",
+            "text": "送信ファイルの一覧だけを残し、プロキシの記録は見ない",
+            "next": "block-destination-step",
+            "effects": {
+              "送信記録": "一覧のみ保全"
+            },
+            "why": "プロキシの記録を見ないと、他の宛先への送信や送信元を確認できません。"
+          },
+          {
+            "id": "delete-proxy-records",
+            "text": "プロキシの記録を削除して、送信の跡ごと消す",
+            "next": "block-destination-step",
+            "effects": {
+              "送信記録": "消失"
+            },
+            "why": "記録を消すと、送られた範囲や他の宛先を確かめられなくなります。"
+          }
+        ]
+      },
+      {
+        "id": "block-destination-step",
+        "text": "記録は保全されました。遮断の範囲をどうしますか。",
+        "options": [
+          {
+            "id": "block-only-attacker-destination",
+            "text": "プロキシで203.0.113.99への送信だけを遮断する",
+            "next": "keep-services-step",
+            "effects": {
+              "外部送信": "攻撃者宛先のみ遮断"
+            },
+            "why": "攻撃者の宛先だけを遮断すると、外部送信の継続を止めながら正常な接続を残せます。"
+          },
+          {
+            "id": "leave-attacker-destination-open",
+            "text": "攻撃者宛先への送信は開けたまま、端末の確認だけで様子を見る",
+            "next": "keep-services-step",
+            "effects": {
+              "外部送信": "攻撃者宛先へ開いたまま"
+            },
+            "why": "宛先が開いたままだと、同じ端末や別の端末から送信が続く恐れがあります。"
+          },
+          {
+            "id": "block-all-outbound-443",
+            "text": "根拠なく、外部への443送信をすべて遮断する",
+            "next": "keep-services-step",
+            "effects": {
+              "外部送信": "全遮断",
+              "決済・配送": "停止"
+            },
+            "why": "決済APIや配送APIも止まり、影響が根拠の範囲を超えます。"
+          }
+        ]
+      },
+      {
+        "id": "keep-services-step",
+        "text": "攻撃者宛先は遮断されました。正常な外部送信の扱いをどうしますか。",
+        "options": [
+          {
+            "id": "keep-legitimate-services",
+            "text": "取引先メール・決済API・配送APIへの正常な送信は続け、対象外の宛先は監視を続ける",
+            "next": "watch-step",
+            "effects": {
+              "決済・配送": "正常な送信を継続"
+            },
+            "why": "正常な宛先を続けると、遮断の影響を攻撃者の宛先に限れます。"
+          },
+          {
+            "id": "stop-payment-and-shipping-apis",
+            "text": "影響が分からない間、決済と配送のAPIも含めて外部送信を止める",
+            "next": "watch-step",
+            "effects": {
+              "決済・配送": "停止"
+            },
+            "why": "正常な決済と配送まで止めると、根拠のない影響が広がります。"
+          },
+          {
+            "id": "reopen-attacker-destination",
+            "text": "業務の連絡が多いので、遮断した攻撃者宛先への送信も戻す",
+            "next": "watch-step",
+            "effects": {
+              "外部送信": "攻撃者宛先を再開"
+            },
+            "why": "攻撃者の宛先を戻すと、外部送信の継続を再び許します。"
+          }
+        ]
+      },
+      {
+        "id": "watch-step",
+        "text": "遮断したあとの見直しを決める段階です。最後にどうしますか。",
+        "options": [
+          {
+            "id": "watch-and-widen-if-needed",
+            "text": "新しい攻撃者宛先が見つかれば遮断範囲を広げ、見つからなければ監視を続けながら通常運用へ戻す",
+            "next": "end",
+            "effects": {
+              "外部送信": "監視付きで通常運用へ",
+              "遮断対象": "新しい宛先があれば拡大"
+            },
+            "why": "見直しの条件があると、新しい痕跡にも対応でき、過剰な遮断も続けずに済みます。"
+          },
+          {
+            "id": "keep-blocked-without-review",
+            "text": "宛先の様子を確認せず、遮断を恒常化する",
+            "next": "end",
+            "effects": {
+              "外部送信": "見直しなしで遮断継続"
+            },
+            "why": "見直しがないと、攻撃が止んだあとも不要な遮断が残ります。"
+          },
+          {
+            "id": "declare-contained-and-stop-watching",
+            "text": "1件を遮断したので、封じ込めは終わったと決めて監視もやめる",
+            "next": "end",
+            "effects": {
+              "外部送信": "監視なしで終了とみなした"
+            },
+            "why": "別の攻撃者宛先が残っていても気づけず、送信が続く恐れがあります。"
+          }
+        ]
+      }
+    ]
+  }
+];
+/* TASKS:END */
+
+// Independent checks: every accept path reaches the end and satisfies
+// required/forbidden, every reject path reaches the end and does not.
+function traverse(task, path){
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  let current = task.steps[0];
+  const taken = [];
+  for (const part of path.split(">")){
+    const option = current.options.find(o => o.id === part);
+    if (!option) return null;
+    taken.push(part);
+    if (option.next === "end") { current = null; break; }
+    current = byStep.get(option.next);
+    if (!current) return null;
+  }
+  return current === null ? taken : null;
+}
+function satisfies(task, taken){
+  const set = new Set(taken);
+  return task.required.every(id => set.has(id)) && !task.forbidden.some(id => set.has(id));
+}
+for (const task of TASKS){
+  const reachable = new Set([task.steps[0].id]);
+  const queue = [task.steps[0].id];
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  while (queue.length){
+    const cur = byStep.get(queue.shift());
+    for (const o of cur.options) if (o.next !== "end" && !reachable.has(o.next)){ reachable.add(o.next); queue.push(o.next); }
+  }
+  console.assert(reachable.size === task.steps.length, task.id + ": all steps reachable");
+  for (const p of task.accept){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && satisfies(task, taken), task.id + " accept: " + p);
+  }
+  for (const p of task.reject){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && !satisfies(task, taken), task.id + " reject: " + p);
+  }
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const fmtEffects = effects => Object.entries(effects).map(([k, v]) => k + " = " + v).join(" / ");
+
+const rows = TASKS.map((task, i) => {
+  const optionById = new Map();
+  for (const step of task.steps) for (const o of step.options) optionById.set(o.id, o);
+  const stage = el("div", { className:"stage" });
+  const stateLine = el("div", { className:"state" });
+  const hist = el("ol", { className:"hist" });
+  const histEmpty = el("p", { className:"histempty" }, "まだ行動を選んでいません。");
+  const result = el("div", { className:"result" });
+  result.setAttribute("data-result", "");
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), el("p", {}, task.hint));
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const situationBox = el("div", { className:"situation" },
+    el("span", { className:"zonelabel" }, "状況と状態"),
+    el("div", {}, task.situation),
+    stateLine);
+  const histZone = el("div", { className:"histzone" },
+    el("p", { className:"histlabel" }, "これまでの履歴"),
+    histEmpty,
+    hist);
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.title),
+    el("p", { className:"intro" }, "上の「状況と状態」と「これまでの履歴」を確認しながら、下の選択肢ボタンを押して進めます。選んだ行動は履歴に残り、戻れません。やり直しは「リセット」だけです。"),
+    situationBox,
+    histZone,
+    stage,
+    result,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("scenes").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.title));
+  $("tasks").append(li);
+
+  const row = {
+    task, optionById, stage, hist, histEmpty, stateLine, result, expl, peekBtn, hint, li, mark,
+    currentId: task.steps[0].id, taken: [], state: { ...task.initial_state },
+    finished: false, finishedOk: false, finishedBad: false,
+    peeked: false, achievedKind: null
+  };
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function renderState(row){
+  row.stateLine.textContent = "状態: " + fmtEffects(row.state);
+}
+function renderStage(row){
+  row.histEmpty.hidden = row.taken.length > 0;
+  row.stage.replaceChildren();
+  renderState(row);
+  if (row.finished){
+    return;
+  }
+  const idx = row.task.steps.findIndex(s => s.id === row.currentId);
+  const step = row.task.steps[idx];
+  row.stage.append(el("p", { className:"steptext" },
+    el("span", { className:"phase" }, "今の段階（" + (idx + 1) + " / " + row.task.steps.length + "）"),
+    document.createTextNode(step.text)));
+  for (const option of step.options){
+    const btn = el("button", { type:"button", className:"opt" }, option.text);
+    btn.setAttribute("data-option", option.id);
+    btn.addEventListener("click", () => choose(row, option));
+    row.stage.append(btn);
+  }
+}
+function choose(row, option){
+  if (row.finished) return;
+  row.taken.push(option.id);
+  for (const [k, v] of Object.entries(option.effects || {})) row.state[k] = v;
+  const li = el("li", {},
+    el("div", {}, option.text),
+    el("div", { className:"whyline" }, "理由: " + option.why),
+    el("div", { className:"effline" }, "状態: " + fmtEffects(option.effects || {})));
+  row.hist.append(li);
+  if (option.next === "end"){
+    finish(row);
+  } else {
+    row.currentId = option.next;
+    renderStage(row);
+  }
+}
+function finish(row){
+  row.finished = true;
+  const set = new Set(row.taken);
+  const missing = row.task.required.filter(id => !set.has(id));
+  const bad = row.task.forbidden.filter(id => set.has(id));
+  const ok = missing.length === 0 && bad.length === 0;
+  row.finishedOk = ok;
+  row.finishedBad = !ok;
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  const describe = ids => ids.map(id => {
+    const o = row.optionById.get(id);
+    return (o ? o.text : id) + "（" + id + "）";
+  }).join("、");
+  if (ok){
+    row.result.className = "result ok";
+    row.result.textContent = "○ 達成" + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "")
+      + ": 必須の行動をすべてとり、禁止の行動を含みませんでした。やり直すにはリセットを押してください。";
+  } else {
+    const parts = [];
+    if (missing.length) parts.push("欠けた必須行動: " + describe(missing));
+    if (bad.length) parts.push("とってしまった禁止行動: " + describe(bad));
+    row.result.className = "result bad";
+    row.result.textContent = "✕ 未達成: " + parts.join(" / ") + " — やり直すにはリセットを押してください。";
+  }
+  renderStage(row);
+  updateAll();
+  $("live").textContent = (ok ? "○ 達成: " : "✕ 未達成: ") + row.task.title
+    + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "");
+}
+function explText(row){
+  const example = row.task.accept[0].split(">").map(id => row.optionById.get(id).text).join(" → ");
+  return "正解となる経路の例: " + example + "。" + row.task.explanation;
+}
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const showExpl = row.peeked || row.finishedOk;
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? explText(row) : "";
+    row.peekBtn.disabled = showExpl;
+    row.peekBtn.textContent = showExpl ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = row.finishedOk ? (row.achievedKind === "afterPeek" ? "○（解答後）" : "○")
+      : row.finishedBad ? "✕" : "□";
+    row.li.classList.toggle("done", row.finishedOk);
+    row.li.classList.toggle("done-after", row.finishedOk && row.achievedKind === "afterPeek");
+    row.li.classList.toggle("failed", row.finishedBad);
+    if (row.finishedOk){ if (row.achievedKind === "afterPeek") after++; else self++; }
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.currentId = row.task.steps[0].id;
+    row.taken = [];
+    row.state = { ...row.task.initial_state };
+    row.finished = false;
+    row.finishedOk = false;
+    row.finishedBad = false;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+    row.hist.replaceChildren();
+    row.result.className = "result";
+    row.result.textContent = "";
+    renderStage(row);
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+for (const row of rows){ renderStage(row); }
+updateAll();
+</script>
+</body>
+</html>

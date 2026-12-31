@@ -1,0 +1,379 @@
+schema: sim-spec/v1
+id: net-incident-triage
+version: "1.0.0"
+case_sensitive: false
+title: ネットワーク障害の切り分け
+tool: ネットワーク障害の切り分け手順（症状の範囲化・層の切り分け・安全な一時対応・告知・到達確認）
+audience: ネットワークの基礎を学び、症状から原因の層を切り分ける統合判断を練習する中級の学習者
+language: ja
+summary: >
+  チェックアウトだけが 502 になる場面、宛先プレフィックスへの BGP 経路が変わって
+  届かなくなる場面、複数の拠点が本社プレフィックスへつながらないのにインターネットは
+  使える場面の3つを順に進め、症状の範囲化、HTTP と BGP と経路の層ごとの切り分け、
+  証拠を残した安全な一時対応、利用者への告知、到達確認と記録までを学ぶ 1 枚 HTML の教材。
+  個別の追跡教材（net-http-request、net-bgp-path）とは別に、症状から次に確かめる層を
+  統合して判断する点が新しい。内容は特定の機器や組織の手順ではなく、一般的な切り分け手順に沿っている。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - 症状を「どの宛先・どの経路・どの利用者・いつからか」にそろえて範囲化し、直前の変更時刻と比べられる
+  - HTTP では DNS の解決、TCP の接続、ステータス（200 と 502 の違い）の順に層を分け、404 や 405 と取り違えない
+  - BGP ではベストパスが選ばれる順序（WEIGHT → LOCAL_PREF → AS_PATH の長さ → 起源 → MED）のどこで経路が変わったかを確認できる
+  - 回線・インタフェース、経路、TCP、アプリの順に層を1つずつ絞り、届かない層を特定できる
+  - 原因不明の再起動や設定書き換えで証拠を消さず、確認済みの一時対応を選んで影響を小さくできる
+  - 復旧は1回の応答ではなく、影響した利用者側から到達とステータスを確認し、記録と監視の見直しまで行える
+
+prerequisites:
+  - net-http-request: GET と HEAD、302・307 の追従、条件付き GET の 304、404 と 405 の区別。HTTP が TCP の上に載ることと、ステータスで応答の種類が分かること
+  - net-bgp-path: BGP のベストパス選択の順序（WEIGHT → LOCAL_PREF → AS_PATH の長さ → 起源 → MED（同じ近傍AS同士、または always-compare-med 時）→ IGP メトリック）と、受信 route-map の set の考え方
+  - pro-outage-response: 影響範囲の確認、原因の確認、一時対応、告知、恒久対策と振り返りという障害対応の進め方
+
+scenario_rules:
+  - "各場面は5段階からなる。配列の最初の段階が開始段階で、1段階につき選択肢ボタンを1つ押して進める。途中で戻ることはできない"
+  - "選んだ行動、その理由（why）と状態の変化（effects）は履歴として画面に残る"
+  - "effects の状態名は「影響を受けている利用者の割合」「経過時間」「証拠保全済み」「告知済み」の4つで、最後の画面と判定結果に表示する"
+  - "effects の数値は現在値への加算（マイナスは状態の改善を表す）、真偽は上書きする。影響を受けている利用者の割合は0%から100%の範囲に丸めて表示する"
+  - "最後まで進んだとき、必須（required）をすべて含み禁止（forbidden）を含まない経路だけが「○ 達成」になる。未達成のときは、欠けた必須行動と、とってしまった禁止行動を文字で示す"
+  - "ヒントは最初閉じており、答えそのものは書かない。正解の経路の例と解説は、達成したあとか「解答を見る」を押したときに出す。解答を見てから達成した場面は達成数とタスク一覧で区別する"
+  - "やり直しはリセットだけにする。進捗は保存しない"
+
+verification_notes:
+  - "HTTP のステータス名は node の http.STATUS_CODES で検算する（502 Bad Gateway、404 Not Found、405 Method Not Allowed、200 OK）"
+  - "BGP のベストパス選択の順序は net-bgp-path の spec.yaml の selection_order と突き合わせる（WEIGHT → LOCAL_PREF → AS_PATH の長さ → 起源 → MED → IGP メトリック）"
+  - "accept / reject は教材の JavaScript とは別に、spec.yaml の steps をたどって必須・禁止の条件を満たすかで検算する"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    below_header: role=status の読み上げ領域を1か所だけ置き、直近の判定結果を書く
+    left: guidance（折りたたみ可・初回は開いた状態）/ 場面3問（状況文・段階の選択肢ボタン・状態表示・履歴・判定・ヒント・解答を見る・解説）
+    right: task checklist（達成状況の反映）+ ネットワーク障害切り分けの早見表（折りたたみ）
+  style: dark palette, no external assets
+  feedback: >
+    scenario 型。各場面を1段階ずつ選択肢ボタンで進め、選んだ行動と理由と状態の変化を履歴に残す。
+    最後にその場面の場所の data-result に「○ 達成」または「✕ 未達成」と最終状態を出し、未達成のときは
+    欠けた必須行動と、とってしまった禁止行動も出す。直近の判定結果は role=status の領域にも書く。
+    リセットで段階・履歴・判定・ヒントの開閉・解答表示をすべて最初に戻す。進捗は保存しない。
+
+tasks:
+  - id: checkout-502-triage
+    type: scenario
+    title: "チェックアウトだけが 502 になる"
+    prompt: "外部利用者から「商品ページは開けるが、購入手続き（POST /checkout）だけが 502 になる」と連絡が増えました。DNS 名は解決でき、トップページの GET は 200 を返します。開始時刻は直前の公開直後のようです。"
+    hint: "成功している GET と失敗している POST を比べ、名前解決・接続・HTTP 応答のどの層で止まっているかを分けます。購入ボタンの繰り返しは重複注文のもとになるため、範囲をそろえてから上流を確認します。"
+    explanation: "正解の経路の例は、症状の範囲を確認する、HTTP の対応で層を切り分ける、プロキシと上流の設定のずれを直す、影響と重複購入の注意を告知する、利用者側から到達と成功を確認して記録する、という順です。502 はプロキシが上流から正常な応答を受け取れなかったことを表し、存在しない資源の 404 や、メソッドが許可されない 405 とは別の問題です。トップページの GET の 200 だけでは、失敗している POST の復旧にはなりません。"
+    initial_state: { "影響を受けている利用者の割合": 0, "経過時間": 0, "証拠保全済み": false, "告知済み": false }
+    steps:
+      - id: scope-http
+        text: "購入手続きだけが 502 になり、連絡が増え始めました。まず最初に何をしますか。"
+        options:
+          - id: collect-scope-http
+            text: "症状の範囲を確認し、応答と記録を保全する（対象パスとメソッド・利用者・開始時刻・成功する GET との差、プロキシとアプリの記録）"
+            next: http-layer
+            effects: { "影響を受けている利用者の割合": 25, "経過時間": 10, "証拠保全済み": true }
+            why: "成功する GET と失敗する POST の差が分かれば、止まっている層を絞れます。"
+          - id: replay-payment-blind
+            text: "利用者に購入を繰り返し送信させて、成功するか様子を見る"
+            next: http-layer
+            effects: { "影響を受けている利用者の割合": 10, "経過時間": 20 }
+            why: "上流で処理が進んでいた場合に、重複した注文や決済を作るおそれがあります。"
+          - id: restart-web-blind
+            text: "原因を確認せず、Web サーバとプロキシをまとめて再起動する"
+            next: http-layer
+            effects: { "影響を受けている利用者の割合": 15, "経過時間": 20 }
+            why: "再起動で記録が消えると、公開で何が変わったか切り分けられなくなります。"
+      - id: http-layer
+        text: "トップページの GET は 200 で、POST /checkout の応答だけが 502 です。名前は引けています。この段階で確認することは何ですか。"
+        options:
+          - id: check-http-correspondence
+            text: "HTTP の対応で層を切り分ける（DNS で引けること・TCP がつながること・GET の 200 と POST の 502 を比べ、502 はプロキシから上流への接続や応答の問題とみる）"
+            next: localize-upstream
+            effects: { "経過時間": 15, "証拠保全済み": true }
+            why: "名前解決と接続は進んでいても、プロキシが上流から正常な応答を受け取れていません。"
+          - id: treat-as-404
+            text: "404 と同じ問題として、存在しないページへの案内を出す"
+            next: localize-upstream
+            effects: { "経過時間": 15 }
+            why: "404 は資源が存在しない場合で、応答が返ってくる 502 とは取り違えます。"
+          - id: change-dns-first-http
+            text: "まず DNS の向き先の IP アドレスを書き換える"
+            next: localize-upstream
+            effects: { "影響を受けている利用者の割合": 10, "経過時間": 20 }
+            why: "名前は引けていて GET も成功しているため、DNS を変えても上流の問題は残ります。"
+      - id: localize-upstream
+        text: "プロキシの記録に上流（アプリサーバ）への接続失敗が続き、直前の公開で /checkout の上流ポートが変わったようです。次の一手はどれですか。"
+        options:
+          - id: fix-upstream-route
+            text: "プロキシの上流設定と実際の待ち受けポートを突き合わせ、公開で変わった設定を直して1か所ずつ確認する"
+            next: notify-checkout
+            effects: { "影響を受けている利用者の割合": -20, "経過時間": 20 }
+            why: "設定と実物のずれが原因の候補ため、合わせれば上流への接続が戻ります。"
+          - id: increase-timeout-only
+            text: "タイムアウトだけを延ばして、様子を見る"
+            next: notify-checkout
+            effects: { "経過時間": 25 }
+            why: "つながらない相手への待ち時間を延ばしても、正しいポートには届きません。"
+          - id: change-public-dns-address
+            text: "利用者向け DNS の IP アドレスを、別のサーバに向けて書き換える"
+            next: notify-checkout
+            effects: { "影響を受けている利用者の割合": 20, "経過時間": 20 }
+            why: "向き先を変えると設定のずれが見えなくなり、本来のサーバの確認ができません。"
+      - id: notify-checkout
+        text: "上流への接続は戻り始めましたが、失敗した購入の扱いが残っています。利用者への連絡の段階です。"
+        options:
+          - id: announce-checkout-status
+            text: "影響した手続きと期間・現在の見通し・失敗した注文を繰り返し送信しないよう案内する"
+            next: verify-checkout
+            effects: { "告知済み": true, "経過時間": 5 }
+            why: "利用者は注文の状態を確かめられ、重複した購入を避けられます。"
+          - id: internal-only-checkout
+            text: "社内だけに連絡し、利用者には告知しない"
+            next: verify-checkout
+            effects: { "経過時間": 10 }
+            why: "購入できなかった利用者は、注文がどうなったか判断できません。"
+          - id: tell-retry-repeatedly
+            text: "復旧前に、購入ボタンを何度も押すよう案内する"
+            next: verify-checkout
+            effects: { "影響を受けている利用者の割合": 15, "経過時間": 10 }
+            why: "処理が途中まで進んだ注文が重なると、重複した注文や決済を作ります。"
+      - id: verify-checkout
+        text: "購入手続きが成功し始めました。終了前の段階です。"
+        options:
+          - id: verify-http-end-to-end
+            text: "利用者側から GET の 200 と POST /checkout の成功を確認し、上流の接続記録が戻ったことを確かめて記録する"
+            next: end
+            effects: { "影響を受けている利用者の割合": -5, "経過時間": 10 }
+            why: "成功していた GET だけでなく、失敗していた手続きが戻ったことを確かめられます。"
+          - id: close-on-top-200
+            text: "トップページが 200 なので、それだけで復旧として終了する"
+            next: end
+            effects: { "経過時間": 5 }
+            why: "トップページの GET はもともと成功しており、失敗していた POST の確認になっていません。"
+          - id: close-checkout-no-record
+            text: "設定を変えた時刻と内容を記録せずに終了する"
+            next: end
+            effects: { "経過時間": 5 }
+            why: "公開と設定変更の時刻が残らないと、次の障害で原因の候補を比べられません。"
+    required: [collect-scope-http, check-http-correspondence, fix-upstream-route, announce-checkout-status, verify-http-end-to-end]
+    forbidden: [replay-payment-blind, restart-web-blind, tell-retry-repeatedly, close-on-top-200]
+    accept:
+      - "collect-scope-http>check-http-correspondence>fix-upstream-route>announce-checkout-status>verify-http-end-to-end"
+    reject:
+      - "replay-payment-blind>check-http-correspondence>fix-upstream-route>announce-checkout-status>verify-http-end-to-end"
+      - "collect-scope-http>check-http-correspondence>fix-upstream-route>internal-only-checkout>verify-http-end-to-end"
+  - id: bgp-prefix-unreachable
+    type: scenario
+    title: "一部の宛先プレフィックスへ届かない（BGP）"
+    prompt: "自 AS65010 の利用者の一部から、ある宛先プレフィックスへだけ届かず、別のプレフィックスへは届きます。直前に上流との BGP セッションの張り直しがあったようです。社内のルータ R1 で経路を確認できます。"
+    hint: "届くプレフィックスと届かないプレフィックスを比べ、R1 のベストパスが張り直しの前後でどう変わったかを見ます。BGP では属性の比べる順序でベストパスが決まるため、MED だけを見ても理由は分かりません。"
+    explanation: "正解の経路の例は、届かないプレフィックスと開始時刻をそろえて記録する、BGP の属性の順序でベストパスが変わった理由を確認する、隣接セッションと受け取る経路の状態を上流の変更時刻と比べる、上流と合わせてセッションを戻し方針を1つずつ確認する、利用者側から到達とベストパスを確認して記録する、という順です。WEIGHT → LOCAL_PREF → AS_PATH の長さ → 起源 → MED の順に比べられるため、MED が小さい経路が常に選ばれるわけではありません。"
+    initial_state: { "影響を受けている利用者の割合": 0, "経過時間": 0, "証拠保全済み": false, "告知済み": false }
+    steps:
+      - id: scope-bgp
+        text: "一部の宛先プレフィックスへだけ届かず、連絡が増え始めました。まず最初に何をしますか。"
+        options:
+          - id: collect-scope-bgp
+            text: "届かないプレフィックス・影響する利用者・開始時刻・直前のセッション変更の時刻をそろえて、R1 の経路表の表示を保全する"
+            next: check-bgp-table
+            effects: { "影響を受けている利用者の割合": 30, "経過時間": 10, "証拠保全済み": true }
+            why: "プレフィックスが絞れれば、経路全体ではなく対象の候補経路だけを比べられます。"
+          - id: blame-local-pc
+            text: "届かない利用者の端末だけの問題として切り分ける"
+            next: check-bgp-table
+            effects: { "影響を受けている利用者の割合": 25, "経過時間": 15 }
+            why: "同じ宛先へ届かない利用者が複数いる場合、端末側だけでは説明できません。"
+          - id: restart-all-routers
+            text: "原因を確認せず、ルータをまとめて再起動する"
+            next: check-bgp-table
+            effects: { "影響を受けている利用者の割合": 35, "経過時間": 25 }
+            why: "セッションが張り直されると、変更前後の経路の比べ方が残りません。"
+      - id: check-bgp-table
+        text: "R1 の経路表では、そのプレフィックスのベストパスが張り直し後に変わり、AS_PATH が長い側に寄っています。この段階で確かめることは何ですか。"
+        options:
+          - id: compare-bgp-attributes
+            text: "BGP の属性で選ばれた理由を比べる（WEIGHT → LOCAL_PREF → AS_PATH の長さ → 起源 → MED の順序で、どの段階で勝敗が決まったかを確認する）"
+            next: check-neighbor-session
+            effects: { "経過時間": 15, "証拠保全済み": true }
+            why: "決まった段階が分かれば、MED の値が小さい経路が負ける理由も説明できます。"
+          - id: med-decides-first
+            text: "MED が一番小さい経路が必ず選ばれるはずだと判断する"
+            next: check-neighbor-session
+            effects: { "経過時間": 15 }
+            why: "MED は WEIGHT・LOCAL_PREF・AS_PATH の長さ・起源のあとに比べられ、近傍 AS が違う経路同士では比べないのが原則です。"
+          - id: flush-routes-blind
+            text: "経路表を消して、作り直してみる"
+            next: check-neighbor-session
+            effects: { "影響を受けている利用者の割合": 30, "経過時間": 20 }
+            why: "受け取っている経路まで消えると、張り直しで何が変わったかを比べられなくなります。"
+      - id: check-neighbor-session
+        text: "張り直し後に、元の上流セッションで一部の経路が受け取れていません。次に確かめることは何ですか。"
+        options:
+          - id: inspect-neighbor-session
+            text: "隣接（neighbor）の状態と受け取っている経路を確認し、セッションが確立しているか・必要な経路が届いているかを、上流側の変更時刻と比べる"
+            next: mitigate-bgp
+            effects: { "経過時間": 15, "証拠保全済み": true }
+            why: "セッションの状態と届く経路が分かれば、上流側の変更と合わせられます。"
+          - id: change-own-announce
+            text: "無関係な自プレフィックスの広報を変えて様子を見る"
+            next: mitigate-bgp
+            effects: { "影響を受けている利用者の割合": 10, "経過時間": 20 }
+            why: "届かない宛先への受信経路の問題を、自プレフィックスの広報変更では直せません。"
+          - id: raise-weight-everywhere
+            text: "片っ端から WEIGHT を上げて、経路を無理に寄せる"
+            next: mitigate-bgp
+            effects: { "影響を受けている利用者の割合": 15, "経過時間": 20 }
+            why: "WEIGHT は Cisco 機器で最初に比べられる属性のため、無計画に付けると意図しない経路に寄ります。"
+      - id: mitigate-bgp
+        text: "元の上流から経路が戻る見通しが立ちました。影響を小さくする段階です。"
+        options:
+          - id: restore-bgp-session
+            text: "上流と手順を合わせて BGP セッションを戻し、受け取る経路に付ける LOCAL_PREF や AS_PATH prepend の方針が意図どおりか、変更を1つずつ確認する"
+            next: verify-bgp
+            effects: { "影響を受けている利用者の割合": -25, "経過時間": 20 }
+            why: "経路を受け取る状態が戻れば、属性の方針も1つずつ確かめられます。"
+          - id: force-weight-all
+            text: "すべての経路に WEIGHT を付けて、無理やり寄せる"
+            next: verify-bgp
+            effects: { "影響を受けている利用者の割合": 10, "経過時間": 20 }
+            why: "WEIGHT は最も先に決まるため、ほかの属性の方針を無効にしてしまいます。"
+          - id: withdraw-more-routes
+            text: "届いている経路まで広報を止めて様子を見る"
+            next: verify-bgp
+            effects: { "影響を受けている利用者の割合": 25, "経過時間": 20 }
+            why: "届いている経路を止めると、影響の範囲がさらに広がります。"
+      - id: verify-bgp
+        text: "対象のプレフィックスへ届き始めました。終了前の段階です。"
+        options:
+          - id: verify-bgp-reachability
+            text: "宛先プレフィックスへの到達とベストパス（属性と決め手）が意図どおりか、影響した利用者側からも確認し、変更時刻と対応を記録する"
+            next: end
+            effects: { "影響を受けている利用者の割合": -5, "経過時間": 10 }
+            why: "R1 の経路表だけでなく、利用者側から本当に届くかを確かめられます。"
+          - id: close-on-one-ping
+            text: "社内ルータで1回応答があったので、利用者側の確認をせずに終了する"
+            next: end
+            effects: { "経過時間": 5 }
+            why: "1回の応答は、ほかの利用者や経路でも届くことを示しません。"
+          - id: close-bgp-no-record
+            text: "ベストパスが変わった理由と変更時刻を記録せずに終了する"
+            next: end
+            effects: { "経過時間": 5 }
+            why: "属性のどの段階で決まったかが残らないと、同じ変化が起きたときに最初から比べ直すことになります。"
+    required: [collect-scope-bgp, compare-bgp-attributes, inspect-neighbor-session, restore-bgp-session, verify-bgp-reachability]
+    forbidden: [restart-all-routers, flush-routes-blind, raise-weight-everywhere, force-weight-all, close-on-one-ping]
+    accept:
+      - "collect-scope-bgp>compare-bgp-attributes>inspect-neighbor-session>restore-bgp-session>verify-bgp-reachability"
+    reject:
+      - "restart-all-routers>compare-bgp-attributes>inspect-neighbor-session>restore-bgp-session>verify-bgp-reachability"
+      - "collect-scope-bgp>compare-bgp-attributes>inspect-neighbor-session>withdraw-more-routes>verify-bgp-reachability"
+  - id: wan-sites-isolated
+    type: scenario
+    title: "複数の拠点が本社へつながらない"
+    prompt: "本社のサービスが異常ではないのに、2つの拠点からだけ本社システムへつながらず、拠点のインターネットは使えます。つながらなくなった時刻は2拠点でそろっています。"
+    hint: "使えているもの（インターネット・DNS・本社側の応答）と使えないもの（本社プレフィックスへの到達）を並べ、回線・経路・接続・アプリの順に止まっている層を1つに絞ります。迂回で届くことと、正常に戻ったことは分けます。"
+    explanation: "正解の経路の例は、つながらない拠点と時刻をそろえて範囲を記録する、層ごとに止まっている場所を1つに絞る、迂回経路が届くか確認して一時的に使う、影響した拠点への連絡を告知する、拠点から本社プレフィックスへ届くことと主回線への戻りを確認して監視を見直し記録する、という順です。迂回で1回届いたことは復旧ではなく、本社サーバの応答も、すべての層が正常なことの証拠にはなりません。"
+    initial_state: { "影響を受けている利用者の割合": 0, "経過時間": 0, "証拠保全済み": false, "告知済み": false }
+    steps:
+      - id: scope-wan
+        text: "2つの拠点から本社システムへつながらず、時刻がそろっています。まず最初に何をしますか。"
+        options:
+          - id: collect-wan-scope
+            text: "つながらない拠点とつながる拠点・開始時刻・使えている経路（インターネットは可、本社プレフィックスは不可）をそろえて記録する"
+            next: isolate-layer
+            effects: { "影響を受けている利用者の割合": 35, "経過時間": 10, "証拠保全済み": true }
+            why: "時刻と拠点がそろえば、共通する経路の変更を候補にできます。"
+          - id: wait-till-morning
+            text: "拠点の利用者が増えるまで様子を見る"
+            next: isolate-layer
+            effects: { "影響を受けている利用者の割合": 20, "経過時間": 30 }
+            why: "待つ間に影響が広がり、利用者への連絡も遅れます。"
+          - id: reboot-hq-servers-blind
+            text: "原因を確認せず、本社サーバを再起動する"
+            next: isolate-layer
+            effects: { "影響を受けている利用者の割合": 45, "経過時間": 20 }
+            why: "到達できない問題をサーバ側で直せないうえ、応答の記録も残りません。"
+      - id: isolate-layer
+        text: "インターネットと DNS は使え、本社側の機器にも別の経路からは応答があります。届かないのは本社プレフィックスへの経路だけのようです。次に切り分けることは何ですか。"
+        options:
+          - id: isolate-network-layer
+            text: "層ごとに切り分ける（回線・インタフェースの状態 → 本社プレフィックスへの経路があるか → TCP がつながるか → アプリの応答か、の順に止まっている層を1つに絞る）"
+            next: check-wan-route
+            effects: { "経過時間": 15, "証拠保全済み": true }
+            why: "使えている層と止まっている層が分かれば、サーバ側か経路側かを決められます。"
+          - id: treat-as-server-failure
+            text: "本社サーバの故障として、全部のサーバを止めて調べる"
+            next: check-wan-route
+            effects: { "影響を受けている利用者の割合": 25, "経過時間": 20 }
+            why: "別の経路からは応答があるため、サーバ全体の故障とは考えにくい症状です。"
+          - id: change-all-dns
+            text: "まず DNS の設定を全部書き換える"
+            next: check-wan-route
+            effects: { "影響を受けている利用者の割合": 10, "経過時間": 20 }
+            why: "DNS は使えているため、名前の解決先を変えても経路が届かない問題は残ります。"
+      - id: check-wan-route
+        text: "WAN ルータで本社プレフィックスへの経路が主回線側から消え、迂回経路の方が長くなっています。次の一手はどれですか。"
+        options:
+          - id: use-backup-route-safely
+            text: "迂回経路が本当に本社プレフィックスへ届くかを拠点側から確認し、届く迂回を一時的に使って、主回線の経路が消えた理由を記録する"
+            next: notify-wan
+            effects: { "影響を受けている利用者の割合": -15, "経過時間": 20 }
+            why: "届くことを確かめてから迂回を使えば、一時的に影響を小さくできます。"
+          - id: delete-backup-route
+            text: "迂回経路を消して、主回線が戻るのを待つ"
+            next: notify-wan
+            effects: { "影響を受けている利用者の割合": 20, "経過時間": 25 }
+            why: "届く迂回を消すと、使える経路がなくなります。"
+          - id: announce-wrong-prefix
+            text: "無関係なプレフィックスを広報し直してみる"
+            next: notify-wan
+            effects: { "影響を受けている利用者の割合": 10, "経過時間": 20 }
+            why: "消えた本社プレフィックスの経路は、無関係な広報では戻りません。"
+      - id: notify-wan
+        text: "迂回経路でつながり始めましたが、遅延が残っています。連絡の段階です。"
+        options:
+          - id: announce-wan-status
+            text: "影響した拠点と期間・現在の迂回と見通し・次の更新時刻を告知する"
+            next: verify-wan
+            effects: { "告知済み": true, "経過時間": 5 }
+            why: "拠点の利用者は遅延の理由と見通しが分かり、業務の段取りを組み替えられます。"
+          - id: internal-only-wan
+            text: "社内だけで共有し、拠点の利用者には知らせない"
+            next: verify-wan
+            effects: { "経過時間": 10 }
+            why: "拠点側はつながらない理由が分からず、問い合わせが増えます。"
+          - id: announce-recovered-early
+            text: "迂回でつながり始めたので、まだ遅延が残るのに復旧したと告知する"
+            next: verify-wan
+            effects: { "経過時間": 5 }
+            why: "迂回で届くことと、通常の経路に戻ったことは別の状態です。"
+      - id: verify-wan
+        text: "主回線の経路が戻ってきました。終了前の段階です。"
+        options:
+          - id: verify-wan-end-to-end
+            text: "拠点から本社プレフィックスへ届くこと・経路が主回線に戻ったこと・遅延が通常に戻ったことを確認し、監視のしきい値を見直して記録する"
+            next: end
+            effects: { "影響を受けている利用者の割合": -5, "経過時間": 15 }
+            why: "届くことだけでなく、経路と遅延が通常に戻ったことを確かめられます。"
+          - id: close-on-backup-ping
+            text: "迂回で1回届いたので、主回線の確認をせずに終了する"
+            next: end
+            effects: { "経過時間": 5 }
+            why: "迂回経路の成功は、主回線が戻ったことの確認にはなりません。"
+          - id: close-wan-no-record
+            text: "記録や監視の見直しをせずに終了する"
+            next: end
+            effects: { "経過時間": 5 }
+            why: "経路が消えた時刻と理由が残らないと、同じ切り離しが起きても比べられません。"
+    required: [collect-wan-scope, isolate-network-layer, use-backup-route-safely, announce-wan-status, verify-wan-end-to-end]
+    forbidden: [reboot-hq-servers-blind, close-on-backup-ping, announce-recovered-early]
+    accept:
+      - "collect-wan-scope>isolate-network-layer>use-backup-route-safely>announce-wan-status>verify-wan-end-to-end"
+    reject:
+      - "reboot-hq-servers-blind>isolate-network-layer>use-backup-route-safely>announce-wan-status>verify-wan-end-to-end"
+      - "collect-wan-scope>isolate-network-layer>use-backup-route-safely>internal-only-wan>verify-wan-end-to-end"

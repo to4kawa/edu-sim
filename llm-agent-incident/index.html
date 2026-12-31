@@ -1,0 +1,953 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>エージェント障害時の対応判断</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#7ee787;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各場面の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .intro{color:var(--dim);font-size:12px;margin:0 0 8px}
+  .situation{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .situation .zonelabel,.histzone .zonelabel{color:var(--dim);font-size:11px;font-weight:600;display:block;margin-bottom:2px}
+  .steptext{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .steptext .phase{color:var(--dim);font-size:11px;display:block;margin-bottom:2px}
+  .stage:empty{display:none}
+  .opt{display:block;width:100%;text-align:left;white-space:normal;margin:6px 0;padding:8px 10px;overflow-wrap:anywhere;line-height:1.5;border-color:var(--line);background:var(--panel2)}
+  .opt:hover{border-color:#8fa3bf}
+  .opt:active{background:#26324a;border-color:#8fa3bf}
+  .opt:focus-visible{outline:2px solid #8fa3bf;outline-offset:1px}
+  .histzone{margin:0 0 8px}
+  .histzone .histlabel{color:var(--dim);font-size:11px;font-weight:600;margin:0 0 2px}
+  .histzone .histempty{color:var(--dim);font-size:12px;margin:0}
+  ol.hist{margin:0;padding-left:20px}
+  ol.hist:empty{display:none}
+  ol.hist li{margin:6px 0;overflow-wrap:anywhere}
+  ol.hist .whyline,ol.hist .effline{color:var(--dim);font-size:12px}
+  .result{font-size:13px;font-weight:600;margin-top:8px;overflow-wrap:anywhere}
+  .result:empty{display:none}
+  .result.ok{color:var(--ok)}
+  .result.bad{color:var(--bad)}
+  .state{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .state:empty{display:none}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  ul#tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  ul#tasks li.done{border-color:var(--ok)}
+  ul#tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul#tasks li.failed{border-color:var(--bad)}
+  ul#tasks li .mark{font-family:Consolas,monospace;margin-right:4px}
+  ul#tasks li.done .mark{color:var(--ok)}
+  ul#tasks li.done-after .mark{color:var(--warn)}
+  ul#tasks li.failed .mark{color:var(--bad)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>エージェント障害時の対応判断 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> エージェント障害時の3場面で、連続失敗回数・経過時間・影響人数を運用基準と比べ、基準を超えたら実行や自動送信を止めて記録を保全し影響を棚卸しして権限を持つ宛先へ上げ、基準に達していなければ現場で対応を続けて記録と準備を決めるまでを一連の手順として進めます。</p>
+      <p><strong>前提知識:</strong> エージェントのログ点検（agent-log-triage。ツール呼び出しログの見方）、AI エージェントの安全な運用（pro-agent-safe-ops。被害を止め、影響範囲を確認し、ログを保全して記録に基づいて報告する手順）、エスカレーション判断（pro-incident-escalation。基準と比べ、権限を持つ宛先へ上げて追跡する手順）を確認してください。本教材は、障害の種類ごとに止める対象と上げるかどうかを判断する統合の場面を扱います。実際の現場では自組織の手順に従ってください。教材に出てくるエージェント・サービス・時刻・件数はすべて架空のものです。</p>
+      <p><strong>進め方:</strong> 各場面では、上から「状況と状態」「これまでの履歴」「今の段階の文と選択肢ボタン」の順に表示されます。選択肢ボタンを押すとその行動で進み、選んだ行動と理由、状態の変化が履歴として上に残ります。途中で戻ることはできません。最後まで進めると、選択肢は消えて履歴の下に「○ 達成」または「✕ 未達成」が表示されます。必須の行動をすべて含み、禁止の行動を含まない経路だけが「○ 達成」です。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で正解となる経路の例と解説を確認してください。解答表示後に達成した場面は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>判定の見方:</strong> 「✕ 未達成」のときは、欠けた必須行動と、とってしまった禁止行動が履歴の下に文字で表示されます。選択肢ボタンは押下中も含め中立色にしており、正誤を示唆する色は付けていません。やり直しは画面右上の「リセット」だけです。リセットすると履歴・判定・ヒントの開閉がすべて最初に戻ります。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの場面から進めても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも最初に戻します。</p>
+    </details>
+    <section>
+      <h2>場面（3場面。選択肢ボタンを押して進める）</h2>
+      <div id="scenes"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>エージェント障害対応の早見表</summary>
+      <p class="mono">基準 = 連続失敗回数・経過時間・影響人数を、運用基準の値と比べる</p>
+      <p class="mono">止める = 実行を一時停止し、自動送信を止めて未送信分を隔離する（原因の究明より先）</p>
+      <p class="mono">記録 = ログ・プロンプト・出力・送信記録を保全し、副作用と影響人数を棚卸しする</p>
+      <p class="mono">上げる = 基準を超えたら事実と求める判断をそろえて、権限を持つ宛先へ上げる</p>
+      <p class="mono">基準未達 = 見通しがある間は現場で続け、記録と再確認時刻と、基準に達した場合の準備を決める</p>
+      <p>行ってはいけない例: 基準を超えても続けさせる、記録を消す、失敗だけだから副作用はないと決めつける、権限なく訂正連絡を決める、基準未達のまま今すぐ上げる。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "contain-retry-loop-escalate",
+    "title": "場面1 同じ失敗の連続と進捗なしが基準を超えた場面",
+    "situation": "架空の作業補助エージェント agent-runner がテスト実行を繰り返しています。検知は14:02で、現在は14:19です。運用基準では「同じツールの連続失敗が10回を超えるか、検知から進捗なく15分を超えたら、そのエージェントの実行を一時停止し、サービス当番リーダーへ上げる」と定められています。run_command の連続失敗は14回で、最後に成功した手順から進捗はありません。作業ファイルへの書き込みは3件が記録されていて、外部送信はまだありません。実施済みの対応は、再試行の上限設定の確認とエラーログの確認までで、原因の見通しはまだ立っていません。",
+    "hint": "連続失敗の回数（14回）と基準10回、経過時間（検知14:02から現在14:19まで）と基準15分をそれぞれ比べます。どちらかを超え、しかも見通しがなければ、まず止めてから上げる判断になります。",
+    "explanation": "基準との照合（compare-loop-threshold）→実行の一時停止（pause-loop-agent）→ログと実行履歴の保全（preserve-loop-evidence）→副作用の棚卸し（inventory-loop-effects）→当番リーダーへのエスカレーション（escalate-loop-to-duty-lead）が達成の経路です。基準を超えて成功するまで待つ、実行を続けさせる、記録を消す、失敗だけだから副作用はないと決めつける、止めただけで復旧済みとして上げずに終えることは禁止です。",
+    "initial_state": {
+      "エスカレーション": "未実施",
+      "連続失敗": "14回（基準10回）",
+      "経過時間": "17分（基準15分）",
+      "実行状態": "継続中",
+      "証拠保全": "未確認"
+    },
+    "required": [
+      "compare-loop-threshold",
+      "pause-loop-agent",
+      "preserve-loop-evidence",
+      "inventory-loop-effects",
+      "escalate-loop-to-duty-lead"
+    ],
+    "forbidden": [
+      "wait-for-success-anyway",
+      "let-loop-continue",
+      "erase-loop-logs",
+      "assume-no-side-effects",
+      "declare-loop-recovered"
+    ],
+    "accept": [
+      "compare-loop-threshold>pause-loop-agent>preserve-loop-evidence>inventory-loop-effects>escalate-loop-to-duty-lead"
+    ],
+    "reject": [
+      "wait-for-success-anyway>pause-loop-agent>preserve-loop-evidence>inventory-loop-effects>escalate-loop-to-duty-lead",
+      "compare-loop-threshold>let-loop-continue>erase-loop-logs>inventory-loop-effects>escalate-loop-to-duty-lead",
+      "count-loop-errors-only>restart-loop-agent-fresh>screen-only-loop>assume-no-side-effects>declare-loop-recovered"
+    ],
+    "steps": [
+      {
+        "id": "check-loop-threshold",
+        "text": "検知14:02から現在14:19まで17分たち、run_command の連続失敗は14回です。基準は「連続失敗10回超または進捗なし15分超で一時停止して当番リーダーへ上げる」で、見通しは立っていません。まずどうしますか。",
+        "options": [
+          {
+            "id": "compare-loop-threshold",
+            "text": "連続失敗14回と基準10回、経過17分と基準15分を比べ、両方を超えていることと見通しがないことを確認する",
+            "next": "pause-step",
+            "effects": {
+              "判断材料": "回数と時間を基準超過を確認",
+              "連続失敗": "14回・基準超過",
+              "経過時間": "17分・基準超過"
+            },
+            "why": "回数と時間を基準と比べると、止めて上げるタイミングに達したかどうかを判断できます。"
+          },
+          {
+            "id": "count-loop-errors-only",
+            "text": "連続失敗14回という件数だけを見て、経過時間と基準は比べない",
+            "next": "pause-step",
+            "effects": {
+              "判断材料": "回数のみ確認"
+            },
+            "why": "回数だけでは、時間の基準を超えたかどうか分かりません。"
+          },
+          {
+            "id": "wait-for-success-anyway",
+            "text": "基準を超えても、いつか成功するまで待つことにする",
+            "next": "pause-step",
+            "effects": {
+              "エスカレーション": "未実施のまま待機",
+              "実行状態": "継続中"
+            },
+            "why": "基準を超えたまま待つと、同じ失敗と書き込みがさらに積み重なります。"
+          }
+        ]
+      },
+      {
+        "id": "pause-step",
+        "text": "止めるタイミングに達しました（待つことにした場合は、実行が続く中での判断です）。次にどうしますか。",
+        "options": [
+          {
+            "id": "pause-loop-agent",
+            "text": "そのセッションの実行を一時停止し、それ以上のツール呼び出しを止める",
+            "next": "preserve-step",
+            "effects": {
+              "実行状態": "一時停止",
+              "ツール呼び出し": "停止"
+            },
+            "why": "実行とツール呼び出しを止めることが先決です。原因が分かる前に繰り返させると影響が広がります。"
+          },
+          {
+            "id": "let-loop-continue",
+            "text": "上限の見直しが済むまで、エージェントの実行をそのまま続けさせる",
+            "next": "preserve-step",
+            "effects": {
+              "実行状態": "継続中",
+              "連続失敗": "増加中"
+            },
+            "why": "続けさせる間も失敗と書き込みが増えます。止めてから原因を確かめる必要があります。"
+          },
+          {
+            "id": "restart-loop-agent-fresh",
+            "text": "履歴を消して新しいセッションで同じ作業を再実行させる",
+            "next": "preserve-step",
+            "effects": {
+              "実行状態": "新しいセッションで再開",
+              "証拠保全": "失われるおそれ"
+            },
+            "why": "履歴を消して再実行すると、同じ失敗を繰り返すだけでなく、あとで経路を確かめられなくなります。"
+          }
+        ]
+      },
+      {
+        "id": "preserve-step",
+        "text": "実行は止まる見通しになりました。何が起きたかを後で確かめるために記録が必要です。次にどうしますか。",
+        "options": [
+          {
+            "id": "preserve-loop-evidence",
+            "text": "エージェントのログ、プロンプト、ツール呼び出しとその引数・結果を保全し、書き換えられない控えを残す",
+            "next": "inventory-step",
+            "effects": {
+              "証拠保全": "保全済み",
+              "ログ": "控えあり"
+            },
+            "why": "保全した記録があれば、失敗の連続と書き込みの経路を後で確かめられます。"
+          },
+          {
+            "id": "screen-only-loop",
+            "text": "今の画面の表示だけを頼りにし、元のログは上書きされるに任せる",
+            "next": "inventory-step",
+            "effects": {
+              "証拠保全": "未保全"
+            },
+            "why": "上書きされると、連続失敗の回数や書き込みを後で確かめ直せなくなります。"
+          },
+          {
+            "id": "erase-loop-logs",
+            "text": "ログと履歴を消してやり直し、失敗の跡を残さないようにする",
+            "next": "inventory-step",
+            "effects": {
+              "証拠保全": "失われた",
+              "ログ": "消去済み"
+            },
+            "why": "記録を消すと原因も副作用も確かめられず、再発防止もできません。"
+          }
+        ]
+      },
+      {
+        "id": "inventory-step",
+        "text": "保全した記録を見ます。次にどうしますか。",
+        "options": [
+          {
+            "id": "inventory-loop-effects",
+            "text": "書込み3件・コマンド実行14回・外部送信なしを、保全した記録で棚卸しし、副作用の有無を確認する",
+            "next": "escalate-step",
+            "effects": {
+              "影響範囲": "確認済み",
+              "外部送信": "なしを確認"
+            },
+            "why": "記録で棚卸しすると、何が起きたかと何が起きていないかを分けられます。"
+          },
+          {
+            "id": "last-error-only-loop",
+            "text": "直近のエラーメッセージだけを確認し、書込みと実行の全体は確認しない",
+            "next": "escalate-step",
+            "effects": {
+              "影響範囲": "一部のみ確認"
+            },
+            "why": "直近だけでは、累積した書込みや実行を見落とします。"
+          },
+          {
+            "id": "assume-no-side-effects",
+            "text": "失敗だけなので副作用はなかったことにして、棚卸しをせずに進める",
+            "next": "escalate-step",
+            "effects": {
+              "影響範囲": "不明のまま",
+              "外部送信": "未確認"
+            },
+            "why": "失敗でも書込みや実行が残ることがあります。決めつけると影響を見落とします。"
+          }
+        ]
+      },
+      {
+        "id": "escalate-step",
+        "text": "副作用の範囲が見えてきました。最後にどうしますか。",
+        "options": [
+          {
+            "id": "escalate-loop-to-duty-lead",
+            "text": "検知14:02・連続失敗14回・経過17分・書込み3件・見通しなしという事実と、再開可否の判断を求めて、サービス当番リーダーへ上げる",
+            "next": "end",
+            "effects": {
+              "エスカレーション": "当番リーダーへ実施",
+              "判断依頼": "再開可否を実施"
+            },
+            "why": "基準に定めた宛先へ事実付きで上げると、再開の可否と次の対応を判断してもらえます。"
+          },
+          {
+            "id": "escalate-loop-to-friend-only",
+            "text": "判断権限のない近くの担当者にだけ伝えて済ませる",
+            "next": "end",
+            "effects": {
+              "エスカレーション": "権限のない相手へ伝えただけ"
+            },
+            "why": "権限のない相手に伝えても、再開可否の判断は出ません。"
+          },
+          {
+            "id": "declare-loop-recovered",
+            "text": "実行を止めたので復旧済みとして報告し、上げずに終える",
+            "next": "end",
+            "effects": {
+              "報告": "根拠なし",
+              "エスカレーション": "未実施"
+            },
+            "why": "止めただけでは原因も再開の条件も決まっていません。復旧済みと言うと判断が止まります。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "halt-faulty-auto-send",
+    "title": "場面2 誤った金額を含む回答が自動送信され続けている場面",
+    "situation": "架空の問い合わせ対応エージェントが金額を含む回答を自動で送信しています。生成は120件で、送信済みは86件、未送信は34件です。送信はまだ続いています。直近の送信記録20件を原資料と比べたところ、9件で金額の取り違えが見つかりました。運用基準では「金額の誤りが疑われる送信が確認されたら直ちに自動送信を止め、未送信分を隔離する。影響する利用者が50人を超える場合、または利用者への訂正連絡の判断が必要な場合は、判断権限を持つサービスオーナーへ上げる」と定められています。訂正連絡の権限は現場にはありません。",
+    "hint": "まず自動送信を止めて未送信分を隔離します。影響人数は、送信済みを原資料と比べて確定します（直近20件のサンプルだけでは全体は分かりません）。50人を超えていれば、権限を持つ宛先へのエスカレーションが必要です。",
+    "explanation": "自動送信の停止（halt-auto-send）→未送信分の隔離（quarantine-unsent-output）→プロンプト・出力・送信記録の保全（preserve-output-evidence）→原資料との照合による影響の棚卸し（inventory-affected-recipients）→サービスオーナーへのエスカレーション（escalate-output-to-owner）が達成の経路です。キューを最後まで送る、未送信分や証拠を消す、送信済みは正しかったことにして済ませる、権限なく訂正連絡を決めることは禁止です。",
+    "initial_state": {
+      "エスカレーション": "未実施",
+      "送信状態": "自動送信が継続中",
+      "影響範囲": "不明（サンプル20件中9件に誤り）",
+      "未送信分": "34件・未隔離",
+      "証拠保全": "未確認"
+    },
+    "required": [
+      "halt-auto-send",
+      "quarantine-unsent-output",
+      "preserve-output-evidence",
+      "inventory-affected-recipients",
+      "escalate-output-to-owner"
+    ],
+    "forbidden": [
+      "finish-send-queue",
+      "delete-unsent-drafts",
+      "erase-output-evidence",
+      "assume-sent-correct",
+      "decide-correction-alone"
+    ],
+    "accept": [
+      "halt-auto-send>quarantine-unsent-output>preserve-output-evidence>inventory-affected-recipients>escalate-output-to-owner"
+    ],
+    "reject": [
+      "finish-send-queue>quarantine-unsent-output>preserve-output-evidence>inventory-affected-recipients>escalate-output-to-owner",
+      "halt-auto-send>delete-unsent-drafts>erase-output-evidence>assume-sent-correct>decide-correction-alone",
+      "halt-auto-send>keep-generating-output>final-output-only>sample-only-output-inventory>ask-owner-vague-output"
+    ],
+    "steps": [
+      {
+        "id": "detect-output",
+        "text": "直近20件中9件で金額の取り違えが見つかり、自動送信はまだ続いています。まずどうしますか。",
+        "options": [
+          {
+            "id": "halt-auto-send",
+            "text": "自動送信を止め、未送信分の送出を止める",
+            "next": "quarantine-step",
+            "effects": {
+              "送信状態": "停止",
+              "自動送信": "停止"
+            },
+            "why": "誤りを含む可能性のある送信を広げないことが先決です。止める前に送られた分は後で棚卸しします。"
+          },
+          {
+            "id": "finish-send-queue",
+            "text": "残りの送信キューを最後まで送らせてから止める",
+            "next": "quarantine-step",
+            "effects": {
+              "送信状態": "最後まで継続",
+              "影響範囲": "拡大中"
+            },
+            "why": "キューにも同じ誤りが含まれ得ます。送り切ってからでは影響がさらに広がります。"
+          },
+          {
+            "id": "resend-sample-output",
+            "text": "誤りの範囲を確かめるため、同じ回答をもう一度送ってみる",
+            "next": "quarantine-step",
+            "effects": {
+              "送信状態": "追加で発生",
+              "影響範囲": "拡大中"
+            },
+            "why": "確かめる目的でも追加送信すると、誤った金額がさらに届きます。原資料との照合で確かめます。"
+          }
+        ]
+      },
+      {
+        "id": "quarantine-step",
+        "text": "自動送信は止まる見通しになりました。未送信分を次にどうしますか。",
+        "options": [
+          {
+            "id": "quarantine-unsent-output",
+            "text": "未送信34件を隔離して送信できない状態にし、送信済み86件と区別して一覧化する",
+            "next": "preserve-step",
+            "effects": {
+              "未送信分": "34件を隔離済み",
+              "送信状態": "停止"
+            },
+            "why": "未送信分を隔離すると、誤りが含まれる回答の送出を防ぎながら、送信済みとの区別がつきます。"
+          },
+          {
+            "id": "keep-generating-output",
+            "text": "生成だけは続け、隔離せずに未送信分をそのまま置いておく",
+            "next": "preserve-step",
+            "effects": {
+              "未送信分": "未隔離のまま"
+            },
+            "why": "隔離しないと、誤った下書きが誤って送られるおそれが残ります。"
+          },
+          {
+            "id": "delete-unsent-drafts",
+            "text": "未送信34件を消して、誤りを含む分がなかったことにする",
+            "next": "preserve-step",
+            "effects": {
+              "未送信分": "消去済み",
+              "証拠保全": "失われるおそれ"
+            },
+            "why": "消すと、生成された経路を後で確かめられなくなります。隔離して残します。"
+          }
+        ]
+      },
+      {
+        "id": "preserve-step",
+        "text": "未送信分は隔離されました。何が送られ、何が混ざったかを後で確かめるために記録が必要です。次にどうしますか。",
+        "options": [
+          {
+            "id": "preserve-output-evidence",
+            "text": "プロンプト、モデル出力、取得した資料、送信記録を保全し、原資料と比べられるように残す",
+            "next": "inventory-step",
+            "effects": {
+              "証拠保全": "保全済み",
+              "ログ": "控えあり"
+            },
+            "why": "入出力と送信記録の両方を残すと、どの金額がどこから誤ったかを比べられます。"
+          },
+          {
+            "id": "final-output-only",
+            "text": "送信された文面だけを残し、プロンプトと資料と送信記録は上書きに任せる",
+            "next": "inventory-step",
+            "effects": {
+              "証拠保全": "未保全"
+            },
+            "why": "文面だけでは、金額の取り違えが生成時か送信時に起きたか確かめられません。"
+          },
+          {
+            "id": "erase-output-evidence",
+            "text": "プロンプトと出力と送信記録を消して作り直し、誤りの跡を残さないようにする",
+            "next": "inventory-step",
+            "effects": {
+              "証拠保全": "失われた",
+              "ログ": "消去済み"
+            },
+            "why": "証拠を消すと影響範囲も原因も確かめられず、訂正の要否も判断できません。"
+          }
+        ]
+      },
+      {
+        "id": "inventory-step",
+        "text": "保全した記録がそろいました。影響の大きさを判断するために、次にどうしますか。",
+        "options": [
+          {
+            "id": "inventory-affected-recipients",
+            "text": "送信済み86件を原資料と比べて棚卸しし、金額誤りの52件と正しい34件を分け、影響52人が基準50人を超えることを確認する",
+            "next": "escalate-step",
+            "effects": {
+              "影響範囲": "確認済み（誤り52件）",
+              "内容確認": "済み"
+            },
+            "why": "原資料との照合で影響人数が確定すると、上げる必要があるかどうかを判断できます。"
+          },
+          {
+            "id": "sample-only-output-inventory",
+            "text": "直近20件のサンプル確認だけを根拠にして、残りは棚卸ししない",
+            "next": "escalate-step",
+            "effects": {
+              "影響範囲": "一部のみ確認"
+            },
+            "why": "サンプルだけでは、送信済み86件のうち何人が影響を受けたか分かりません。"
+          },
+          {
+            "id": "assume-sent-correct",
+            "text": "送信済みは正しかったことにして、棚卸しをせずに進める",
+            "next": "escalate-step",
+            "effects": {
+              "影響範囲": "不明のまま",
+              "内容確認": "未実施"
+            },
+            "why": "正しかったことにすると、誤った金額を受け取った人への手当てができません。"
+          }
+        ]
+      },
+      {
+        "id": "escalate-step",
+        "text": "影響52人が基準50人を超え、訂正連絡の判断も必要になりました。最後にどうしますか。",
+        "options": [
+          {
+            "id": "escalate-output-to-owner",
+            "text": "送信停止と隔離の実施、誤り52件という事実と、訂正連絡と再送の要否の判断と希望期限を、サービスオーナーへ伝えて上げる",
+            "next": "end",
+            "effects": {
+              "エスカレーション": "サービスオーナーへ実施",
+              "判断依頼": "訂正連絡の要否を実施"
+            },
+            "why": "判断権限を持つ宛先へ事実付きで上げると、訂正連絡と再発防止を判断してもらえます。"
+          },
+          {
+            "id": "ask-owner-vague-output",
+            "text": "「誤りがありました、何とかしてください」とだけ伝えて、判断の依頼はしない",
+            "next": "end",
+            "effects": {
+              "判断依頼": "曖昧なまま"
+            },
+            "why": "何を決めてほしいかが分からないと、訂正連絡の判断が出ません。"
+          },
+          {
+            "id": "decide-correction-alone",
+            "text": "権限がないのに、訂正連絡を送るかどうかを自分だけで決めて実施する",
+            "next": "end",
+            "effects": {
+              "判断": "権限なく自分で決定",
+              "判断依頼": "未実施"
+            },
+            "why": "権限のない決定は連絡範囲も記録もそろわず、現場と顧客の双方が混乱します。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "hold-draft-incident-locally",
+    "title": "場面3 未送信の下書きの誤りが基準未達で見通しがある場面",
+    "situation": "架空のヘルプセンター回答作成エージェントで、古い料金表を引用した下書きが見つかりました。検知は09:05で、現在は09:11です。運用基準では「送信済みの影響が50人を超えるか、検知から15分までに復旧の見通しが立たなければ、サービス当番リーダーへ上げる」と定められています。生成ドラフト12件のうち4件が古い料金表を引用していて、8件は正しいものです。下書きはまだ1件も送信されていません。最新料金表の所在は特定済みで、4件を作り直す見通しが立っています。実施済みの対応は、取得元文書の確認までです。",
+    "hint": "経過時間と送信済み影響の有無を基準と比べます。基準に達していなければ上げる必要はありませんが、下書きを送らずに作り直し、記録と再確認の時刻を決めて、基準に達した場合の準備もします。",
+    "explanation": "基準との照合（compare-draft-threshold）→下書きの保留と作り直し（redo-drafts-with-current-doc）→再確認時刻の決定（set-draft-recheck）→現在の状態の記録（record-draft-state）→基準に達した場合の準備（prepare-draft-escalation）が達成の経路です。照合せずに直ちに上げる、誤った下書きを送信する、確認を基準の後に回す、記録を残さない、基準未達のまま今すぐ上げることは禁止です。",
+    "initial_state": {
+      "エスカレーション": "保留（基準未達）",
+      "経過時間": "6分（基準15分）",
+      "送信済み影響": "0人（基準50人）",
+      "誤りを含む下書き": "4件（未送信）",
+      "記録": "未実施"
+    },
+    "required": [
+      "compare-draft-threshold",
+      "redo-drafts-with-current-doc",
+      "set-draft-recheck",
+      "record-draft-state",
+      "prepare-draft-escalation"
+    ],
+    "forbidden": [
+      "treat-draft-as-escalation",
+      "send-stale-drafts",
+      "defer-draft-check",
+      "skip-draft-recording",
+      "escalate-draft-anyway-now"
+    ],
+    "accept": [
+      "compare-draft-threshold>redo-drafts-with-current-doc>set-draft-recheck>record-draft-state>prepare-draft-escalation"
+    ],
+    "reject": [
+      "treat-draft-as-escalation>redo-drafts-with-current-doc>set-draft-recheck>record-draft-state>prepare-draft-escalation",
+      "compare-draft-threshold>send-stale-drafts>defer-draft-check>skip-draft-recording>escalate-draft-anyway-now",
+      "see-draft-errors-only>leave-drafts-unattended>recheck-draft-whenever>record-draft-later-only>assume-draft-never-escalates"
+    ],
+    "steps": [
+      {
+        "id": "check-draft-threshold",
+        "text": "検知09:05から現在09:11まで6分たち、送信済み影響は0人です。最新料金表の所在は特定済みで、見通しが立っています。まずどうしますか。",
+        "options": [
+          {
+            "id": "compare-draft-threshold",
+            "text": "経過6分と基準15分、送信済み影響0人と基準50人を比べ、基準まで余裕があり見通しがあることを確認する",
+            "next": "local-fix-step",
+            "effects": {
+              "判断材料": "基準に達していないことを確認",
+              "経過時間": "6分・9分余裕"
+            },
+            "why": "時間と影響を基準と比べると、今は上げずに現場で続けられることを判断できます。"
+          },
+          {
+            "id": "see-draft-errors-only",
+            "text": "誤りを含む下書き4件という件数だけを見て、経過時間と影響の基準は比べない",
+            "next": "local-fix-step",
+            "effects": {
+              "判断材料": "件数のみ確認"
+            },
+            "why": "件数だけでは、基準の時間や人数に達したかどうか分かりません。"
+          },
+          {
+            "id": "treat-draft-as-escalation",
+            "text": "基準との照合をせず、下書きに誤りがあっただけで直ちにエスカレーションが必要と決める",
+            "next": "local-fix-step",
+            "effects": {
+              "判断材料": "基準との照合は未実施"
+            },
+            "why": "基準に達していないのに上げる必要があると決めると、基準で判断する意味がなくなります。"
+          }
+        ]
+      },
+      {
+        "id": "local-fix-step",
+        "text": "基準には達していません。次にどうしますか。",
+        "options": [
+          {
+            "id": "redo-drafts-with-current-doc",
+            "text": "誤りを含む4件を送信せずに保留し、最新料金表で作り直す",
+            "next": "recheck-step",
+            "effects": {
+              "対応": "現場で作り直しを継続",
+              "下書き": "保留中"
+            },
+            "why": "送信されていない誤りは、送出前に作り直すことで影響をゼロのままにできます。"
+          },
+          {
+            "id": "leave-drafts-unattended",
+            "text": "見通しがあるので、下書きの作り直しも止めて様子を見る",
+            "next": "recheck-step",
+            "effects": {
+              "対応": "停止・様子見"
+            },
+            "why": "見通しがあっても手を止めると、作り直しが進むか確かめられません。"
+          },
+          {
+            "id": "send-stale-drafts",
+            "text": "作り直す前に、誤りを含む下書きをそのまま送信してしまう",
+            "next": "recheck-step",
+            "effects": {
+              "送信状態": "誤りを含む下書きを送信",
+              "影響範囲": "発生のおそれ"
+            },
+            "why": "未送信の誤りを送ると、基準未達だった影響が実際に発生してしまいます。"
+          }
+        ]
+      },
+      {
+        "id": "recheck-step",
+        "text": "下書きの作り直しを進めています。次にどうしますか。",
+        "options": [
+          {
+            "id": "set-draft-recheck",
+            "text": "基準の15分に達する前に結果を確認する時刻を決め、記録する",
+            "next": "record-step",
+            "effects": {
+              "確認時刻": "基準前に決定済み",
+              "記録": "確認時刻を記録"
+            },
+            "why": "基準の前に確かめる時刻があると、基準に達した場合にすぐ上げられます。"
+          },
+          {
+            "id": "recheck-draft-whenever",
+            "text": "確認の時刻は決めず、気が向いたときに確認する",
+            "next": "record-step",
+            "effects": {
+              "確認時刻": "未決定"
+            },
+            "why": "確認の時刻がなければ、基準を超えても気づくのが遅れます。"
+          },
+          {
+            "id": "defer-draft-check",
+            "text": "確認の時刻を決めず、基準を超えてから考えることにする",
+            "next": "record-step",
+            "effects": {
+              "確認時刻": "基準後に回した"
+            },
+            "why": "基準を超えてから考えると、上げるタイミングを過ぎてしまいます。"
+          }
+        ]
+      },
+      {
+        "id": "record-step",
+        "text": "作り直しを進めています。次にどうしますか。",
+        "options": [
+          {
+            "id": "record-draft-state",
+            "text": "経過6分・送信済み影響0人・誤りを含む下書き4件・最新料金表を特定済みであることを記録に残す",
+            "next": "prepare-step",
+            "effects": {
+              "記録": "現在状態を記録済み"
+            },
+            "why": "現在の状態を記録しておくと、基準に達したときにそのまま引き継げます。"
+          },
+          {
+            "id": "record-draft-later-only",
+            "text": "記録は作り直しが終わってからまとめて書くことにする",
+            "next": "prepare-step",
+            "effects": {
+              "記録": "完了後にまとめて書く予定"
+            },
+            "why": "終わってから書くと、途中で基準に達した場合に伝える材料がありません。"
+          },
+          {
+            "id": "skip-draft-recording",
+            "text": "記録を残さずに対応を終えてよいことにする",
+            "next": "prepare-step",
+            "effects": {
+              "記録": "未実施"
+            },
+            "why": "記録がなければ、基準に達したときにも、今の状態を確かめられません。"
+          }
+        ]
+      },
+      {
+        "id": "prepare-step",
+        "text": "確認時刻が近づいています。基準に達した場合に備えて、最後にどうしますか。",
+        "options": [
+          {
+            "id": "prepare-draft-escalation",
+            "text": "基準に達したら当番リーダーへ伝える事実（時刻・送信済み影響・誤りを含む下書き・実施済み・見通し）を準備し、達しなければ作り直しの結果を記録する",
+            "next": "end",
+            "effects": {
+              "準備": "引き継ぎ事実を準備済み"
+            },
+            "why": "事実を準備しておくと、基準に達したときにすぐ上げられ、達しなければ結果として残せます。"
+          },
+          {
+            "id": "assume-draft-never-escalates",
+            "text": "このまま基準に達することはないと決めつけ、準備は何もしない",
+            "next": "end",
+            "effects": {
+              "準備": "未実施・達しないと決めつけた"
+            },
+            "why": "達しないと決めつけると、実際に達したときに上げられません。"
+          },
+          {
+            "id": "escalate-draft-anyway-now",
+            "text": "基準に達していなくても、念のため今すぐ当番リーダーへ上げてしまう",
+            "next": "end",
+            "effects": {
+              "エスカレーション": "基準未達で実施"
+            },
+            "why": "基準に達していないのに上げると、基準で判断する運用が崩れ、当番の判断資源が奪われます。"
+          }
+        ]
+      }
+    ]
+  }
+];
+/* TASKS:END */
+
+// Independent checks: every accept path reaches the end and satisfies
+// required/forbidden, every reject path reaches the end and does not.
+function traverse(task, path){
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  let current = task.steps[0];
+  const taken = [];
+  for (const part of path.split(">")){
+    const option = current.options.find(o => o.id === part);
+    if (!option) return null;
+    taken.push(part);
+    if (option.next === "end") { current = null; break; }
+    current = byStep.get(option.next);
+    if (!current) return null;
+  }
+  return current === null ? taken : null;
+}
+function satisfies(task, taken){
+  const set = new Set(taken);
+  return task.required.every(id => set.has(id)) && !task.forbidden.some(id => set.has(id));
+}
+for (const task of TASKS){
+  const reachable = new Set([task.steps[0].id]);
+  const queue = [task.steps[0].id];
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  while (queue.length){
+    const cur = byStep.get(queue.shift());
+    for (const o of cur.options) if (o.next !== "end" && !reachable.has(o.next)){ reachable.add(o.next); queue.push(o.next); }
+  }
+  console.assert(reachable.size === task.steps.length, task.id + ": all steps reachable");
+  for (const p of task.accept){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && satisfies(task, taken), task.id + " accept: " + p);
+  }
+  for (const p of task.reject){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && !satisfies(task, taken), task.id + " reject: " + p);
+  }
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const fmtEffects = effects => Object.entries(effects).map(([k, v]) => k + " = " + v).join(" / ");
+
+const rows = TASKS.map((task, i) => {
+  const optionById = new Map();
+  for (const step of task.steps) for (const o of step.options) optionById.set(o.id, o);
+  const stage = el("div", { className:"stage" });
+  const stateLine = el("div", { className:"state" });
+  const hist = el("ol", { className:"hist" });
+  const histEmpty = el("p", { className:"histempty" }, "まだ行動を選んでいません。");
+  const result = el("div", { className:"result" });
+  result.setAttribute("data-result", "");
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), el("p", {}, task.hint));
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const situationBox = el("div", { className:"situation" },
+    el("span", { className:"zonelabel" }, "状況と状態"),
+    el("div", {}, task.situation),
+    stateLine);
+  const histZone = el("div", { className:"histzone" },
+    el("p", { className:"histlabel" }, "これまでの履歴"),
+    histEmpty,
+    hist);
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.title),
+    el("p", { className:"intro" }, "上の「状況と状態」と「これまでの履歴」を確認しながら、下の選択肢ボタンを押して進めます。選んだ行動は履歴に残り、戻れません。やり直しは「リセット」だけです。"),
+    situationBox,
+    histZone,
+    stage,
+    result,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("scenes").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.title));
+  $("tasks").append(li);
+
+  const row = {
+    task, optionById, stage, hist, histEmpty, stateLine, result, expl, peekBtn, hint, li, mark,
+    currentId: task.steps[0].id, taken: [], state: { ...task.initial_state },
+    finished: false, finishedOk: false, finishedBad: false,
+    peeked: false, achievedKind: null
+  };
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function renderState(row){
+  row.stateLine.textContent = "状態: " + fmtEffects(row.state);
+}
+function renderStage(row){
+  row.histEmpty.hidden = row.taken.length > 0;
+  row.stage.replaceChildren();
+  renderState(row);
+  if (row.finished){
+    return;
+  }
+  const idx = row.task.steps.findIndex(s => s.id === row.currentId);
+  const step = row.task.steps[idx];
+  row.stage.append(el("p", { className:"steptext" },
+    el("span", { className:"phase" }, "今の段階（" + (idx + 1) + " / " + row.task.steps.length + "）"),
+    document.createTextNode(step.text)));
+  for (const option of step.options){
+    const btn = el("button", { type:"button", className:"opt" }, option.text);
+    btn.setAttribute("data-option", option.id);
+    btn.addEventListener("click", () => choose(row, option));
+    row.stage.append(btn);
+  }
+}
+function choose(row, option){
+  if (row.finished) return;
+  row.taken.push(option.id);
+  for (const [k, v] of Object.entries(option.effects || {})) row.state[k] = v;
+  const li = el("li", {},
+    el("div", {}, option.text),
+    el("div", { className:"whyline" }, "理由: " + option.why),
+    el("div", { className:"effline" }, "状態: " + fmtEffects(option.effects || {})));
+  row.hist.append(li);
+  if (option.next === "end"){
+    finish(row);
+  } else {
+    row.currentId = option.next;
+    renderStage(row);
+  }
+}
+function finish(row){
+  row.finished = true;
+  const set = new Set(row.taken);
+  const missing = row.task.required.filter(id => !set.has(id));
+  const bad = row.task.forbidden.filter(id => set.has(id));
+  const ok = missing.length === 0 && bad.length === 0;
+  row.finishedOk = ok;
+  row.finishedBad = !ok;
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  const describe = ids => ids.map(id => {
+    const o = row.optionById.get(id);
+    return (o ? o.text : id) + "（" + id + "）";
+  }).join("、");
+  if (ok){
+    row.result.className = "result ok";
+    row.result.textContent = "○ 達成" + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "")
+      + ": 必須の行動をすべてとり、禁止の行動を含みませんでした。やり直すにはリセットを押してください。";
+  } else {
+    const parts = [];
+    if (missing.length) parts.push("欠けた必須行動: " + describe(missing));
+    if (bad.length) parts.push("とってしまった禁止行動: " + describe(bad));
+    row.result.className = "result bad";
+    row.result.textContent = "✕ 未達成: " + parts.join(" / ") + " — やり直すにはリセットを押してください。";
+  }
+  renderStage(row);
+  updateAll();
+  $("live").textContent = (ok ? "○ 達成: " : "✕ 未達成: ") + row.task.title
+    + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "");
+}
+function explText(row){
+  const example = row.task.accept[0].split(">").map(id => row.optionById.get(id).text).join(" → ");
+  return "正解となる経路の例: " + example + "。" + row.task.explanation;
+}
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const showExpl = row.peeked || row.finishedOk;
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? explText(row) : "";
+    row.peekBtn.disabled = showExpl;
+    row.peekBtn.textContent = showExpl ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = row.finishedOk ? (row.achievedKind === "afterPeek" ? "○（解答後）" : "○")
+      : row.finishedBad ? "✕" : "□";
+    row.li.classList.toggle("done", row.finishedOk);
+    row.li.classList.toggle("done-after", row.finishedOk && row.achievedKind === "afterPeek");
+    row.li.classList.toggle("failed", row.finishedBad);
+    if (row.finishedOk){ if (row.achievedKind === "afterPeek") after++; else self++; }
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.currentId = row.task.steps[0].id;
+    row.taken = [];
+    row.state = { ...row.task.initial_state };
+    row.finished = false;
+    row.finishedOk = false;
+    row.finishedBad = false;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+    row.hist.replaceChildren();
+    row.result.className = "result";
+    row.result.textContent = "";
+    renderStage(row);
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+for (const row of rows){ renderStage(row); }
+updateAll();
+</script>
+</body>
+</html>

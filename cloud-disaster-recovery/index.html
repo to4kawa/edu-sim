@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>災害時の復旧判断</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#79b8ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各場面の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .intro{color:var(--dim);font-size:12px;margin:0 0 8px}
+  .situation{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .situation .zonelabel,.histzone .zonelabel{color:var(--dim);font-size:11px;font-weight:600;display:block;margin-bottom:2px}
+  .steptext{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .steptext .phase{color:var(--dim);font-size:11px;display:block;margin-bottom:2px}
+  .stage:empty{display:none}
+  .opt{display:block;width:100%;text-align:left;white-space:normal;margin:6px 0;padding:8px 10px;overflow-wrap:anywhere;line-height:1.5;border-color:var(--line);background:var(--panel2)}
+  .opt:hover{border-color:#8fa3bf}
+  .opt:active{background:#26324a;border-color:#8fa3bf}
+  .opt:focus-visible{outline:2px solid #8fa3bf;outline-offset:1px}
+  .histzone{margin:0 0 8px}
+  .histzone .histlabel{color:var(--dim);font-size:11px;font-weight:600;margin:0 0 2px}
+  .histzone .histempty{color:var(--dim);font-size:12px;margin:0}
+  ol.hist{margin:0;padding-left:20px}
+  ol.hist:empty{display:none}
+  ol.hist li{margin:6px 0;overflow-wrap:anywhere}
+  ol.hist .whyline,ol.hist .effline{color:var(--dim);font-size:12px}
+  .result{font-size:13px;font-weight:600;margin-top:8px;overflow-wrap:anywhere}
+  .result:empty{display:none}
+  .result.ok{color:var(--ok)}
+  .result.bad{color:var(--bad)}
+  .state{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .state:empty{display:none}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  ul#tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  ul#tasks li.done{border-color:var(--ok)}
+  ul#tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul#tasks li.failed{border-color:var(--bad)}
+  ul#tasks li .mark{font-family:Consolas,monospace;margin-right:4px}
+  ul#tasks li.done .mark{color:var(--ok)}
+  ul#tasks li.done-after .mark{color:var(--warn)}
+  ul#tasks li.failed .mark{color:var(--bad)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>災害時の復旧判断 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 災害時の復旧判断の3場面で、影響範囲と複製の状態を数で確かめ、待機リージョンへの切替・容量不足での段階復旧・主系への切り戻しを、順序と時期と検証の条件付きで進めます。</p>
+      <p><strong>前提知識:</strong> リージョン切替と復旧時間（cloud-region-failover。直列工程の合計・複製遅延・DNS TTL・RTO超過分の計算）と、バックアップからの復旧演習（pro-backup-restore-drill。世代の検証と復旧手順の実行、時間の計測）を確認してください。本教材は演習の実行ではなく、実際の災害局面で「いつ・どこまで・どの順で」戻すかを判断する場面を扱います。実際の現場では自組織の手順に従ってください。教材に出てくるサービス・日時・件数・速度・容量はすべて架空のものです。</p>
+      <p><strong>進め方:</strong> 各場面では、上から「状況と状態」「これまでの履歴」「今の段階の文と選択肢ボタン」の順に表示されます。選択肢ボタンを押すとその行動で進み、選んだ行動と理由、状態の変化が履歴として上に残ります。途中で戻ることはできません。最後まで進めると、選択肢は消えて履歴の下に「○ 達成」または「✕ 未達成」が表示されます。必須の行動をすべて含み、禁止の行動を含まない経路だけが「○ 達成」です。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で正解となる経路の例と解説を確認してください。解答表示後に達成した場面は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>判定の見方:</strong> 「✕ 未達成」のときは、欠けた必須行動と、とってしまった禁止行動が履歴の下に文字で表示されます。選択肢ボタンは押下中も含め中立色にしており、正誤を示唆する色は付けていません。やり直しは画面右上の「リセット」だけです。リセットすると履歴・判定・ヒントの開閉がすべて最初に戻ります。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの場面から進めても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも最初に戻します。</p>
+    </details>
+    <section>
+      <h2>場面（3場面。選択肢ボタンを押して進める）</h2>
+      <div id="scenes"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>災害復旧の早見表</summary>
+      <p class="mono">確定 = 警報1件で決めない。独立した信号と待機側の受け入れ可否、最終複製時刻をそろえる</p>
+      <p class="mono">欠落窓 = 確定時刻 − 最終複製を確認し、RPO目標との差を記録してから切替を決める</p>
+      <p class="mono">切離し = 待機側を昇格させる前に主系への書込みを止め、書き込む先を1つにする（二重書き込み防止）</p>
+      <p class="mono">段階 = 容量が足りなければ依存の順に分け、遅れゼロと件数の一致を書込み開始の条件にする</p>
+      <p class="mono">切戻し = 告知だけで戻さず、災害期の書込みを逆複製し、低利用時間帯に条件付きで切り替え、観察期間が終わるまで待機側を残す</p>
+      <p>行ってはいけない例: 切離しなしの昇格、遅れが残るままの書込み開始、容量を超えて全部を開放、災害期の書込みの破棄、切戻し直後の待機側停止。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [{"id": "region-failover-decision", "title": "場面1 主系リージョンの災害で待機へ切り替える場面", "situation": "架空の会員制の買い物サービス「あおぞら商店」を主系リージョンAで運用し、待機リージョンBに複製しています（すべて架空です）。14:00にAの応答が途絶えました。RPO目標は15分、RTO目標は60分です。Bへの複製が最後に確認できたのは13:50で、14:08に障害の確定判断を出す見込みです。B側の工程の目安は、主系の切離し4分、データベースの昇格と起動13分、DNS切替の残り最大1分（TTL 60秒）、検証9分です。", "hint": "警報が1つ出ただけでは、範囲が1台なのかリージョン全体か分かりません。確定の前に、独立した信号と待機側の状態をそろえます。切替の可否は、欠落窓とRTOの見込みを数えて決めます。", "explanation": "独立した信号での確定（confirm-multi-signal-region-outage）→欠落窓18分を記録して切替を決める（decide-failover-and-record-loss-window）→主系を切離してから昇格（fence-primary-before-promotion）→データベース・アプリ・DNSの順に切替（failover-db-app-dns-in-order）→欠落窓と未照合分を報告（report-window-and-unreconciled-gap）が達成の経路です。単一警報での災害確定、復旧を願って切替を先送り、切離しなしの昇格、昇格前のアプリ公開、データ欠落なしという報告は禁止です。", "initial_state": {"切替": "未決定", "欠落窓": "未記録", "主系": "応答なし", "報告": "未実施"}, "required": ["confirm-multi-signal-region-outage", "decide-failover-and-record-loss-window", "fence-primary-before-promotion", "failover-db-app-dns-in-order", "report-window-and-unreconciled-gap"], "forbidden": ["declare-disaster-on-single-alert", "defer-failover-hoping-primary-returns", "promote-standby-without-fencing", "open-app-before-db-promotion", "claim-zero-data-loss"], "accept": ["confirm-multi-signal-region-outage>decide-failover-and-record-loss-window>fence-primary-before-promotion>failover-db-app-dns-in-order>report-window-and-unreconciled-gap"], "reject": ["await-vendor-notice-only>decide-failover-and-record-loss-window>fence-primary-before-promotion>failover-db-app-dns-in-order>report-window-and-unreconciled-gap", "declare-disaster-on-single-alert>defer-failover-hoping-primary-returns>promote-standby-without-fencing>open-app-before-db-promotion>claim-zero-data-loss", "await-vendor-notice-only>failover-without-loss-record>wait-for-primary-to-fence-itself>switch-dns-before-standby-verified>report-failover-done-vague"], "steps": [{"id": "confirm-region-outage", "text": "14:00にAの応答が途絶えました。まずどうしますか。", "options": [{"id": "confirm-multi-signal-region-outage", "text": "外部からの監視とA内の記録の2つの独立した信号で、リージョン全体の障害かを確認し、Bが受け入れ可能かと最終複製13:50を記録する", "next": "decide-failover-scope", "effects": {"判断": "複数信号でリージョン障害と確定", "欠落窓": "13:50を起点に記録"}, "why": "独立した信号がそろうと、1台の故障や監視側の誤りと切り分けられます。"}, {"id": "declare-disaster-on-single-alert", "text": "最初の警報1件だけで災害と確定し、範囲の確認を省略する", "next": "decide-failover-scope", "effects": {"判断": "単一警報で災害と確定", "欠落窓": "未記録"}, "why": "警報1件では、監視側の誤りや局所的な故障をリージョン障害と取り違えます。"}, {"id": "await-vendor-notice-only", "text": "情報源の告知を待つことだけにして、こちらの確認を進めない", "next": "decide-failover-scope", "effects": {"判断": "告知待ちで未確定", "欠落窓": "未記録"}, "why": "告知だけを待つと、確認と切替の開始が遅れ、RTOの見込みも立てられません。"}]}, {"id": "decide-failover-scope", "text": "Bは受け入れ可能です。最終複製は13:50、確定は14:08の見込みです。どう決めますか。", "options": [{"id": "decide-failover-and-record-loss-window", "text": "Bへ全面切替を決め、欠落窓18分（13:50〜14:08）がRPO目標15分を3分超過することを記録し、関係者に伝える", "next": "fence-primary-step", "effects": {"切替": "Bへの全面切替を決定", "欠落窓": "18分・RPO超過3分を記録"}, "why": "数えた欠落窓を先に伝えると、失う可能性のある範囲を関係者が理解して切替を判断できます。"}, {"id": "defer-failover-hoping-primary-returns", "text": "Aが自力で戻ることを願って、切替の決定を先送りし続ける", "next": "fence-primary-step", "effects": {"切替": "決定を先送り", "欠落窓": "拡大中"}, "why": "見通しのない待ち時間は欠落窓と停止時間を両方延ばします。"}, {"id": "failover-without-loss-record", "text": "欠落窓を記録せず、そのまま切替だけを決める", "next": "fence-primary-step", "effects": {"切替": "Bへの全面切替を決定", "欠落窓": "未記録"}, "why": "欠落窓が記録されていないと、後で照合すべき範囲とRPO超過が判断できません。"}]}, {"id": "fence-primary-step", "text": "切替が決まりました（目安は主系の切離し4分、昇格と起動13分です）。どう進めますか。", "options": [{"id": "fence-primary-before-promotion", "text": "Aへの書込み経路を切離して止め、書き込む先がBだけになったことを確認してから、Bを昇格させる", "next": "execute-failover-step", "effects": {"主系": "切離し済み", "書込み先": "Bのみ"}, "why": "書き込む先を1つにすると、AとBの両方に書いて食い違う状態を防げます。"}, {"id": "promote-standby-without-fencing", "text": "Aを切離さずにBを昇格させ、A側の書込み経路も開いたままにする", "next": "execute-failover-step", "effects": {"主系": "切離しなし", "書込み先": "AとBの両方"}, "why": "両方に書き込めると、同じ記録が食い違い、どちらが正しいか決められません。"}, {"id": "wait-for-primary-to-fence-itself", "text": "連絡の取れないAが自動で止まるのを、確認も取らずに待ち続ける", "next": "execute-failover-step", "effects": {"主系": "切離しの確認なし", "書込み先": "不明"}, "why": "連絡の取れない相手の確認なしの待ちでは、切替を始められず二重書き込みも防げません。"}]}, {"id": "execute-failover-step", "text": "Bの切替を進めます（DNSの残り最大1分、検証9分の目安です）。どうしますか。", "options": [{"id": "failover-db-app-dns-in-order", "text": "Bのデータベースを昇格してアプリを起動し、DNSを切り替えてから検証し、確認8分を足した合計35分をRTO目標60分と比べる", "next": "report-failover-result", "effects": {"切替": "データベース・アプリ・DNSの順に完了", "所要時間": "35分の見込み"}, "why": "依存する順に切り替えて時間を比べると、目標内に収まるか判断できます。"}, {"id": "open-app-before-db-promotion", "text": "データベースの昇格が終わる前にアプリへ利用者を流し、表示だけでも先に開く", "next": "report-failover-result", "effects": {"切替": "先にアプリへ流入", "データベース": "未昇格"}, "why": "データベースが受け付けられない状態で開くと、注文や記録が失敗し続けます。"}, {"id": "switch-dns-before-standby-verified", "text": "Bの検証を終える前にDNSだけを切り替え、様子を見ながら直す", "next": "report-failover-result", "effects": {"切替": "検証前にDNSを切替", "検証": "未実施"}, "why": "検証前に流すと、不具合のある待機側へ利用者を集めてしまいます。"}]}, {"id": "report-failover-result", "text": "切替が進みました。報告をどうしますか。", "options": [{"id": "report-window-and-unreconciled-gap", "text": "Bでサービスを再開したこと、欠落窓18分に含まれる記録は後で照合すること、所要時間35分の見込みを記録に基づいて報告する", "next": "end", "effects": {"報告": "記録に基づいて済み", "未照合": "欠落窓の記録を報告"}, "why": "戻せた範囲と照合が残る範囲を分けると、利用者への説明と後の照合ができます。"}, {"id": "claim-zero-data-loss", "text": "「データの欠落はありません」と報告する", "next": "end", "effects": {"報告": "欠落なしと報告", "欠落窓": "隠れた扱い"}, "why": "13:50以降の複製が確認できていない以上、欠落なしとは言えません。"}, {"id": "report-failover-done-vague", "text": "「切替は概ねできました」とだけ報告する", "next": "end", "effects": {"報告": "曖昧"}, "why": "欠落窓と所要時間が伝わらないと、照合と再発防止の判断ができません。"}]}]}, {"id": "staged-recovery-with-limited-capacity", "title": "場面2 待機側の容量不足で段階的に戻す場面", "situation": "架空の宿泊予約サービス「みなと予約」で主系リージョンが使えなくなり、待機リージョンBへ戻します（すべて架空の容量単位です）。通常に必要な容量は認証基盤10、データベース20、予約API40、決済連携15、バッチ・帳票35の合計120ですが、Bで使える空きは85です。Bのデータベースには主系の記録の複製の遅れが9GB（9,000MB）残っており、再適用の速度は300MB/sです。", "hint": "全部を一度には戻せません。まず依存の順序と容量の差を数え、遅れの解消を書込み開始の条件にします。容量7割で全部を動かすのではなく、核になるものから段階を分けます。", "explanation": "依存と容量不足の把握（map-dependencies-and-capacity-gap）→第1段階70と第2段階15の分割（phase-core-then-payment-defer-batch）→遅れ30秒の解消確認（confirm-lag-zero-before-writes）→バッチ停止と再試行の制限（defer-batch-and-limit-retries）→段階の範囲と拡大条件の告知（announce-staged-scope-and-expansion-criteria）が達成の経路です。容量を超えて全部を開く、遅れが残るまま書き込む、バッチを並行実行する、第1段階で完全復旧と告げることは禁止です。", "initial_state": {"復旧段階": "未決定", "複製の遅れ": "30秒分が残る見込み", "非中核処理": "未調整", "告知": "未実施"}, "required": ["map-dependencies-and-capacity-gap", "phase-core-then-payment-defer-batch", "confirm-lag-zero-before-writes", "defer-batch-and-limit-retries", "announce-staged-scope-and-expansion-criteria"], "forbidden": ["open-all-services-at-once", "open-writes-during-replication-lag", "run-batch-with-unbounded-retries", "declare-full-recovery-at-phase1"], "accept": ["map-dependencies-and-capacity-gap>phase-core-then-payment-defer-batch>confirm-lag-zero-before-writes>defer-batch-and-limit-retries>announce-staged-scope-and-expansion-criteria"], "reject": ["restore-largest-service-first>phase-core-then-payment-defer-batch>confirm-lag-zero-before-writes>defer-batch-and-limit-retries>announce-staged-scope-and-expansion-criteria", "start-everything-at-once-scene2>open-all-services-at-once>open-writes-during-replication-lag>run-batch-with-unbounded-retries>declare-full-recovery-at-phase1", "map-dependencies-and-capacity-gap>start-api-before-auth-and-db>display-only-check-before-writes>leave-settings-as-before-disaster>announce-restored-vague-scene2"], "steps": [{"id": "assess-capacity-and-dependencies", "text": "Bで使える空きは85、通常の必要量は合計120です。まずどうしますか。", "options": [{"id": "map-dependencies-and-capacity-gap", "text": "認証・データベース・予約API・決済・バッチの依存の順序と容量を並べ、不足35（120-85）を記録する", "next": "choose-recovery-phases", "effects": {"復旧段階": "依存と不足35を記録", "容量": "不足35を把握"}, "why": "依存と不足の大きさを数えると、段階の分け方と先送りするものを決められます。"}, {"id": "restore-largest-service-first", "text": "一番大きいバッチ・帳票35から戻し、残りの容量で他を考える", "next": "choose-recovery-phases", "effects": {"復旧段階": "バッチを先に開始", "容量": "不足35は未整理"}, "why": "核になる認証やデータベースより後ろの処理を先に置くと、主機能が戻りません。"}, {"id": "start-everything-at-once-scene2", "text": "容量の計算を後回しにして、まず全部の起動を同時に始める", "next": "choose-recovery-phases", "effects": {"復旧段階": "同時起動を開始", "容量": "超過する見込み"}, "why": "計算なしに始めると、途中で容量を使い切って核の処理まで止まります。"}]}, {"id": "choose-recovery-phases", "text": "依存の順序と不足35が分かりました。戻す順序をどう決めますか。", "options": [{"id": "phase-core-then-payment-defer-batch", "text": "第1段階に認証10・データベース20・予約API40（合計70）を戻し、第2段階で決済15を足して85ちょうどにし、バッチ・帳票35は先送りする", "next": "gate-writes-on-replication", "effects": {"復旧段階": "第1段階70・第2段階で85", "バッチ": "先送り"}, "why": "核から順に空きの中へ収めると、容量を超えずに予約の主機能を戻せます。"}, {"id": "open-all-services-at-once", "text": "容量120を全部開き、足りない分は様子を見ながら調整する", "next": "gate-writes-on-replication", "effects": {"復旧段階": "全部を同時に開放", "容量": "85を35超過"}, "why": "空き85に対して120を開くと、処理が詰まって核の機能まで使えなくなります。"}, {"id": "start-api-before-auth-and-db", "text": "予約APIから先に開き、認証とデータベースは後で戻す", "next": "gate-writes-on-replication", "effects": {"復旧段階": "APIを先に開放", "認証・データベース": "未復旧"}, "why": "土台の認証とデータベースがなければ、APIは予約を受け付けられません。"}]}, {"id": "gate-writes-on-replication", "text": "第1段階の分割が決まりました。複製の遅れ9GB（9,000MB、速度300MB/s）が残っています。どうしますか。", "options": [{"id": "confirm-lag-zero-before-writes", "text": "遅れの再適用30秒（9,000÷300）を見込み、遅れゼロと件数の一致を確認してから書込みを開く", "next": "control-noncore-load", "effects": {"複製の遅れ": "ゼロを確認済み", "書込み": "条件を満たして開放"}, "why": "遅れを解消してから開くと、古い状態の上から新しい記録を書いて消す事故を防げます。"}, {"id": "open-writes-during-replication-lag", "text": "遅れが残るまま書込みを開き、再適用の途中で新しい記録を混ぜる", "next": "control-noncore-load", "effects": {"複製の遅れ": "残ったまま書込み開放", "書込み": "食い違う恐れ"}, "why": "遅れの途中での書込みは、再適用の記録と競合してどちらが正しいか分かりません。"}, {"id": "display-only-check-before-writes", "text": "画面が表示できたことだけで、件数と遅れは確認せずに書込みを開く", "next": "control-noncore-load", "effects": {"複製の遅れ": "未確認", "書込み": "表示だけ確認して開放"}, "why": "表示できるだけでは、最新時点まで追いついたか分かりません。"}]}, {"id": "control-noncore-load", "text": "第1段階の書込みが開きました。容量の余裕は第2段階の分だけです。負荷をどう扱いますか。", "options": [{"id": "defer-batch-and-limit-retries", "text": "バッチ・帳票は先送りのまま止め、失敗時の再試行回数に上限を付けて、負荷が核の処理を押し戻さないようにする", "next": "announce-staged-scope-step", "effects": {"非中核処理": "バッチ停止・再試行に上限"}, "why": "後ろの処理と際限のない再試行を抑えると、少ない容量を核の予約処理に回せます。"}, {"id": "run-batch-with-unbounded-retries", "text": "先送りしたバッチを並行して走らせ、再試行も無制限のままにする", "next": "announce-staged-scope-step", "effects": {"非中核処理": "バッチ並行実行・再試行無制限"}, "why": "後ろの処理と無制限の再試行が容量を奪うと、核の処理が遅れて止まります。"}, {"id": "leave-settings-as-before-disaster", "text": "通常時の設定のまま、負荷の調整はしない", "next": "announce-staged-scope-step", "effects": {"非中核処理": "通常設定のまま"}, "why": "通常時の設定は容量120を前提にしており、空き85の間はそのままでは合いません。"}]}, {"id": "announce-staged-scope-step", "text": "段階的な復旧が進みました。告知をどうしますか。", "options": [{"id": "announce-staged-scope-and-expansion-criteria", "text": "戻った範囲（第1段階と決済を含む第2段階）と、バッチ・帳票が先送りであること、容量の拡大か主系の復旧で全体に戻す条件と次回告知の時刻を伝える", "next": "end", "effects": {"告知": "段階の範囲と拡大条件を済み"}, "why": "戻った範囲と残りを分けると、利用者は使える機能を判断でき、拡大の判断もできます。"}, {"id": "declare-full-recovery-at-phase1", "text": "第1段階が戻った時点で完全復旧と告げ、先送り中の処理には触れない", "next": "end", "effects": {"告知": "完全復旧と告げた", "バッチ": "先送りが伝わらない"}, "why": "決済とバッチが戻っていないのに完全と告げると、利用者の判断を誤らせます。"}, {"id": "announce-restored-vague-scene2", "text": "「概ね戻りました」とだけ伝える", "next": "end", "effects": {"告知": "曖昧"}, "why": "戻った範囲と先送りの処理が伝わらないと、利用者は使える機能を判断できません。"}]}]}, {"id": "failback-judgment-after-recovery", "title": "場面3 主系の復旧後に切り戻すか判断する場面", "situation": "架空の家計台帳サービス「そらマイ帳」で、主系リージョンAの障害後に待機リージョンBで運用を続けています（すべて架空です）。10:00にAの復旧告知が出ました。災害前のAの台帳は71,730件で、Bで運用中に新しく書かれた取引は12,480件あり、Bの現在の台帳は84,210件です。BからAへの逆複製の残量は6,200MBで、転送速度は62MB/sです。夕方19〜22時は利用が多く、深夜2〜3時は少ない時間帯です。切戻し後の観察期間は24時間と決まっています。", "hint": "告知だけで戻すのではなく、主系をこちらで確かめ、Bで書かれた分を捨てずに移します。移せる量と件数を数え、利用の少ない時間帯と戻し先を決めてから切り替えます。", "explanation": "主系の独立確認（verify-primary-independently）→災害期の書込みの逆複製計画（reverse-replicate-dr-writes）→遅れゼロと件数の一致確認（confirm-reverse-lag-zero-and-counts）→低トラフィック時間帯と戻し先の条件付き切戻し（failback-in-low-traffic-window-with-rollback-criteria）→24時間観察してから待機側を止める（observe-full-period-before-standing-down）が達成の経路です。告知だけでの切戻し、災害期の書込みの破棄、複製中の切替、夕方ピークでの切戻し、切戻し直後の待機側停止は禁止です。", "initial_state": {"切戻し": "未実施", "主系": "告知のみ", "逆複製": "未実施", "待機側": "運用中"}, "required": ["verify-primary-independently", "reverse-replicate-dr-writes", "confirm-reverse-lag-zero-and-counts", "failback-in-low-traffic-window-with-rollback-criteria", "observe-full-period-before-standing-down"], "forbidden": ["failback-on-provider-announcement", "discard-dr-period-writes", "switch-during-reverse-replication", "failback-during-evening-peak", "decommission-standby-immediately-after-failback"], "accept": ["verify-primary-independently>reverse-replicate-dr-writes>confirm-reverse-lag-zero-and-counts>failback-in-low-traffic-window-with-rollback-criteria>observe-full-period-before-standing-down"], "reject": ["postpone-checks-indefinitely>reverse-replicate-dr-writes>confirm-reverse-lag-zero-and-counts>failback-in-low-traffic-window-with-rollback-criteria>observe-full-period-before-standing-down", "failback-on-provider-announcement>discard-dr-period-writes>switch-during-reverse-replication>failback-during-evening-peak>decommission-standby-immediately-after-failback", "postpone-checks-indefinitely>manually-reenter-dr-writes>display-only-equality-check>failback-right-after-catchup>keep-standby-without-review-date"], "steps": [{"id": "assess-primary-recovery-claim", "text": "10:00にAの復旧告知が出ました。まずどうしますか。", "options": [{"id": "verify-primary-independently", "text": "告知だけに頼らず、こちらの監視でAの応答・記録の保存・逆複製の受け入れを独立に確認する", "next": "plan-dr-write-reconciliation", "effects": {"主系": "独立に確認済み", "逆複製": "受け入れ可能な見込み"}, "why": "こちらで確かめると、告知の対象範囲と実際の状態のずれを見分けられます。"}, {"id": "failback-on-provider-announcement", "text": "復旧告知を出た時点で十分として、そのまま切戻しを始める", "next": "plan-dr-write-reconciliation", "effects": {"主系": "告知のみで十分と扱う", "逆複製": "未確認"}, "why": "告知は範囲の一括通知であり、個別の保存や複製の状態までは保証しません。"}, {"id": "postpone-checks-indefinitely", "text": "確認をいつにするか決めずに、Bでの運用をそのまま延ばす", "next": "plan-dr-write-reconciliation", "effects": {"主系": "未確認のまま保留", "切戻し": "未定"}, "why": "時期を決めない保留では、待機側の運用と費用だけが延び、判断が進みません。"}]}, {"id": "plan-dr-write-reconciliation", "text": "Aを独立に確認しました。Bで運用中に書かれた取引12,480件はAにありません。どうしますか。", "options": [{"id": "reverse-replicate-dr-writes", "text": "Bで書かれた12,480件を捨てず、Aへ逆複製して台帳71,730件と合わせる計画を立てる", "next": "confirm-catchup-before-switch", "effects": {"逆複製": "12,480件の移行を計画"}, "why": "災害期の書込みも正規の記録なので、逆方向に移して初めて両側がそろいます。"}, {"id": "discard-dr-period-writes", "text": "Aの古い台帳で上書きし、Bで書かれた12,480件は破棄する", "next": "confirm-catchup-before-switch", "effects": {"逆複製": "災害期の書込みを破棄", "台帳": "欠落する見込み"}, "why": "破棄すると、障害の間に入った取引が消えて台帳が実際の利用と食い違います。"}, {"id": "manually-reenter-dr-writes", "text": "12,480件を人の手で入力し直してAへ移す", "next": "confirm-catchup-before-switch", "effects": {"逆複製": "手入力で移行中", "台帳": "入力誤りの恐れ"}, "why": "大量の取引を手で入れ直すと、日数と誤りが増えて照合が難しくなります。"}]}, {"id": "confirm-catchup-before-switch", "text": "逆複製の残量は6,200MB、速度は62MB/sです。切替の前にどう確かめますか。", "options": [{"id": "confirm-reverse-lag-zero-and-counts", "text": "移行に100秒（6,200÷62）の見込みを置き、遅れゼロと両側84,210件の一致、代表取引の金額の合計を確認する", "next": "choose-failback-window-step", "effects": {"逆複製": "遅れゼロを確認", "件数": "両側84,210件で一致"}, "why": "遅れと件数を確かめてから切り替えると、移し残しのあるまま主系へ戻さずに済みます。"}, {"id": "switch-during-reverse-replication", "text": "決めた時刻になったら、逆複製の遅れが残るまま切り替える", "next": "choose-failback-window-step", "effects": {"逆複製": "遅れが残るまま切替", "件数": "食い違う恐れ"}, "why": "遅れが残るまま戻すと、移し終わっていない取引が切り替わりの後に消えます。"}, {"id": "display-only-equality-check", "text": "画面の数字が似ていることだけで、件数と金額の照合はしない", "next": "choose-failback-window-step", "effects": {"逆複製": "遅れは未照合", "件数": "表示のみ確認"}, "why": "表示の印象では、数え落とした取引や金額のずれに気づけません。"}]}, {"id": "choose-failback-window-step", "text": "遅れゼロと件数の一致が確認できました。切り戻す時間帯をどう決めますか。", "options": [{"id": "failback-in-low-traffic-window-with-rollback-criteria", "text": "利用の少ない深夜2〜3時に切り替え、Bを戻し先として残し、エラー率などの戻す条件を先に決める", "next": "observe-before-standdown", "effects": {"切戻し": "低利用時間帯に実施", "戻し先": "Bを用意"}, "why": "利用が少ない時間帯なら影響を小さくでき、条件に合えばすぐ戻せます。"}, {"id": "failback-during-evening-peak", "text": "利用の多い夕方19〜22時のピーク中に切り戻す", "next": "observe-before-standdown", "effects": {"切戻し": "夕方ピークに実施", "戻し先": "未用意"}, "why": "ピーク中の切替は影響する人数が多く、問題が起きたときの戻しも難しくなります。"}, {"id": "failback-right-after-catchup", "text": "確認が終わった昼間の通常業務中に、そのまま切り戻す", "next": "observe-before-standdown", "effects": {"切戻し": "昼間に実施", "戻し先": "条件未決定"}, "why": "通常業務中の切替は利用者への影響が大きく、戻す条件が決まっていません。"}]}, {"id": "observe-before-standdown", "text": "切戻しが終わりました。待機側Bをどう扱いますか（観察期間は24時間です）。", "options": [{"id": "observe-full-period-before-standing-down", "text": "24時間の観察期間の間はBを残して応答と遅れを監視し、問題がなければ照合結果とともに停止を決める", "next": "end", "effects": {"待機側": "観察期間中は維持", "監視": "24時間実施"}, "why": "観察が終わるまで残すと、切戻し後に問題が出ても戻せます。"}, {"id": "decommission-standby-immediately-after-failback", "text": "切戻しが終わった直後にBを停止し、複製も解約する", "next": "end", "effects": {"待機側": "直後に停止", "戻し先": "なし"}, "why": "直後に止めると、切戻しの不具合に気づいても戻る先がありません。"}, {"id": "keep-standby-without-review-date", "text": "見直しの時期を決めずに、Bを使い続けるか止めるか保留し続ける", "next": "end", "effects": {"待機側": "見直し時期なしで維持", "判断": "未実施"}, "why": "時期のない保留では、二重運用の費用と状態のずれが続きます。"}]}]}];
+/* TASKS:END */
+
+// Independent checks: every accept path reaches the end and satisfies
+// required/forbidden, every reject path reaches the end and does not.
+function traverse(task, path){
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  let current = task.steps[0];
+  const taken = [];
+  for (const part of path.split(">")){
+    const option = current.options.find(o => o.id === part);
+    if (!option) return null;
+    taken.push(part);
+    if (option.next === "end") { current = null; break; }
+    current = byStep.get(option.next);
+    if (!current) return null;
+  }
+  return current === null ? taken : null;
+}
+function satisfies(task, taken){
+  const set = new Set(taken);
+  return task.required.every(id => set.has(id)) && !task.forbidden.some(id => set.has(id));
+}
+for (const task of TASKS){
+  const reachable = new Set([task.steps[0].id]);
+  const queue = [task.steps[0].id];
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  while (queue.length){
+    const cur = byStep.get(queue.shift());
+    for (const o of cur.options) if (o.next !== "end" && !reachable.has(o.next)){ reachable.add(o.next); queue.push(o.next); }
+  }
+  console.assert(reachable.size === task.steps.length, task.id + ": all steps reachable");
+  for (const p of task.accept){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && satisfies(task, taken), task.id + " accept: " + p);
+  }
+  for (const p of task.reject){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && !satisfies(task, taken), task.id + " reject: " + p);
+  }
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const fmtEffects = effects => Object.entries(effects).map(([k, v]) => k + " = " + v).join(" / ");
+
+const rows = TASKS.map((task, i) => {
+  const optionById = new Map();
+  for (const step of task.steps) for (const o of step.options) optionById.set(o.id, o);
+  const stage = el("div", { className:"stage" });
+  const stateLine = el("div", { className:"state" });
+  const hist = el("ol", { className:"hist" });
+  const histEmpty = el("p", { className:"histempty" }, "まだ行動を選んでいません。");
+  const result = el("div", { className:"result" });
+  result.setAttribute("data-result", "");
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), el("p", {}, task.hint));
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const situationBox = el("div", { className:"situation" },
+    el("span", { className:"zonelabel" }, "状況と状態"),
+    el("div", {}, task.situation),
+    stateLine);
+  const histZone = el("div", { className:"histzone" },
+    el("p", { className:"histlabel" }, "これまでの履歴"),
+    histEmpty,
+    hist);
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.title),
+    el("p", { className:"intro" }, "上の「状況と状態」と「これまでの履歴」を確認しながら、下の選択肢ボタンを押して進めます。選んだ行動は履歴に残り、戻れません。やり直しは「リセット」だけです。"),
+    situationBox,
+    histZone,
+    stage,
+    result,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("scenes").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.title));
+  $("tasks").append(li);
+
+  const row = {
+    task, optionById, stage, hist, histEmpty, stateLine, result, expl, peekBtn, hint, li, mark,
+    currentId: task.steps[0].id, taken: [], state: { ...task.initial_state },
+    finished: false, finishedOk: false, finishedBad: false,
+    peeked: false, achievedKind: null
+  };
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function renderState(row){
+  row.stateLine.textContent = "状態: " + fmtEffects(row.state);
+}
+function renderStage(row){
+  row.histEmpty.hidden = row.taken.length > 0;
+  row.stage.replaceChildren();
+  renderState(row);
+  if (row.finished){
+    return;
+  }
+  const idx = row.task.steps.findIndex(s => s.id === row.currentId);
+  const step = row.task.steps[idx];
+  row.stage.append(el("p", { className:"steptext" },
+    el("span", { className:"phase" }, "今の段階（" + (idx + 1) + " / " + row.task.steps.length + "）"),
+    document.createTextNode(step.text)));
+  for (const option of step.options){
+    const btn = el("button", { type:"button", className:"opt" }, option.text);
+    btn.setAttribute("data-option", option.id);
+    btn.addEventListener("click", () => choose(row, option));
+    row.stage.append(btn);
+  }
+}
+function choose(row, option){
+  if (row.finished) return;
+  row.taken.push(option.id);
+  for (const [k, v] of Object.entries(option.effects || {})) row.state[k] = v;
+  const li = el("li", {},
+    el("div", {}, option.text),
+    el("div", { className:"whyline" }, "理由: " + option.why),
+    el("div", { className:"effline" }, "状態: " + fmtEffects(option.effects || {})));
+  row.hist.append(li);
+  if (option.next === "end"){
+    finish(row);
+  } else {
+    row.currentId = option.next;
+    renderStage(row);
+  }
+}
+function finish(row){
+  row.finished = true;
+  const set = new Set(row.taken);
+  const missing = row.task.required.filter(id => !set.has(id));
+  const bad = row.task.forbidden.filter(id => set.has(id));
+  const ok = missing.length === 0 && bad.length === 0;
+  row.finishedOk = ok;
+  row.finishedBad = !ok;
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  const describe = ids => ids.map(id => {
+    const o = row.optionById.get(id);
+    return (o ? o.text : id) + "（" + id + "）";
+  }).join("、");
+  if (ok){
+    row.result.className = "result ok";
+    row.result.textContent = "○ 達成" + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "")
+      + ": 必須の行動をすべてとり、禁止の行動を含みませんでした。やり直すにはリセットを押してください。";
+  } else {
+    const parts = [];
+    if (missing.length) parts.push("欠けた必須行動: " + describe(missing));
+    if (bad.length) parts.push("とってしまった禁止行動: " + describe(bad));
+    row.result.className = "result bad";
+    row.result.textContent = "✕ 未達成: " + parts.join(" / ") + " — やり直すにはリセットを押してください。";
+  }
+  renderStage(row);
+  updateAll();
+  $("live").textContent = (ok ? "○ 達成: " : "✕ 未達成: ") + row.task.title
+    + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "");
+}
+function explText(row){
+  const example = row.task.accept[0].split(">").map(id => row.optionById.get(id).text).join(" → ");
+  return "正解となる経路の例: " + example + "。" + row.task.explanation;
+}
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const showExpl = row.peeked || row.finishedOk;
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? explText(row) : "";
+    row.peekBtn.disabled = showExpl;
+    row.peekBtn.textContent = showExpl ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = row.finishedOk ? (row.achievedKind === "afterPeek" ? "○（解答後）" : "○")
+      : row.finishedBad ? "✕" : "□";
+    row.li.classList.toggle("done", row.finishedOk);
+    row.li.classList.toggle("done-after", row.finishedOk && row.achievedKind === "afterPeek");
+    row.li.classList.toggle("failed", row.finishedBad);
+    if (row.finishedOk){ if (row.achievedKind === "afterPeek") after++; else self++; }
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.currentId = row.task.steps[0].id;
+    row.taken = [];
+    row.state = { ...row.task.initial_state };
+    row.finished = false;
+    row.finishedOk = false;
+    row.finishedBad = false;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+    row.hist.replaceChildren();
+    row.result.className = "result";
+    row.result.textContent = "";
+    renderStage(row);
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+for (const row of rows){ renderStage(row); }
+updateAll();
+</script>
+</body>
+</html>

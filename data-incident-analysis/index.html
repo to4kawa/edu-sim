@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>データ異常時の調査</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim);font-size:12px}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:var(--accent);background:#12233d;box-shadow:inset 0 0 0 1px var(--accent)}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:var(--accent);font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:var(--accent);width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>データ異常時の調査 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 集計済みの合計が急に増えたり減ったりしたときに、同じ定義・同じ範囲・同じ区切りで比べ直し、重複取り込み・定義変更・集計範囲の拡大・端末版の不具合・取り込み遅れ・単位変更・結合の膨らみ・本物の変化といった出所を切り分けられます。</p>
+      <p><strong>前提知識:</strong> 前提教材 data-time-series（時系列データの集計）と data-outlier-investigate（外れ値の調査と扱いの判断）の確認が前提です。前者は集計の計算、後者は値1つの直す・残す・外すの判断であり、この教材は増減全体の出所の特定を扱います。</p>
+      <p><strong>進め方:</strong> 各問では異常が現れた場面と、内訳・時刻・定義や記録方法の注記が示されます。選択肢は調査の結論と対応の文です。誤っているものをすべて選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ文ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。教材に出てくる店・サービス・名前・数値はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>問題（8問。誤っているものをすべて選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>出所の絞り方の早見表</summary>
+      <p><strong>同じ条件で比べ直す:</strong> 定義（過去30日／過去7日など）や集計範囲（店舗の追加など）が変わっていないかを確認し、同じ定義・同じ範囲で両期間を数え直します</p>
+      <p><strong>行数とidを分ける:</strong> 合計が増えたら、行数ではなく注文idなどの一意な番号の件数で数え直し、同一idの重複取り込みや、結合で膨らんだ行がないか見ます</p>
+      <p><strong>区切りと時刻で分解する:</strong> 端末・版・経路などの区切りごとに分け、変化が始まった時刻と、公開・変更の時刻が一致する区切りだけに絞ります</p>
+      <p><strong>出来事の時刻と取り込み時刻を分ける:</strong> 月末速報などでは、注文のあった日とデータが入った日を分け、遅れて入った分は出来事のあった月に戻します</p>
+      <p><strong>単位と独立した記録で裏付ける:</strong> 1つの供給元だけが桁違いに増えたら単位（kgとgなど）を確認し、本物の変化かどうかは決済のような独立した記録と一致するかで裏付けます</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"duplicate-retry-orders", multiple:true, accept:["b","d","e"], reject:["b,d","b,d,a"],
+    prompt:"調査の結論と対応で誤っているものをすべて選ぶ",
+    material:["架空の店の注文データです。前日10/6は100行・注文idは100件・金額合計300,000円でした。","10/7は行数が160行・行金額の合計480,000円と表示され、レポートは「注文も売上も60%増」とまとめました。","10/7の内訳: Webは40行・40件・120,000円（重複なし）。アプリは60件の注文が各2行ずつ120行・行金額360,000円で、同じ注文id・同じ注文時刻・同じ金額の行が2つずつ並んでいます。","10/7 14:10にアプリ注文の収集でリトライ（再送）の記録があります。Webの収集にはリトライの記録がありません。"],
+    hint:"160行の中身を、行ではなく注文idの件数で数え直します。Webとアプリで重複の有無が違う点と、14:10のリトライ記録も比べます。",
+    explanation:"正解は b・d・e です。10/7の注文idはWeb40件+アプリ60件=100件で前日と同じであり、行金額480,000円（120,000+360,000円）も、注文単位で数え直すと120,000+180,000=300,000円に戻ります。増えた60行はアプリの60件が各2行に重複した分で、14:10のリトライがその出所です。行数を注文数として報告したり、重複する行ごと金額を合計したりすると水増しになります。アプリ分を全部捨てる必要もなく、注文idで重複を取り除けば180,000円として戻せます。",
+    choices:[
+      { key:"a", text:"10/7の注文idは100件で、前日の100件と変わっていない", why:"Web40件+アプリ60件=100件で前日と同じであり、事実です。誤った結論ではありません。" },
+      { key:"b", text:"行数が160行になったので、注文数も売上も前日より60%増えた本物の需要増である", why:"注文idは100件のままで、増えたのはアプリ60件の重複行です。需要増ではありません。" },
+      { key:"c", text:"アプリの60件だけが各2行に重複し、Webの40件は重複していない", why:"アプリの60件が各2行、Webは40行・40件で重複なしという内訳は事実です。誤った結論ではありません。" },
+      { key:"d", text:"重複はアプリで起きたが、集計には行数をそのまま使って480,000円を売上の実績にしてよい", why:"行金額360,000円には同じ注文の金額が二重に含まれ、正しい合計は300,000円です。" },
+      { key:"e", text:"本物の増減は分からないので、10/7のアプリ分は全部捨ててWeb分だけで前日比を出す", why:"アプリ分は注文idで重複を取り除けば180,000円として戻せるため、全部捨てる必要はありません。" },
+      { key:"f", text:"注文idで重複を取り除くと、10/7の売上は300,000円に戻り、前日と同額になる", why:"重複を取り除いた合計は120,000+180,000=300,000円であり、事実です。誤った結論ではありません。" } ] },
+  { id:"definition-change-wau", multiple:true, accept:["a","c","e"], reject:["a,c","a,c,b"],
+    prompt:"調査の結論と対応で誤っているものをすべて選ぶ",
+    material:["架空のサービスの週次アクティブユーザー（WAU）のダッシュボードです。旧定義は「過去30日にログインしたユーザー数」でした。","10月第1週は旧定義で10,000人でした。第2週からダッシュボードの定義が「過去7日にログインしたユーザー数」に変わりましたが、レポートに注記はありませんでした。","第2週の表示は新定義で6,200人です。同じ第2週の生のログイン記録を旧定義で数え直すと9,800人になります。第1週を新定義で数え直すと6,400人になります。","レポート: 「WAUが38%減。大量解約が起きている」"],
+    hint:"表示された6,200人と前週10,000人は、同じ定義で数えられた人数かどうかを確認します。同じ週を旧定義と新定義の両方で数え直した値が資料にあります。",
+    explanation:"正解は a・c・e です。6,200÷10,000−1=−38%という計算自体は合いますが、前週は旧定義（過去30日）、今週は新定義（過去7日）で数えられた人数であり、定義が変わったことによる差です。同じ第2週を旧定義で数え直すと9,800人で前週比−2%、新定義同士で比べ直しても6,400人から6,200人への約−3.1%です。大量解約を示す根拠はありません。生の記録から数え直せるため、定義をそろえれば比較できます。定義変更の注記がないと、読む人は実績の変化と取り違えます。",
+    choices:[
+      { key:"a", text:"10,000人から6,200人に減ったので、WAUは38%減り大量解約が起きた", why:"前週と今週では定義が違い、同じ第2週を旧定義で数え直すと9,800人です。大量解約とはいえません。" },
+      { key:"b", text:"同じ第2週を旧定義で数え直すと9,800人で、前週10,000人から2%減である", why:"9,800÷10,000−1=−2%で、数値は事実です。誤った結論ではありません。" },
+      { key:"c", text:"定義が変わった週は比べられないので、新旧どちらの数値も使わず欠損として扱うしかない", why:"生のログイン記録から旧定義と新定義の両方で数え直せるため、定義をそろえて比べられます。" },
+      { key:"d", text:"第1週を新定義で数え直すと6,400人で、第2週の新定義6,200人とは約3.1%減である", why:"6,200÷6,400−1≒−3.1%で、新定義同士の比較として事実です。誤った結論ではありません。" },
+      { key:"e", text:"数えている期間が変わったことは比較に影響しないので、定義の注記は不要である", why:"過去30日と過去7日では数えられる人数が変わり、注記がないと実績の変化と取り違えます。" },
+      { key:"f", text:"比較するなら、同じ定義で両週を数え直す必要がある", why:"同じ定義で比べ直す方法であり、事実です。誤った結論ではありません。" } ] },
+  { id:"scope-expansion-new-store", multiple:true, accept:["b","d","f"], reject:["b,d","b,d,e"],
+    prompt:"調査の結論と対応で誤っているものをすべて選ぶ",
+    material:["架空のチェーン店（既存10店舗）の月次売上です。9月の既存10店舗の合計は1,000万円でした。","10月1日に11店舗目の新店が開店し、10月から集計対象に加わりました。新店の10月の売上は250万円です。","10月の既存10店舗の合計は1,000万円で、9月と同額でした。新店を含むチェーン合計は1,250万円です。","レポート: 「チェーン全体で売上が25%増。既存店の需要も25%増えている」"],
+    hint:"チェーン合計の比較だけでなく、9月にもあった10店舗だけの合計で比べ直します。増えた250万円が、どの店舗の売上かを確認します。",
+    explanation:"正解は b・d・f です。チェーン合計は1,250÷1,000−1=+25%ですが、既存10店舗は9月も10月も1,000万円で変わっておらず、増分の250万円は10月に開店して集計に加わった新店の売上です。同じ10店舗同士で比べれば変化はありません。集計対象が増えたことは前月比較に影響するため注記が必要です。客数まで25%増えたとは資料からは言えません。",
+    choices:[
+      { key:"a", text:"既存10店舗の合計は9月も10月も1,000万円で変わっていない", why:"既存10店舗の合計は両月とも1,000万円であり、事実です。誤った結論ではありません。" },
+      { key:"b", text:"チェーン合計が25%増えたので、既存店も平均25%売上が増えた", why:"増えたのは集計に加わった新店の250万円で、既存10店舗の合計は1,000万円のままです。" },
+      { key:"c", text:"増分の250万円は、10月に集計対象へ加わった新店の売上である", why:"チェーン合計1,250万円から既存10店舗1,000万円を引いた250万円は新店分であり、事実です。誤った結論ではありません。" },
+      { key:"d", text:"新店を対象に加えたことは前月との比較に影響しないので、注記は不要である", why:"集計対象が増えると合計はその分増えるため、比較の条件として注記が必要です。" },
+      { key:"e", text:"既存店同士で比べるなら、新店を除いた同じ10店舗で比較できる", why:"同じ範囲同士で比べる方法であり、事実です。誤った結論ではありません。" },
+      { key:"f", text:"全店の需要が25%増えた原因を調べるため、既存店の客数も25%増えたはずだと決めつけてよい", why:"既存10店舗の売上合計は変わっておらず、資料から客数が25%増えたとはいえません。" } ] },
+  { id:"android-version-checkout-drop", multiple:true, accept:["a","c","e"], reject:["a,c","a,c,d"],
+    prompt:"調査の結論と対応で誤っているものをすべて選ぶ",
+    material:["架空のECアプリの注文件数です。前週は7,000件、今週は6,400件で、600件減りました。","内訳（前週→今週）: iOS 3,500件→3,500件、Android 2,500件→1,900件、Web 1,000件→1,000件です。","Androidは週初の月曜10:00に新しいアプリ版が公開され、今週のAndroidの注文はほぼ新しい版からです。Androidのセッション数は前週も今週も25,000件で、購入完了率は2,500件（10.0%）から1,900件（7.6%）に下がりました。iOSとWebの完了率は10.0%のままです。","新しい版のエラーログには、公開直後から決済画面でエラーが増えた記録があります。レポート: 「全体で8.6%減。需要が全体に落ち込んだ」"],
+    hint:"全体の600件減を、端末と版ごとに分解します。セッション数が変わっていないのに完了率だけが下がった区切りと、公開された時刻を照らします。",
+    explanation:"正解は a・c・e です。600件の減少はAndroidの2,500件から1,900件への減少と一致し、iOS（3,500件）とWeb（1,000件）は前週と同数です。Androidのセッション数は25,000件のままで、購入完了率だけが10.0%から7.6%に下がっており、需要ではなく新しい版の決済画面でエラーが増えたことが出所として絞れます。公開は週初の月曜10:00で、エラーの増加もその直後からです。全体を需要減として扱うと、直すべき箇所を見落とします。",
+    choices:[
+      { key:"a", text:"全体が600件減ったので、iOSとWebでも同じように注文が減った", why:"iOSは3,500件、Webは1,000件で前週と同数であり、減ったのはAndroidの600件です。" },
+      { key:"b", text:"iOSは3,500件、Webは1,000件で前週と同数であり、減った600件はAndroid分と一致する", why:"7,000件から6,400件への差600件はAndroidの減少分と一致し、事実です。誤った結論ではありません。" },
+      { key:"c", text:"Androidのセッション数が減ったことが原因なので、新版の画面は関係ない", why:"Androidのセッション数は25,000件のままで、完了率が10.0%から7.6%に下がっています。" },
+      { key:"d", text:"Androidの購入完了率は10.0%から7.6%に下がり、iOSとWebの完了率は10.0%のままである", why:"2,500÷25,000=10.0%、1,900÷25,000=7.6%で、数値は事実です。誤った結論ではありません。" },
+      { key:"e", text:"新版の公開時刻とは関係なく、週全体の需要減として扱えば十分である", why:"減少は公開直後から新しい版だけで起きており、公開時刻と区切りで出所を絞る必要があります。" },
+      { key:"f", text:"まず新しい版の決済画面のエラーログと、旧版からの更新時刻を照らして出所を絞る", why:"時刻と区切りで出所を絞る調査であり、事実です。誤った結論ではありません。" } ] },
+  { id:"month-end-late-arrivals", multiple:true, accept:["b","d","f"], reject:["b,d","b,d,a"],
+    prompt:"調査の結論と対応で誤っているものをすべて選ぶ",
+    material:["架空の店の月次売上です。9月の確定売上は3,000万円（30日分）でした。9月1日〜28日は2,800万円です。","10月の速報は、10月31日23:00の集計で2,830万円でした。内訳は10月1日〜28日の2,800万円と、10月29日〜31日分として入っていた30万円です。","10月29日〜31日の注文の取り込みが遅れており、31日23:00時点では本来の3日分のうち30万円しか入っていませんでした。翌11月1日に残り270万円が、重複する注文idもなく追加で入りました。","レポート（速報時点）: 「10月は前月より170万円少ない。需要が落ち込んでいる」"],
+    hint:"速報の2,830万円は、確定した9月の3,000万円と同じ条件で集計されたかどうかを確かめます。注文のあった日と、データが入った日を分けて見ます。",
+    explanation:"正解は b・d・f です。速報2,830万円は、10月29日〜31日分が本来の300万円のうち30万円しか入っていない未完の合計です。同じ1日〜28日同士で比べると、9月も10月も2,800万円で変わっていません。翌日に遅れて入った270万円は、注文のあった日が10月29日〜31日であるため、11月分の売上ではなく10月の売上として戻します。戻すと10月合計は2,830+270=3,100万円になります。取り込み途中の速報を、注文自体が減った証拠にはできません。",
+    choices:[
+      { key:"a", text:"10月1日〜28日は2,800万円で、9月1日〜28日の2,800万円と同額である", why:"同じ1日〜28日同士では両月とも2,800万円であり、事実です。誤った結論ではありません。" },
+      { key:"b", text:"10月速報2,830万円が前月3,000万円より170万円少ないので、10月全体の需要が落ち込んだ", why:"速報は10月29日〜31日分が未完であり、確定した前月との比較にはなっていません。" },
+      { key:"c", text:"速報時点で10月29日〜31日分は30万円しか入っておらず、月末時点では集計が未完である", why:"31日23:00時点で3日分は30万円しか入っておらず未完であることは事実です。誤った結論ではありません。" },
+      { key:"d", text:"翌日に遅れて入った270万円は、入った日が11月1日なので10月の売上ではない", why:"270万円は注文のあった日が10月29日〜31日であり、入った日時ではなく出来事のあった月に戻します。" },
+      { key:"e", text:"遅れて入った270万円を10月29日〜31日の注文として戻すと、10月合計は3,100万円になる", why:"2,830+270=3,100万円であり、事実です。誤った結論ではありません。" },
+      { key:"f", text:"集計時点で未完であることを、注文自体が減った証拠としてそのまま扱ってよい", why:"未完なのは取り込みの遅れであり、注文が減ったかどうかは戻した後の合計で判断します。" } ] },
+  { id:"supplier-weight-unit-change", multiple:true, accept:["a","c","e"], reject:["a,c","a,c,b"],
+    prompt:"調査の結論と対応で誤っているものをすべて選ぶ",
+    material:["架空の倉庫の入荷重量のダッシュボード（単位はkgと表示）です。前月はサプライヤーA・B・Cが各1,000kgで、合計3,000kgでした。","今月はAが1,000,000、Bが1,000、Cが1,000と表示され、合計は1,002,000kgです。レポート: 「入荷量が前月の334倍に急増」","Aの担当者への確認では、Aのフィードが今月からグラム（g）単位に変わり、換算されずにそのままkgの欄に入っていたことが分かりました。BとCのフィードはkgのままです。"],
+    hint:"増えたのが1つのサプライヤーだけか、桁がちょうど何倍かを確認します。1kgは何グラムかで直したときに前月と合うかも計算します。",
+    explanation:"正解は a・c・e です。今月の表示合計1,002,000は前月3,000のちょうど334倍ですが、増えたのはAだけで、BとCは各1,000kgのままでした。Aの1,000,000は今月からグラム単位で入った値であり、kgに直すと1,000kgで前月と同じです。BとCに影響はなく、全体の急増ではありません。単位の変更は1件ごとの桁の誤入力とは違い、月全体のフィードを削除するのではなく、単位をそろえて合計し直します。",
+    choices:[
+      { key:"a", text:"全体が前月の334倍になったので、全サプライヤーで入荷量が急増した", why:"増えたのはAだけで、BとCは各1,000kgのままであり、全体の急増ではありません。" },
+      { key:"b", text:"増加分はAだけで、BとCは前月と同じ1,000kgずつである", why:"BとCは両月とも1,000kgであり、事実です。誤った結論ではありません。" },
+      { key:"c", text:"Aの値もkgとしてそのまま合計してよい。単位の注記は結果に影響しない", why:"Aの値はグラムで入っており、kgとして合計すると1,000倍に水増しされます。" },
+      { key:"d", text:"Aの1,000,000をグラムからkgに直すと1,000kgで、前月と同じである", why:"1,000,000g÷1,000=1,000kgであり、事実です。誤った結論ではありません。" },
+      { key:"e", text:"1000倍は小数点の誤入力なので、Aの今月分は記録そのものを削除する", why:"1件の誤入力ではなく月全体の単位変更であり、削除ではなく単位をそろえて残します。" },
+      { key:"f", text:"単位の出所はサプライヤーAのフィード切り替えであり、BとCには影響していない", why:"BとCのフィードはkgのままで影響がないことは事実です。誤った結論ではありません。" } ] },
+  { id:"join-fanout-revenue", multiple:true, accept:["b","d","e"], reject:["b,d","b,d,a"],
+    prompt:"調査の結論と対応で誤っているものをすべて選ぶ",
+    material:["架空の注文売上レポートです。注文テーブルには100件の注文があり、注文単位の売上合計は500,000円です（各注文の金額は資料の内訳で確認できます）。","配送テーブルでは、80件の注文が1回配送、20件の注文が2回に分けた分割配送です。配送は合計120行あります。単独配送80件の注文金額合計は400,000円、分割配送20件の注文金額合計は100,000円です。","注文テーブルと配送テーブルを注文idで結合し、結合後の行ごとに注文金額を合計すると600,000円になりました。レポート: 「売上20%増」"],
+    hint:"結合の前後で、注文の件数と金額合計がどう変わったかを見ます。分割配送の20件が、結合後に何行・何回金額が数えられたかを計算します。",
+    explanation:"正解は b・d・e です。結合後の行数は80×1+20×2=120行ですが、注文は100件のままです。分割配送の20件は1件の注文が2回に分けて配送されただけであり、注文金額の合計100,000円が結合後に2回数えられるため、合計は400,000+100,000×2=600,000円に膨らみます。出所は注文データではなく、1対多の結合で注文金額を二重に数えたことです。分割配送の20件を除くと400,000円になってしまい、正しい500,000円には戻りません。注文単位で集計するか、結合前に金額を合計する必要があります。",
+    choices:[
+      { key:"a", text:"結合前の注文テーブルでは100件・500,000円で、増加は結合後に現れている", why:"注文テーブルは100件・500,000円のままで、増加は結合後に現れており、事実です。誤った結論ではありません。" },
+      { key:"b", text:"結合後の行数が120行になったので、注文は120件に増えた", why:"120行は分割配送で増えた配送行であり、注文は100件のままです。" },
+      { key:"c", text:"20件の注文は2回配送に分かれただけで、注文自体が増えたわけではない", why:"分割配送の20件は注文が増えたのではなく配送が2回に分かれただけであり、事実です。誤った結論ではありません。" },
+      { key:"d", text:"注文金額を配送行ごとに合計しても、売上合計は変わらない", why:"分割配送の20件では同じ注文金額が2回数えられ、合計は500,000円から600,000円に増えます。" },
+      { key:"e", text:"分割配送の20件を売上から除けば、結合後の合計は正しい売上に戻る", why:"分割配送の20件を除くと400,000円になり、正しい500,000円には戻りません。" },
+      { key:"f", text:"売上を数えるときは、注文単位で重複を除くか、結合前に注文金額を集計する必要がある", why:"注文単位で集計し直す方法であり、事実です。誤った結論ではありません。" } ] },
+  { id:"campaign-spike-corroborated", multiple:true, accept:["a","d","f"], reject:["a,d","a,d,b"],
+    prompt:"調査の結論と対応で誤っているものをすべて選ぶ",
+    material:["架空の通販サイトの注文データです。前週の同曜日は100件・300,000円でした。","今週の同曜日は180件・540,000円です。内訳は、通常経路100件・300,000円と、テレビ放送の案内で訪れたキャンペーン経路80件・240,000円です（1件あたり3,000円）。","注文idの重複は0件で、キャンペーン経路の80件はすべてキャンペーン用のクーポンコード付きです。決済ゲートウェイの記録も180件・540,000円で、注文データと一致します。","社内レポート: 「急増は重複取り込みではないか疑い、増えた80件を保留する」増えた注文は19:00〜21:00の放送時間帯に集中していました。"],
+    hint:"増えた80件について、重複idがないか、独立した決済の記録と合うか、どの経路で増えたかを確認します。時間帯の集中が重複の証拠になるかどうかも含めて見ます。",
+    explanation:"正解は a・d・f です。注文idの重複は0件であり、キャンペーン経路の80件はすべてクーポンコード付きの注文として確認できます。決済ゲートウェイの記録も180件・540,000円で一致し、注文データだけの水増しではありません。通常経路は100件のままで、増えたのはキャンペーン経路の80件だけです。放送時間帯への集中は、放送を見て訪れた注文の形として説明でき、重複取り込みの証拠ではありません。本物の変化を削除したり保留したりせず、キャンペーン経路の増加として残します。",
+    choices:[
+      { key:"a", text:"180件に増えたので、重複取り込みで水増しされた可能性が高いと決めて、増えた80件を削除する", why:"注文idの重複は0件で決済記録とも一致するため、水増しと決めて削除する根拠はありません。" },
+      { key:"b", text:"キャンペーン経路は80件、通常経路は100件で、通常経路は前週同曜日と同数である", why:"通常経路は100件のままで、増えた80件はキャンペーン経路であり、事実です。誤った結論ではありません。" },
+      { key:"c", text:"決済ゲートウェイの記録は180件・540,000円で、注文データと一致する", why:"独立した決済記録が注文データと一致しており、事実です。誤った結論ではありません。" },
+      { key:"d", text:"全経路で80%増えたので、キャンペーン経路だけが増えたわけではない", why:"通常経路は100件のままで、増えたのはキャンペーン経路80件だけです。" },
+      { key:"e", text:"注文idの重複は0件で、80件はクーポンコード付きの注文である", why:"重複0件とクーポンコード付き80件は資料のとおりであり、事実です。誤った結論ではありません。" },
+      { key:"f", text:"放送時間帯に集中した注文は機械的な重複の証拠なので、時間帯の注文を除外してよい", why:"時間帯への集中は放送の時間帯と一致し、重複の証拠にはなりません。除外する根拠はありません。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection, every reject is wrong,
+// and (for multiple-choice) no other subset of the choices is accepted.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const subsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    const mine = (task.multiple ? subset : subset.slice(-1));
+    if (subset.length === (task.multiple ? subset.length : 1) && sameKeys(mine, task.accept)) subsets.push(subset.join(","));
+  }
+  console.assert(subsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "調査の結論と対応で誤っているものをすべて選ぶ" : "適切な扱いを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "資料: "), task.material.join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

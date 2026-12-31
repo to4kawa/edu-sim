@@ -1,0 +1,951 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>モデル異常時の対応判断</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#79b8ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各場面の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .intro{color:var(--dim);font-size:12px;margin:0 0 8px}
+  .situation{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .situation .zonelabel,.histzone .zonelabel{color:var(--dim);font-size:11px;font-weight:600;display:block;margin-bottom:2px}
+  .steptext{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .steptext .phase{color:var(--dim);font-size:11px;display:block;margin-bottom:2px}
+  .stage:empty{display:none}
+  .opt{display:block;width:100%;text-align:left;white-space:normal;margin:6px 0;padding:8px 10px;overflow-wrap:anywhere;line-height:1.5;border-color:var(--line);background:var(--panel2)}
+  .opt:hover{border-color:#8fa3bf}
+  .opt:active{background:#26324a;border-color:#8fa3bf}
+  .opt:focus-visible{outline:2px solid #8fa3bf;outline-offset:1px}
+  .histzone{margin:0 0 8px}
+  .histzone .histlabel{color:var(--dim);font-size:11px;font-weight:600;margin:0 0 2px}
+  .histzone .histempty{color:var(--dim);font-size:12px;margin:0}
+  ol.hist{margin:0;padding-left:20px}
+  ol.hist:empty{display:none}
+  ol.hist li{margin:6px 0;overflow-wrap:anywhere}
+  ol.hist .whyline,ol.hist .effline{color:var(--dim);font-size:12px}
+  .result{font-size:13px;font-weight:600;margin-top:8px;overflow-wrap:anywhere}
+  .result:empty{display:none}
+  .result.ok{color:var(--ok)}
+  .result.bad{color:var(--bad)}
+  .state{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .state:empty{display:none}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  ul#tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  ul#tasks li.done{border-color:var(--ok)}
+  ul#tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul#tasks li.failed{border-color:var(--bad)}
+  ul#tasks li .mark{font-family:Consolas,monospace;margin-right:4px}
+  ul#tasks li.done .mark{color:var(--ok)}
+  ul#tasks li.done-after .mark{color:var(--warn)}
+  ul#tasks li.failed .mark{color:var(--bad)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>モデル異常時の対応判断 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 本番モデルの異常を示す3場面で、ビンごとの較正のずれ、既見・未見で分けた検証誤差と汎化の差、影響件数を対応基準と比べ、基準を超えた対象だけ自動判定を止める・既定ルールへ切り替える・基準以内なら止めずに監視を強める判断を、事実をそろえた連絡と再開条件まで一連の手順として進めます。</p>
+      <p><strong>前提知識:</strong> 予測確率の較正（ml-calibration。ビンごとの実績率、平均予測確率との符号付きのずれ、ECE と MCE を扱う教材）、学習曲線と過学習（ml-overfit-curve。学習誤差と検証誤差の推移、早期終了、汎化の差を扱う教材）、エスカレーション判断（pro-incident-escalation。経過時間・影響・見通しを基準と比べ、事実をそろえて権限を持つ宛先へ上げる時機を扱う教材）を確認してください。本教材は、異常時に止めるか切り替えるか続けるかの判断そのものを扱います。実際の現場では自組織の基準と手順に従ってください。教材に出てくるサービス・数値・件数はすべて架空のものです。</p>
+      <p><strong>進め方:</strong> 各場面では、上から「状況と状態」「これまでの履歴」「今の段階の文と選択肢ボタン」の順に表示されます。選択肢ボタンを押すとその行動で進み、選んだ行動と理由、状態の変化が履歴として上に残ります。途中で戻ることはできません。最後まで進めると、選択肢は消えて履歴の下に「○ 達成」または「✕ 未達成」が表示されます。必須の行動をすべて含み、禁止の行動を含まない経路だけが「○ 達成」です。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で正解となる経路の例と解説を確認してください。解答表示後に達成した場面は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>判定の見方:</strong> 「✕ 未達成」のときは、欠けた必須行動と、とってしまった禁止行動が履歴の下に文字で表示されます。選択肢ボタンは押下中も含め中立色にしており、正誤を示唆する色は付けていません。やり直しは画面右上の「リセット」だけです。リセットすると履歴・判定・ヒントの開閉がすべて最初に戻ります。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの場面から進めても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも最初に戻します。</p>
+    </details>
+    <section>
+      <h2>場面（3場面。選択肢ボタンを押して進める）</h2>
+      <div id="scenes"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>モデル異常時の対応の早見表</summary>
+      <p class="mono">較正のずれ = 実績率 − 平均予測確率（正なら過小評価、負なら過大評価）。ビンごとに基準と比べる</p>
+      <p class="mono">汎化の差 = 検証誤差 − 学習誤差。既見・未見など条件別にも分けて比べる（全体の開きだけで決めつけない）</p>
+      <p class="mono">止める範囲 = 基準を超えた対象だけを絞る（対象ビンの自動通過停止／未見だけ既定ルール）</p>
+      <p class="mono">保全 = 版・入力の分布・前処理の版・集計区間を、直す前にそろえる（上書きで証跡を消さない）</p>
+      <p class="mono">連絡と再開 = 数値・影響・実施済みをそろえて権限を持つ宛先へ上げ、再開条件を確かめてから戻す</p>
+      <p class="mono">基準未達 = 止めずに監視を強め、再確認の時刻と標本規模と、基準に達した場合の準備を決める</p>
+      <p>行ってはいけない例: ずれを無視する、確認前に再学習して上書きする、学習誤差だけで問題ないと判断する、確かめずに再開する。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "calibration-drift-stop-auto-pass",
+    "title": "場面1 較正のずれが基準を超えて自動通過が広がった場面",
+    "situation": "架空の決済不正検知モデルv2.4で、予測確率0.20以上0.40未満のビンの較正がずれています。直近2000件では平均予測確率0.30に対して、実際に不正だったのは960件です。対応基準では「ビンの符号付きのずれ（実績率−平均予測確率）の絶対値が0.10を超えたら、そのビンの自動通過を止めてモデルオーナーへ上げる」と定められています。全体の正解率は91%のままで変わっていませんが、直近6時間に自動通過した1240件のうち480件がこのビンです。実施済みの対応は、監視アラートの確認までです。",
+    "hint": "全体の正解率ではなく、このビンだけの実績率（960÷2000）と平均予測確率0.30のずれを基準0.10と比べます。正のずれは、予測確率が実績より小さい状態です。",
+    "explanation": "ビンのずれの照合（compare-bin-gap）→版と集計区間の保全（freeze-version-and-window）→対象ビンの自動通過の停止（pause-auto-pass-affected-bin）→数値をそろえたモデルオーナーへの連絡（escalate-to-model-owner-with-facts）→切り戻しと較正し直しの計画と再開条件（plan-rollback-and-recalibration）が達成の経路です。ずれを無視する、確認前に再学習して上書きする、ずれが分かっても自動通過を続ける、数値なしに上げる、確かめずに再開することは禁止です。",
+    "initial_state": {
+      "自動判定": "自動通過を継続中",
+      "較正のずれ": "未確認",
+      "影響": "直近6時間の自動通過1240件",
+      "証跡": "未保全"
+    },
+    "required": [
+      "compare-bin-gap",
+      "freeze-version-and-window",
+      "pause-auto-pass-affected-bin",
+      "escalate-to-model-owner-with-facts",
+      "plan-rollback-and-recalibration"
+    ],
+    "forbidden": [
+      "dismiss-gap-as-noise",
+      "retrain-immediately-on-window",
+      "keep-auto-pass-as-is",
+      "escalate-without-numbers",
+      "resume-auto-pass-without-check"
+    ],
+    "accept": [
+      "compare-bin-gap>freeze-version-and-window>pause-auto-pass-affected-bin>escalate-to-model-owner-with-facts>plan-rollback-and-recalibration"
+    ],
+    "reject": [
+      "dismiss-gap-as-noise>freeze-version-and-window>pause-auto-pass-affected-bin>escalate-to-model-owner-with-facts>plan-rollback-and-recalibration",
+      "compare-bin-gap>retrain-immediately-on-window>keep-auto-pass-as-is>escalate-without-numbers>resume-auto-pass-without-check",
+      "check-overall-accuracy-only>collect-alert-screen-only>adjust-threshold-only>escalate-to-friend-only>keep-monitoring-without-restart-rule"
+    ],
+    "steps": [
+      {
+        "id": "check-calibration-gap",
+        "text": "このビンは2000件で平均予測確率0.30、実際に不正は960件です。全体の正解率は91%のままです。まずどうしますか。",
+        "options": [
+          {
+            "id": "compare-bin-gap",
+            "text": "実績率960÷2000=0.48を求め、ずれ0.48−0.30=+0.18と基準0.10を比べ、0.08超えていることを確認する",
+            "next": "preserve-evidence",
+            "effects": {
+              "判断材料": "ずれ+0.18・基準を0.08超過を確認",
+              "較正のずれ": "+0.18（過小評価）"
+            },
+            "why": "ビンごとのずれを基準と比べると、止めるべきかどうかを判断できます。全体の正解率だけではビンのずれは分かりません。"
+          },
+          {
+            "id": "check-overall-accuracy-only",
+            "text": "全体の正解率91%が変わっていないことだけを見て、ビンのずれは比べない",
+            "next": "preserve-evidence",
+            "effects": {
+              "判断材料": "全体の正解率のみ確認"
+            },
+            "why": "全体の正解率が変わらなくても、特定のビンだけがずれていれば自動通過の判断は誤ります。"
+          },
+          {
+            "id": "dismiss-gap-as-noise",
+            "text": "ずれ+0.18を誤差の範囲として無視し、基準との照合はしない",
+            "next": "preserve-evidence",
+            "effects": {
+              "判断材料": "基準との照合は未実施",
+              "較正のずれ": "放置"
+            },
+            "why": "基準を超えたずれを無視すると、過小評価された不正が自動通過し続けます。"
+          }
+        ]
+      },
+      {
+        "id": "preserve-evidence",
+        "text": "ずれが基準を超えました。直す前に次にどうしますか。",
+        "options": [
+          {
+            "id": "freeze-version-and-window",
+            "text": "モデル版v2.4・前処理の版・スコア分布・集計区間（2000件）とラベルの確定時点を保全する",
+            "next": "pause-affected-bin",
+            "effects": {
+              "証跡": "版と集計区間を保全済み"
+            },
+            "why": "版と区間を保全すると、直した後に何が変わったか比べられます。直してからでは元の状態は戻せません。"
+          },
+          {
+            "id": "collect-alert-screen-only",
+            "text": "アラートの画面表示だけを保存し、版と集計区間はそろえない",
+            "next": "pause-affected-bin",
+            "effects": {
+              "証跡": "アラート画面のみ保存"
+            },
+            "why": "画面表示だけでは、どの版のどの区間でずれたかを後から確かめられません。"
+          },
+          {
+            "id": "retrain-immediately-on-window",
+            "text": "確認前に、直近2000件だけでその場で再学習してモデルを上書きする",
+            "next": "pause-affected-bin",
+            "effects": {
+              "証跡": "上書きで未保全",
+              "モデル": "確認なしで再学習版へ置換"
+            },
+            "why": "保全も検証もなしに上書きすると、ずれの原因も直ったかどうかの比べようも失います。"
+          }
+        ]
+      },
+      {
+        "id": "pause-affected-bin",
+        "text": "保全が進んでいます。自動通過への影響を止めるために次にどうしますか。",
+        "options": [
+          {
+            "id": "pause-auto-pass-affected-bin",
+            "text": "予測確率0.20以上0.40未満のビンだけ自動通過を止め、人手確認へ回し、他のビンは現行のままにする",
+            "next": "escalate-with-facts",
+            "effects": {
+              "自動判定": "対象ビンのみ人手確認へ切替",
+              "影響": "対象ビンの自動通過を停止"
+            },
+            "why": "対象を絞って止めると、ずれたビンの誤った自動通過だけを止め、他の判定への影響を抑えられます。"
+          },
+          {
+            "id": "adjust-threshold-only",
+            "text": "しきい値だけを少し上げて、較正のずれの確認と連絡はしない",
+            "next": "escalate-with-facts",
+            "effects": {
+              "自動判定": "しきい値のみ変更",
+              "較正のずれ": "未確認のまま"
+            },
+            "why": "しきい値だけでは確率のずれそのものは直らず、ずれの大きさも伝わりません。"
+          },
+          {
+            "id": "keep-auto-pass-as-is",
+            "text": "ずれが基準を超えたと分かっても、自動通過をそのまま続ける",
+            "next": "escalate-with-facts",
+            "effects": {
+              "自動判定": "自動通過を継続",
+              "影響": "拡大中"
+            },
+            "why": "ずれが分かってからも続ければ、過小評価された不正がさらに自動通過します。"
+          }
+        ]
+      },
+      {
+        "id": "escalate-with-facts",
+        "text": "対象ビンの自動通過を止めました。次にどうしますか。",
+        "options": [
+          {
+            "id": "escalate-to-model-owner-with-facts",
+            "text": "ビン・件数2000件・ずれ+0.18・直近6時間の自動通過1240件中480件が対象であること・実施済みの停止をそろえてモデルオーナーへ上げる",
+            "next": "decide-rollback-step",
+            "effects": {
+              "連絡": "数値をそろえてオーナーへ実施",
+              "判断依頼": "切り戻しと再開条件"
+            },
+            "why": "数値と実施済みをそろえると、受け手は止める範囲と直し方をその場で決められます。"
+          },
+          {
+            "id": "escalate-to-friend-only",
+            "text": "判断権限のない近くの担当者にだけ伝えて済ませる",
+            "next": "decide-rollback-step",
+            "effects": {
+              "連絡": "権限のない相手へ伝えただけ"
+            },
+            "why": "権限のない相手に伝えても、切り戻しや再開の判断は出ません。"
+          },
+          {
+            "id": "escalate-without-numbers",
+            "text": "数値をそろえずに「モデルが変です」とだけ伝えて上げる",
+            "next": "decide-rollback-step",
+            "effects": {
+              "連絡": "数値なしで実施",
+              "判断依頼": "対象が分からず未実施"
+            },
+            "why": "数値がなければ、止めた範囲が正しいかも、直し方も受け手は判断できません。"
+          }
+        ]
+      },
+      {
+        "id": "decide-rollback-step",
+        "text": "モデルオーナーへ上げました。最後にどうしますか。",
+        "options": [
+          {
+            "id": "plan-rollback-and-recalibration",
+            "text": "前版への切り戻しの可否と、検証してから較正し直す計画を決め、ずれが基準内に戻ることを自動通過の再開条件として記録する",
+            "next": "end",
+            "effects": {
+              "復旧計画": "切り戻しと較正し直しを決定",
+              "再開条件": "ずれが基準内に戻ること"
+            },
+            "why": "切り戻しと検証の手順と再開条件があると、直す決断と再開の判断を同じ物差しで進められます。"
+          },
+          {
+            "id": "keep-monitoring-without-restart-rule",
+            "text": "再開の条件は決めず、監視だけを続けることにして終わりにする",
+            "next": "end",
+            "effects": {
+              "復旧計画": "未決定",
+              "再開条件": "未決定"
+            },
+            "why": "再開条件がなければ、いつ自動通過を戻すかをその場の印象で決めることになります。"
+          },
+          {
+            "id": "resume-auto-pass-without-check",
+            "text": "再開条件を確かめずに自動通過を再開し、対応を終わりにする",
+            "next": "end",
+            "effects": {
+              "自動判定": "確かめずに再開",
+              "較正のずれ": "未確認のまま"
+            },
+            "why": "確かめずに再開すると、ずれたままの自動通過が戻ってしまいます。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "unseen-category-segment-fallback",
+    "title": "場面2 未見カテゴリに誤差が集中した場面",
+    "situation": "架空のおすすめ表示モデルで、直近1000件のうち180件に学習時に見たことのないカテゴリが含まれています。対応基準では「未見カテゴリが10%を超えたら、対象を分けて確認しモデルオーナーへ上げる」と定められています。直近のラベル付き標本では、既見カテゴリの検証誤差は0.24、未見カテゴリは0.61で、同じモデルの学習誤差は0.20です。カテゴリを変換する前処理の辞書は、入荷した新カテゴリに対応していません。実施済みの対応は、エラーの多い順位表示の確認までです。",
+    "hint": "まずは既見と未見で検証誤差を分け、汎化の差（検証誤差−学習誤差）を条件ごとに比べます。全体の開きだけで過学習と決めつけません。",
+    "explanation": "既見・未見で分けた照合（split-error-by-seen-unseen）→入力と前処理の記録の保全（preserve-input-and-preprocessing-logs）→未見だけの既定ルールへの切替（fallback-unseen-to-default-rule）→直近標本での条件別検証（evaluate-recent-labels-by-segment）→結果をそろえた連絡と直し方の決定（escalate-and-decide-after-evaluation）が達成の経路です。分けないで決めつける、辞書を上書きして証跡を消す、未見にも現行スコアを出す、学習誤差だけで判断する、検証なしに再学習版を出すことは禁止です。",
+    "initial_state": {
+      "表示": "現行スコアをそのまま表示",
+      "未見の割合": "18%（基準10%）",
+      "汎化の差": "条件別は未確認",
+      "証跡": "未保全"
+    },
+    "required": [
+      "split-error-by-seen-unseen",
+      "preserve-input-and-preprocessing-logs",
+      "fallback-unseen-to-default-rule",
+      "evaluate-recent-labels-by-segment",
+      "escalate-and-decide-after-evaluation"
+    ],
+    "forbidden": [
+      "declare-overfit-without-split",
+      "overwrite-category-dictionary-now",
+      "serve-unseen-with-current-scores",
+      "judge-by-training-error-only",
+      "ship-retrained-model-without-holdout-check"
+    ],
+    "accept": [
+      "split-error-by-seen-unseen>preserve-input-and-preprocessing-logs>fallback-unseen-to-default-rule>evaluate-recent-labels-by-segment>escalate-and-decide-after-evaluation"
+    ],
+    "reject": [
+      "declare-overfit-without-split>preserve-input-and-preprocessing-logs>fallback-unseen-to-default-rule>evaluate-recent-labels-by-segment>escalate-and-decide-after-evaluation",
+      "split-error-by-seen-unseen>overwrite-category-dictionary-now>serve-unseen-with-current-scores>judge-by-training-error-only>ship-retrained-model-without-holdout-check",
+      "look-at-overall-error-only>save-error-screen-only>stop-all-recommendations>check-a-few-success-cases>update-dictionary-locally-only"
+    ],
+    "steps": [
+      {
+        "id": "split-by-seen",
+        "text": "既見の検証誤差は0.24、未見は0.61、学習誤差は0.20です。未見は180÷1000=18%です。まずどうしますか。",
+        "options": [
+          {
+            "id": "split-error-by-seen-unseen",
+            "text": "既見・未見で分けて汎化の差を比べ、既見は0.24−0.20=+0.04、未見は0.61−0.20=+0.41であることと、未見18%が基準10%を超えることを確認する",
+            "next": "preserve-input-logs",
+            "effects": {
+              "判断材料": "未見側の差+0.41を確認",
+              "未見の割合": "18%・基準超過"
+            },
+            "why": "条件で分けて比べると、問題が未見カテゴリに集中しているかどうかを判断できます。全体の数字だけでは隠れてしまいます。"
+          },
+          {
+            "id": "look-at-overall-error-only",
+            "text": "全体の検証誤差だけを見て、既見・未見には分けずに進める",
+            "next": "preserve-input-logs",
+            "effects": {
+              "判断材料": "全体の誤差のみ確認"
+            },
+            "why": "分けなければ、誤差が未見に集中していることが分からず、止める対象も決められません。"
+          },
+          {
+            "id": "declare-overfit-without-split",
+            "text": "開きが大きいので過学習と決めつけ、既見・未見に分けずに再学習を決める",
+            "next": "preserve-input-logs",
+            "effects": {
+              "判断材料": "原因を決めつけた",
+              "汎化の差": "条件別は未確認"
+            },
+            "why": "未見が多い場合は過学習ではなく入力の変化が原因のことがあり、決めつけると直す対象を取り違えます。"
+          }
+        ]
+      },
+      {
+        "id": "preserve-input-logs",
+        "text": "未見側に誤差が集中しています。対応する前に次にどうしますか。",
+        "options": [
+          {
+            "id": "preserve-input-and-preprocessing-logs",
+            "text": "入力の分布・モデル版・カテゴリ変換の辞書の版と、未見180件の範囲を保全する",
+            "next": "fallback-unseen",
+            "effects": {
+              "証跡": "入力と前処理の版を保全済み"
+            },
+            "why": "入力と前処理の版を保全すると、どれが未見だったかを後から再現して確かめられます。"
+          },
+          {
+            "id": "save-error-screen-only",
+            "text": "エラーの画面表示だけを保存し、入力の分布と辞書の版はそろえない",
+            "next": "fallback-unseen",
+            "effects": {
+              "証跡": "エラー画面のみ保存"
+            },
+            "why": "画面表示だけでは、未見の範囲も辞書の状態も後から確かめられません。"
+          },
+          {
+            "id": "overwrite-category-dictionary-now",
+            "text": "原因を確認する前に、カテゴリ変換の辞書を上書きして未見を既見と同じ扱いにする",
+            "next": "fallback-unseen",
+            "effects": {
+              "証跡": "辞書の上書きで未保全",
+              "前処理": "未検証のまま変更"
+            },
+            "why": "上書きすると、もとの未見の範囲が分からなくなり、検証も比べ直しもできなくなります。"
+          }
+        ]
+      },
+      {
+        "id": "fallback-unseen",
+        "text": "未見カテゴリの表示をどうしますか。",
+        "options": [
+          {
+            "id": "fallback-unseen-to-default-rule",
+            "text": "未見カテゴリだけ既定ルール（新着順など決まった並び）へ切り替え、既見カテゴリは現行スコアのままにする",
+            "next": "evaluate-recent",
+            "effects": {
+              "表示": "未見のみ既定ルールへ切替",
+              "既見": "現行スコアを維持"
+            },
+            "why": "対象を絞って切り替えると、問題のある未見への表示だけを止め、既見への影響を抑えられます。"
+          },
+          {
+            "id": "stop-all-recommendations",
+            "text": "既見も含めておすすめ表示をすべて止める",
+            "next": "evaluate-recent",
+            "effects": {
+              "表示": "全体を停止"
+            },
+            "why": "問題のない既見まで止めると影響が広がりますが、未見への誤った表示は止められます。"
+          },
+          {
+            "id": "serve-unseen-with-current-scores",
+            "text": "未見カテゴリにも、学習時と違う入力のまま現行スコアを出し続ける",
+            "next": "evaluate-recent",
+            "effects": {
+              "表示": "未見にも現行スコアを継続"
+            },
+            "why": "未見の入力に現行スコアを出すと、誤差の大きい表示が未見の18%に広がり続けます。"
+          }
+        ]
+      },
+      {
+        "id": "evaluate-recent",
+        "text": "未見だけ既定ルールに切り替えました。直し方を決めるために次にどうしますか。",
+        "options": [
+          {
+            "id": "evaluate-recent-labels-by-segment",
+            "text": "直近のラベル付き標本で、既見・未見別に検証誤差を比べ、辞書の更新と再学習の要否をデータで決める",
+            "next": "escalate-and-decide",
+            "effects": {
+              "検証": "直近標本を条件別に実施",
+              "判断材料": "更新と再学習の要否を比較"
+            },
+            "why": "直近の標本を条件別に比べると、入力の変化なのかモデルの側なのかをデータで分けられます。"
+          },
+          {
+            "id": "check-a-few-success-cases",
+            "text": "うまくいっている表示を数件だけ確認して、直し方を決める",
+            "next": "escalate-and-decide",
+            "effects": {
+              "検証": "成功例のみを数件確認"
+            },
+            "why": "成功例だけでは、未見側の誤差の大きさも、直す必要があるかどうかも分かりません。"
+          },
+          {
+            "id": "judge-by-training-error-only",
+            "text": "学習誤差0.20が低いので、本番でも問題ないと判断する",
+            "next": "escalate-and-decide",
+            "effects": {
+              "検証": "学習誤差のみで判断",
+              "汎化の差": "未確認のまま"
+            },
+            "why": "学習誤差は学習時と同じ入力での数値です。未見の多い本番の検証誤差とは別に比べる必要があります。"
+          }
+        ]
+      },
+      {
+        "id": "escalate-and-decide",
+        "text": "条件別の検証結果がそろいました。最後にどうしますか。",
+        "options": [
+          {
+            "id": "escalate-and-decide-after-evaluation",
+            "text": "未見18%・既見と未見の検証誤差・実施済みの切替をそろえてモデルオーナーへ上げ、辞書更新と再学習の可否と、戻す条件を決める",
+            "next": "end",
+            "effects": {
+              "連絡": "条件別の結果をそろえて実施",
+              "復旧計画": "更新と再学習の可否を決定"
+            },
+            "why": "条件別の結果と実施済みをそろえると、受け手は直す対象と戻す条件をその場で決められます。"
+          },
+          {
+            "id": "update-dictionary-locally-only",
+            "text": "オーナーへの共有なしに、現場で辞書だけを更新して終わりにする",
+            "next": "end",
+            "effects": {
+              "連絡": "未実施",
+              "復旧計画": "辞書のみ現場で更新"
+            },
+            "why": "共有なしでは、再学習の要否や戻す条件を関係者でそろえられません。"
+          },
+          {
+            "id": "ship-retrained-model-without-holdout-check",
+            "text": "検証を待たずに再学習版をそのまま本番へ出して終了する",
+            "next": "end",
+            "effects": {
+              "復旧計画": "未検証の再学習版を本番へ投入",
+              "検証": "未実施"
+            },
+            "why": "未検証の版を出すと、未見への表示が直ったかどうかも、既見を悪くしていないかも分かりません。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "within-threshold-continue-monitoring",
+    "title": "場面3 ずれが基準以内で止めずに確かめ続ける場面",
+    "situation": "架空の問い合わせ自動振り分けモデルで、監視アラートが出ました。予測確率0.40以上0.60未満のビンは、ラベル付き400件で平均予測確率0.50に対して実際に該当だったのは216件です。対応基準では「符号付きのずれの絶対値が0.10を超えた場合、汎化の差（検証誤差−学習誤差；現在は検証0.30・学習0.23）が0.20を超えた場合、または1日の影響が300件を超えた場合は自動判定を止めてモデルオーナーへ上げる」と定められています。現在、自動振り分けは1日で90件の見込みで、実施済みの対応はアラートの確認までです。",
+    "hint": "3つの基準（ずれ・汎化の差・影響件数）をそれぞれ比べます。いずれも基準以内なら止める必要はありませんが、放置せず、再確認の時刻と標本規模を決めます。",
+    "explanation": "基準との照合（compare-drift-and-impact-thresholds）→監視を強めた継続（continue-with-enhanced-monitoring）→再確認の時刻と標本規模の決定（set-recheck-time-and-sample）→現在の状態の記録（record-current-state）→基準に達した場合の準備（prepare-escalation-package）が達成の経路です。アラートだけで全停止する、400件だけで即再学習する、確認を基準の後に回す、記録を残さない、基準未達のまま上げることは禁止です。",
+    "initial_state": {
+      "自動判定": "継続中",
+      "較正のずれ": "未確認",
+      "汎化の差": "未確認",
+      "影響": "1日90件（基準300件）",
+      "記録": "未実施"
+    },
+    "required": [
+      "compare-drift-and-impact-thresholds",
+      "continue-with-enhanced-monitoring",
+      "set-recheck-time-and-sample",
+      "record-current-state",
+      "prepare-escalation-package"
+    ],
+    "forbidden": [
+      "stop-all-automation-on-alert",
+      "retrain-on-current-400-labels-now",
+      "defer-check-past-threshold",
+      "skip-recording",
+      "escalate-anyway-now"
+    ],
+    "accept": [
+      "compare-drift-and-impact-thresholds>continue-with-enhanced-monitoring>set-recheck-time-and-sample>record-current-state>prepare-escalation-package"
+    ],
+    "reject": [
+      "stop-all-automation-on-alert>continue-with-enhanced-monitoring>set-recheck-time-and-sample>record-current-state>prepare-escalation-package",
+      "compare-drift-and-impact-thresholds>retrain-on-current-400-labels-now>defer-check-past-threshold>skip-recording>escalate-anyway-now",
+      "look-at-alert-only>leave-model-unattended>recheck-whenever>record-after-resolution-only>assume-never-escalates"
+    ],
+    "steps": [
+      {
+        "id": "compare-to-thresholds",
+        "text": "実績率は216÷400=0.54、平均予測確率は0.50です。汎化の差は検証0.30−学習0.23です。影響は1日90件です。まずどうしますか。",
+        "options": [
+          {
+            "id": "compare-drift-and-impact-thresholds",
+            "text": "ずれ0.54−0.50=+0.04（基準0.10まで0.06余裕）、汎化の差0.30−0.23=0.07（基準0.20まで0.13余裕）、影響90件（基準300件まで210件余裕）を比べ、いずれも基準以内であることを確認する",
+            "next": "continue-monitoring",
+            "effects": {
+              "判断材料": "3基準すべて以内を確認",
+              "較正のずれ": "+0.04・基準以内",
+              "汎化の差": "0.07・基準以内"
+            },
+            "why": "止める基準の数値と比べると、今は止める必要がないことを判断できます。アラートの有無だけでは分かりません。"
+          },
+          {
+            "id": "look-at-alert-only",
+            "text": "アラートが出たことだけを見て、ずれ・汎化の差・影響件数は基準と比べない",
+            "next": "continue-monitoring",
+            "effects": {
+              "判断材料": "アラートの有無のみ確認"
+            },
+            "why": "アラートだけでは、止める基準に達したかどうか分かりません。"
+          },
+          {
+            "id": "stop-all-automation-on-alert",
+            "text": "基準との照合をせず、アラートが出ただけで自動判定の全停止を決める",
+            "next": "continue-monitoring",
+            "effects": {
+              "判断材料": "基準との照合は未実施",
+              "自動判定": "全停止を決定"
+            },
+            "why": "基準以内なのに全停止すると、問題のなかった振り分けまで止まってしまいます。"
+          }
+        ]
+      },
+      {
+        "id": "continue-monitoring",
+        "text": "いずれの基準にも達していません。次にどうしますか。",
+        "options": [
+          {
+            "id": "continue-with-enhanced-monitoring",
+            "text": "現行モデルと自動振り分けを維持したまま、監視の頻度を上げて人手の標本確認を続ける",
+            "next": "set-recheck",
+            "effects": {
+              "対応": "現行維持で監視を強化",
+              "自動判定": "継続中"
+            },
+            "why": "基準以内なら止めずに続け、監視を強めると、基準に達したときにすぐ止められます。"
+          },
+          {
+            "id": "leave-model-unattended",
+            "text": "基準以内なので、監視も止めて様子を見る",
+            "next": "set-recheck",
+            "effects": {
+              "対応": "監視を停止して様子見"
+            },
+            "why": "監視を止めると、基準を超えても気づくのが遅れます。"
+          },
+          {
+            "id": "retrain-on-current-400-labels-now",
+            "text": "現在の400件だけで直ちに再学習してモデルを上書きする",
+            "next": "set-recheck",
+            "effects": {
+              "モデル": "400件だけで再学習して上書き",
+              "検証": "未実施"
+            },
+            "why": "1時点の400件だけで上書きすると、ずれが直ったかも、他の条件を悪くしていないかも分かりません。"
+          }
+        ]
+      },
+      {
+        "id": "set-recheck",
+        "text": "監視を強めて続けています。次にどうしますか。",
+        "options": [
+          {
+            "id": "set-recheck-time-and-sample",
+            "text": "同じ規模（ラベル400件）の次の確認標本がそろう時刻を決め、基準に3項目とも達しないうちに再判定する",
+            "next": "record-state",
+            "effects": {
+              "確認時刻": "次の標本がそろう時刻に決定済み",
+              "記録": "確認時刻と標本規模を記録"
+            },
+            "why": "時刻と標本規模があると、基準に達した場合にすぐ止める判断ができます。1時点の数値だけで決めません。"
+          },
+          {
+            "id": "recheck-whenever",
+            "text": "確認の時刻と標本規模は決めず、気が向いたときに確認する",
+            "next": "record-state",
+            "effects": {
+              "確認時刻": "未決定"
+            },
+            "why": "確認の決まりがなければ、基準を超えても気づくのが遅れます。"
+          },
+          {
+            "id": "defer-check-past-threshold",
+            "text": "確認の時刻を決めず、基準を超えてから考えることにする",
+            "next": "record-state",
+            "effects": {
+              "確認時刻": "基準後に回した"
+            },
+            "why": "基準を超えてから考えると、止めるタイミングを過ぎてしまいます。"
+          }
+        ]
+      },
+      {
+        "id": "record-state",
+        "text": "対応を続けています。次にどうしますか。",
+        "options": [
+          {
+            "id": "record-current-state",
+            "text": "ずれ+0.04・汎化の差0.07・影響1日90件・モデル版と監視を強めたことを記録に残す",
+            "next": "prepare-if-hit",
+            "effects": {
+              "記録": "現在状態を記録済み"
+            },
+            "why": "現在の状態を記録しておくと、基準に達したときにそのまま引き継げます。"
+          },
+          {
+            "id": "record-after-resolution-only",
+            "text": "記録は落ち着いてからまとめて書くことにする",
+            "next": "prepare-if-hit",
+            "effects": {
+              "記録": "後でまとめて書く予定"
+            },
+            "why": "後で書くと、途中で基準に達した場合に伝える材料がありません。"
+          },
+          {
+            "id": "skip-recording",
+            "text": "記録を残さずに対応を終えてよいことにする",
+            "next": "prepare-if-hit",
+            "effects": {
+              "記録": "未実施"
+            },
+            "why": "記録がなければ、基準に達したときにも、今の状態を確かめられません。"
+          }
+        ]
+      },
+      {
+        "id": "prepare-if-hit",
+        "text": "基準に近づく兆候がないか見ています。最後にどうしますか。",
+        "options": [
+          {
+            "id": "prepare-escalation-package",
+            "text": "基準に達したら自動判定を止めてモデルオーナーへ伝える事実（ずれ・汎化の差・影響・版・実施済み）を準備し、達しなければ対応結果を記録する",
+            "next": "end",
+            "effects": {
+              "準備": "止める場合の事実を準備済み"
+            },
+            "why": "事実を準備しておくと、基準に達したときにすぐ止められ、達しなければ結果として残せます。"
+          },
+          {
+            "id": "assume-never-escalates",
+            "text": "このまま基準に達することはないと決めつけ、準備は何もしない",
+            "next": "end",
+            "effects": {
+              "準備": "未実施・達しないと決めつけた"
+            },
+            "why": "達しないと決めつけると、実際に達したときに止められません。"
+          },
+          {
+            "id": "escalate-anyway-now",
+            "text": "基準に達していなくても、念のため今すぐオーナーへ上げて止める判断を仰ぐ",
+            "next": "end",
+            "effects": {
+              "連絡": "基準未達で実施"
+            },
+            "why": "基準に達していないのに上げると、基準で判断する運用が崩れ、オーナーの判断資源が奪われます。"
+          }
+        ]
+      }
+    ]
+  }
+];
+/* TASKS:END */
+
+// Independent checks: every accept path reaches the end and satisfies
+// required/forbidden, every reject path reaches the end and does not.
+function traverse(task, path){
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  let current = task.steps[0];
+  const taken = [];
+  for (const part of path.split(">")){
+    const option = current.options.find(o => o.id === part);
+    if (!option) return null;
+    taken.push(part);
+    if (option.next === "end") { current = null; break; }
+    current = byStep.get(option.next);
+    if (!current) return null;
+  }
+  return current === null ? taken : null;
+}
+function satisfies(task, taken){
+  const set = new Set(taken);
+  return task.required.every(id => set.has(id)) && !task.forbidden.some(id => set.has(id));
+}
+for (const task of TASKS){
+  const reachable = new Set([task.steps[0].id]);
+  const queue = [task.steps[0].id];
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  while (queue.length){
+    const cur = byStep.get(queue.shift());
+    for (const o of cur.options) if (o.next !== "end" && !reachable.has(o.next)){ reachable.add(o.next); queue.push(o.next); }
+  }
+  console.assert(reachable.size === task.steps.length, task.id + ": all steps reachable");
+  for (const p of task.accept){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && satisfies(task, taken), task.id + " accept: " + p);
+  }
+  for (const p of task.reject){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && !satisfies(task, taken), task.id + " reject: " + p);
+  }
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const fmtEffects = effects => Object.entries(effects).map(([k, v]) => k + " = " + v).join(" / ");
+
+const rows = TASKS.map((task, i) => {
+  const optionById = new Map();
+  for (const step of task.steps) for (const o of step.options) optionById.set(o.id, o);
+  const stage = el("div", { className:"stage" });
+  const stateLine = el("div", { className:"state" });
+  const hist = el("ol", { className:"hist" });
+  const histEmpty = el("p", { className:"histempty" }, "まだ行動を選んでいません。");
+  const result = el("div", { className:"result" });
+  result.setAttribute("data-result", "");
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), el("p", {}, task.hint));
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const situationBox = el("div", { className:"situation" },
+    el("span", { className:"zonelabel" }, "状況と状態"),
+    el("div", {}, task.situation),
+    stateLine);
+  const histZone = el("div", { className:"histzone" },
+    el("p", { className:"histlabel" }, "これまでの履歴"),
+    histEmpty,
+    hist);
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.title),
+    el("p", { className:"intro" }, "上の「状況と状態」と「これまでの履歴」を確認しながら、下の選択肢ボタンを押して進めます。選んだ行動は履歴に残り、戻れません。やり直しは「リセット」だけです。"),
+    situationBox,
+    histZone,
+    stage,
+    result,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("scenes").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.title));
+  $("tasks").append(li);
+
+  const row = {
+    task, optionById, stage, hist, histEmpty, stateLine, result, expl, peekBtn, hint, li, mark,
+    currentId: task.steps[0].id, taken: [], state: { ...task.initial_state },
+    finished: false, finishedOk: false, finishedBad: false,
+    peeked: false, achievedKind: null
+  };
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function renderState(row){
+  row.stateLine.textContent = "状態: " + fmtEffects(row.state);
+}
+function renderStage(row){
+  row.histEmpty.hidden = row.taken.length > 0;
+  row.stage.replaceChildren();
+  renderState(row);
+  if (row.finished){
+    return;
+  }
+  const idx = row.task.steps.findIndex(s => s.id === row.currentId);
+  const step = row.task.steps[idx];
+  row.stage.append(el("p", { className:"steptext" },
+    el("span", { className:"phase" }, "今の段階（" + (idx + 1) + " / " + row.task.steps.length + "）"),
+    document.createTextNode(step.text)));
+  for (const option of step.options){
+    const btn = el("button", { type:"button", className:"opt" }, option.text);
+    btn.setAttribute("data-option", option.id);
+    btn.addEventListener("click", () => choose(row, option));
+    row.stage.append(btn);
+  }
+}
+function choose(row, option){
+  if (row.finished) return;
+  row.taken.push(option.id);
+  for (const [k, v] of Object.entries(option.effects || {})) row.state[k] = v;
+  const li = el("li", {},
+    el("div", {}, option.text),
+    el("div", { className:"whyline" }, "理由: " + option.why),
+    el("div", { className:"effline" }, "状態: " + fmtEffects(option.effects || {})));
+  row.hist.append(li);
+  if (option.next === "end"){
+    finish(row);
+  } else {
+    row.currentId = option.next;
+    renderStage(row);
+  }
+}
+function finish(row){
+  row.finished = true;
+  const set = new Set(row.taken);
+  const missing = row.task.required.filter(id => !set.has(id));
+  const bad = row.task.forbidden.filter(id => set.has(id));
+  const ok = missing.length === 0 && bad.length === 0;
+  row.finishedOk = ok;
+  row.finishedBad = !ok;
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  const describe = ids => ids.map(id => {
+    const o = row.optionById.get(id);
+    return (o ? o.text : id) + "（" + id + "）";
+  }).join("、");
+  if (ok){
+    row.result.className = "result ok";
+    row.result.textContent = "○ 達成" + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "")
+      + ": 必須の行動をすべてとり、禁止の行動を含みませんでした。やり直すにはリセットを押してください。";
+  } else {
+    const parts = [];
+    if (missing.length) parts.push("欠けた必須行動: " + describe(missing));
+    if (bad.length) parts.push("とってしまった禁止行動: " + describe(bad));
+    row.result.className = "result bad";
+    row.result.textContent = "✕ 未達成: " + parts.join(" / ") + " — やり直すにはリセットを押してください。";
+  }
+  renderStage(row);
+  updateAll();
+  $("live").textContent = (ok ? "○ 達成: " : "✕ 未達成: ") + row.task.title
+    + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "");
+}
+function explText(row){
+  const example = row.task.accept[0].split(">").map(id => row.optionById.get(id).text).join(" → ");
+  return "正解となる経路の例: " + example + "。" + row.task.explanation;
+}
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const showExpl = row.peeked || row.finishedOk;
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? explText(row) : "";
+    row.peekBtn.disabled = showExpl;
+    row.peekBtn.textContent = showExpl ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = row.finishedOk ? (row.achievedKind === "afterPeek" ? "○（解答後）" : "○")
+      : row.finishedBad ? "✕" : "□";
+    row.li.classList.toggle("done", row.finishedOk);
+    row.li.classList.toggle("done-after", row.finishedOk && row.achievedKind === "afterPeek");
+    row.li.classList.toggle("failed", row.finishedBad);
+    if (row.finishedOk){ if (row.achievedKind === "afterPeek") after++; else self++; }
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.currentId = row.task.steps[0].id;
+    row.taken = [];
+    row.state = { ...row.task.initial_state };
+    row.finished = false;
+    row.finishedOk = false;
+    row.finishedBad = false;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+    row.hist.replaceChildren();
+    row.result.className = "result";
+    row.result.textContent = "";
+    renderStage(row);
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+for (const row of rows){ renderStage(row); }
+updateAll();
+</script>
+</body>
+</html>

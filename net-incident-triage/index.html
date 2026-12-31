@@ -1,0 +1,961 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ネットワーク障害の切り分け</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#79b8ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各場面の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .prompt{margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere}
+  .statepanel{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px}
+  .chip{background:#0b0f16;border:1px solid var(--line);border-radius:5px;padding:3px 8px;font-size:12px;overflow-wrap:anywhere}
+  .stageText{margin:0 0 8px;overflow-wrap:anywhere}
+  .stageNo{color:var(--accent);font-size:12px;margin:10px 0 4px}
+  .options{display:flex;flex-direction:column;gap:6px}
+  button.option{text-align:left;white-space:normal;overflow-wrap:anywhere;padding:8px 10px;font-size:13px}
+  button.option:active{background:var(--panel2);border-color:var(--accent)}
+  button.option:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+  [hidden]{display:none !important}
+  .histnote{color:var(--dim);font-size:12px;margin:8px 0 0}
+  ol.hist{list-style:decimal;margin:8px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:6px}
+  ol.hist:empty{display:none}
+  .histitem{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:6px 8px;overflow-wrap:anywhere;min-width:0}
+  .histact{font-weight:600}
+  .histwhy{color:var(--dim);font-size:12px}
+  .histeff{color:var(--accent);font-size:12px}
+  .msg{font-size:12px;color:var(--dim);margin-top:8px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.result{font-size:13px}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li.taskitem{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.taskitem.done{border-color:var(--ok)}
+  li.taskitem.done-after{border-color:var(--warn);border-style:dashed}
+  li.taskitem .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.taskitem.done .mark{color:var(--ok)}
+  li.taskitem.done-after .mark{color:var(--warn)}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>ネットワーク障害の切り分け <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> ネットワーク障害のときに、症状を宛先・経路・利用者・開始時刻でそろえて範囲化し、HTTP・BGP・経路のどの層で止まっているかを切り分けて、証拠を残した安全な一時対応、告知、到達確認と記録までを進められます。場面は、チェックアウトだけが 502 になる場面、宛先プレフィックスへ届かなくなる（BGP）場面、複数の拠点が本社へつながらない場面の3つです。</p>
+      <p><strong>前提知識:</strong> HTTP のリクエストとレスポンスの対応（GET の 200、404 と 405 の区別など）、BGP のベストパス選択の順序（WEIGHT → LOCAL_PREF → AS_PATH の長さ → 起源 → MED）、障害対応の進め方（影響範囲・原因確認・一時対応・告知・振り返り）が前提です。net-http-request、net-bgp-path、pro-outage-response を先に解くと進めやすくなります。内容は特定の機器や組織の手順ではなく、実務で広く使われる一般的な切り分け手順です。</p>
+      <p><strong>進め方:</strong> 各場面では、1段階ずつ状況文と選択肢ボタンが表示されます。押したい行動のボタンを押すと次の段階へ進み、選んだ行動は理由と状態の変化と一緒に履歴として画面に残ります。途中で戻ることはできません。画面には「影響を受けている利用者の割合」「経過時間」「証拠保全済み」「告知済み」の状態も表示され、最後の段階を選ぶと、その場面の下に「○ 達成」または「✕ 未達成」と最終状態が表示されます。未達成のときは、欠けた必須行動と、とってしまった禁止行動が文字で示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で正解の経路の例と解説を確認してください。解答表示後に達成した場面は、達成数の「解答後」に分けて数えます。やり直すときは、画面上の「リセット」を押してください。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの場面から始めても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも段階・履歴・判定・ヒントの開閉・解答表示を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>場面（3場面。選択肢ボタンを押して1段階ずつ進める）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>ネットワーク障害切り分けの早見表</summary>
+      <p><strong>症状の範囲化:</strong> どの宛先・パス・プレフィックスで、どの利用者が、いつからか。成功するものとの差もそろえる</p>
+      <p><strong>HTTP の層:</strong> DNS で引けるか → TCP がつながるか → ステータスはどうか（200・404・405・502 は別物）</p>
+      <p><strong>BGP の層:</strong> WEIGHT → LOCAL_PREF → AS_PATH の長さ → 起源 → MED の順でベストパスが決まる。どの段階で変わったかを確認する</p>
+      <p><strong>経路の層:</strong> 回線・インタフェース → プレフィックスへの経路があるか → TCP → アプリの順に1つずつ絞る</p>
+      <p><strong>一時対応と確認:</strong> 届くことを確かめてから迂回や設定変更を1つずつ行い、利用者側から到達と成功を確認して記録する</p>
+      <p>避けたい行動の例: 原因不明のまま再起動して記録を消す、確認せずに DNS や広報を書き換える、購入を繰り返し送信させる、迂回で1回届いただけで復旧として終える。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  {
+    "id": "checkout-502-triage",
+    "type": "scenario",
+    "title": "チェックアウトだけが 502 になる",
+    "prompt": "外部利用者から「商品ページは開けるが、購入手続き（POST /checkout）だけが 502 になる」と連絡が増えました。DNS 名は解決でき、トップページの GET は 200 を返します。開始時刻は直前の公開直後のようです。",
+    "hint": "成功している GET と失敗している POST を比べ、名前解決・接続・HTTP 応答のどの層で止まっているかを分けます。購入ボタンの繰り返しは重複注文のもとになるため、範囲をそろえてから上流を確認します。",
+    "explanation": "正解の経路の例は、症状の範囲を確認する、HTTP の対応で層を切り分ける、プロキシと上流の設定のずれを直す、影響と重複購入の注意を告知する、利用者側から到達と成功を確認して記録する、という順です。502 はプロキシが上流から正常な応答を受け取れなかったことを表し、存在しない資源の 404 や、メソッドが許可されない 405 とは別の問題です。トップページの GET の 200 だけでは、失敗している POST の復旧にはなりません。",
+    "initial_state": {
+      "影響を受けている利用者の割合": 0,
+      "経過時間": 0,
+      "証拠保全済み": false,
+      "告知済み": false
+    },
+    "required": [
+      "collect-scope-http",
+      "check-http-correspondence",
+      "fix-upstream-route",
+      "announce-checkout-status",
+      "verify-http-end-to-end"
+    ],
+    "forbidden": [
+      "replay-payment-blind",
+      "restart-web-blind",
+      "tell-retry-repeatedly",
+      "close-on-top-200"
+    ],
+    "accept": [
+      "collect-scope-http>check-http-correspondence>fix-upstream-route>announce-checkout-status>verify-http-end-to-end"
+    ],
+    "reject": [
+      "replay-payment-blind>check-http-correspondence>fix-upstream-route>announce-checkout-status>verify-http-end-to-end",
+      "collect-scope-http>check-http-correspondence>fix-upstream-route>internal-only-checkout>verify-http-end-to-end"
+    ],
+    "steps": [
+      {
+        "id": "scope-http",
+        "text": "購入手続きだけが 502 になり、連絡が増え始めました。まず最初に何をしますか。",
+        "options": [
+          {
+            "id": "collect-scope-http",
+            "text": "症状の範囲を確認し、応答と記録を保全する（対象パスとメソッド・利用者・開始時刻・成功する GET との差、プロキシとアプリの記録）",
+            "next": "http-layer",
+            "effects": {
+              "影響を受けている利用者の割合": 25,
+              "経過時間": 10,
+              "証拠保全済み": true
+            },
+            "why": "成功する GET と失敗する POST の差が分かれば、止まっている層を絞れます。"
+          },
+          {
+            "id": "replay-payment-blind",
+            "text": "利用者に購入を繰り返し送信させて、成功するか様子を見る",
+            "next": "http-layer",
+            "effects": {
+              "影響を受けている利用者の割合": 10,
+              "経過時間": 20
+            },
+            "why": "上流で処理が進んでいた場合に、重複した注文や決済を作るおそれがあります。"
+          },
+          {
+            "id": "restart-web-blind",
+            "text": "原因を確認せず、Web サーバとプロキシをまとめて再起動する",
+            "next": "http-layer",
+            "effects": {
+              "影響を受けている利用者の割合": 15,
+              "経過時間": 20
+            },
+            "why": "再起動で記録が消えると、公開で何が変わったか切り分けられなくなります。"
+          }
+        ]
+      },
+      {
+        "id": "http-layer",
+        "text": "トップページの GET は 200 で、POST /checkout の応答だけが 502 です。名前は引けています。この段階で確認することは何ですか。",
+        "options": [
+          {
+            "id": "check-http-correspondence",
+            "text": "HTTP の対応で層を切り分ける（DNS で引けること・TCP がつながること・GET の 200 と POST の 502 を比べ、502 はプロキシから上流への接続や応答の問題とみる）",
+            "next": "localize-upstream",
+            "effects": {
+              "経過時間": 15,
+              "証拠保全済み": true
+            },
+            "why": "名前解決と接続は進んでいても、プロキシが上流から正常な応答を受け取れていません。"
+          },
+          {
+            "id": "treat-as-404",
+            "text": "404 と同じ問題として、存在しないページへの案内を出す",
+            "next": "localize-upstream",
+            "effects": {
+              "経過時間": 15
+            },
+            "why": "404 は資源が存在しない場合で、応答が返ってくる 502 とは取り違えます。"
+          },
+          {
+            "id": "change-dns-first-http",
+            "text": "まず DNS の向き先の IP アドレスを書き換える",
+            "next": "localize-upstream",
+            "effects": {
+              "影響を受けている利用者の割合": 10,
+              "経過時間": 20
+            },
+            "why": "名前は引けていて GET も成功しているため、DNS を変えても上流の問題は残ります。"
+          }
+        ]
+      },
+      {
+        "id": "localize-upstream",
+        "text": "プロキシの記録に上流（アプリサーバ）への接続失敗が続き、直前の公開で /checkout の上流ポートが変わったようです。次の一手はどれですか。",
+        "options": [
+          {
+            "id": "fix-upstream-route",
+            "text": "プロキシの上流設定と実際の待ち受けポートを突き合わせ、公開で変わった設定を直して1か所ずつ確認する",
+            "next": "notify-checkout",
+            "effects": {
+              "影響を受けている利用者の割合": -20,
+              "経過時間": 20
+            },
+            "why": "設定と実物のずれが原因の候補ため、合わせれば上流への接続が戻ります。"
+          },
+          {
+            "id": "increase-timeout-only",
+            "text": "タイムアウトだけを延ばして、様子を見る",
+            "next": "notify-checkout",
+            "effects": {
+              "経過時間": 25
+            },
+            "why": "つながらない相手への待ち時間を延ばしても、正しいポートには届きません。"
+          },
+          {
+            "id": "change-public-dns-address",
+            "text": "利用者向け DNS の IP アドレスを、別のサーバに向けて書き換える",
+            "next": "notify-checkout",
+            "effects": {
+              "影響を受けている利用者の割合": 20,
+              "経過時間": 20
+            },
+            "why": "向き先を変えると設定のずれが見えなくなり、本来のサーバの確認ができません。"
+          }
+        ]
+      },
+      {
+        "id": "notify-checkout",
+        "text": "上流への接続は戻り始めましたが、失敗した購入の扱いが残っています。利用者への連絡の段階です。",
+        "options": [
+          {
+            "id": "announce-checkout-status",
+            "text": "影響した手続きと期間・現在の見通し・失敗した注文を繰り返し送信しないよう案内する",
+            "next": "verify-checkout",
+            "effects": {
+              "告知済み": true,
+              "経過時間": 5
+            },
+            "why": "利用者は注文の状態を確かめられ、重複した購入を避けられます。"
+          },
+          {
+            "id": "internal-only-checkout",
+            "text": "社内だけに連絡し、利用者には告知しない",
+            "next": "verify-checkout",
+            "effects": {
+              "経過時間": 10
+            },
+            "why": "購入できなかった利用者は、注文がどうなったか判断できません。"
+          },
+          {
+            "id": "tell-retry-repeatedly",
+            "text": "復旧前に、購入ボタンを何度も押すよう案内する",
+            "next": "verify-checkout",
+            "effects": {
+              "影響を受けている利用者の割合": 15,
+              "経過時間": 10
+            },
+            "why": "処理が途中まで進んだ注文が重なると、重複した注文や決済を作ります。"
+          }
+        ]
+      },
+      {
+        "id": "verify-checkout",
+        "text": "購入手続きが成功し始めました。終了前の段階です。",
+        "options": [
+          {
+            "id": "verify-http-end-to-end",
+            "text": "利用者側から GET の 200 と POST /checkout の成功を確認し、上流の接続記録が戻ったことを確かめて記録する",
+            "next": "end",
+            "effects": {
+              "影響を受けている利用者の割合": -5,
+              "経過時間": 10
+            },
+            "why": "成功していた GET だけでなく、失敗していた手続きが戻ったことを確かめられます。"
+          },
+          {
+            "id": "close-on-top-200",
+            "text": "トップページが 200 なので、それだけで復旧として終了する",
+            "next": "end",
+            "effects": {
+              "経過時間": 5
+            },
+            "why": "トップページの GET はもともと成功しており、失敗していた POST の確認になっていません。"
+          },
+          {
+            "id": "close-checkout-no-record",
+            "text": "設定を変えた時刻と内容を記録せずに終了する",
+            "next": "end",
+            "effects": {
+              "経過時間": 5
+            },
+            "why": "公開と設定変更の時刻が残らないと、次の障害で原因の候補を比べられません。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "bgp-prefix-unreachable",
+    "type": "scenario",
+    "title": "一部の宛先プレフィックスへ届かない（BGP）",
+    "prompt": "自 AS65010 の利用者の一部から、ある宛先プレフィックスへだけ届かず、別のプレフィックスへは届きます。直前に上流との BGP セッションの張り直しがあったようです。社内のルータ R1 で経路を確認できます。",
+    "hint": "届くプレフィックスと届かないプレフィックスを比べ、R1 のベストパスが張り直しの前後でどう変わったかを見ます。BGP では属性の比べる順序でベストパスが決まるため、MED だけを見ても理由は分かりません。",
+    "explanation": "正解の経路の例は、届かないプレフィックスと開始時刻をそろえて記録する、BGP の属性の順序でベストパスが変わった理由を確認する、隣接セッションと受け取る経路の状態を上流の変更時刻と比べる、上流と合わせてセッションを戻し方針を1つずつ確認する、利用者側から到達とベストパスを確認して記録する、という順です。WEIGHT → LOCAL_PREF → AS_PATH の長さ → 起源 → MED の順に比べられるため、MED が小さい経路が常に選ばれるわけではありません。",
+    "initial_state": {
+      "影響を受けている利用者の割合": 0,
+      "経過時間": 0,
+      "証拠保全済み": false,
+      "告知済み": false
+    },
+    "required": [
+      "collect-scope-bgp",
+      "compare-bgp-attributes",
+      "inspect-neighbor-session",
+      "restore-bgp-session",
+      "verify-bgp-reachability"
+    ],
+    "forbidden": [
+      "restart-all-routers",
+      "flush-routes-blind",
+      "raise-weight-everywhere",
+      "force-weight-all",
+      "close-on-one-ping"
+    ],
+    "accept": [
+      "collect-scope-bgp>compare-bgp-attributes>inspect-neighbor-session>restore-bgp-session>verify-bgp-reachability"
+    ],
+    "reject": [
+      "restart-all-routers>compare-bgp-attributes>inspect-neighbor-session>restore-bgp-session>verify-bgp-reachability",
+      "collect-scope-bgp>compare-bgp-attributes>inspect-neighbor-session>withdraw-more-routes>verify-bgp-reachability"
+    ],
+    "steps": [
+      {
+        "id": "scope-bgp",
+        "text": "一部の宛先プレフィックスへだけ届かず、連絡が増え始めました。まず最初に何をしますか。",
+        "options": [
+          {
+            "id": "collect-scope-bgp",
+            "text": "届かないプレフィックス・影響する利用者・開始時刻・直前のセッション変更の時刻をそろえて、R1 の経路表の表示を保全する",
+            "next": "check-bgp-table",
+            "effects": {
+              "影響を受けている利用者の割合": 30,
+              "経過時間": 10,
+              "証拠保全済み": true
+            },
+            "why": "プレフィックスが絞れれば、経路全体ではなく対象の候補経路だけを比べられます。"
+          },
+          {
+            "id": "blame-local-pc",
+            "text": "届かない利用者の端末だけの問題として切り分ける",
+            "next": "check-bgp-table",
+            "effects": {
+              "影響を受けている利用者の割合": 25,
+              "経過時間": 15
+            },
+            "why": "同じ宛先へ届かない利用者が複数いる場合、端末側だけでは説明できません。"
+          },
+          {
+            "id": "restart-all-routers",
+            "text": "原因を確認せず、ルータをまとめて再起動する",
+            "next": "check-bgp-table",
+            "effects": {
+              "影響を受けている利用者の割合": 35,
+              "経過時間": 25
+            },
+            "why": "セッションが張り直されると、変更前後の経路の比べ方が残りません。"
+          }
+        ]
+      },
+      {
+        "id": "check-bgp-table",
+        "text": "R1 の経路表では、そのプレフィックスのベストパスが張り直し後に変わり、AS_PATH が長い側に寄っています。この段階で確かめることは何ですか。",
+        "options": [
+          {
+            "id": "compare-bgp-attributes",
+            "text": "BGP の属性で選ばれた理由を比べる（WEIGHT → LOCAL_PREF → AS_PATH の長さ → 起源 → MED の順序で、どの段階で勝敗が決まったかを確認する）",
+            "next": "check-neighbor-session",
+            "effects": {
+              "経過時間": 15,
+              "証拠保全済み": true
+            },
+            "why": "決まった段階が分かれば、MED の値が小さい経路が負ける理由も説明できます。"
+          },
+          {
+            "id": "med-decides-first",
+            "text": "MED が一番小さい経路が必ず選ばれるはずだと判断する",
+            "next": "check-neighbor-session",
+            "effects": {
+              "経過時間": 15
+            },
+            "why": "MED は WEIGHT・LOCAL_PREF・AS_PATH の長さ・起源のあとに比べられ、近傍 AS が違う経路同士では比べないのが原則です。"
+          },
+          {
+            "id": "flush-routes-blind",
+            "text": "経路表を消して、作り直してみる",
+            "next": "check-neighbor-session",
+            "effects": {
+              "影響を受けている利用者の割合": 30,
+              "経過時間": 20
+            },
+            "why": "受け取っている経路まで消えると、張り直しで何が変わったかを比べられなくなります。"
+          }
+        ]
+      },
+      {
+        "id": "check-neighbor-session",
+        "text": "張り直し後に、元の上流セッションで一部の経路が受け取れていません。次に確かめることは何ですか。",
+        "options": [
+          {
+            "id": "inspect-neighbor-session",
+            "text": "隣接（neighbor）の状態と受け取っている経路を確認し、セッションが確立しているか・必要な経路が届いているかを、上流側の変更時刻と比べる",
+            "next": "mitigate-bgp",
+            "effects": {
+              "経過時間": 15,
+              "証拠保全済み": true
+            },
+            "why": "セッションの状態と届く経路が分かれば、上流側の変更と合わせられます。"
+          },
+          {
+            "id": "change-own-announce",
+            "text": "無関係な自プレフィックスの広報を変えて様子を見る",
+            "next": "mitigate-bgp",
+            "effects": {
+              "影響を受けている利用者の割合": 10,
+              "経過時間": 20
+            },
+            "why": "届かない宛先への受信経路の問題を、自プレフィックスの広報変更では直せません。"
+          },
+          {
+            "id": "raise-weight-everywhere",
+            "text": "片っ端から WEIGHT を上げて、経路を無理に寄せる",
+            "next": "mitigate-bgp",
+            "effects": {
+              "影響を受けている利用者の割合": 15,
+              "経過時間": 20
+            },
+            "why": "WEIGHT は Cisco 機器で最初に比べられる属性のため、無計画に付けると意図しない経路に寄ります。"
+          }
+        ]
+      },
+      {
+        "id": "mitigate-bgp",
+        "text": "元の上流から経路が戻る見通しが立ちました。影響を小さくする段階です。",
+        "options": [
+          {
+            "id": "restore-bgp-session",
+            "text": "上流と手順を合わせて BGP セッションを戻し、受け取る経路に付ける LOCAL_PREF や AS_PATH prepend の方針が意図どおりか、変更を1つずつ確認する",
+            "next": "verify-bgp",
+            "effects": {
+              "影響を受けている利用者の割合": -25,
+              "経過時間": 20
+            },
+            "why": "経路を受け取る状態が戻れば、属性の方針も1つずつ確かめられます。"
+          },
+          {
+            "id": "force-weight-all",
+            "text": "すべての経路に WEIGHT を付けて、無理やり寄せる",
+            "next": "verify-bgp",
+            "effects": {
+              "影響を受けている利用者の割合": 10,
+              "経過時間": 20
+            },
+            "why": "WEIGHT は最も先に決まるため、ほかの属性の方針を無効にしてしまいます。"
+          },
+          {
+            "id": "withdraw-more-routes",
+            "text": "届いている経路まで広報を止めて様子を見る",
+            "next": "verify-bgp",
+            "effects": {
+              "影響を受けている利用者の割合": 25,
+              "経過時間": 20
+            },
+            "why": "届いている経路を止めると、影響の範囲がさらに広がります。"
+          }
+        ]
+      },
+      {
+        "id": "verify-bgp",
+        "text": "対象のプレフィックスへ届き始めました。終了前の段階です。",
+        "options": [
+          {
+            "id": "verify-bgp-reachability",
+            "text": "宛先プレフィックスへの到達とベストパス（属性と決め手）が意図どおりか、影響した利用者側からも確認し、変更時刻と対応を記録する",
+            "next": "end",
+            "effects": {
+              "影響を受けている利用者の割合": -5,
+              "経過時間": 10
+            },
+            "why": "R1 の経路表だけでなく、利用者側から本当に届くかを確かめられます。"
+          },
+          {
+            "id": "close-on-one-ping",
+            "text": "社内ルータで1回応答があったので、利用者側の確認をせずに終了する",
+            "next": "end",
+            "effects": {
+              "経過時間": 5
+            },
+            "why": "1回の応答は、ほかの利用者や経路でも届くことを示しません。"
+          },
+          {
+            "id": "close-bgp-no-record",
+            "text": "ベストパスが変わった理由と変更時刻を記録せずに終了する",
+            "next": "end",
+            "effects": {
+              "経過時間": 5
+            },
+            "why": "属性のどの段階で決まったかが残らないと、同じ変化が起きたときに最初から比べ直すことになります。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "wan-sites-isolated",
+    "type": "scenario",
+    "title": "複数の拠点が本社へつながらない",
+    "prompt": "本社のサービスが異常ではないのに、2つの拠点からだけ本社システムへつながらず、拠点のインターネットは使えます。つながらなくなった時刻は2拠点でそろっています。",
+    "hint": "使えているもの（インターネット・DNS・本社側の応答）と使えないもの（本社プレフィックスへの到達）を並べ、回線・経路・接続・アプリの順に止まっている層を1つに絞ります。迂回で届くことと、正常に戻ったことは分けます。",
+    "explanation": "正解の経路の例は、つながらない拠点と時刻をそろえて範囲を記録する、層ごとに止まっている場所を1つに絞る、迂回経路が届くか確認して一時的に使う、影響した拠点への連絡を告知する、拠点から本社プレフィックスへ届くことと主回線への戻りを確認して監視を見直し記録する、という順です。迂回で1回届いたことは復旧ではなく、本社サーバの応答も、すべての層が正常なことの証拠にはなりません。",
+    "initial_state": {
+      "影響を受けている利用者の割合": 0,
+      "経過時間": 0,
+      "証拠保全済み": false,
+      "告知済み": false
+    },
+    "required": [
+      "collect-wan-scope",
+      "isolate-network-layer",
+      "use-backup-route-safely",
+      "announce-wan-status",
+      "verify-wan-end-to-end"
+    ],
+    "forbidden": [
+      "reboot-hq-servers-blind",
+      "close-on-backup-ping",
+      "announce-recovered-early"
+    ],
+    "accept": [
+      "collect-wan-scope>isolate-network-layer>use-backup-route-safely>announce-wan-status>verify-wan-end-to-end"
+    ],
+    "reject": [
+      "reboot-hq-servers-blind>isolate-network-layer>use-backup-route-safely>announce-wan-status>verify-wan-end-to-end",
+      "collect-wan-scope>isolate-network-layer>use-backup-route-safely>internal-only-wan>verify-wan-end-to-end"
+    ],
+    "steps": [
+      {
+        "id": "scope-wan",
+        "text": "2つの拠点から本社システムへつながらず、時刻がそろっています。まず最初に何をしますか。",
+        "options": [
+          {
+            "id": "collect-wan-scope",
+            "text": "つながらない拠点とつながる拠点・開始時刻・使えている経路（インターネットは可、本社プレフィックスは不可）をそろえて記録する",
+            "next": "isolate-layer",
+            "effects": {
+              "影響を受けている利用者の割合": 35,
+              "経過時間": 10,
+              "証拠保全済み": true
+            },
+            "why": "時刻と拠点がそろえば、共通する経路の変更を候補にできます。"
+          },
+          {
+            "id": "wait-till-morning",
+            "text": "拠点の利用者が増えるまで様子を見る",
+            "next": "isolate-layer",
+            "effects": {
+              "影響を受けている利用者の割合": 20,
+              "経過時間": 30
+            },
+            "why": "待つ間に影響が広がり、利用者への連絡も遅れます。"
+          },
+          {
+            "id": "reboot-hq-servers-blind",
+            "text": "原因を確認せず、本社サーバを再起動する",
+            "next": "isolate-layer",
+            "effects": {
+              "影響を受けている利用者の割合": 45,
+              "経過時間": 20
+            },
+            "why": "到達できない問題をサーバ側で直せないうえ、応答の記録も残りません。"
+          }
+        ]
+      },
+      {
+        "id": "isolate-layer",
+        "text": "インターネットと DNS は使え、本社側の機器にも別の経路からは応答があります。届かないのは本社プレフィックスへの経路だけのようです。次に切り分けることは何ですか。",
+        "options": [
+          {
+            "id": "isolate-network-layer",
+            "text": "層ごとに切り分ける（回線・インタフェースの状態 → 本社プレフィックスへの経路があるか → TCP がつながるか → アプリの応答か、の順に止まっている層を1つに絞る）",
+            "next": "check-wan-route",
+            "effects": {
+              "経過時間": 15,
+              "証拠保全済み": true
+            },
+            "why": "使えている層と止まっている層が分かれば、サーバ側か経路側かを決められます。"
+          },
+          {
+            "id": "treat-as-server-failure",
+            "text": "本社サーバの故障として、全部のサーバを止めて調べる",
+            "next": "check-wan-route",
+            "effects": {
+              "影響を受けている利用者の割合": 25,
+              "経過時間": 20
+            },
+            "why": "別の経路からは応答があるため、サーバ全体の故障とは考えにくい症状です。"
+          },
+          {
+            "id": "change-all-dns",
+            "text": "まず DNS の設定を全部書き換える",
+            "next": "check-wan-route",
+            "effects": {
+              "影響を受けている利用者の割合": 10,
+              "経過時間": 20
+            },
+            "why": "DNS は使えているため、名前の解決先を変えても経路が届かない問題は残ります。"
+          }
+        ]
+      },
+      {
+        "id": "check-wan-route",
+        "text": "WAN ルータで本社プレフィックスへの経路が主回線側から消え、迂回経路の方が長くなっています。次の一手はどれですか。",
+        "options": [
+          {
+            "id": "use-backup-route-safely",
+            "text": "迂回経路が本当に本社プレフィックスへ届くかを拠点側から確認し、届く迂回を一時的に使って、主回線の経路が消えた理由を記録する",
+            "next": "notify-wan",
+            "effects": {
+              "影響を受けている利用者の割合": -15,
+              "経過時間": 20
+            },
+            "why": "届くことを確かめてから迂回を使えば、一時的に影響を小さくできます。"
+          },
+          {
+            "id": "delete-backup-route",
+            "text": "迂回経路を消して、主回線が戻るのを待つ",
+            "next": "notify-wan",
+            "effects": {
+              "影響を受けている利用者の割合": 20,
+              "経過時間": 25
+            },
+            "why": "届く迂回を消すと、使える経路がなくなります。"
+          },
+          {
+            "id": "announce-wrong-prefix",
+            "text": "無関係なプレフィックスを広報し直してみる",
+            "next": "notify-wan",
+            "effects": {
+              "影響を受けている利用者の割合": 10,
+              "経過時間": 20
+            },
+            "why": "消えた本社プレフィックスの経路は、無関係な広報では戻りません。"
+          }
+        ]
+      },
+      {
+        "id": "notify-wan",
+        "text": "迂回経路でつながり始めましたが、遅延が残っています。連絡の段階です。",
+        "options": [
+          {
+            "id": "announce-wan-status",
+            "text": "影響した拠点と期間・現在の迂回と見通し・次の更新時刻を告知する",
+            "next": "verify-wan",
+            "effects": {
+              "告知済み": true,
+              "経過時間": 5
+            },
+            "why": "拠点の利用者は遅延の理由と見通しが分かり、業務の段取りを組み替えられます。"
+          },
+          {
+            "id": "internal-only-wan",
+            "text": "社内だけで共有し、拠点の利用者には知らせない",
+            "next": "verify-wan",
+            "effects": {
+              "経過時間": 10
+            },
+            "why": "拠点側はつながらない理由が分からず、問い合わせが増えます。"
+          },
+          {
+            "id": "announce-recovered-early",
+            "text": "迂回でつながり始めたので、まだ遅延が残るのに復旧したと告知する",
+            "next": "verify-wan",
+            "effects": {
+              "経過時間": 5
+            },
+            "why": "迂回で届くことと、通常の経路に戻ったことは別の状態です。"
+          }
+        ]
+      },
+      {
+        "id": "verify-wan",
+        "text": "主回線の経路が戻ってきました。終了前の段階です。",
+        "options": [
+          {
+            "id": "verify-wan-end-to-end",
+            "text": "拠点から本社プレフィックスへ届くこと・経路が主回線に戻ったこと・遅延が通常に戻ったことを確認し、監視のしきい値を見直して記録する",
+            "next": "end",
+            "effects": {
+              "影響を受けている利用者の割合": -5,
+              "経過時間": 15
+            },
+            "why": "届くことだけでなく、経路と遅延が通常に戻ったことを確かめられます。"
+          },
+          {
+            "id": "close-on-backup-ping",
+            "text": "迂回で1回届いたので、主回線の確認をせずに終了する",
+            "next": "end",
+            "effects": {
+              "経過時間": 5
+            },
+            "why": "迂回経路の成功は、主回線が戻ったことの確認にはなりません。"
+          },
+          {
+            "id": "close-wan-no-record",
+            "text": "記録や監視の見直しをせずに終了する",
+            "next": "end",
+            "effects": {
+              "経過時間": 5
+            },
+            "why": "経路が消えた時刻と理由が残らないと、同じ切り離しが起きても比べられません。"
+          }
+        ]
+      }
+    ]
+  }
+];
+
+const STATE_KEYS = ["影響を受けている利用者の割合", "経過時間", "証拠保全済み", "告知済み"];
+
+function clampState(state){
+  const pctKey = "影響を受けている利用者の割合";
+  if (typeof state[pctKey] === "number") state[pctKey] = Math.min(100, Math.max(0, state[pctKey]));
+  if (typeof state["経過時間"] === "number") state["経過時間"] = Math.max(0, state["経過時間"]);
+  return state;
+}
+// effects numbers are added (negative improves the state); booleans and strings overwrite.
+function applyEffects(state, effects){
+  for (const [key, value] of Object.entries(effects || {})) {
+    if (typeof value === "number") state[key] = (typeof state[key] === "number" ? state[key] : 0) + value;
+    else state[key] = value;
+  }
+  return clampState(state);
+}
+function formatValue(key, value){
+  if (typeof value === "boolean") return value ? "済み" : "まだ";
+  if (key === "影響を受けている利用者の割合") return value + "%";
+  if (key === "経過時間") return value + "分";
+  return String(value);
+}
+function stateText(state){
+  return STATE_KEYS.map(key => key + ": " + formatValue(key, state[key])).join("・");
+}
+function formatEffects(effects){
+  const parts = Object.entries(effects || {}).map(([key, value]) => {
+    if (typeof value === "number") return key + " " + (value > 0 ? "+" + value : String(value));
+    return key + ": " + formatValue(key, value);
+  });
+  return parts.length ? parts.join("、") : "変化なし";
+}
+function optionTextMap(task){
+  const map = new Map();
+  for (const step of task.steps) for (const option of step.options) map.set(option.id, option.text);
+  return map;
+}
+function pathSatisfies(task, taken){
+  const set = new Set(taken);
+  return task.required.every(id => set.has(id)) && !task.forbidden.some(id => set.has(id));
+}
+// Independent checks: accept paths satisfy required/forbidden, reject paths do not, and every next exists.
+for (const task of TASKS) {
+  const stepIds = new Set(task.steps.map(s => s.id));
+  const optionIds = new Set(task.steps.flatMap(s => s.options.map(o => o.id)));
+  console.assert(task.steps.every(s => s.options.every(o => o.next === "end" || stepIds.has(o.next))), task.id + " next");
+  console.assert(task.required.every(id => optionIds.has(id)) && task.forbidden.every(id => optionIds.has(id)), task.id + " required/forbidden");
+  console.assert(task.accept.every(p => pathSatisfies(task, p.split(">"))), task.id + " accept");
+  console.assert(task.reject.every(p => !pathSatisfies(task, p.split(">"))), task.id + " reject");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const stageNo = el("p", { className:"stageNo" });
+  const stageText = el("p", { className:"stageText" });
+  const optionsBox = el("div", { className:"options" });
+  const chips = {};
+  for (const key of STATE_KEYS) chips[key] = el("span", { className:"chip" });
+  const statePanel = el("div", { className:"statepanel", ariaLabel:"現在の状態" }, ...STATE_KEYS.map(k => chips[k]));
+  const hist = el("ol", { className:"hist" });
+  const histNote = el("p", { className:"histnote" }, "選択肢を選ぶと、選んだ行動と理由、状態の変化がここに残ります（戻れません）。");
+  const result = el("div", { className:"msg result" });
+  result.setAttribute("data-result", "");
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), el("p", {}, task.hint));
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.title),
+    el("p", { className:"prompt" }, task.prompt),
+    statePanel,
+    histNote,
+    hist,
+    stageNo,
+    stageText,
+    optionsBox,
+    result,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const label = el("span", {}, (i + 1) + ". " + task.title);
+  const li = el("li", { className:"taskitem" }, mark, label);
+  $("tasks").append(li);
+
+  const row = {
+    task, stageNo, stageText, optionsBox, chips, hist, histNote, result, expl, peekBtn, hint, li, mark,
+    textById: optionTextMap(task),
+    currentId: task.steps[0].id,
+    taken: [],
+    state: { ...task.initial_state },
+    peeked: false,
+    finished: false,
+    resultKind: null,
+    completedKind: null
+  };
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  renderStage(row);
+  updatePanel(row);
+  return row;
+});
+
+function updatePanel(row){
+  clampState(row.state);
+  for (const key of STATE_KEYS) row.chips[key].textContent = key + ": " + formatValue(key, row.state[key]);
+}
+
+function renderStage(row){
+  const step = row.task.steps.find(s => s.id === row.currentId);
+  const index = row.task.steps.findIndex(s => s.id === row.currentId);
+  row.stageNo.textContent = "段階 " + (index + 1) + " / " + row.task.steps.length;
+  row.stageText.textContent = step.text;
+  row.optionsBox.replaceChildren(...step.options.map(option => {
+    const btn = el("button", { type:"button", className:"option" }, option.text);
+    btn.setAttribute("data-option", option.id);
+    btn.addEventListener("click", () => choose(row, option));
+    return btn;
+  }));
+}
+
+function choose(row, option){
+  if (row.finished) return;
+  row.taken.push(option.id);
+  row.histNote.hidden = true;
+  row.hist.append(el("li", { className:"histitem" },
+    el("div", { className:"histact" }, option.text),
+    el("div", { className:"histwhy" }, option.why),
+    el("div", { className:"histeff" }, "状態の変化: " + formatEffects(option.effects))));
+  applyEffects(row.state, option.effects);
+  updatePanel(row);
+  if (option.next === "end") {
+    finish(row);
+  } else {
+    row.currentId = option.next;
+    renderStage(row);
+  }
+  updateAll();
+}
+
+function finish(row){
+  row.finished = true;
+  const taken = new Set(row.taken);
+  const missing = row.task.required.filter(id => !taken.has(id));
+  const hits = row.task.forbidden.filter(id => taken.has(id));
+  const ok = missing.length === 0 && hits.length === 0;
+  row.resultKind = ok ? "ok" : "bad";
+  row.completedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  row.stageNo.hidden = true;
+  row.stageText.hidden = true;
+  row.optionsBox.hidden = true;
+  row.optionsBox.replaceChildren();
+  const finalState = "最終状態: " + stateText(row.state);
+  if (ok) {
+    row.result.className = "msg result ok";
+    row.result.textContent = "○ 達成" + (row.completedKind === "afterPeek" ? "（解答表示後に達成）" : "") + ": " + finalState;
+    $("live").textContent = "○ 達成: " + row.task.title + (row.completedKind === "afterPeek" ? "（解答表示後に達成）" : "") + " — " + finalState;
+  } else {
+    const reasons = [];
+    if (missing.length) reasons.push("欠けた必須行動: " + missing.map(id => row.textById.get(id)).join("、"));
+    if (hits.length) reasons.push("とってしまった禁止行動: " + hits.map(id => row.textById.get(id)).join("、"));
+    row.result.className = "msg result bad";
+    row.result.textContent = "✕ 未達成: " + reasons.join(" / ") + "。 " + finalState;
+    $("live").textContent = "✕ 未達成: " + row.task.title + " — " + reasons.join(" / ");
+  }
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows) {
+    const ok = row.resultKind === "ok";
+    if (ok && row.completedKind === "afterPeek") after++;
+    else if (ok) self++;
+    row.mark.textContent = ok ? (row.completedKind === "afterPeek" ? "○（解答後）" : "○") : row.resultKind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", ok);
+    row.li.classList.toggle("done-after", ok && row.completedKind === "afterPeek");
+    const showExpl = row.peeked || ok;
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows) {
+    row.currentId = row.task.steps[0].id;
+    row.taken = [];
+    row.state = { ...row.task.initial_state };
+    row.peeked = false;
+    row.finished = false;
+    row.resultKind = null;
+    row.completedKind = null;
+    row.result.className = "msg result";
+    row.result.textContent = "";
+    row.hist.replaceChildren();
+    row.histNote.hidden = false;
+    row.stageNo.hidden = false;
+    row.stageText.hidden = false;
+    row.optionsBox.hidden = false;
+    row.hint.open = false;
+    renderStage(row);
+    updatePanel(row);
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

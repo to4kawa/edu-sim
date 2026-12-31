@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SLAと稼働率目標の計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim);font-size:12px}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>SLAと稼働率目標の計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> SLA の稼働率目標から許容できる停止時間の上限（年間・月間）を逆算し、停止予算から必要な稼働率を求められます。目標稼働率を満たすために必要な MTTR の上限と MTBF の下限、並列冗長で必要な単体1台あたりの稼働率も逆算できます。すでに使った停止時間を引いた残りの停止予算や、計画メンテナンスを除外したときの許容停止時間も計算できます。</p>
+      <p><strong>前提知識:</strong> 稼働率は「稼働時間 ÷ 全体の時間」で、停止割合の上限は「1 − 稼働率目標」です。MTBF は故障の間隔の平均、MTTR は復旧までの平均時間で、稼働率 = MTBF ÷（MTBF + MTTR）という関係は前提教材「稼働率と性能計算」で扱ったものです。並列接続では両方とも停止したときだけ全体が停止し、全体の停止割合は各装置の停止割合の積になります。これらは、目標使用率から必要台数を逆算した前提教材「スループットと応答時間の設計」と同じ「目標から設計値を逆算する」考え方です。本教材では、1年は8760時間、1か月は30日＝43200分として計算します（問題ごとに必要な値も書いています）。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください（数値だけ）。同じ値は同じ扱いです（例: 0.9と0.90、43.2と43.20は同じ値として判定します）。「整数で答えなさい」「小数第1位まで」と書かれた問題では、その形で答えてください。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">停止割合の上限 = 1 − 稼働率目標</p>
+      <p class="mono">許容停止時間 = 測定時間 ×（1 − 稼働率目標）</p>
+      <p class="mono">必要な稼働率 = 1 − 許容停止時間 ÷ 測定時間</p>
+      <p class="mono">稼働率 = MTBF ÷（MTBF + MTTR）</p>
+      <p class="mono">目標稼働率を A とすると、MTTR の上限 = MTBF ×（1 − A）÷ A</p>
+      <p class="mono">目標稼働率を A とすると、MTBF の下限 = A × MTTR ÷（1 − A）</p>
+      <p class="mono">並列2台（同じ稼働率 A）: 全体稼働率 = 1 −（1 − A）²、A = 1 − √（1 − 全体稼働率）</p>
+      <p class="mono">残りの停止予算 = 月間許容停止時間 − 使用済みの停止時間</p>
+      <p class="mono">計画メンテナンスを除外するとき: 測定時間から除外分を引いてから割合を掛ける</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"allowed-downtime-annual-9995", format:"decimal",
+    prompt:"SLA の稼働率目標が 99.95%（0.9995）のサービスについて、1年（8760時間）で許容できる停止時間の上限を求める。停止割合の上限は 1−0.9995 で、許容停止時間は 8760時間 × その割合である。単位は時間とし、小数第2位までの数で答えなさい（単位は書かないこと）。",
+    hint:"許容停止時間 = 8760時間 × 停止割合の上限 です。まず 1−0.9995 を求めます。",
+    wrong:"99.5% のときの許容停止時間や、8760時間そのものになっていませんか。停止割合の上限は 1−0.9995 です。",
+    explanation:"停止割合の上限は 1−0.9995 = 0.0005 です。許容停止時間は 8760 × 0.0005 = 4.38時間です。",
+    accept:["4.38"], reject:["43.8","8760"] },
+  { id:"allowed-downtime-monthly-999", format:"decimal",
+    prompt:"SLA の稼働率目標が 99.9%（0.999）のサービスについて、1か月を30日（43200分）として、月間で許容できる停止時間の上限を求める。単位は分とし、小数第1位までの数で答えなさい（単位は書かないこと）。",
+    hint:"月間許容停止時間 = 43200分 × 停止割合の上限 です。停止割合の上限は 1−0.999 です。",
+    wrong:"年間の許容停止時間（時間のまま）や、99% のときの値432と取り違えていませんか。43200分に 1−0.999 を掛けます。",
+    explanation:"停止割合の上限は 1−0.999 = 0.001 です。月間許容停止時間は 43200 × 0.001 = 43.2分です。",
+    accept:["43.2"], reject:["432","4.32"] },
+  { id:"required-availability-monthly-budget", format:"decimal",
+    prompt:"1か月（30日＝43200分）の停止予算が216分であるサービスについて、最低限必要な稼働率を求める。必要な稼働率は 1 − 216 ÷ 43200 である。小数第3位までで答えなさい（単位は書かないこと）。",
+    hint:"まず停止割合 216 ÷ 43200 を求め、それを 1 から引きます。",
+    wrong:"停止割合そのもの（0.005）や、99% （予算432分のときの値）になっていませんか。求めるのは必要な稼働率で、1 − 停止割合です。",
+    explanation:"停止割合は 216 ÷ 43200 = 0.005 です。必要な稼働率は 1 − 0.005 = 0.995 です。",
+    accept:["0.995"], reject:["0.005","0.99"] },
+  { id:"required-mttr-ceiling", format:"decimal",
+    prompt:"稼働率目標が 0.99 で、MTBF が990時間のシステムについて、目標を満たす MTTR の上限を求める。稼働率は MTBF ÷（MTBF + MTTR）であり、MTTR の上限は MTBF ×（1 − 目標稼働率）÷ 目標稼働率 で求める。単位は時間とし、整数で答えなさい（単位は書かないこと）。",
+    hint:"990 ×（1 − 0.99）を、まず目標稼働率 0.99 で割る式にします。割るのを忘れるとずれた値になります。",
+    wrong:"目標稼働率で割るのを忘れた 990 ×（1 − 0.99) や、MTBF + MTTR の合計1000になっていませんか。MTTR の上限は MTBF ×（1 − 目標稼働率）÷ 目標稼働率 です。",
+    explanation:"MTTR の上限は 990 ×（1 − 0.99）÷ 0.99 = 990 × 0.01 ÷ 0.99 = 10時間です（990 ÷（990 + 10) = 0.99 となります）。",
+    accept:["10"], reject:["9.9","1000"] },
+  { id:"required-mtbf-floor", format:"decimal",
+    prompt:"稼働率目標が 0.995 で、MTTR が5時間のシステムについて、目標を満たすために必要な MTBF の下限を求める。MTBF の下限は 目標稼働率 × MTTR ÷（1 − 目標稼働率）で求める。単位は時間とし、整数で答えなさい（単位は書かないこと）。",
+    hint:"分母は（1 − 0.995）です。分子には目標稼働率 0.995 と MTTR 5時間の両方が入ります。",
+    wrong:"目標稼働率を掛け忘れた 5 ÷（1 − 0.995) や、MTTR そのもの5になっていませんか。MTBF の下限は 目標稼働率 × MTTR ÷（1 − 目標稼働率）です。",
+    explanation:"MTBF の下限は 0.995 × 5 ÷（1 − 0.995) = 4.975 ÷ 0.005 = 995時間です（995 ÷（995 + 5) = 0.995 となります）。",
+    accept:["995"], reject:["1000","4.975"] },
+  { id:"parallel-required-unit-availability", format:"decimal",
+    prompt:"同じ稼働率 A の装置を2台並列に接続したシステムについて考える（両方とも停止したときだけ全体が停止する）。システム全体の稼働率目標が 0.99 のとき、1台あたりに必要な稼働率 A を求める。全体の停止割合は（1 − A）×（1 − A）であり、A = 1 − √（1 − 0.99）で求める。小数第2位までで答えなさい（単位は書かないこと）。",
+    hint:"まず 1 − 0.99 = 0.01 の平方根を求め、それを 1 から引きます。",
+    wrong:"目標を台数で半分にした 0.495 や、目標そのもの 0.99 になっていませんか。並列では停止割合の積が全体の停止割合になるので、1台あたりは 1 − √（1 − 0.99) です。",
+    explanation:"1 − 0.99 = 0.01 の平方根は 0.1 です。必要な A は 1 − 0.1 = 0.9 です（2台とも停止する割合は 0.1 × 0.1 = 0.01 で、全体稼働率は 1 − 0.01 = 0.99 となります）。",
+    accept:["0.9"], reject:["0.495","0.99"] },
+  { id:"error-budget-remaining-monthly", format:"decimal",
+    prompt:"稼働率目標99.9%のサービスの月間許容停止時間は、1か月を30日（43200分）として 43200 ×（1 − 0.999) = 43.2分である。今月の計画外の停止はすでに28.8分発生している。残りの停止予算（分）を求める。小数第1位までの数で答えなさい（単位は書かないこと）。",
+    hint:"残りは、月間許容停止時間から使用済みの停止28.8分を引いたものです。初期の予算そのものではありません。",
+    wrong:"初期の月間許容停止時間43.2そのものや、使用済みの28.8そのものになっていませんか。残りはその差です。",
+    explanation:"残りの停止予算は 43.2 − 28.8 = 14.4分です。これを超えて停止すると、その月の SLA 目標を満たしません。",
+    accept:["14.4"], reject:["43.2","28.8"] },
+  { id:"allowed-downtime-excluding-maintenance", format:"decimal",
+    prompt:"SLA の測定では計画メンテナンス時間を除外する。1か月は30日（43200分）で、計画メンテナンスは720分を測定対象時間から除く。稼働率目標が99%（0.99）のとき、許容できる計画外の停止時間（分）を求める。測定対象時間は 43200 − 720 で、許容停止時間はその（1 − 0.99）倍である。小数第1位までの数で答えなさい（単位は書かないこと）。",
+    hint:"先に測定対象時間 43200 − 720 を求め、それに停止割合の上限（1 − 0.99）を掛けます。除外しないと、許容停止時間が少し大きく見えます。",
+    wrong:"計画メンテナンスを除外していない 43200 ×（1 − 0.99) や、測定対象時間そのものになっていませんか。まず720分を引いてから割合を掛けます。",
+    explanation:"測定対象時間は 43200 − 720 = 42480分です。許容できる計画外の停止時間は 42480 ×（1 − 0.99) = 42480 × 0.01 = 424.8分です。",
+    accept:["424.8"], reject:["432","42480"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 43.2、-1.5）。単位は不要です";
+const PLACEHOLDER = "例: 43.2";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 8, 8.0, 08 and 6.50, 6.5 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+function approx(a, b){ return Math.abs(a - b) < 1e-9; }
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(approx(8760 * (1 - 0.9995), 4.38), "annual allowable downtime at 99.95%");
+console.assert(approx(43200 * (1 - 0.999), 43.2), "monthly allowable downtime at 99.9%");
+console.assert(approx(1 - 216 / 43200, 0.995) && approx((1 - 0.995) * 43200, 216), "required availability from budget");
+console.assert(approx(990 * (1 - 0.99) / 0.99, 10) && approx(990 / (990 + 10), 0.99), "MTTR ceiling");
+console.assert(approx(0.995 * 5 / (1 - 0.995), 995) && approx(995 / (995 + 5), 0.995), "MTBF floor");
+console.assert(approx(1 - Math.sqrt(1 - 0.99), 0.9) && approx(1 - (1 - 0.9) * (1 - 0.9), 0.99), "parallel unit availability");
+console.assert(approx(43.2 - 28.8, 14.4), "remaining downtime budget");
+console.assert(approx((43200 - 720) * (1 - 0.99), 424.8), "allowable downtime excluding maintenance");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>リスクの定量化（期待損失）</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#db6d28;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 12px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>リスクの定量化（期待損失） <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> リスクを「発生確率 × 発生時損失」の期待損失として金額に直せます。複数のリスクを合計し、対策で確率や発生時損失が下がった後の期待損失、減る期待損失、対策費を引いた純効果を求め、純効果が0以上になる対策後確率の上限まで逆算できます。</p>
+      <p><strong>前提知識:</strong> 前教材「稼働率と性能計算」（fe-availability）と「稼働率改善の費用対効果」（ap-cost-effect）を終えていることを前提にします。ap-cost-effect では停止時間から年間損失を求め、減る損失から追加費用を引いて純効果を出しました。この教材では、損失を「発生確率 × 発生時損失」の期待損失として扱います。公式は右の早見表にもまとめてあります。</p>
+      <p><strong>この教材の前提:</strong> 架空のリスク3件（A: ディスク故障による停止、B: データ損失、C: 外部サービス障害）で対策を評価する例です。確率は0から1の小数（如: 10%は0.10）で、金額は<strong>万円</strong>で答えます。表の数字は各問題でも繰り返します。年平均発生回数が与えられる問題では、期待損失（1年） = 年平均発生回数 × 1回あたりの損失として扱います。</p>
+      <p><strong>進め方:</strong> 下の前提表と各問題文を見ながら、入力欄に答えだけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください（万円の数値、確率は小数。%記号も不要です）。同じ値は同じ扱いです（例: 200と200.0、0.05と0.050は同じ値として判定します）。すべての答えは整数か小数で正確に表せます（丸めは不要です）。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし、第1問から順に解くと、前の答え（期待損失→合計→対策後の期待損失→減る期待損失→純効果）を次の計算に使えます。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>共通の前提（架空のリスク3件）</h2>
+      <p class="note">確率や金額などの数値はすべて架空です。各問題で必要な値は問題文にも書いてあります。</p>
+      <div class="tablewrap">
+        <table>
+          <caption>リスクと対策の前提</caption>
+          <thead><tr><th>項目</th><th class="num">値</th></tr></thead>
+          <tbody>
+            <tr><td>リスクA（ディスク故障による停止）</td><td class="num">発生確率 0.10、発生時損失 2000 万円</td></tr>
+            <tr><td>リスクB（データ損失）</td><td class="num">発生確率 0.05、発生時損失 4000 万円</td></tr>
+            <tr><td>リスクC（外部サービス障害）</td><td class="num">発生確率 0.20、発生時損失 500 万円</td></tr>
+            <tr><td>リスクAの対策後の発生確率</td><td class="num">0.02</td></tr>
+            <tr><td>リスクAの対策の年間費用（運用費）</td><td class="num">100 万円</td></tr>
+            <tr><td>リスクBの対策（バックアップ）後の発生時損失</td><td class="num">1000 万円（発生確率は0.05のまま）</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">期待損失 = 発生確率 × 発生時損失</p>
+      <p class="mono">期待損失（1年、回数の場合） = 年平均発生回数 × 1回あたりの損失</p>
+      <p class="mono">合計の期待損失 = 各リスクの期待損失の合計</p>
+      <p class="mono">対策後の期待損失 = 対策後の確率 × 対策後の発生時損失</p>
+      <p class="mono">減る期待損失 = 対策前の期待損失 − 対策後の期待損失</p>
+      <p class="mono">純効果（1年） = 減る期待損失 − 年間対策費</p>
+      <p class="mono">純効果が0以上になる条件: 対策後の期待損失 ≤ 対策前の期待損失 − 年間対策費</p>
+      <p class="mono">確率の上限 = 許容できる対策後の期待損失 ÷ 発生時損失</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"expected-loss-single", format:"decimal", placeholder:"万円の数値を入力",
+    prompt:"リスクA（ディスク故障によるシステム停止）は、1年間に発生する確率が0.10で、発生したときの損失は2000万円である。リスクAの1年間の期待損失を求める。答えは万円の数値だけを書く（単位は不要）",
+    hint:"期待損失は、発生確率に発生したときの損失を掛けたものです。0.10×2000で求めます。発生確率0.10は10%で、0.01ではありません。",
+    wrong:"発生時損失2000そのものになっていませんか。また、10%を0.01と取り違えて20になっていませんか。確率は0.10として掛けてください。",
+    explanation:"期待損失は0.10×2000=200万円です。",
+    accept:["200"], reject:["2000","20"] },
+  { id:"expected-loss-annual-frequency", format:"decimal", placeholder:"万円の数値を入力",
+    prompt:"ある小さな障害は、1回あたり30万円の損失が出て、1年に平均4回発生する見込みである。この障害による1年間の期待損失（年平均の損失額）を求める。答えは万円の数値だけを書く（単位は不要）",
+    hint:"年平均の発生回数に、1回あたりの損失を掛けます。4×30です。発生「確率」ではなく、年あたりの回数として扱います。",
+    wrong:"1回あたりの損失30そのものや、30÷4=7.5になっていませんか。回数で割るのではなく、回数と1回あたりの損失を掛けます。",
+    explanation:"1年間の期待損失は4×30=120万円です。",
+    accept:["120"], reject:["30","7.5"] },
+  { id:"total-expected-loss", format:"decimal", placeholder:"万円の数値を入力",
+    prompt:"3つのリスクがある。リスクAは発生確率0.10・発生時損失2000万円、リスクBは発生確率0.05・発生時損失4000万円、リスクCは発生確率0.20・発生時損失500万円である。3つを合わせた1年間の期待損失の合計を求める。答えは万円の数値だけを書く（単位は不要）",
+    hint:"まず各リスクの期待損失を確率×発生時損失で求めます（Aは0.10×2000、Bは0.05×4000、Cは0.20×500）。最後に3つを足します。",
+    wrong:"リスクAだけの200や、確率を掛けずに発生時損失を足した6500になっていませんか。各リスクを期待損失にしてから合計してください。",
+    explanation:"Aは0.10×2000=200万円、Bは0.05×4000=200万円、Cは0.20×500=100万円で、合計は500万円です。",
+    accept:["500"], reject:["200","6500"] },
+  { id:"expected-loss-after-probability-reduction", format:"decimal", placeholder:"万円の数値を入力",
+    prompt:"リスクA（発生確率0.10、発生時損失2000万円）に対策をすると、発生確率が0.02まで下がる見込みである。対策後のリスクAの1年間の期待損失を求める。答えは万円の数値だけを書く（単位は不要）",
+    hint:"対策後の期待損失も同じ式です。対策後の確率0.02に、発生時損失2000万円を掛けます。",
+    wrong:"対策前の200そのものや、対策で減る分160そのものになっていませんか。求めるのは対策後の期待損失なので、対策後の確率で計算してください。",
+    explanation:"対策後の期待損失は0.02×2000=40万円です。",
+    accept:["40"], reject:["200","160"] },
+  { id:"expected-loss-reduction", format:"decimal", placeholder:"万円の数値を入力",
+    prompt:"リスクAの期待損失は、対策前が200万円（発生確率0.10、発生時損失2000万円）、対策後が40万円（発生確率0.02）である。対策で1年間に減る期待損失を求める。答えは万円の数値だけを書く（単位は不要）",
+    hint:"減る期待損失は、対策前の期待損失から対策後の期待損失を引いたものです。",
+    wrong:"対策後の40や、対策前の200そのものになっていませんか。差額を求めてください。",
+    explanation:"減る期待損失は200−40=160万円です。確率の差0.08×2000万円でも160万円になります。",
+    accept:["160"], reject:["40","200"] },
+  { id:"net-benefit-risk-countermeasure", format:"decimal", placeholder:"万円の数値を入力",
+    prompt:"リスクAの対策で、期待損失は1年間に160万円減る見込みである。対策の年間費用（運用費）は100万円である。費用を引いた1年間の純効果を求める。答えは万円の数値だけを書く（単位は不要）",
+    hint:"純効果は、減る期待損失から年間費用を引いたものです。160−100で求めます。",
+    wrong:"費用を引く前の160や、費用100そのものになっていませんか。毎年の純効果は差額です。",
+    explanation:"1年間の純効果は160−100=60万円です。",
+    accept:["60"], reject:["160","100"] },
+  { id:"breakeven-probability-limit", format:"decimal", placeholder:"確率を小数で入力",
+    prompt:"リスクA（発生時損失2000万円、対策前の発生確率0.10）に対策をし、年間の対策費100万円を払う。純効果（減る期待損失−年間対策費）が0以上になる対策後の発生確率の上限を求める。答えは確率の数値だけを書く（単位は不要、小数で答える）",
+    hint:"純効果が0以上になるには、減る期待損失が100万円以上必要です。対策前の期待損失は0.10×2000=200万円なので、対策後の期待損失が100万円以下になることが条件です。その上限を、許容できる対策後の期待損失100万円÷発生時損失2000万円で求めます。",
+    wrong:"対策前の確率0.10そのものや、減る期待損失160万円を発生時損失で割った0.08になっていませんか。上限は、対策後の期待損失として許容できる額（対策費100万円）から求めてください。",
+    explanation:"対策前の期待損失は0.10×2000=200万円です。減る期待損失が100万円以上必要なので、対策後の期待損失は100万円以下でなければなりません。上限は100÷2000=0.05です。この確率なら減る期待損失は100万円で、純効果は0になります。",
+    accept:["0.05"], reject:["0.10","0.08"] },
+  { id:"total-expected-loss-after-measures", format:"decimal", placeholder:"万円の数値を入力",
+    prompt:"リスクAは発生確率0.10・発生時損失2000万円、リスクBは発生確率0.05・発生時損失4000万円、リスクCは発生確率0.20・発生時損失500万円である。Aには発生確率を0.02に下げる対策をし、Bには発生時損失を1000万円に下げる対策（発生確率は0.05のまま）をし、Cには対策をしない。対策後の3つの期待損失の合計を求める。答えは万円の数値だけを書く（単位は不要）",
+    hint:"対策後の各期待損失を、対策後の確率×対策後の発生時損失で求めてから足します。Aは0.02×2000、Bは0.05×1000、Cは0.20×500です。",
+    wrong:"対策前の合計500そのものや、Aだけ対策してBを対策前の200のままにした合計340になっていませんか。Bの発生時損失も下がります。",
+    explanation:"対策後はAが0.02×2000=40万円、Bが0.05×1000=50万円、Cが0.20×500=100万円で、合計は190万円です。",
+    accept:["190"], reject:["500","340"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 200）。単位や%記号は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 200, 200.0, 0200 and 0.05, 0.050 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+// Integer numerators are used so the checks do not depend on binary
+// floating-point results such as 0.10 * 2000.
+console.assert(10 * 2000 / 100 === 200, "expected loss A");
+console.assert(2000 * 1 / 100 === 20, "percent misread 0.01 (reject example)");
+console.assert(4 * 30 === 120, "annual frequency expected loss");
+console.assert(30 / 4 === 7.5, "dividing by frequency (reject example)");
+console.assert(10 * 2000 / 100 + 5 * 4000 / 100 + 20 * 500 / 100 === 500, "total expected loss");
+console.assert(2000 + 4000 + 500 === 6500, "sum of impacts without probabilities (reject example)");
+console.assert(2 * 2000 / 100 === 40, "expected loss after probability reduction");
+console.assert(200 - 40 === 160, "expected loss reduction");
+console.assert(160 - 100 === 60, "net benefit");
+console.assert(100 / 2000 === 0.05, "break-even probability limit");
+console.assert(160 / 2000 === 0.08, "reduction divided by impact (reject example)");
+console.assert(2 * 2000 / 100 + 5 * 1000 / 100 + 20 * 500 / 100 === 190, "total after measures");
+console.assert(40 + 200 + 100 === 340, "only A measured (reject example)");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

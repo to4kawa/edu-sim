@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ソフトウェア工数の見積り（FP 法）</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#db6d28;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim);font-size:12px}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 12px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>ソフトウェア工数の見積り（FP 法） <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> ファンクションポイント法（FP 法）の流れで見積もれます。機能の件数と重みから未調整ファンクションポイント（UFP）を求め、値調整係数で補正して補正 FP を出し、生産性係数で工数（人時・人月）に換算し、人員から期間を求めます。</p>
+      <p><strong>前提知識:</strong> 前教材「アローダイアグラムと EVM」（fe-schedule）を終えていることを前提にします。あの教材は進み具合とクリティカルパスまでで、この教材は規模（FP）から工数を見積もる別系統の計算です。複雑度（低・平均・高）の判定そのものは問いません。問題文で複雑度と重みを与え、重み表は右の早見表にまとめてあります。</p>
+      <p><strong>この教材の前提:</strong> 架空の受注管理システムの例です。生産性係数は<strong>8 人時 / FP</strong>、1 人月は<strong>160 人時</strong>とします（本教材の定義で、実務の標準値ではありません）。各問題で必要な値は問題文にも繰り返します。</p>
+      <p><strong>進め方:</strong> 下の前提表と各問題文を見ながら、入力欄に答えだけを書いて「回答」ボタン（または Enter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と 1 行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください（ポイント、人時、人月、か月の数値だけ。係数はそのまま書きます）。同じ値は同じ扱いです（例: 1.2 と 1.20、20 と 20.0 は同じ値として判定します）。すべての答えは整数か小数で正確に表せます（丸めは不要です）。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし、第 1 問から順に解くと、前の答え（寄与 → UFP → 補正 FP → 工数）を次の計算に使えます。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>共通の前提（架空の受注管理システム）</h2>
+      <p class="note">件数や係数などの数値はすべて架空です。各問題で必要な値は問題文にも書いてあります。</p>
+      <div class="tablewrap">
+        <table>
+          <caption>FP 法で見積もる例の前提</caption>
+          <thead><tr><th>項目</th><th class="num">値</th></tr></thead>
+          <tbody>
+            <tr><td>外部入力（平均・重み 4）</td><td class="num">5 件</td></tr>
+            <tr><td>外部出力（平均・重み 5）</td><td class="num">4 件</td></tr>
+            <tr><td>外部照会（平均・重み 4）</td><td class="num">5 件</td></tr>
+            <tr><td>内部論理ファイル（平均・重み 10）</td><td class="num">3 件</td></tr>
+            <tr><td>外部インタフェースファイル（低・重み 5）</td><td class="num">2 件</td></tr>
+            <tr><td>一般システム特性の評価点の合計（DI）</td><td class="num">55 点（14 特性 × 各 0〜5 点）</td></tr>
+            <tr><td>生産性係数（本教材の定義）</td><td class="num">8 人時 / FP</td></tr>
+            <tr><td>1 人月の換算（本教材の定義）</td><td class="num">160 人時</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8 問。「回答」か Enter で判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式と重み表の早見表</summary>
+      <div class="tablewrap">
+        <table>
+          <caption>FP の区分と重み（低・平均・高）</caption>
+          <thead><tr><th>区分</th><th class="num">低</th><th class="num">平均</th><th class="num">高</th></tr></thead>
+          <tbody>
+            <tr><td>外部入力（EI）</td><td class="num">3</td><td class="num">4</td><td class="num">6</td></tr>
+            <tr><td>外部出力（EO）</td><td class="num">4</td><td class="num">5</td><td class="num">7</td></tr>
+            <tr><td>外部照会（EQ）</td><td class="num">3</td><td class="num">4</td><td class="num">6</td></tr>
+            <tr><td>内部論理ファイル（ILF）</td><td class="num">7</td><td class="num">10</td><td class="num">15</td></tr>
+            <tr><td>外部インタフェースファイル（EIF）</td><td class="num">5</td><td class="num">7</td><td class="num">10</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="mono">寄与 = 件数 × 重み</p>
+      <p class="mono">UFP = 5 区分の寄与の合計</p>
+      <p class="mono">VAF = 0.65 + 0.01 × DI の合計（DI は 14 特性・各 0〜5 点）</p>
+      <p class="mono">補正 FP = UFP × VAF</p>
+      <p class="mono">工数（人時） = 補正 FP × 生産性係数</p>
+      <p class="mono">工数（人月） = 工数（人時） ÷ 1 人月あたりの人時</p>
+      <p class="mono">期間（か月） = 工数（人月） ÷ 人員</p>
+      <p>複雑度は問題文で与えます。生産性係数と 1 人月の換算は本教材の定義です。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"ei-average-contribution", format:"decimal", placeholder:"ポイントの数値を入力",
+    prompt:"架空の受注管理システムでは、平均複雑度と判定された外部入力が 5 件ある。平均複雑度の外部入力 1 件の重みは 4 ポイントである。外部入力が UFP への寄与として何ポイントになるかを求める。答えはポイントの数値だけを書く（単位は不要）",
+    hint:"寄与は件数に 1 件あたりの重みを掛けたものです。5 × 4 で求めます。重み 4 は平均複雑度の外部入力のものです。",
+    wrong:"低複雑度の重み 3（3 × 5 = 15）や高複雑度の重み 6（6 × 5 = 30）と取り違えていませんか。この問題は平均複雑度なので、重み 4 を使います。",
+    explanation:"外部入力の寄与は 5 件 × 4 ポイント = 20 ポイントです。",
+    accept:["20"], reject:["15","30"] },
+  { id:"ilf-average-contribution", format:"decimal", placeholder:"ポイントの数値を入力",
+    prompt:"同じ受注管理システムでは、平均複雑度と判定された内部論理ファイルが 3 件ある。平均複雑度の内部論理ファイル 1 件の重みは 10 ポイントである。内部論理ファイルが UFP への寄与として何ポイントになるかを求める。答えはポイントの数値だけを書く（単位は不要）",
+    hint:"寄与は件数に 1 件あたりの重みを掛けたものです。3 × 10 で求めます。内部論理ファイルは 5 区分の中で重みが大きい区分です。",
+    wrong:"低複雑度の重み 7（7 × 3 = 21）や高複雑度の重み 15（15 × 3 = 45）と取り違えていませんか。この問題は平均複雑度なので、重み 10 を使います。",
+    explanation:"内部論理ファイルの寄与は 3 件 × 10 ポイント = 30 ポイントです。",
+    accept:["30"], reject:["21","45"] },
+  { id:"ufp-total", format:"decimal", placeholder:"ポイントの数値を入力",
+    prompt:"同じ受注管理システムの UFP を求める。外部入力は平均 5 件（重み 4）、外部出力は平均 4 件（重み 5）、外部照会は平均 5 件（重み 4）、内部論理ファイルは平均 3 件（重み 10）、外部インタフェースファイルは低 2 件（重み 5）である。5 区分の寄与の合計（UFP）を求める。答えはポイントの数値だけを書く（単位は不要）",
+    hint:"各区分の寄与（件数 × 重み）は、外部入力 20、外部出力 20、外部照会 20、内部論理ファイル 30、外部インタフェースファイル 10 です。5 つを足します。",
+    wrong:"外部インタフェースファイルの寄与 10 を落とした合計（90）や、外部インタフェースファイルを内部論理ファイルと同じ平均の重み 10 で計算した合計（110）になっていませんか。外部インタフェースファイルは低複雑度で重み 5 です。",
+    explanation:"UFP は 20 + 20 + 20 + 30 + 10 = 100 ポイントです。外部インタフェースファイル（重み 5）と内部論理ファイル（平均の重み 10）は別の区分です。",
+    accept:["100"], reject:["90","110"] },
+  { id:"vaf-from-di-total", format:"decimal", placeholder:"係数の数値を入力",
+    prompt:"14 の一般システム特性の評価点（DI、各特性 0〜5 点）の合計は 55 点である。値調整係数 VAF は VAF = 0.65 + 0.01 × DI の合計で求める。VAF の値を求める。答えは係数の数値だけを書く（単位は不要）",
+    hint:"DI の合計に 0.01 を掛けた値を、基礎値 0.65 に足します。0.01 × 55 を計算してから 0.65 に足してください。",
+    wrong:"DI を足し忘れた 0.65 や、基礎値を 0.65 ではなく 1.0 として計算した 1.55 になっていませんか。基礎値は 0.65 です。",
+    explanation:"VAF は 0.65 + 0.01 × 55 = 0.65 + 0.55 = 1.2 です。",
+    accept:["1.2"], reject:["0.65","1.55"] },
+  { id:"adjusted-fp", format:"decimal", placeholder:"FP の数値を入力",
+    prompt:"UFP は 100 ポイントで、値調整係数 VAF は 1.2 である。補正 FP（UFP × VAF）を求める。答えは FP の数値だけを書く（単位は不要）",
+    hint:"補正 FP は UFP に VAF を掛けたものです。100 × 1.2 で求めます。VAF は掛けるもので、DI の合計を足すものではありません。",
+    wrong:"VAF を掛けていない UFP そのもの（100）や、DI の合計 55 を UFP に足した値（155）になっていませんか。",
+    explanation:"補正 FP は 100 × 1.2 = 120 FP です。",
+    accept:["120"], reject:["100","155"] },
+  { id:"effort-person-hours", format:"decimal", placeholder:"人時の数値を入力",
+    prompt:"補正 FP は 120 FP で、本教材の生産性係数は 8 人時 / FP である。工数（人時）= 補正 FP × 生産性係数で求める。工数を人時で求める。答えは人時の数値だけを書く（単位は不要）",
+    hint:"補正 FP に 1 FP あたりの人時を掛けたものが工数です。120 × 8 で求めます。",
+    wrong:"補正 FP そのもの（120）や、割り算の逆（120 ÷ 8 = 15）になっていませんか。生産性係数の単位は人時 / FP なので、掛け算で人時になります。",
+    explanation:"工数は 120 × 8 = 960 人時です。",
+    accept:["960"], reject:["120","15"] },
+  { id:"effort-person-months", format:"decimal", placeholder:"人月の数値を入力",
+    prompt:"工数は 960 人時である。本教材では 1 人月 = 160 人時とする。工数を人月で求める。答えは人月の数値だけを書く（単位は不要）",
+    hint:"人月は人時を 1 人月あたりの人時で割ったものです。960 ÷ 160 で求めます。",
+    wrong:"人時のままの 960 や、1 人月を 16 人時（2 日分）と取り違えて割った 60 になっていませんか。本教材では 1 人月 = 160 人時です。",
+    explanation:"工数は 960 ÷ 160 = 6 人月です。",
+    accept:["6"], reject:["960","60"] },
+  { id:"duration-months", format:"decimal", placeholder:"か月の数値を入力",
+    prompt:"工数は 6 人月である。この作業を 2 人で分担し、並行できると仮定する（連絡や調整の重なりは考えない）。期間をか月で求める。答えはか月の数値だけを書く（単位は不要）",
+    hint:"期間は工数（人月）を人数で割ったものです。6 ÷ 2 で求めます。工数と期間は同じではありません。",
+    wrong:"工数そのもの（6）や、掛け算の逆（6 × 2 = 12）になっていませんか。2 人で分担するので期間は工数より短くなります。",
+    explanation:"期間は 6 ÷ 2 = 3 か月です。実務では並行時の調整の重なりを別に見積もりますが、本教材では考えません。",
+    accept:["3"], reject:["6","12"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 120）。単位は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 1.2 and 1.20, 20 and 20.0 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+// Integer numerators are used so the checks do not depend on binary
+// floating-point results such as 0.65 + 0.55.
+console.assert(5 * 4 === 20, "EI average contribution");
+console.assert(5 * 3 === 15, "EI low weight (reject example)");
+console.assert(5 * 6 === 30, "EI high weight (reject example)");
+console.assert(3 * 10 === 30, "ILF average contribution");
+console.assert(3 * 7 === 21, "ILF low weight (reject example)");
+console.assert(3 * 15 === 45, "ILF high weight (reject example)");
+console.assert(5 * 4 + 4 * 5 + 5 * 4 + 3 * 10 + 2 * 5 === 100, "UFP total");
+console.assert(100 - 2 * 5 === 90, "UFP without EIF (reject example)");
+console.assert(100 - 2 * 5 + 2 * 10 === 110, "UFP with EIF as ILF average (reject example)");
+console.assert((65 + 55) / 100 === 1.2, "VAF from DI total 55");
+console.assert(65 / 100 === 0.65, "VAF without DI (reject example)");
+console.assert((100 + 55) / 100 === 1.55, "VAF with base 1.0 (reject example)");
+console.assert(100 * 12 / 10 === 120, "adjusted FP");
+console.assert(100 + 55 === 155, "UFP plus DI (reject example)");
+console.assert(120 * 8 === 960, "effort in person-hours");
+console.assert(120 / 8 === 15, "adjusted FP divided by productivity (reject example)");
+console.assert(960 / 160 === 6, "effort in person-months");
+console.assert(960 / 16 === 60, "person-months with 16 hours (reject example)");
+console.assert(6 / 2 === 3, "duration in months");
+console.assert(6 * 2 === 12, "duration by multiplication (reject example)");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

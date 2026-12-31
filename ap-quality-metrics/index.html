@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>テストのカバレッジと欠陥密度の計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim);font-size:12px}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b0f16;border:1px solid var(--line);border-radius:5px;color:var(--text);padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>テストのカバレッジと欠陥密度の計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> テストがプログラムのどれだけをカバーしたかを表す命令網羅率・分岐網羅率（百分率）を求められます。未実行命令の数や、目標網羅率にするにはあと何命令実行すればよいかも逆算できます。プログラムの品質を表す欠陥密度（件/KLOC）を規模から求め、逆に欠陥数を見込み、複数モジュールを合わせた全体の欠陥密度や、改善による欠陥密度の減少率も計算できます。</p>
+      <p><strong>前提知識:</strong> 命令はプログラムが実行する1つ1つの処理、分岐は条件によって進む道のことです（「擬似言語のトレース」で扱ったものです）。何命令・何分岐が実行されたかは各問題文で与えます。割合は「対象÷全体」で求め、百分率（%）は×100した値です（「スループットと応答時間の設計」で使った使用率と同じ形です）。欠陥密度の規模の単位KLOCは1000行で、欠陥密度は「欠陥数÷規模KLOC」です。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください（数値だけ）。百分率の問題でも % 記号は付けません。同じ値は同じ扱いです（例: 20と20.0、0.6と0.60は同じ値として判定します）。「整数で答えなさい」「小数第2位まで」と書かれた問題では、その形で答えてください。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">命令網羅率（%） = 実行した命令数 ÷ 全部の命令数 × 100</p>
+      <p class="mono">分岐網羅率（%） = 実行した分岐数 ÷ 全部の分岐数 × 100</p>
+      <p class="mono">未実行命令数 = 全部の命令数 − 実行した命令数</p>
+      <p class="mono">目標網羅率に必要な実行命令数 = 全部の命令数 × 目標網羅率（%を小数にした値。例: 85%なら0.85）</p>
+      <p class="mono">あと必要な命令数 = 目標に必要な実行命令数 − すでに実行した命令数</p>
+      <p class="mono">欠陥密度（件/KLOC） = 欠陥数 ÷ 規模（KLOC）</p>
+      <p class="mono">欠陥数 = 欠陥密度 × 規模（KLOC）</p>
+      <p class="mono">全体の欠陥密度 = 全体の欠陥数 ÷ 全体の規模（各モジュールの密度の平均ではない）</p>
+      <p class="mono">欠陥密度の減少率（%） = （改善前 − 改善後）÷ 改善前 × 100</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"statement-coverage-percent", format:"decimal",
+    prompt:"あるプログラムの命令は全部で240命令ある。テストを実行したところ180命令が実行された。命令網羅率（実行した命令数÷全部の命令数×100で表す百分率）を求める。答えは % 記号を付けず数値だけを書くこと。",
+    hint:"網羅率は「実行した数÷全部の数×100」です。割り算の後に×100を忘れないこと。",
+    wrong:"実行した命令数180そのままか、未実行の命令数と取り違えていませんか。実行した割合を百分率に直します。",
+    explanation:"180÷240×100=75%です。",
+    accept:["75"], reject:["60","25"] },
+  { id:"branch-coverage-percent", format:"decimal",
+    prompt:"分岐の数は全部で45個あり、テストで36個の分岐が実行された。分岐網羅率（実行した分岐数÷全部の分岐数×100で表す百分率）を求める。答えは % 記号を付けず数値だけを書くこと。",
+    hint:"命令網羅率と同じ形で、実行した分岐数÷全部の分岐数×100です。",
+    wrong:"実行した分岐数36そのままか、未実行分岐の割合と取り違えていませんか。",
+    explanation:"36÷45×100=80%です。",
+    accept:["80"], reject:["36","20"] },
+  { id:"uncovered-statements-count", format:"decimal",
+    prompt:"全部で320命令あるプログラムで、テストの結果256命令が実行された。まだ一度も実行されていない命令（未実行命令）の数を求める。整数で答えなさい（単位は書かないこと）。",
+    hint:"全部の命令数から実行された命令数を引く引き算です。",
+    wrong:"実行した命令数256そのままか、命令網羅率80と取り違えていませんか。未実行命令は全部から実行済みを引いた数です。",
+    explanation:"320−256=64命令です。",
+    accept:["64"], reject:["256","80"] },
+  { id:"statements-to-reach-target-coverage", format:"decimal",
+    prompt:"全部で200命令あるプログラムで、すでに120命令が実行されている（命令網羅率60%）。命令網羅率を85%まで上げるには、あと何命令実行する必要があるか。整数で答えなさい（単位は書かないこと）。",
+    hint:"まず85%に必要な実行命令数は200×0.85です。その数からすでに実行した120を引く引き算まで進めます。",
+    wrong:"必要な命令数の合計170そのままか、85−60=25（百分率ポイントの差）になっていませんか。命令数に直してから引きます。",
+    explanation:"85%に必要な命令数は200×0.85=170命令で、170−120=50命令です。",
+    accept:["50"], reject:["170","25"] },
+  { id:"defect-density-basic", format:"decimal",
+    prompt:"規模が30KLOC（1KLOCは1000行）のプログラムで欠陥が90件見つかった。欠陥密度（欠陥数÷規模KLOCで表す値、単位は件/KLOC）を求める。小数第1位までの数で答えなさい（単位は書かないこと）。",
+    hint:"欠陥数を規模で割ります。掛け算ではありません。",
+    wrong:"90×30のような掛け算や、規模÷欠陥数の逆向きの割り算になっていませんか。欠陥密度は欠陥数÷規模です。",
+    explanation:"90÷30=3.0件/KLOCです。",
+    accept:["3"], reject:["2700","0.33"] },
+  { id:"defect-count-from-density", format:"decimal",
+    prompt:"欠陥密度が2.4件/KLOCのプログラムがある。規模が25KLOCであるとき、欠陥数の見込みを求める。整数で答えなさい（単位は書かないこと）。欠陥密度は欠陥数÷規模KLOCである。",
+    hint:"欠陥数は欠陥密度×規模です。2.4×25を計算します。",
+    wrong:"規模÷欠陥密度のような逆向きの割り算や、密度2.4そのままになっていませんか。欠陥数は密度×規模です。",
+    explanation:"2.4×25=60件です。",
+    accept:["60"], reject:["10.4","2.4"] },
+  { id:"overall-defect-density", format:"decimal",
+    prompt:"モジュールAは規模2KLOCで欠陥10件、モジュールBは規模6KLOCで欠陥12件である。AとBを合わせた全体の欠陥密度（全体の欠陥数÷全体の規模KLOC）を求める。小数第2位までの数で答えなさい（単位は書かないこと）。",
+    hint:"各モジュールの密度を平均するのではなく、欠陥数の合計と規模の合計から求めます。",
+    wrong:"Aの密度とBの密度を平均した値になっていませんか。全体の密度は合計÷合計です。",
+    explanation:"全体の欠陥数は10+12=22件、全体の規模は2+6=8KLOCなので、22÷8=2.75件/KLOCです。",
+    accept:["2.75"], reject:["3.5","5"] },
+  { id:"defect-density-reduction", format:"decimal",
+    prompt:"ある製品の欠陥密度は改善前4.0件/KLOCだった。改善後に3.0件/KLOCになった。改善前に対する欠陥密度の減少率（（改善前−改善後）÷改善前×100で表す百分率）を求める。答えは % 記号を付けず数値だけを書くこと。",
+    hint:"減少量（改善前−改善後）を改善前で割って×100します。改善後÷改善前ではありません。",
+    wrong:"改善後÷改善前×100か、減少量1.0そのままになっていませんか。割る分母は改善前4.0です。",
+    explanation:"（4.0−3.0）÷4.0×100=25%です。",
+    accept:["25"], reject:["75","1"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 6.5、-1.5）。単位は不要です";
+const PLACEHOLDER = "例: 6.5";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 8, 8.0, 08 and 6.50, 6.5 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(180/240*100 === 75, "statement coverage");
+console.assert(36/45*100 === 80, "branch coverage");
+console.assert(320-256 === 64, "uncovered statements");
+console.assert(200*0.85-120 === 50 && 200*0.85 === 170, "statements to target coverage");
+console.assert(90/30 === 3, "defect density");
+console.assert(2.4*25 === 60, "defect count from density");
+console.assert((10+12)/(2+6) === 2.75 && (10/2+12/6)/2 === 3.5, "overall defect density");
+console.assert((4.0-3.0)/4.0*100 === 25, "defect density reduction");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

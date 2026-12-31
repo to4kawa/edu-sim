@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ファイルとパスの読み取り</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b0f16;border:1px solid var(--line);border-radius:5px;color:var(--text);padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>ファイルとパスの読み取り <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> パスを / で区切って、ファイル名（最後の要素）と拡張子（ファイル名の最後のドットから）を読めるようになります。ディレクトリ名のドットに惑わされず、ドットが複数ある名前では最後のドットだけを見ること、ドットで始まる隠しファイルでは拡張子が無いことを扱います。さらに ./（現在位置）と ../（1つ上）を使って、相対パスから絶対パスへ、また絶対パスから相対パスへ変換できるようになります。</p>
+      <p><strong>前提知識:</strong> 前提は intro-csv です。そこでコマンドラインで access.csv というファイル名を扱いました。この教材では / で区切る POSIX のパス（bash の世界）だけを使います。「現在位置」は、そのときコマンドを実行しているディレクトリのことです。Windows の区切り文字 \ やドライブ文字（C:）は扱いません。POSIX のパスでは大文字と小文字を区別します（Access.csv と access.csv は別物です）。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。大文字と小文字は区別します。ファイル名の問題ではファイル名だけを書きます。拡張子はドットから書き、拡張子が無い場合は「なし」と書きます。絶対パスは / から始め、./ や ../ の要素は残しません。相対パスは / で始めず、先頭の ./ は付けません。各問題文にも形式を書いてあります。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません（ただし1問目から順に、ファイル名と拡張子の読み取りから、絶対パスへの変換、相対パスへの変換へ進む作りなので、はじめての方は1問目からがおすすめです）。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>早見表</summary>
+      <p class="mono">絶対パスは / で始まる。相対パスは / で始まらず、現在位置からの書き方</p>
+      <p class="mono">ファイル名 = 最後の / の後ろ（拡張子も含む）</p>
+      <p class="mono">拡張子 = ファイル名の最後のドットから末尾まで（ドットから書く）</p>
+      <p class="mono">ディレクトリ名のドットは拡張子ではない。ドットが複数あれば最後のドットだけ</p>
+      <p class="mono">.env のような先頭のドットだけの名前は隠しファイルで、拡張子は無い（「なし」）</p>
+      <p class="mono">. は現在位置、.. は1つ上。絶対パスに直すときは ./ や ../ を残さない</p>
+      <p class="mono">相対パスに直すときは、共通する部分まで上がってから降りる。先頭の ./ は付けない</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"basename-access-csv", format:"filename",
+    prompt:"/home/taro/project/data/access.csv のファイル名（最後の / の後ろの部分だけ）を答える。形式はファイル名だけを書く（例: notes.txt）",
+    hint:"パスは / で区切られ、右端がファイル名です。拡張子も含めて、最後の / より後ろをそのまま書きます。",
+    wrong:"拡張子を落とした名前や、拡張子だけになっていませんか。ファイル名は拡張子も含み、最後の / の後ろすべてです。",
+    explanation:"/home/taro/project/data/access.csv を / で区切ると、最後の要素は access.csv です。ファイル名は access.csv で、.csv だけは拡張子です。",
+    accept:["access.csv"], reject:["access",".csv"] },
+  { id:"ext-in-dotted-dir", format:"ext",
+    prompt:"/home/taro/project/v1.2/report.csv の拡張子を答える。形式はドットから書く（例: .txt）",
+    hint:"拡張子はファイル名（report.csv）の最後のドットからです。途中にあるディレクトリ名 v1.2 のドットは拡張子ではありません。",
+    wrong:"ディレクトリ名 v1.2 のドットを拡張子と取り違えていませんか。まず最後の / の後ろでファイル名だけを取り出し、その最後のドットからが拡張子です。",
+    explanation:"ファイル名は report.csv なので、最後のドットから末尾までが拡張子で .csv です。v1.2 のドットはディレクトリ名の中にあるので拡張子にはなりません。",
+    accept:[".csv"], reject:[".2",".report"] },
+  { id:"ext-double-tar-gz", format:"ext",
+    prompt:"/home/taro/project/backups/archive.tar.gz の拡張子を答える。形式はドットから書く（例: .txt）",
+    hint:"ドットが複数あるときも、拡張子はファイル名の最後のドットから末尾までで、1つだけです。",
+    wrong:".tar や .tar.gz になっていませんか。最後のドットからだけを取り、残りは名前の一部として扱います。",
+    explanation:"ファイル名 archive.tar.gz の最後のドットは .gz の前にあるので、拡張子は .gz です。.tar は名前の一部で、.tar.gz をまとめて拡張子とすることはこの教材ではしません。",
+    accept:[".gz"], reject:[".tar",".tar.gz"] },
+  { id:"ext-hidden-env", format:"extnone",
+    prompt:"/home/taro/project/.env の拡張子を答える。拡張子が無い場合は「なし」と答える（例: .txt のようにドットから書くか、「なし」と書く）",
+    hint:"ファイル名は .env です。先頭のドットだけある名前は隠しファイルを表し、拡張子は付きません。この教材では拡張子が無いときは「なし」と答えます。",
+    wrong:".env を拡張子と取り違えていませんか。先頭のドットは隠しファイルの印です。拡張子になるのは、名前の途中の最後のドットからです。",
+    explanation:"ファイル名 .env はドットで始まる隠しファイルで、そのドットは拡張子ではありません。名前の途中のドットが無いので拡張子は無く、答えは「なし」です。",
+    accept:["なし"], reject:[".env",".project"] },
+  { id:"resolve-dot-slash", format:"abspath",
+    prompt:"現在位置 /home/taro/project で ./data/access.csv と指定したファイルの絶対パスを答える。形式は / から始める絶対パスで、./ や ../ の要素は残さない（例: /home/taro/notes.txt）",
+    hint:"./ は現在位置を表すので、現在位置の後ろにそのまま続けます。/home/taro/project の後ろに data/access.csv が続きます。",
+    wrong:"./ を残したり、data の1つ上や現在位置を落としたりしていませんか。./ は現在位置そのものとして消え、現在位置 /home/taro/project から始めます。",
+    explanation:"./data/access.csv の ./ は現在位置 /home/taro/project を表すので、絶対パスは /home/taro/project/data/access.csv です。",
+    accept:["/home/taro/project/data/access.csv"], reject:["/home/taro/project/access.csv","/home/taro/data/access.csv"] },
+  { id:"resolve-dotdot", format:"abspath",
+    prompt:"現在位置 /home/taro/project/data で ../logs/access.csv と指定したファイルの絶対パスを答える。形式は / から始める絶対パスで、./ や ../ の要素は残さない（例: /home/taro/notes.txt）",
+    hint:"../ は1つ上の階層です。現在位置 /home/taro/project/data から1つ上がって /home/taro/project になり、その後ろに logs/access.csv が続きます。",
+    wrong:"../ を無視して現在位置の下に logs を付けたり、2つ上がったりしていませんか。../ はちょうど1つ上です。",
+    explanation:"現在位置から ../ で1つ上がると /home/taro/project になり、そこから logs/access.csv へ降りるので、絶対パスは /home/taro/project/logs/access.csv です。",
+    accept:["/home/taro/project/logs/access.csv"], reject:["/home/taro/project/data/logs/access.csv","/home/taro/logs/access.csv"] },
+  { id:"relative-plain", format:"rel",
+    prompt:"現在位置 /home/taro/project から、絶対パス /home/taro/project/data/access.csv のファイルへの相対パスを答える。形式は / で始まらず、先頭の ./ は付けない（例: notes/list.txt）",
+    hint:"現在位置は /home/taro/project です。対象パスと比べると、共通する /home/taro/project の後ろからが相対パスになります。",
+    wrong:"現在位置より上へ上がる必要はあるかを確認してください。対象は現在位置の下にあるので、先頭の ./ は付けず、残りの階層から書きます。ファイル名だけや、ディレクトリだけにもなっていませんか。",
+    explanation:"共通する部分 /home/taro/project を現在位置として取り除くと、残りは data/access.csv です。先頭に ./ は付けません。",
+    accept:["data/access.csv"], reject:["access.csv","logs/access.csv"] },
+  { id:"relative-dotdot", format:"rel",
+    prompt:"現在位置 /home/taro/project/data から、絶対パス /home/taro/project/logs/app.log のファイルへの相対パスを答える。形式は / で始まらず、先頭の ./ は付けない（例: ../notes/list.txt）",
+    hint:"共通する部分は /home/taro/project までです。現在位置 /home/taro/project/data から共通部分まで1つ上がって ../ を付け、その後ろに logs/app.log が続きます。",
+    wrong:"先頭の ../ を落としていないか、上がる階層数が合っているかを確認してください。現在位置の下からそのまま降りるのではありません。",
+    explanation:"共通部分 /home/taro/project まで現在位置から1つ上がり、そこから logs/app.log へ降りるので、相対パスは ../logs/app.log です。",
+    accept:["../logs/app.log"], reject:["logs/app.log","../logs/access.csv"] }
+];
+
+const FORMAT_EXAMPLE = {
+  filename:"ファイル名だけを書いてください（例: notes.txt）。パス全体は書かないでください",
+  ext:"ドットから書いてください（例: .txt）",
+  extnone:"ドットから書くか、拡張子が無ければ「なし」と書いてください（例: .txt）",
+  abspath:"/ から始める絶対パスで、./ や ../ は残さずに書いてください（例: /home/taro/notes.txt）",
+  rel:"/ で始めず、先頭の ./ は付けずに書いてください（例: notes/list.txt）"
+};
+const PLACEHOLDER = {
+  filename:"例: notes.txt", ext:"例: .txt", extnone:"例: .txt",
+  abspath:"例: /home/taro/notes.txt", rel:"例: notes/list.txt"
+};
+const FORMAT_RE = {
+  filename:/^[^/]+$/,
+  ext:/^\.[^/]+$/,
+  extnone:/^(?:なし|\.[^/]+)$/,
+  abspath:/^\/(?:[^/]+\/)*[^/]+$/,
+  rel:/^(?!\.\/)(?:\.\.\/)*[^/]+(?:\/[^/]+)*$/
+};
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), drop all whitespace.
+// Case is kept (case_sensitive: true): Access.csv と access.csv は別物です。
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/\s+/g, "");
+}
+function normalizeAnswer(format, raw){
+  return stripCommon(raw);
+}
+function formatOk(task, raw){
+  return FORMAT_RE[task.format].test(stripCommon(raw));
+}
+
+// POSIX path helpers (the same rules as node path.posix, for our cases).
+function baseName(p){
+  return p.slice(p.lastIndexOf("/") + 1);
+}
+function extName(name){
+  const i = name.lastIndexOf(".");
+  return i <= 0 ? "" : name.slice(i); // 先頭のドットだけの隠しファイルには拡張子が無い
+}
+function normalizeAbs(p){
+  const parts = [];
+  for (const seg of p.split("/")){
+    if (seg === "" || seg === ".") continue;
+    if (seg === ".."){ parts.pop(); continue; }
+    parts.push(seg);
+  }
+  return "/" + parts.join("/");
+}
+function resolveAbs(cwd, rel){
+  return normalizeAbs(cwd + "/" + rel);
+}
+function relativePath(from, to){
+  const a = from.split("/").filter(Boolean), b = to.split("/").filter(Boolean);
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return [...Array(a.length - i).fill(".."), ...b.slice(i)].join("/");
+}
+
+// Independent self-checks for the answers above (node path.posix と同じ規則).
+console.assert(baseName("/home/taro/project/data/access.csv") === "access.csv", "basename");
+console.assert(extName(baseName("/home/taro/project/v1.2/report.csv")) === ".csv", "ext in dotted dir");
+console.assert(extName(baseName("/home/taro/project/backups/archive.tar.gz")) === ".gz", "ext double");
+console.assert(extName(baseName("/home/taro/project/.env")) === "", "ext hidden is empty (なし)");
+console.assert(resolveAbs("/home/taro/project", "./data/access.csv") === "/home/taro/project/data/access.csv", "resolve ./");
+console.assert(resolveAbs("/home/taro/project/data", "../logs/access.csv") === "/home/taro/project/logs/access.csv", "resolve ../");
+console.assert(relativePath("/home/taro/project", "/home/taro/project/data/access.csv") === "data/access.csv", "relative plain");
+console.assert(relativePath("/home/taro/project/data", "/home/taro/project/logs/app.log") === "../logs/app.log", "relative ../");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER[task.format] || "" });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(task.format, a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(row.task.format, raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(row.task, raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(row.task.format, cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

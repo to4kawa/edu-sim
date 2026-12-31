@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>データ通信の符号化と変調の計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0}
+  details.guide ul{margin:8px 0 0;padding-left:18px}
+  details.guide li{margin:2px 0}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul.tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  ul.tasks li.done{border-color:var(--ok)}
+  ul.tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul.tasks li .mark{font-family:Consolas,monospace;margin-right:4px}
+  ul.tasks li.done .mark{color:var(--ok)}
+  ul.tasks li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>データ通信の符号化と変調の計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 信号のレベル数から1シンボルのビット数を求め、ボーレート（baud）と伝送速度（bps）を換算できるようになります。ナイキストとシャノンの式で最大伝送速度を求め、Manchester・4B5B・PCM符号化の速度も計算します。</p>
+      <p><strong>前提知識:</strong> 2の累乗（2の何乗が16かなど）と log2 の読み方です。log2(レベル数) は「2の累乗の指数」で、レベル数そのものではありません。bps は1秒あたりのビット数、baud は1秒あたりのシンボル数です。</p>
+      <p><strong>公式の確認:</strong></p>
+      <ul>
+        <li>1シンボルのビット数 = log2（信号のレベル数 L）　例: 16値なら4ビット</li>
+        <li>伝送速度（bps） = シンボルレート（baud） × 1シンボルのビット数</li>
+        <li>必要シンボルレート = 必要な伝送速度 ÷ 1シンボルのビット数</li>
+        <li>ナイキスト（雑音なし）: 最大伝送速度 = 2 × 帯域幅 × log2（レベル数）</li>
+        <li>ナイキストの逆算: レベル数 = 2 の（伝送速度 ÷（2 × 帯域幅））乗</li>
+        <li>シャノン: 容量 = 帯域幅 × log2（1 + S/N）　※ S/N は信号電力と雑音電力の比</li>
+        <li>伝送効率（bps/Hz） = 伝送速度 ÷ 帯域幅</li>
+        <li>Manchester符号化: 1ビットを2シンボルで表すので baud = 2 × ビットレート</li>
+        <li>4B5B符号化: 4ビットを5ビットにするので、符号化後の速度 = 元の速度 × 5 ÷ 4</li>
+        <li>PCM符号化: ビットレート = サンプリング周波数 × 1サンプルのビット数</li>
+      </ul>
+      <p><strong>進め方:</strong> 各問の入力欄に数値だけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます（NFKC）。桁区切りのカンマは付けず、単位（bps、baud、Hzなど）も書かないでください。「小数第2位まで」と書かれた問題では4.00のように小数第2位まで書いてください。空欄は判定しません。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（10問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul class="tasks" id="tasks"></ul></section>
+    <details class="card ref"><summary>早見表</summary>
+      <p class="mono">1シンボルのビット数 = log2（レベル数）</p>
+      <p class="mono">伝送速度 = baud × 1シンボルのビット数</p>
+      <p class="mono">ナイキスト: 最大bps = 2 × 帯域幅 × log2（レベル数）</p>
+      <p class="mono">シャノン: 容量 = 帯域幅 × log2（1 + S/N）</p>
+      <p class="mono">伝送効率 = 伝送速度 ÷ 帯域幅（bps/Hz）</p>
+      <p class="mono">Manchester: baud = 2 × bps / 4B5B: 符号化後 = 元 × 5/4</p>
+      <p class="mono">PCM: ビットレート = サンプリング周波数 × ビット数/サンプル</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"bits-per-symbol-16levels", format:"int",
+    prompt:"16値の信号（レベル数が16）で1シンボルを送るとき、1シンボルあたりのビット数を求めなさい。1シンボルのビット数=log2(レベル数)として、整数で答えなさい（単位は書かないこと）。",
+    hint:"レベル数が16のとき、2の何乗が16になるかを考えます。その指数が1シンボルのビット数です。",
+    wrong:"レベル数そのもの（16）と取り違えていませんか。ビット数は2の累乗の指数で、log2(16)を求めます。",
+    explanation:"log2(16)=4なので、1シンボルあたり4ビットです。",
+    accept:["4"], reject:["16","2"] },
+  { id:"bps-8psk-1200baud", format:"int",
+    prompt:"8つの位相で変調する8PSKを使い、シンボルレート1200 baudでデータを送る。1シンボルのビット数=log2(レベル数)として、伝送速度は何bpsか。整数で答えなさい（単位は書かないこと）。",
+    hint:"まず8PSKの1シンボルのビット数を求めます（2の何乗が8か）。伝送速度はシンボルレートにそのビット数を掛けたものです。",
+    wrong:"シンボルレート（baud）と伝送速度（bps）を取り違えていませんか。伝送速度=1200×1シンボルのビット数です。レベル数8を掛けた9600とも違います。",
+    explanation:"1シンボルはlog2(8)=3ビットなので、伝送速度は1200×3=3600bpsです。",
+    accept:["3600"], reject:["1200","9600"] },
+  { id:"baud-required-16qam-9600", format:"int",
+    prompt:"16値QAMで9600 bpsの伝送速度を得るには、シンボルレートは何baud必要か。1シンボルのビット数=log2(レベル数)として、整数で答えなさい（単位は書かないこと）。",
+    hint:"まず1シンボルのビット数を求め、必要な伝送速度をそのビット数で割ります（逆算は割り算です）。",
+    wrong:"伝送速度そのものと取り違えていませんか。シンボルレート=9600÷1シンボルのビット数です。掛け算で求めた38400とも違います。",
+    explanation:"1シンボルはlog2(16)=4ビットなので、シンボルレートは9600÷4=2400 baudです。",
+    accept:["2400"], reject:["9600","38400"] },
+  { id:"nyquist-max-bps-3000-16levels", format:"int",
+    prompt:"雑音のない伝送路で、帯域幅3000 Hz、信号のレベル数16のときの最大伝送速度は何bpsか。ナイキストの式 最大伝送速度=2×帯域幅×log2(レベル数)として、整数で答えなさい（単位は書かないこと）。",
+    hint:"log2(16)を求めてから、2×3000に掛けます。先頭の2を忘れないことがポイントです。",
+    wrong:"ナイキストの式の先頭の2を取り落としていませんか（12000は2を落とした値です）。また、log2(16)の代わりに16を掛けた96000とも違います。",
+    explanation:"log2(16)=4なので、最大伝送速度は2×3000×4=24000 bpsです。",
+    accept:["24000"], reject:["12000","96000"] },
+  { id:"shannon-capacity-4000-sn1023", format:"int",
+    prompt:"帯域幅4000 Hz、信号電力と雑音電力の比S/N=1023の伝送路の最大伝送速度（チャネル容量）は何bpsか。シャノンの式 容量=帯域幅×log2(1+S/N)として、整数で答えなさい（単位は書かないこと）。",
+    hint:"1+S/Nを先に計算し（1023に1を加えます）、そのlog2を求めてから帯域幅に掛けます。",
+    wrong:"1+S/Nの1を落としていませんか。1+1023=1024でlog2(1024)=10を確認し、帯域幅4000 Hzを掛けてください。logを取らずに掛けた値とも違います。",
+    explanation:"1+1023=1024でlog2(1024)=10なので、容量は4000×10=40000 bpsです。",
+    accept:["40000"], reject:["36000","4092000"] },
+  { id:"required-levels-6000bps-1000hz", format:"int",
+    prompt:"雑音のない伝送路で帯域幅1000 Hzを使い、6000 bpsを送るには信号のレベル数をいくつ必要か。ナイキストの式 最大伝送速度=2×帯域幅×log2(レベル数)として、整数で答えなさい（単位は書かないこと）。",
+    hint:"まずlog2(レベル数)=6000÷(2×1000)を求めます。次に、その指数になる2の累乗を求めます。",
+    wrong:"log2(レベル数)の値そのもの（3）と取り違えていませんか。求めるのはレベル数なので、2の3乗を計算します（16とも違います）。",
+    explanation:"log2(レベル数)=6000÷2000=3なので、レベル数は2^3=8です。",
+    accept:["8"], reject:["3","16"] },
+  { id:"manchester-baud-10000", format:"int",
+    prompt:"Manchester符号化で10000 bpsのデータを送るとき、シンボルのレート（baud）はいくつになるか。Manchester符号化では1ビットを2つのシンボルで表すとして、整数で答えなさい（単位は書かないこと）。",
+    hint:"1ビットあたりのシンボル数が2つなので、ビットレートにその数を掛けます。",
+    wrong:"ビットレートそのもの（10000）と取り違えていませんか。Manchester符号化では1ビットを2シンボルで表すため、baudはビットレートの2倍になります。",
+    explanation:"1ビットを2シンボルで表すので、10000×2=20000 baudです。",
+    accept:["20000"], reject:["10000","5000"] },
+  { id:"4b5b-line-bps-4000", format:"int",
+    prompt:"4B5B符号化で4000 bpsのデータを送るとき、符号化後のビットレート（1秒間に送るビット数）はいくつになるか。4B5Bでは4ビットを5ビットに符号化するとして、整数で答えなさい（単位は書かないこと）。",
+    hint:"データ4ビットに対して符号化後は5ビットになります。4000に5÷4を掛けます。",
+    wrong:"5÷4と4÷5を逆にしていませんか。符号化後はビット数が増えるので、元の速度より大きくなります（3200は逆にした値です）。",
+    explanation:"符号化後のビットレートは4000×5÷4=5000 bpsです。",
+    accept:["5000"], reject:["3200","4000"] },
+  { id:"spectral-efficiency-8000-2000", format:"dec2",
+    prompt:"帯域幅2000 Hzの伝送路で8000 bpsを送るときの伝送効率（bps/Hz）を求めなさい。伝送効率=伝送速度÷帯域幅として、小数第2位までで答えなさい（単位は書かないこと）。",
+    hint:"8000÷2000を計算します。答えの単位はbps/Hzですが、数値だけを書きます。",
+    wrong:"帯域幅÷伝送速度と逆に割っていませんか（0.25は逆にした値です）。また、帯域幅を2倍扱いした2.00とも違います。",
+    explanation:"伝送効率は8000÷2000=4.00 bps/Hzです。",
+    accept:["4.00"], reject:["0.25","2.00"] },
+  { id:"pcm-bitrate-8000hz-8bit", format:"int",
+    prompt:"サンプリング周波数8000 Hzの音声を、1サンプルを8ビットに量子化してPCM符号化するときのビットレートは何bpsか。ビットレート=サンプリング周波数×1サンプルのビット数として、整数で答えなさい（単位は書かないこと）。",
+    hint:"1秒間のサンプル数（8000）に、1サンプルのビット数（8）を掛けます。",
+    wrong:"サンプリング周波数そのもの（8000）と取り違えていませんか。ビットレートはサンプル数に1サンプルのビット数を掛けたものです（8で割るのではありません）。",
+    explanation:"ビットレートは8000×8=64000 bpsです。",
+    accept:["64000"], reject:["8000","1000"] }
+];
+
+const FORMAT_EXAMPLE = {
+  int:"整数で書いてください（例: 150 のような整数。カンマや単位は不要です）",
+  dec2:"小数第2位までで書いてください（例: 4.00 のような小数第2位までの形）"
+};
+const PLACEHOLDER = { int:"例: 150", dec2:"例: 4.00" };
+const FORMAT_RE = {
+  int:/^[+-]?\d+$/,
+  dec2:/^[+-]?\d+\.\d{2}$/
+};
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+function normalizeAnswer(format, raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  if (format === "int"){
+    s = s.replace(/^0+(?=\d)/, "");
+    return (s === "0" ? "" : sign) + s;
+  }
+  // dec2: keep the two fraction digits exactly; strip leading zeros of the integer part.
+  const pt = s.split(".");
+  if (pt.length === 2){
+    const ip = pt[0].replace(/^0+(?=\d)/, "") || "0";
+    return sign + ip + "." + pt[1];
+  }
+  return sign + s;
+}
+function formatOk(task, raw){
+  const s = stripCommon(raw);
+  return FORMAT_RE[task.format].test(s);
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(Math.log2(16) === Number(TASKS[0].accept[0]), "q1 bits per symbol");
+console.assert(1200 * Math.log2(8) === Number(TASKS[1].accept[0]), "q2 bps from baud");
+console.assert(9600 / Math.log2(16) === Number(TASKS[2].accept[0]), "q3 required baud");
+console.assert(2 * 3000 * Math.log2(16) === Number(TASKS[3].accept[0]), "q4 Nyquist max");
+console.assert(4000 * Math.log2(1 + 1023) === Number(TASKS[4].accept[0]), "q5 Shannon capacity");
+console.assert(2 ** (6000 / (2 * 1000)) === Number(TASKS[5].accept[0]), "q6 required levels");
+console.assert(10000 * 2 === Number(TASKS[6].accept[0]), "q7 Manchester baud");
+console.assert(4000 * 5 / 4 === Number(TASKS[7].accept[0]), "q8 4B5B line rate");
+console.assert((8000 / 2000).toFixed(2) === TASKS[8].accept[0], "q9 spectral efficiency");
+console.assert(8000 * 8 === Number(TASKS[9].accept[0]), "q10 PCM bit rate");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER[task.format] || "" });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(task.format, a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(row.task.format, raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(row.task, raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(row.task.format, cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

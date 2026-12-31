@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ファイル管理とディスク容量の計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#db6d28;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere;white-space:pre-wrap}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>ファイル管理とディスク容量の計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> シリンダ数・記録面数・セクタ数からディスクの総容量と使用可能容量を求め、ファイルサイズから必要ブロック数と最後のブロックの無駄を計算し、固定長レコードのブロック位置や、ブロック割当てを考慮した収容ファイル数を求め、FATの大きさ、索引割当てで格納できる最大量、索引順編成の索引ブロック数、ディレクトリに登録できるファイル数を計算できるようになります。</p>
+      <p><strong>前提知識:</strong> 切り上げの割り算（割り切れないときは1つ大きい整数にする）、バイト数どうしの乗除算、パーセント（2% = 0.02）を確かめてください。用語は、シリンダが全記録面の同じ位置にあるトラックの組、トラックがシリンダを面ごとに分けたもの、セクタがトラックを等分した最小単位、ブロックがファイルシステムが割り当てる最小単位です。容量の単位換算や数え始めは各問題文の定義どおりに計算してください。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示され、タスク一覧と達成数にも反映されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。答えはすべて半角の整数で書き、単位やカンマは付けないでください（例: 1024000000 のように数字だけを書きます）。空欄では判定しません。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（10問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>早見表（公式の確認用）</summary>
+      <p class="mono">ディスク総容量 = シリンダ数 × 記録面数 × 1トラックのセクタ数 × 1セクタのバイト数</p>
+      <p class="mono">使用可能容量 = 全セクタ数 × (1 − 予約の割合) × 1セクタのバイト数</p>
+      <p class="mono">必要ブロック数 = ファイルサイズ ÷ ブロックサイズを切り上げ</p>
+      <p class="mono">最後のブロックの無駄 = 必要ブロック数 × ブロックサイズ − ファイルサイズ</p>
+      <p class="mono">1ブロックのレコード数 = ブロックサイズ ÷ レコード長を切り捨て（レコードがブロックをまたがないとき）</p>
+      <p class="mono">占有量（1ファイル） = 必要ブロック数 × ブロックサイズ</p>
+      <p class="mono">FATの大きさ = ブロック総数 × 1エントリのバイト数</p>
+      <p class="mono">間接ブロックのポインタ数 = ブロックサイズ ÷ ポインタ1件のバイト数</p>
+      <p class="mono">索引ブロック数 = 索引エントリ総数 ÷ 1ブロックのエントリ数を切り上げ（段ごと。最上位も数える）</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"disk-total-capacity", format:"int", label:"ディスク総容量（バイト数）",
+    prompt:"シリンダ数 2500、記録面数 4、1トラック当たりのセクタ数 200、1セクタ 512バイトの磁気ディスクの総容量をバイト数で求める。容量 = シリンダ数 × 記録面数 × 1トラック当たりのセクタ数 × 1セクタ当たりのバイト数とする。答えは整数で（単位は書かない）",
+    hint:"トラックの総数はシリンダ数 × 記録面数です。そこにセクタ数と1セクタのバイト数を掛けていきます。",
+    wrong:"セクタ数だけや、記録面数を掛け忘れた値と取り違えていませんか。シリンダ数・記録面数・セクタ数・バイト数の4つをすべて掛けます。",
+    explanation:"2500 × 4 × 200 × 512 = 10000 × 200 × 512 = 2000000 × 512 = 1024000000バイトです。",
+    accept:["1024000000"], reject:["2000000","256000000","102400000"] },
+  { id:"usable-capacity-after-reserve", format:"int", label:"予約セクタを除いた使用可能容量",
+    prompt:"シリンダ数 2000、記録面数 4、1トラック当たりのセクタ数 200、1セクタ 512バイトの磁気ディスクがある。全セクタの2%は管理・不良セクタ用に予約され、ファイルデータには使えない。ファイルデータを置ける領域の容量をバイト数で求める。答えは整数で（単位は書かない）",
+    hint:"まず全セクタ数を求めてから、使えるのはその98%であることに注意します。最後に1セクタのバイト数を掛けます。",
+    wrong:"管理領域を引く前の総容量や、予約分そのもののバイト数と取り違えていませんか。使えるセクタは全セクタの98%です。",
+    explanation:"全セクタ数は 2000 × 4 × 200 = 1600000セクタで、その98%は 1568000セクタです。1568000 × 512 = 802816000バイトです。",
+    accept:["802816000"], reject:["819200000","1600000","16384000"] },
+  { id:"blocks-needed-for-file", format:"int", label:"25000バイトのファイルのブロック数",
+    prompt:"25000バイトのファイルを、1ブロック4096バイトで割り当てる。必要なブロック数を求める。ファイルはブロック単位で割り当てられ、最後のブロックにもデータが入る限り1ブロック使う。答えは整数で",
+    hint:"25000 ÷ 4096 を計算します。割り切れないときは、最後のブロックも1つ使うので切り上げます。",
+    wrong:"切り捨てた値や、割り当て後の合計バイト数と取り違えていませんか。ブロック数は割り算の結果を切り上げます。",
+    explanation:"25000 ÷ 4096 = 6.1... なので、6個では 24576バイトしか入りません。切り上げて7ブロック必要です。",
+    accept:["7"], reject:["6","28672"] },
+  { id:"last-block-waste", format:"int", label:"最後のブロックの無駄（バイト数）",
+    prompt:"10000バイトのファイルを、1ブロック4096バイトで割り当てる。最後のブロックのうちデータが入っていない部分（内部断片化）のバイト数を求める。答えは整数で（単位は書かない）",
+    hint:"まず必要なブロック数を切り上げで求め、割り当てられる合計バイト数からファイルサイズを引きます。",
+    wrong:"最後のブロックに入っているデータ量や、割り当て合計そのものと取り違えていませんか。無駄は割り当て合計からファイルサイズを引いた値です。",
+    explanation:"必要なブロック数は 10000 ÷ 4096 の切り上げで3個、割り当ては 12288バイトです。12288 − 10000 = 2288バイトが無駄になります。",
+    accept:["2288"], reject:["1808","12288"] },
+  { id:"record-block-number", format:"int", label:"101件目のレコードのブロック番号",
+    prompt:"固定長レコード1件200バイトのファイルがある。1ブロック4096バイトで、レコードはブロックをまたがって置かれない。レコード番号は1から数える。101件目のレコードが入っているブロックの番号を、1から数えて求める。答えは整数で",
+    hint:"1ブロックに入るレコード件数は、4096 ÷ 200 を切り捨てた数です。101件目がその件数で何ブロック目になるかを数えます。",
+    wrong:"レコードをブロックをまたいで詰めた場合のブロック番号と取り違えていませんか。レコードはブロックをまたがないので、1ブロックの件数は切り捨てます。",
+    explanation:"1ブロックに入る件数は 4096 ÷ 200 = 20.48 を切り捨てて20件です。101件目は 81〜100件目の次のブロックなので、第6ブロックです。",
+    accept:["6"], reject:["5","20"] },
+  { id:"files-that-fit-on-disk", format:"int", label:"ディスクに置けるファイル数",
+    prompt:"使用可能な領域が280MBのディスクがある。ただし1MB = 1024×1024バイトとする。平均25000バイトのファイルを、1ブロック4096バイト単位で割り当てる。各ファイルは切り上げてブロック数で数え、ディスクが満杯になるまで同じ大きさのファイルを置くとき、何ファイル置けるか。答えは整数で",
+    hint:"1ファイル当たりの占有量は、ファイルサイズをブロック単位に切り上げた値です。ディスク容量をその占有量で割ります。",
+    wrong:"ファイルの平均サイズそのものでディスク容量を割った値と取り違えていませんか。最後のブロックの無駄も含めて、ブロック単位の占有量で割ります。",
+    explanation:"1ファイルは 25000 ÷ 4096 の切り上げで7ブロック、28672バイトを占有します。ディスクは 280 × 1024 × 1024 = 293601280バイトで、293601280 ÷ 28672 = 10240ファイル置けます。",
+    accept:["10240"], reject:["11744","71680"] },
+  { id:"fat-size-bytes", format:"int", label:"FATの大きさ（バイト数）",
+    prompt:"総ブロック数131072ブロックのファイルシステムで、ファイル割当て表（FAT）にはブロックごとに1エントリ（4バイト）があり、空きブロックにもエントリがある。FATの大きさをバイト数で求める。答えは整数で（単位は書かない）",
+    hint:"エントリの総数はブロック総数と同じです。1エントリ4バイトを掛けます。",
+    wrong:"エントリの個数そのものや、ビットに換算した値と取り違えていませんか。大きさはエントリ数 × 1エントリのバイト数です。",
+    explanation:"131072ブロックについて1エントリずつ必要で、131072 × 4 = 524288バイトです。",
+    accept:["524288"], reject:["131072","4194304"] },
+  { id:"indexed-allocation-max-file-bytes", format:"int", label:"索引割当てで格納できる最大データ量",
+    prompt:"索引割当てで、直接ブロック10個と間接ブロック1個（1段の間接ブロックだけ）を使う。1ブロック4096バイト、間接ブロック内のブロックポインタは1件4バイトで、間接ブロック自体はデータを含まない。格納できるファイルデータの最大バイト数を求める。答えは整数で（単位は書かない）",
+    hint:"間接ブロックに入るポインタ数は、4096 ÷ 4です。データブロックの最大数は直接ブロックと間接ブロックから指せるブロックの合計で、それにブロックサイズを掛けます。",
+    wrong:"間接ブロック分だけや、直接ブロック分だけのバイト数と取り違えていませんか。間接ブロック自体はデータではないので数えません。",
+    explanation:"間接ブロックのポインタは 4096 ÷ 4 = 1024件で、データブロックは最大 10 + 1024 = 1034個です。1034 × 4096 = 4235264バイトが最大です。",
+    accept:["4235264"], reject:["4194304","40960"] },
+  { id:"indexed-sequential-index-blocks", format:"int", label:"索引順編成の索引ブロック総数",
+    prompt:"索引順編成のファイルで、データブロックが2000ブロックある。各データブロックに索引エントリが1件ずつ必要で、1つの索引ブロックには最大50件の索引エントリが入る。索引は2段とし、2段目（最上位）は1ブロックに収まる。索引ブロック（2段目の1ブロックを含む）の総数を求める。答えは整数で",
+    hint:"まず下段の索引ブロック数を、2000 ÷ 50 の切り上げで求めます。最後に最上位の1ブロックを加えます。",
+    wrong:"下段の索引ブロック数だけを答えていませんか。問題文のとおり、最上位（2段目）の1ブロックも総数に含めます。",
+    explanation:"下段は 2000 ÷ 50 = 40ブロックです。最上位の1ブロックを加えて、40 + 1 = 41ブロックです。",
+    accept:["41"], reject:["40","2000"] },
+  { id:"directory-max-files", format:"int", label:"ディレクトリに登録できるファイル数",
+    prompt:"ディレクトリの1ブロックは4096バイトで、ファイル1件分のディレクトリエントリは64バイトである。ディレクトリには5ブロックが割り当てられている。登録できるファイルの最大件数を求める。答えは整数で",
+    hint:"1ブロックに入るエントリ数を求めてから、5ブロック分に広げます。",
+    wrong:"1ブロック分の件数や、ディレクトリの合計バイト数と取り違えていませんか。件数は合計バイト数を1エントリのバイト数で割った値です。",
+    explanation:"1ブロックには 4096 ÷ 64 = 64件が入り、5ブロックで 64 × 5 = 320件登録できます。",
+    accept:["320"], reject:["64","20480"] }
+];
+
+const FORMAT_RE = {
+  int: /^\d+$/
+};
+const FORMAT_EXAMPLE = {
+  int: "半角の数字だけで書いてください（例: 1024000000）。単位やカンマは付けないでください"
+};
+const PLACEHOLDER = {
+  int: "整数を入力（単位なし）"
+};
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/\s+/g, "");
+}
+function normalizeAnswer(raw, format){
+  let s = stripCommon(raw);
+  if (format === "int") s = s.replace(/^0+(?=\d)/, "");
+  return s;
+}
+function formatOk(raw, format){
+  return FORMAT_RE[format].test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks: recompute every answer from its formula.
+const ceilDiv = (a, b) => Math.floor((a + b - 1) / b);
+const COMPUTED = [
+  2500 * 4 * 200 * 512,
+  (2000 * 4 * 200) * 98 / 100 * 512,
+  ceilDiv(25000, 4096),
+  ceilDiv(10000, 4096) * 4096 - 10000,
+  ceilDiv(101, Math.floor(4096 / 200)),
+  (280 * 1024 * 1024) / (ceilDiv(25000, 4096) * 4096),
+  131072 * 4,
+  (10 + 4096 / 4) * 4096,
+  ceilDiv(2000, 50) + 1,
+  Math.floor(4096 / 64) * 5
+];
+TASKS.forEach((task, i) => {
+  console.assert(COMPUTED[i] === Number(task.accept[0]), task.id + " computed accept");
+  console.assert(task.reject.every(r => Number(r) !== COMPUTED[i]), task.id + " computed reject");
+});
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER[task.format] });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.label));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a, task.format)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw, row.task.format))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw, row.task.format) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned, row.task.format));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

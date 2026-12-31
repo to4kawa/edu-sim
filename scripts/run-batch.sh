@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Build one batch from docs/proposals/batches-19-30.tsv: create (parallel), check, register, commit, push.
+# Usage: scripts/run-batch.sh <batch-number>
+set -u
+cd "$(dirname "$0")/.."
+B=$1
+TSV=docs/proposals/batches-19-30.tsv
+CDP=http://127.0.0.1:9222
+mkdir -p docs/sessions /tmp/edu-hold
+ids=$(awk -F'\t' -v b="$B" '$1==b{print $2}' "$TSV")
+[ -z "$ids" ] && { echo "batch $B: no ids"; exit 1; }
+nsess() { ps -eo args | grep -c "^opencode run -s ses_"; }
+waitall() { while [ "$(nsess)" -gt 0 ]; do sleep 15; done; }
+
+prompt() {
+  local id=$1 line; line=$(awk -F'\t' -v i="$id" '$2==i' "$TSV")
+  echo "教材 ${id} を作ってください。計画の行（batch, id, type, prereq, 題材）: ${line}。docs/roadmap-it-ai.md 6 節の該当行も読む。AGENTS.md と common-spec.yaml に従い、同じ型の既存教材を手本に ${id}/index.html と ${id}/spec.yaml だけを作る。正解は node か実際の道具で検算する。検収は静的な確認と検算だけにし、ブラウザ・Playwright・npm run verify・build は実行しない（ブラウザ検収は人が Blood Browser で行う）。最後に catalog.jsonl に入れる 1 行（id,path,file,tag,title,desc,color,updated,version 1.0.0,track,level,prereq,tasks,minutes）を報告する。catalog.jsonl と docs は編集しない。"
+}
+
+for id in $ids; do
+  [ -d "$id" ] && continue
+  P=$(prompt "$id")
+  (set -m; nohup opencode run -s "ses_$id" --title "$id" --auto "$P" > "docs/sessions/$id.log" 2>&1 &)
+done
+sleep 3; waitall
+
+register() {
+  local id=$1 l
+  grep -q "\"id\":\"$id\"" catalog.jsonl && return 0
+  l=$(rg -o '\{"id":"'"$id"'","path"[^\n]*"version":"1\.0\.0"[^\n]*\}' "docs/sessions/$id.log" | tail -1)
+  [ -n "$l" ] && echo "$l" >> catalog.jsonl
+}
+btest() { PW_CDP_ENDPOINT=$CDP npx playwright test tests/browser.spec.mjs -g "$1" --workers=2 --reporter=line > "/tmp/edu-test-$1.txt" 2>&1; }
+
+for id in $ids; do register "$id"; done
+node scripts/build-dist.mjs > /dev/null 2>&1
+fails=""
+for id in $ids; do btest "$id" || fails="$fails $id"; done
+node scripts/check-catalog.mjs > /tmp/edu-check.txt 2>&1 || fails="$fails $(rg -o '[a-z0-9]+(-[a-z0-9]+)+' /tmp/edu-check.txt | sort -u | grep -xF -f <(echo "$ids" | tr ' ' '\n') | tr '\n' ' ')"
+fails=$(echo $fails | tr ' ' '\n' | sort -u | tr '\n' ' ')
+
+# one fix round
+if [ -n "${fails// }" ]; then
+  for id in $fails; do
+    E=$(tail -c 3000 "/tmp/edu-test-$id.txt"; grep "$id" /tmp/edu-check.txt | head -20)
+    P="教材 ${id} の検収で失敗しました。${id}/ だけを直してください。ブラウザ・npm run verify・build は実行しない。catalog の行を変える必要があれば修正後の 1 行（version 1.0.0）を報告する。失敗内容: ${E}"
+    (set -m; nohup opencode run -s "ses_$id" --auto "$P" > "docs/sessions/$id.fix.log" 2>&1 &)
+  done
+  sleep 3; waitall
+  for id in $fails; do
+    l=$(rg -o '\{"id":"'"$id"'","path"[^\n]*"version":"1\.0\.0"[^\n]*\}' "docs/sessions/$id.fix.log" | tail -1)
+    if [ -n "$l" ]; then grep -v "\"id\":\"$id\"" catalog.jsonl > /tmp/cat && cp /tmp/cat catalog.jsonl; echo "$l" >> catalog.jsonl; fi
+    grep -q "\"id\":\"$id\"" catalog.jsonl || register "$id"
+  done
+  node scripts/build-dist.mjs > /dev/null 2>&1
+  still=""
+  for id in $fails; do btest "$id" || still="$still $id"; done
+  node scripts/check-catalog.mjs > /tmp/edu-check.txt 2>&1 || for id in $fails; do grep -q "$id" /tmp/edu-check.txt && still="$still $id"; done
+  for id in $(echo $still | tr ' ' '\n' | sort -u); do
+    grep -v "\"id\":\"$id\"" catalog.jsonl > /tmp/cat && cp /tmp/cat catalog.jsonl
+    rm -rf "/tmp/edu-hold/$id"; mv "$id" /tmp/edu-hold/ 2>/dev/null
+    echo "HELD $id"
+  done
+fi
+
+node scripts/check-catalog.mjs || { echo "batch $B: catalog check failed"; exit 1; }
+n=$(for id in $ids; do grep -q "\"id\":\"$id\"" catalog.jsonl && echo $id; done | wc -l)
+git add -A
+git commit -qm "Add batch $B: $n lessons
+
+$(for id in $ids; do grep -q "\"id\":\"$id\"" catalog.jsonl && echo "- $id"; done)
+
+Co-authored-by: Perplexity <noreply@perplexity.ai>" || exit 1
+git pull -q --rebase || exit 1
+timeout 1200 git push || { echo "batch $B: push failed"; exit 1; }
+echo "BATCH $B DONE: $n/8 $(git log --oneline -1)"

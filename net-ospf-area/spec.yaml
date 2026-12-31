@@ -1,0 +1,446 @@
+schema: sim-spec/v1
+id: net-ospf-area
+version: "1.0.0"
+case_sensitive: false
+title: OSPF エリアと経路集約の判定
+tool: Cisco IOS OSPF（教材内の簡易エリア・LSDB 計算）
+audience: ネットワーク初学者（CCNA 学習者。net-routing と net-vlan を終えた人）
+language: ja
+summary: >
+  ルータ R1 の OSPF 設定（router ospf・network・area range・area stub）を書いて実行し、
+  エリア 0（バックボーン）とエリア 10・20 の接続、ABR によるエリア間経路（O IA）、
+  area range による経路集約（summarization）と not-advertise、スタブエリアの
+  既定経路（0.0.0.0/0）を、R1・R2・R3・R5 の 4 視点の経路表で確認する 1 枚 HTML の教材。
+  ワイルドカードマスクとエリア番号の取り違い、集約範囲の大きさ、スタブと
+  totally stubby の違いを判別子にする。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - network <アドレス> <ワイルドカードマスク> area <番号> でインターフェースを OSPF に入れられ、サブネットマスクではなくワイルドカードマスク（例: /24 なら 0.0.0.255）を書くことを確認できる
+  - バックボーンの area 0 と、非バックボーンエリア（10・20）を結ぶ ABR（エリアボーダールータ）の役割を確認し、エリア間経路は area 0 経由でのみ伝わることを確認できる
+  - area <番号> range <ネットワーク> <マスク> [cost <値>] で ABR が配下の複数経路を 1 本に集約（Type 3 LSA）して他エリアへ広告し、集約した個別経路は他エリアへは出ないことを確認できる
+  - area <番号> range … not-advertise で特定の 1 経路だけを他エリアへ広告しないようにできることを確認できる
+  - area <番号> stub では外部経路（Type 5）が入らず ABR が既定経路 0.0.0.0/0 を出すこと、stub no-summary（totally stubby）ではエリア間経路も入らないことを区別できる
+  - 経路種別 O（エリア内）・O IA（エリア間）・O E1（外部コスト+内部コスト）・O E2（外部コストのみ）で実行結果の経路表を読める
+
+prerequisites:
+  - net-routing: ルーティング表と最長一致、経路の選び方。ただし OSPF のエリア内・エリア間の伝播は最長一致とは別の仕組みで決まる
+  - net-vlan: VLAN がブロードキャスト域を分ける考え方。OSPF のエリアは VLAN とは別に、経路の伝播範囲を分ける単位である
+  - subnet: IP アドレスとプレフィックス（192.168.12.0/22 など）の読み方、連続したネットワークの集約範囲
+
+dataset:
+  focal_router: R1
+  r1_interfaces:
+    - { name: "GigabitEthernet0/0", short: "Gi0/0", ip: "10.0.12.1", prefix: 24, peer: "R2（10.0.12.2）", designed_area: 0 }
+    - { name: "GigabitEthernet0/1", short: "Gi0/1", ip: "10.0.13.1", prefix: 24, peer: "R3（10.0.13.2）", designed_area: 10 }
+    - { name: "GigabitEthernet0/2", short: "Gi0/2", ip: "10.0.15.1", prefix: 24, peer: "R5（10.0.15.2）", designed_area: 20 }
+  remote_links:
+    - { between: "R2-R6", network: "10.0.26.0/24", area: 0 }
+    - { between: "R3-R4", network: "10.0.34.0/24", area: 10 }
+    - { between: "R5-R7", network: "10.0.57.0/24", area: 20 }
+  lans:
+    - { owner: "R2", network: "172.16.0.0/24", area: 0, note: "バックボーン側 LAN" }
+    - { owner: "R3", network: "192.168.12.0/24", area: 10 }
+    - { owner: "R3", network: "192.168.13.0/24", area: 10 }
+    - { owner: "R3", network: "192.168.14.0/24", area: 10 }
+    - { owner: "R3", network: "192.168.15.0/24", area: 10 }
+    - { owner: "R4", network: "192.168.20.0/24", area: 10 }
+    - { owner: "R5", network: "192.168.30.0/24", area: 20 }
+    - { owner: "R5", network: "192.168.31.0/24", area: 20 }
+    - { owner: "R7", network: "198.51.100.0/24", area: 20 }
+  externals:
+    - { origin: "R6（area 0 の ASBR）", network: "203.0.113.0/24", type: "O E2", external_cost: 50, note: "metric-type 2。内部コストを足さない" }
+    - { origin: "R2（area 0 の ASBR）", network: "203.0.114.0/24", type: "O E1", external_cost: 20, note: "metric-type 1。内部コストを足す" }
+  costs:
+    - "ルータ間リンクのインターフェースコストはすべて 10（R1-R2、R1-R3、R1-R5、R2-R6、R3-R4、R5-R7）。LAN（スタブネットワーク）へのコストは所有ルータから 1。リンクネットワーク自体へのコストはそのリンクの両端のルータから 10"
+    - "例: R1 から 192.168.12.0/24 は 10（R1-R3）+1 = 11、192.168.20.0/24 は 10+10+1 = 21。エリア 10 の 4 つの /24（12〜15）はすべて R1 から 11"
+  probes:
+    - { n: 1, dst: "172.16.0.5", note: "area 0 の LAN" }
+    - { n: 2, dst: "192.168.12.5", note: "area 10 の LAN（集約範囲 192.168.12.0/22 の内側）" }
+    - { n: 3, dst: "192.168.15.5", note: "area 10 の LAN（/22 の端。/23 では集約できない判別子）" }
+    - { n: 4, dst: "192.168.20.5", note: "area 10 の LAN（集約範囲の外。not-advertise の対象）" }
+    - { n: 5, dst: "192.168.30.5", note: "area 20 の LAN" }
+    - { n: 6, dst: "198.51.100.5", note: "area 20 の R7 側 LAN" }
+    - { n: 7, dst: "203.0.113.5", note: "外部経路 O E2（コスト 50）" }
+    - { n: 8, dst: "203.0.114.5", note: "外部経路 O E1（外部コスト 20 + ASBR までの内部コスト）" }
+  viewpoints:
+    - { router: "R1", area: "0・10・20 を結ぶ ABR 候補（設定するのはこのルータだけ）" }
+    - { router: "R2", area: "0（バックボーン側の隣接ルータ）" }
+    - { router: "R3", area: "10（エリア 10 の内部ルータ）" }
+    - { router: "R5", area: "20（エリア 20 の内部ルータ）" }
+  notes:
+    - "すべてのタスクで同じ 8 件の送信先と 4 視点（R1・R2・R3・R5）の経路表を使う。R2・R3・R4・R5・R6・R7 の OSPF 設定は済んでいるものとし、R1 の設定だけを書く。R1 のインターフェースが正しいエリアで OSPF に入ったときだけ、そのリンクで隣接（adjacency）が張れる"
+    - "192.168.12.0/22 の範囲は 192.168.12.0〜192.168.15.255（12・13・14・15 の 4 つの /24）。/23 は 12・13 までしか含まない"
+    - "エリア間経路（Type 3 LSA）は ABR（ここでは R1）だけが作る。したがって area 0 に接続していない R1 は ABR にならず、エリア 10 と 20 の間にも経路は伝わらない。非バックボーンエリア同士は area 0 を経由してのみ通信できる"
+    - "外部経路（Type 5 LSA）は通常エリアにフラッドされるが、スタブエリア（エリア 20）には入らない。代わりに ABR が Type 3 の既定経路 0.0.0.0/0（コスト 1）を出す。area 20 stub no-summary のときはエリア間経路（O IA）も入らなくなる"
+
+ospf_subset:
+  - "router ospf <プロセス番号>（1 行目などに書く。プロセス番号は 1〜65535。この行がない実行では network の行があっても隣接は張れない。enable / configure terminal などのモード操作は省略し、設定の行だけを書く）"
+  - "network <アドレス> <ワイルドカードマスク> area <エリア番号>（1 行に 1 コマンド。ワイルドカードマスクは「マスクのビットを反転したもの」で、/24 なら 0.0.0.255。インターフェースの IP アドレスがこの範囲に一致したときだけ、そのインターフェースがそのエリアの OSPF に入る。マスク 255.255.255.0 をそのまま書くと一致しなくなる。エリア番号は 10 進数（0〜4294967295）か、0.0.0.10 のようなドット形式で書ける）"
+  - "同じインターフェースに一致する network の行が複数ある場合は、最後の行のエリアが効く。設計上のエリアと違うエリアを指定した場合、そのリンクでは隣接が張れない（エリア不一致として表示する）"
+  - "area <番号> range <アドレス> <サブネットマスク> [cost <1〜16777215>] [advertise | not-advertise]（ABR がそのエリアの経路を集約して他エリアへ広告する。cost を省略したときの集約コストは、構成要素の経路コストのうち最大のもの（この教材の範囲では 11）。アドレスにホストビットが残っている場合はマスクで丸める。同じ範囲を複数回書いた場合は最後の指定が効く。範囲が重なる場合はより狭い（長いプレフィックスの）範囲が優先される）"
+  - "area <番号> stub / area <番号> stub no-summary（スタブエリア。no-summary 付きは totally stubby。area 0 に stub は指定できずエラーにする。no-summary だけの行は使えない）"
+  - "show ip ospf neighbor（張れた隣接の一覧をその時点の設定で表示する。実際の IOS のコマンド）"
+  - "show ip ospf database（エリアごとの LSA の概要を表示する。実際の IOS のコマンド。この教材では Type 1・2 の件数、ABR が出す Type 3（集約経路と既定経路）、Type 5 の有無を要約して出す）"
+  - "show ip route ospf（R1 の OSPF 経路表だけを表示する。実際の IOS のコマンド）"
+  - "実行時は行を上から処理し、show 系はその時点の設定で結果を出す。空行と ! で始まるコメント行は読み飛ばす。実行ごとに R1 の設定は初期状態（OSPF 未設定）に戻し、前回の実行は残さない"
+  - "キーワードの大文字小文字は区別しない（case_sensitive: false）"
+  - "エラー表示: 書式の誤り、マスクやワイルドカードの形の誤り、数値の範囲外、area 0 への stub、解釈できない行は行番号つきで赤いエラー行に出し、クラッシュしない。ただし「一致するインターフェースがない network の行」と「エリア不一致の network の行」はエラーにせず、隣接が張れないことだけを表示する（実際の IOS でもエラーにはならない）"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た 4 視点（R1・R2・R3・R5）それぞれの 8 件の送信先について
+    最長一致で選ばれた経路の（プレフィックス・種別・コスト）の並びがタスクの
+    期待する並びと一致し、かつ tasks[].required_features の要素をすべて満たしたときに
+    達成する。一度達成したタスクの ○ はリセットまで消えない。
+    解答を見てから達成した場合はその旨を表示する。
+  route_selection:
+    - "宛先に一致する経路のうちプレフィックス長が一番長いもの（最長一致）。既定経路 0.0.0.0/0 は長さ 0 なので、他のどの経路にも一致しない宛先にだけ選ばれる"
+    - "長さが同じなら種別の優先順: O（エリア内）> O IA（エリア間）> O E1 > O E2（教材で使う範囲の単純化）"
+    - "集約範囲（area range）には破棄経路（discard route、Null0 への集約範囲の経路）が ABR に作られるため、R1 の表には個別の /24 と集約範囲の /22 が両方出るが、送信先は最長の /24 が選ばれる"
+  propagation_rules:
+    - "エリア内: リンクコスト 10、LAN コスト 1 で最短路（ダイクストラ）を計算する R1 のインターフェースが設計上のエリアで OSPF に入ったリンクだけが有効になる"
+    - "エリア間: R1 が area 0 と対象エリアの両方に接続しているときだけ ABR として Type 3 LSA を出し、相手側はそのコストに ABR までの内部コストを足す（例: R2 から area 10 の経路は集約コスト +10）"
+    - "集約: area range の範囲に入る経路は個別には他エリアへ出ず、集約経路 1 本だけが出る。not-advertise の範囲の経路は他エリアへ出ず、その宛先は既定経路がない視点では到達不能になる"
+    - "外部: O E2 は外部コストのまま（50）、O E1 は外部コスト + ASBR までの内部コスト（R1 の場合 20+10=30）。スタブエリアには Type 5 が入らず、ABR の既定経路（Type 3、コスト 1）が代わりに出る。totally stubby ではエリア間経路も入らない"
+  required_features:
+    - "proc: router ospf の行があること"
+    - "net-a0: Gi0/0 が area 0 で OSPF に入っていること（プロセスあり・エリア一致）"
+    - "net-a10: Gi0/1 が area 10 で OSPF に入っていること"
+    - "net-a20: Gi0/2 が area 20 で OSPF に入っていること"
+    - "range10-22-cost25: area 10 の範囲 192.168.12.0/22 が cost 25 で advertise（既定）されていること"
+    - "suppress20: area 10 の範囲 192.168.20.0/24 が not-advertise されていること"
+    - "stub20: area 20 が stub（no-summary の有無は問わない）になっていること"
+    - "nosummary20: area 20 が stub no-summary（totally stubby）になっていること"
+    - "show-db: show ip ospf database を実行していること"
+    - "show-route: show ip route ospf を実行していること"
+  ordering_note: >
+    設定の行の順序は結果に影響しない（network・range・stub は設定の集合として効く）。
+    ただし show 系の表示はその行を実行した時点の設定で出す。同じインターフェースや
+    同じ範囲に複数回指定した場合は最後の指定が効く。判定は 4 視点の経路の並びと
+    上記要素で行い、show の出力内容そのものは判定に使わない。
+
+input_rules:
+  - "コマンドはテキスト欄に 1 行に 1 コマンドずつ書く（複数行の回答は改行で区切る）"
+  - "キーワードの大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ R1 のインターフェース表とトポロジ（ルータ・リンク・LAN・外部経路）/ 送信先一覧（8 件）/ コマンド入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 実行結果（コマンド出力・R1 の広告一覧・4 視点の経路表）
+  right: task checklist（ヒント・解答は最初は閉じた状態）+ OSPF の早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: backbone-attach
+    type: command
+    prompt: "router ospf 1 を書き、network コマンドで Gi0/0（10.0.12.1/24、R2 へのリンク）を area 0（バックボーン）に入れて show ip ospf neighbor を実行する。R1 から送信先 #1（172.16.0.5）が O（エリア内、コスト 11）で見えること（他のエリアの接続は不要）"
+    hint: "network の後ろは「アドレス ワイルドカードマスク area 番号」です。/24 のワイルドカードは 0.0.0.255（サブネットマスク 255.255.255.0 とは逆向き）です。アドレスは 10.0.12.0 でも 10.0.12.1 でも、この範囲にインターフェースの IP が一致すれば入ります。"
+    required_features: [proc, net-a0]
+    accept:
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        show ip ospf neighbor
+      - |-
+        router ospf 1
+        network 10.0.12.1 0.0.0.0 area 0
+        show ip ospf neighbor
+    reject:
+      - |-
+        router ospf 1
+        network 10.0.12.0 255.255.255.0 area 0
+        show ip ospf neighbor
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 10
+        show ip ospf neighbor
+    reference_query: |-
+      router ospf 1
+      network 10.0.12.0 0.0.0.255 area 0
+      show ip ospf neighbor
+    explanation: "Gi0/0 が area 0 に入ると R2 と隣接が張れ、R1 から #1（172.16.0.0/24）は O コスト 11（リンク 10 + LAN 1）になります。255.255.255.0 をワイルドカードに書くと「マスクとワイルドカードの取り違え」でどのインターフェースにも一致せず、隣接は張れません（エラーにはなりません）。area 10 と書くと設計上のエリアと違い、エリア不一致で隣接が張れません。バックボーンは必ず area 0 です。"
+  - id: area10-intra
+    type: command
+    prompt: "backbone-attach の設定に加えて Gi0/1（10.0.13.1/24、R3 へのリンク）を area 10 に入れる。R1 から #2〜#4（192.168.12.0/24・15.0/24 はコスト 11、192.168.20.0/24 はコスト 21）がすべて O（エリア内）で見え、R3 の視点では #1 が O IA（コスト 21）で見えること"
+    hint: "Gi0/1 の network の行を 1 行足します（ワイルドカードは 0.0.0.255、area は 10）。area 0 の行はそのまま残します。R1 は area 0 と area 10 の両方にいるので、その時点で ABR になります。"
+    required_features: [proc, net-a0, net-a10]
+    accept:
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+      - |-
+        router ospf 1
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.12.0 0.0.0.255 area 0
+    reject:
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 0
+      - |-
+        router ospf 1
+        network 10.0.13.0 0.0.0.255 area 10
+    reference_query: |-
+      router ospf 1
+      network 10.0.12.0 0.0.0.255 area 0
+      network 10.0.13.0 0.0.0.255 area 10
+    explanation: "Gi0/1 を area 10 に入れると R3 と隣接が張れ、area 10 の LAN が O で見えます（R4 の LAN の 192.168.20.0/24 は R3 経由で 10+10+1=21）。R1 が ABR になるので、R3 からは backbone の #1 が O IA（11+10=21）で見えます。Gi0/1 を area 0 に入れるとエリア不一致で隣接が張れず、area 0 の行がないと R1 は ABR になれずエリア間経路も外部経路も入りません。"
+  - id: abr-interarea
+    type: command
+    prompt: "area10-intra の設定に加えて Gi0/2（10.0.15.1/24、R5 へのリンク）を area 20 に入れる。R1 が ABR として動作し、R3 の視点でも #5・#6（area 20 の LAN）が O IA（コスト 21・31、area 0 経由）で見えること、R5 の視点でも area 10 の #2・#4 が O IA で見えること"
+    hint: "Gi0/2 の network の行（ワイルドカード 0.0.0.255、area 20）を足します。エリア 10 と 20 は直接はつながっておらず、経路は R1（ABR）が作る Type 3 LSA で area 0 を経由して伝わります。"
+    required_features: [proc, net-a0, net-a10, net-a20]
+    accept:
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 0.0.0.10
+        network 10.0.15.1 0.0.0.0 area 20
+    reject:
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 10
+      - |-
+        router ospf 1
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+    reference_query: |-
+      router ospf 1
+      network 10.0.12.0 0.0.0.255 area 0
+      network 10.0.13.0 0.0.0.255 area 10
+      network 10.0.15.0 0.0.0.255 area 20
+    explanation: "3 つの network がそろうと R1 が area 0・10・20 の ABR になり、エリア間の経路が Type 3 LSA で伝わります。R3 から area 20 の #5 は O IA コスト 21（ABR のコスト 11 + R3-R1 間 10）で、area 10 と 20 が直接つながっていなくても area 0 経由で届きます。Gi0/2 を area 10 に入れると設計と違うエリアになり隣接が張れず、area 0 の行がないと R1 は ABR になれません。エリア番号は 10 と 0.0.0.10 のどちらで書いても同じです。"
+  - id: area10-range-summary
+    type: command
+    prompt: "abr-interarea の設定に加えて、area 10 の 192.168.12.0/24〜15.0/24 の 4 経路を area range で 192.168.12.0/22（マスク 255.255.252.0）に集約し cost 25 を付ける。R2 の視点では #2・#3 が個別の /24 ではなく 192.168.12.0/22 の O IA（コスト 25+10=35）で見え、#4（192.168.20.0/24）は従来どおり個別に見えること（R1 自身の表では /24 が O のまま残る）"
+    hint: "書式は area 10 range 192.168.12.0 255.255.252.0 cost 25 です。range の後ろはサブネットマスク（255…）で、network のワイルドカード（0.0…255）とは逆です。/22 は 12.0〜15.255 の範囲で、4 つの /24 をすべて含みます。"
+    required_features: [proc, net-a0, net-a10, net-a20, range10-22-cost25]
+    accept:
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+        area 10 range 192.168.12.0 255.255.252.0 cost 25
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+        area 10 range 192.168.12.0 255.255.252.0 advertise cost 25
+    reject:
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+        area 10 range 192.168.12.0 255.255.252.0 cost 25
+        area 10 range 192.168.12.0 255.255.252.0 not-advertise
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+        area 10 range 192.168.12.0 255.255.254.0 cost 25
+    reference_query: |-
+      router ospf 1
+      network 10.0.12.0 0.0.0.255 area 0
+      network 10.0.13.0 0.0.0.255 area 10
+      network 10.0.15.0 0.0.0.255 area 20
+      area 10 range 192.168.12.0 255.255.252.0 cost 25
+    explanation: "集約すると ABR は 4 つの /24 の代わりに 192.168.12.0/22（cost 25）を Type 3 LSA で area 0 と area 20 へ広告します。R2 では #2・#3 ともに /22 の O IA コスト 35 になります。R1 自身はエリア内なので /24 のまま見え、集約範囲の破棄経路（Null0）も作られます。同じ範囲に not-advertise を後から書くと広告されなくなり、/23（255.255.254.0）では 14・15 が範囲に入らず個別に出てしまいます。"
+  - id: suppress-single-prefix
+    type: command
+    prompt: "area10-range-summary の設定に加えて、192.168.20.0/24 だけを他エリアへ広告しないようにする（area 10 range 192.168.20.0 255.255.255.0 not-advertise）。R2 と R5 の視点では #4 が到達不能になり、#2・#3 は /22 の O IA のまま残ること（R3 の視点では #4 は O のまま）"
+    hint: "not-advertise を付けた range は、その範囲の経路を ABR が他エリアへ出しません。対象は 192.168.20.0/24 の 1 本だけです。/22 の集約の行はそのまま残します。"
+    required_features: [proc, net-a0, net-a10, net-a20, range10-22-cost25, suppress20]
+    accept:
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+        area 10 range 192.168.12.0 255.255.252.0 cost 25
+        area 10 range 192.168.20.0 255.255.255.0 not-advertise
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+        area 10 range 192.168.20.0 255.255.255.0 not-advertise
+        area 10 range 192.168.12.0 255.255.252.0 cost 25
+    reject:
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+        area 10 range 192.168.12.0 255.255.252.0 cost 25
+        area 10 range 192.168.20.0 255.255.255.0 advertise
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+        area 10 range 192.168.20.0 255.255.255.0 not-advertise
+    reference_query: |-
+      router ospf 1
+      network 10.0.12.0 0.0.0.255 area 0
+      network 10.0.13.0 0.0.0.255 area 10
+      network 10.0.15.0 0.0.0.255 area 20
+      area 10 range 192.168.12.0 255.255.252.0 cost 25
+      area 10 range 192.168.20.0 255.255.255.0 not-advertise
+    explanation: "not-advertise の範囲は ABR が Type 3 LSA を出しません。R2・R5 からは #4（192.168.20.0/24）が到達不能になり、エリア内の R3 からは O のまま見えます。advertise（既定）と書くとこれまでどおり O IA で広告されてしまいます。/22 の集約の行がないと #2・#3 は個別の /24 のままになります。"
+  - id: stub-area20
+    type: command
+    prompt: "abr-interarea の設定（network 3 本）に加えて area 20 をスタブエリアにする（area 20 stub）。R5 の視点では #7・#8 の外部経路（O E2・O E1）が見えなくなり、代わりに既定経路 0.0.0.0/0 の O IA（コスト 1+10=11）が見えること。一方、#1〜#4 のエリア間経路は従来どおり O IA で見えること"
+    hint: "書式は area 20 stub の 1 行です。スタブにすると外部経路（Type 5 LSA）がそのエリアに入らなくなり、ABR が既定経路を Type 3 LSA で出します。エリア間経路の Type 3 は通常のスタブでは入ります。"
+    required_features: [proc, net-a0, net-a10, net-a20, stub20]
+    accept:
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+        area 20 stub
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+        area 20 stub
+        show ip ospf database
+    reject:
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+        area 20 stub no-summary
+    reference_query: |-
+      router ospf 1
+      network 10.0.12.0 0.0.0.255 area 0
+      network 10.0.13.0 0.0.0.255 area 10
+      network 10.0.15.0 0.0.0.255 area 20
+      area 20 stub
+    explanation: "area 20 stub では Type 5 の外部経路がエリア 20 にフラッドされず、ABR の R1 が既定経路 0.0.0.0/0（Type 3、コスト 1）を出します。R5 の #7・#8 は既定経路に一致します。エリア間経路（Type 3）は通常のスタブでも入るため、#1〜#4 は O IA のままです。stub を付けないと外部経路が見え、stub no-summary を付けるとエリア間経路も入らなくなります（次問）。"
+  - id: totally-stubby-area20
+    type: command
+    prompt: "abr-interarea の設定（network 3 本）に加えて area 20 を totally stubby にする（area 20 stub no-summary）。R5 の視点ではエリア内の #5・#6 だけが O で見え、#1〜#4 と #7・#8 はすべて既定経路 0.0.0.0/0 の O IA（コスト 11）にまとまること"
+    hint: "書式は area 20 stub no-summary の 1 行です。no-summary を付けると ABR はエリア間経路（Type 3）もエリア 20 へ出しません。既定経路だけが ABR から出ます。"
+    required_features: [proc, net-a0, net-a10, net-a20, nosummary20]
+    accept:
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+        area 20 stub no-summary
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+        area 0.0.0.20 stub no-summary
+    reject:
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+        area 20 stub
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+    reference_query: |-
+      router ospf 1
+      network 10.0.12.0 0.0.0.255 area 0
+      network 10.0.13.0 0.0.0.255 area 10
+      network 10.0.15.0 0.0.0.255 area 20
+      area 20 stub no-summary
+    explanation: "totally stubby では ABR はエリア間経路も外部経路もエリア 20 へ出しません。R5 が知るのはエリア内の #5・#6 と、ABR の既定経路だけになります。外部の宛先はすべて 0.0.0.0/0 の O IA（コスト 11）に一致します。通常の stub だけでは #1〜#4 の O IA が残ります。エリア番号は 20 と 0.0.0.20 のどちらでも同じです。"
+  - id: capstone-abr-config
+    type: command
+    prompt: "次のすべてを満たす R1 の設定を書き、show ip ospf database と show ip route ospf で確認する: network 3 本（area 0・10・20）、area 10 の集約 192.168.12.0/22 cost 25、192.168.20.0/24 の not-advertise、area 20 の stub no-summary。R2 では #2・#3 が /22 の O IA（コスト 35）で #4 が到達不能、R5 ではエリア外の宛先がすべて既定経路（コスト 11）、R3 では #5・#6 が O IA のまま見えること"
+    hint: "これまでの部品をすべてそろえます: network 3 行、range 2 行（/22 cost 25 と /24 not-advertise）、area 20 stub no-summary の 1 行、最後に show 2 行です。行の順序は問いません。"
+    required_features: [proc, net-a0, net-a10, net-a20, range10-22-cost25, suppress20, nosummary20, show-db, show-route]
+    accept:
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+        area 10 range 192.168.12.0 255.255.252.0 cost 25
+        area 10 range 192.168.20.0 255.255.255.0 not-advertise
+        area 20 stub no-summary
+        show ip ospf database
+        show ip route ospf
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+        area 20 stub no-summary
+        area 10 range 192.168.20.0 255.255.255.0 not-advertise
+        area 10 range 192.168.12.0 255.255.252.0 cost 25
+        show ip route ospf
+        show ip ospf database
+    reject:
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+        area 10 range 192.168.12.0 255.255.252.0 cost 25
+        area 10 range 192.168.20.0 255.255.255.0 not-advertise
+        area 20 stub no-summary
+        show ip route ospf
+      - |-
+        router ospf 1
+        network 10.0.12.0 0.0.0.255 area 0
+        network 10.0.13.0 0.0.0.255 area 10
+        network 10.0.15.0 0.0.0.255 area 20
+        area 10 range 192.168.12.0 255.255.252.0 cost 25
+        area 10 range 192.168.20.0 255.255.255.0 not-advertise
+        area 20 stub
+        show ip ospf database
+        show ip route ospf
+    reference_query: |-
+      router ospf 1
+      network 10.0.12.0 0.0.0.255 area 0
+      network 10.0.13.0 0.0.0.255 area 10
+      network 10.0.15.0 0.0.0.255 area 20
+      area 10 range 192.168.12.0 255.255.252.0 cost 25
+      area 10 range 192.168.20.0 255.255.255.0 not-advertise
+      area 20 stub no-summary
+      show ip ospf database
+      show ip route ospf
+    explanation: "集約により R2 の #2・#3 は 192.168.12.0/22 の O IA コスト 35 になり、not-advertise で #4 は R2・R5 から到達不能になります。area 20 は totally stubby なので R5 のエリア外はすべて既定経路（コスト 11）です。R3 は通常エリアなので #5・#6 を O IA のまま見ます。show ip ospf database がない書き方や、stub だけ（no-summary なし）ではこのタスクの条件を満たしません。"

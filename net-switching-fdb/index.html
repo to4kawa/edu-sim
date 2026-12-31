@@ -1,0 +1,753 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>スイッチのMACアドレステーブルの追跡</title>
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2430;--line:#2d3a4a;--text:#dbe4f0;--dim:#93a1b5;--accent:#58a6ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341;--mono:Consolas,"Courier New",monospace}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.55}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:820px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary.g{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary.g{cursor:pointer}
+  .guide ul{margin:4px 0 8px;padding-left:18px}
+  .guide li{margin:2px 0;overflow-wrap:anywhere}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .cfgrow{display:flex;gap:6px;align-items:flex-start}
+  #config{flex:1 1 auto;min-width:0;width:100%;min-height:9em;background:#0b1710;border:1px solid #2f6b4a;border-radius:5px;color:#d7ffe4;padding:7px 9px;font-family:var(--mono);font-size:13px;resize:vertical}
+  #config.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  #config:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  #err{color:var(--bad);font-size:12px;min-height:1.2em;margin-top:4px;word-break:break-word}
+  #err:empty{display:none}
+  #status{font-size:12.5px;margin:4px 0 0;min-height:1.2em;color:var(--dim);word-break:break-word}
+  #status.ok{color:var(--ok)}
+  .tablewrap{overflow-x:auto;margin:0 0 10px}
+  .tablewrap:last-child{margin-bottom:2px}
+  table{border-collapse:collapse;font-family:var(--mono);font-size:12px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 8px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  .empty{color:var(--dim);padding:6px 0}
+  .subh{font-size:12px;color:var(--dim);font-weight:600;margin:10px 0 4px}
+  .cmdout{background:#0b1118;border:1px solid var(--line);border-radius:5px;padding:7px 9px;font-family:var(--mono);font-size:12px;white-space:pre-wrap;word-break:break-word;max-height:340px;overflow:auto}
+  ul.tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:var(--panel2);min-width:0}
+  ul.tasks li.done{border-color:var(--ok);box-shadow:inset 3px 0 0 var(--ok)}
+  .mark{font-weight:700;color:var(--ok);min-height:1em}
+  .mark:empty{display:none}
+  .prompt{font-size:12.5px;line-height:1.45;margin-top:2px;overflow-wrap:anywhere}
+  .btns{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+  .hint,.answerbox{margin-top:6px;color:var(--dim);font-size:12px;word-break:break-word}
+  .hint[hidden],.answerbox[hidden]{display:none}
+  .answerbox{color:var(--text);background:#121a26;border:1px solid var(--line);border-radius:5px;padding:7px 9px}
+  .answerbox code{display:block;font-family:var(--mono);font-size:12px;color:#9fd0ff;white-space:pre-wrap;word-break:break-word;margin-bottom:5px}
+  .answerbox p{margin:0}
+  .mono{font-family:var(--mono);overflow-wrap:anywhere}
+  .code{font-family:var(--mono);font-size:12px;background:#0b1626;border:1px solid var(--line);border-radius:5px;padding:7px 9px;white-space:pre-wrap;word-break:break-word;margin:4px 0}
+  .ref p{margin:6px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .ref .mono{color:var(--text)}
+  #count{font-size:12px;color:var(--dim)}
+  #resMeta{font-size:12px;color:var(--dim);font-weight:400}
+</style>
+</head>
+<body>
+<header>
+  <h1>スイッチのMACアドレステーブルの追跡 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count">達成 0 / 8</span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary class="g">はじめに（この教材でできるようになること・進め方）</summary>
+      <ul>
+        <li>できるようになること: スイッチの MAC アドレステーブル（FDB: Forwarding Database / CAM テーブル）への <strong>学習</strong>（送信元 MAC を入口ポートに記録）と、宛先ごとの <strong>転送判断</strong>（学習済みならそのポートへだけ、未学習・ブロードキャストなら同じ VLAN 内へフラッディング）を追えるようになります。VLAN ごとのエントリ、ポートを変えた端末の移動、エージング（aging-time）での消去、静的エントリと <span class="mono">clear … dynamic</span> の関係も確認します。</li>
+        <li>前提知識: 前教材 net-vlan の VLAN・アクセスポート・トランク（<span class="mono">allowed vlan</span> で許可する VLAN を絞る）と、前教材 wireshark のフレームの送信元・宛先 MAC アドレスの読み方（ブロードキャスト宛て <span class="mono">ff:ff:ff:ff:ff:ff</span>）です。</li>
+        <li>進め方: 右のタスクを 1 つ選び、下の入力欄にフレームや操作を上から順に書いて「実行」ボタンを押します（テキスト欄のため、Enter は改行、Ctrl+Enter で実行します）。実行すると、空の FDB からその行を順に適用した結果（FDB 表・実行ログ・<span class="mono">show</span> の出力）が出ます。各フレームで「何が学習され、どこへ転送されたか」が実行ログに 1 行ずつ出ます。1 回の実行結果を全タスクと照らし、条件を満たしたタスクに「○ 達成」が付きます。一度付いた「○ 達成」はリセットするまで消えません。</li>
+      </ul>
+      <div class="code">frame fa0/1 pc-a broadcast
+frame fa0/2 pc-b pc-a
+show mac address-table</div>
+      <ul>
+        <li>フレームの書き方: <span class="mono">frame &lt;入口ポート&gt; &lt;送信元&gt; &lt;宛先&gt;</span> の順に書きます。送信元・宛先にはホスト名の別名（<span class="mono">pc-a</span>〜<span class="mono">pc-e</span>）でも MAC アドレスそのものでも書けます（<span class="mono">00:11:22:33:44:01</span> の : 区切り、<span class="mono">0011.2233.4401</span> の . 区切り、12 桁を続けた形は同じアドレスです）。宛先の <span class="mono">broadcast</span> は <span class="mono">ff:ff:ff:ff:ff:ff</span> です。アクセスポートへの <span class="mono">vlan</span> 指定は任意（書く場合はそのポートの VLAN と同じ番号）、トランク Gi0/1 へのフレームでは <span class="mono">vlan 10</span> または <span class="mono">vlan 20</span> のタグが必要です。</li>
+        <li>学習と転送の決まり: 学習されるのは <strong>送信元</strong> MAC で、キー は「VLAN + MAC」、値は入口ポートです（宛先だけでは学習されません）。同じポートで再受信すると学習時刻が更新され、別のポートで受信するとエントリは新しいポートへ移動します。転送は同じ VLAN の FDB で宛先を引いて決まります: 学習済みならそのポートへだけ（入口と同じポートならフィルタ）、未学習のユニキャストとブロードキャストは、その VLAN を運ぶポート（その VLAN のアクセスポートと、許可 VLAN に含むトランク）に入口以外へフラッディングします。VLAN が違えばエントリもフラッドのスコープも交わりません。</li>
+        <li>時刻と消去: 動的エントリは、最後に学習してからの経過が <span class="mono">aging-time</span>（既定 300 秒）以上になると消えます。<span class="mono">tick &lt;秒&gt;</span> でシミュレーション時刻を進めます。<span class="mono">mac address-table static …</span> で登録した静的エントリはエージングでも <span class="mono">clear mac address-table dynamic</span> でも消えません。</li>
+        <li>入力の決まり: コマンドは 1 行に 1 つずつ書きます。キーワード・MAC アドレス・ホスト名・ポート名の大文字小文字は区別しません。全角の英数字と記号は半角にそろえます。前後の空白は無視し、空行と <span class="mono">!</span> または <span class="mono">#</span> で始まる行は読み飛ばします。空欄は判定しません。書式違いは赤いエラーで出し、実行は止まりません。</li>
+        <li>判定の細則: 判定は最終 FDB だけでなく、途中の転送判断（フラッドかユニキャストか、宛先ポート）と出来事（学習・移動・エージング消去・クリア・show 実行）の順序で行います。最終状態が偶然同じでも、途中の流れがタスク文と違えば達成にはなりません。</li>
+        <li>解く順番: 順不同を基本としますが、学習 → フラッド → ユニキャスト転送 の順に進めると流れがつかみやすくなります。進捗は保存されない。再読み込みすると最初に戻る。最初からやり直すときは右上の「リセット」を押す。</li>
+      </ul>
+    </details>
+
+    <section>
+      <h2>トポロジと初期状態（実行前のスイッチ）</h2>
+      <p class="note">1 台のスイッチと 5 つのポートに端末がつながります。すべての実行は、空の FDB・時刻 t=0・aging-time 300 秒の初期状態から始めます。</p>
+      <div id="initialSheet"></div>
+    </section>
+
+    <section>
+      <h2>フレームを送って FDB を追う</h2>
+      <label for="config" class="note" style="display:block">フレームやスイッチ操作を入力する（1 行に 1 コマンド。例: frame fa0/1 pc-a broadcast）</label>
+      <div class="cfgrow">
+        <textarea id="config" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="frame fa0/1 pc-a broadcast&#10;frame fa0/2 pc-b pc-a&#10;show mac address-table"></textarea>
+        <button id="run" type="button">実行</button>
+        <button id="clear" type="button">クリア</button>
+      </div>
+      <div id="err"></div>
+      <p id="status" role="status"></p>
+    </section>
+
+    <section>
+      <h2>実行結果 <span id="resMeta"></span></h2>
+      <div id="result"><div class="empty">実行すると、適用後の FDB 表と実行ログ（学習・転送判断・消去など）および show コマンドの出力が出ます。タスクの方針と比べてください。</div></div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section>
+      <h2>タスク</h2>
+      <ul class="tasks" id="tasks"></ul>
+    </section>
+    <details class="card ref">
+      <summary class="g">FDB の読み方の早見表（コマンドと転送判断）</summary>
+      <p class="mono">frame fa0/1 pc-a broadcast</p>
+      <p class="mono">frame fa0/2 pc-b pc-a</p>
+      <p class="mono">frame gi0/1 pc-e pc-a vlan 10</p>
+      <p class="mono">show mac address-table [vlan 10]</p>
+      <p class="mono">clear mac address-table dynamic [vlan 10]</p>
+      <p class="mono">mac address-table static 00:11:22:33:44:02 vlan 10 interface fa0/2</p>
+      <p class="mono">mac address-table aging-time 60</p>
+      <p class="mono">tick 61</p>
+      <p>エントリの読み方: FDB 表の 1 行が「その VLAN のその MAC は、そのポートにいる」という記録です。種別が <span class="mono">dynamic</span>（学習したもの）と <span class="mono">static</span>（設定で登録したもの）があります。<span class="mono">show mac address-table</span> の出力では MAC が <span class="mono">0011.2233.4401</span> のような . 区切りで出ますが、<span class="mono">00:11:22:33:44:01</span> と同じアドレスです。</p>
+      <p>転送判断の早見表: 宛先が <span class="mono">broadcast</span> またはマルチキャスト → その VLAN を運ぶポートに入口以外へフラッディング。宛先ユニキャストが同じ VLAN で学習済み → そのポートへだけユニキャスト（入口と同じポートならフィルタ）。宛先ユニキャストが未学習 → 宛先不明としてフラッディング（学習されるのは送信元だけなので、宛先ホストのエントリはできません）。</p>
+      <p>落とし穴: (1) 宛先だけでは学習されません（先にそのホストから送ってもらう必要があります）。(2) ブロードキャストは宛先 MAC が学習済みでも単一ポートになりません。(3) 同じ MAC が別の VLAN に現れてもエントリは別です（VLAN + MAC がキー）。(4) トランク Gi0/1 は VLAN 10 と 20 の両方を運ぶため、どちらの VLAN のフラッドでも出口になりますが、VLAN の外へは出ません。(5) <span class="mono">clear mac address-table dynamic</span> で消えるのは動的エントリだけです。</p>
+      <p>この教材の簡略化: スイッチは 1 台で、スパニングツリーやリンク集合（LAG）は扱いません。マルチキャスト宛てはブロードキャストと同じフラッドとして扱います。トランクのネイティブ VLAN 1 には端末フレームを書かず、タグ付きの VLAN 10 / 20 で書きます。</p>
+    </details>
+  </div>
+</main>
+<script>
+(function(){
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); for (const k of kids) { if (k === null || k === undefined) continue; e.append(k.nodeType ? k : document.createTextNode(String(k))); } return e; };
+
+  // ====CORE START====
+  // ---- topology / hosts / MAC helpers ---------------------------------------
+  const MAC_A = "00:11:22:33:44:01", MAC_B = "00:11:22:33:44:02", MAC_C = "00:11:22:33:44:03",
+        MAC_D = "00:11:22:33:44:04", MAC_E = "00:11:22:33:44:05";
+  const BROADCAST = "ff:ff:ff:ff:ff:ff";
+  const PORT_DEFS = [
+    { short: "fa0/1", disp: "Fa0/1", name: "FastEthernet0/1", mode: "access", vlan: 10, host: "PC-A", mac: MAC_A },
+    { short: "fa0/2", disp: "Fa0/2", name: "FastEthernet0/2", mode: "access", vlan: 10, host: "PC-B", mac: MAC_B },
+    { short: "fa0/3", disp: "Fa0/3", name: "FastEthernet0/3", mode: "access", vlan: 20, host: "PC-C", mac: MAC_C },
+    { short: "fa0/4", disp: "Fa0/4", name: "FastEthernet0/4", mode: "access", vlan: 20, host: "PC-D", mac: MAC_D },
+    { short: "gi0/1", disp: "Gi0/1", name: "GigabitEthernet0/1", mode: "trunk", allowed: [10, 20], nativeVlan: 1, host: "PC-E", mac: MAC_E }
+  ];
+  const HOST_BY_MAC = {};
+  for (const d of PORT_DEFS) HOST_BY_MAC[d.mac] = d.host;
+  const MAC_BY_ALIAS = {};
+  for (const d of PORT_DEFS) {
+    MAC_BY_ALIAS[d.host.toLowerCase()] = d.mac;
+    MAC_BY_ALIAS[d.host.toLowerCase().replace("pc-", "pc_")] = d.mac;
+    MAC_BY_ALIAS[d.host.slice(-1).toLowerCase()] = d.mac;
+  }
+  function initialState(){
+    return { fdb: new Map(), clock: 0, agingTime: 300 };
+  }
+  function portDef(short){
+    return PORT_DEFS.find(d => d.short === short) || null;
+  }
+  function normIface(raw){
+    if (!raw) return null;
+    let m = /^(?:fa|f|fastethernet)0\/(\d+)$/.exec(raw);
+    if (m) return "fa0/" + Number(m[1]);
+    m = /^(?:gi|g|gigabitethernet)0\/(\d+)$/.exec(raw);
+    if (m) return "gi0/" + Number(m[1]);
+    return null;
+  }
+  function normalizeMacToken(raw){
+    if (!raw) return null;
+    const t = String(raw).trim().toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(MAC_BY_ALIAS, t)) return MAC_BY_ALIAS[t];
+    let m = /^([0-9a-f]{1,2}):([0-9a-f]{1,2}):([0-9a-f]{1,2}):([0-9a-f]{1,2}):([0-9a-f]{1,2}):([0-9a-f]{1,2})$/.exec(t);
+    if (m) return m.slice(1).map(x => x.padStart(2, "0")).join(":");
+    m = /^([0-9a-f]{4})\.([0-9a-f]{4})\.([0-9a-f]{4})$/.exec(t);
+    if (m) {
+      const flat = m.slice(1).join("");
+      return flat.match(/.{2}/g).join(":");
+    }
+    if (/^[0-9a-f]{12}$/.test(t)) return t.match(/.{2}/g).join(":");
+    return null;
+  }
+  function macToDotted(mac){
+    const f = mac.replace(/:/g, "");
+    return f.slice(0, 4) + "." + f.slice(4, 8) + "." + f.slice(8, 12);
+  }
+  function isBroadcastMac(mac){ return mac === BROADCAST; }
+  function isMulticastMac(mac){
+    const first = parseInt(mac.slice(0, 2), 16);
+    return !Number.isNaN(first) && (first & 1) === 1;
+  }
+  function hostLabel(mac){
+    return HOST_BY_MAC[mac] || mac;
+  }
+  function macLabel(mac){
+    if (isBroadcastMac(mac)) return "broadcast (" + mac + ")";
+    const h = HOST_BY_MAC[mac];
+    return h ? h + " (" + mac + ")" : mac;
+  }
+  function portsCarrying(vlan){
+    return PORT_DEFS.filter(d => d.mode === "access" ? d.vlan === vlan : d.allowed.indexOf(vlan) >= 0);
+  }
+  function portCarries(def, vlan){
+    return def.mode === "access" ? def.vlan === vlan : def.allowed.indexOf(vlan) >= 0;
+  }
+  function fdbKey(vlan, mac){ return vlan + "|" + mac; }
+  function entryOf(state, vlan, mac){
+    return state.fdb.get(fdbKey(vlan, mac)) || null;
+  }
+  function sortedEntries(state){
+    return Array.from(state.fdb.values()).sort((a, b) => (a.vlan - b.vlan) || (a.mac < b.mac ? -1 : a.mac > b.mac ? 1 : 0));
+  }
+  function expireEntries(state, ctx){
+    if (!state.agingTime) return;
+    for (const e of sortedEntries(state)) {
+      if (e.type !== "dynamic") continue;
+      const age = state.clock - e.learnedAt;
+      if (age >= state.agingTime) {
+        state.fdb.delete(fdbKey(e.vlan, e.mac));
+        ctx.events.push({ seq: ctx.seq++, type: "expire", vlan: e.vlan, mac: e.mac, portDisp: e.portDisp, age });
+        ctx.logLines.push("t=" + state.clock + " エージングで消去 VLAN " + e.vlan + " " + hostLabel(e.mac) + " (" + e.mac + ")（" + e.portDisp + "、経過 " + age + " 秒）");
+      }
+    }
+  }
+  function renderShow(state, filter){
+    const rows = sortedEntries(state).filter(e => (!filter || !filter.vlan || e.vlan === filter.vlan) && (!filter || !filter.type || e.type === filter.type));
+    const lines = [];
+    lines.push("          Mac Address Table");
+    lines.push("-------------------------------------------");
+    lines.push("Vlan    Mac Address        Type        Ports");
+    lines.push("----    -----------        --------    -----");
+    for (const e of rows) {
+      lines.push(String(e.vlan).padStart(4) + "    " + macToDotted(e.mac).padEnd(18) + (e.type === "static" ? "STATIC" : "DYNAMIC").padEnd(12) + e.portDisp);
+    }
+    if (!rows.length) lines.push("(エントリはありません)");
+    lines.push("Total Mac Addresses for this criterion: " + rows.length);
+    return lines.join("\n");
+  }
+
+  // ---- frame / switch-command interpreter ------------------------------------
+  const FORMAT_HINT = "書式は早見表の例（frame fa0/1 pc-a broadcast → frame fa0/2 pc-b pc-a → frame gi0/1 pc-e pc-a vlan 10 → show mac address-table）を確認してください";
+  function runFdbInput(text){
+    const state = initialState();
+    const ctx = { events: [], decisions: [], outputs: [], logLines: [], seq: 0, showMac: false };
+    const lines = String(text).normalize("NFKC").split(/\r?\n/);
+    lines.forEach((rawLine, idx) => {
+      const lineNo = idx + 1;
+      const line = rawLine.trim();
+      if (!line || line.startsWith("!") || line.startsWith("#")) return;
+      const toksOrig = line.split(/\s+/);
+      let toks = toksOrig.map(t => t.toLowerCase());
+      const c0 = toks[0];
+      const err = msg => { throw new Error(lineNo + "行目: " + msg); };
+      const parseVlanNum = (token, label) => {
+        if (token === undefined || !/^\d+$/.test(token)) err(label + "の VLAN 番号は 10 または 20 の整数で書いてください（付近: " + (token || "なし") + "）");
+        const v = Number(token);
+        if (v !== 10 && v !== 20) err("この教材で扱う VLAN は 10 と 20 です（付近: vlan " + token + "）");
+        return v;
+      };
+      const parseCount = (token, label, allowZero) => {
+        if (token === undefined || !/^\d+$/.test(token)) err(label + "は整数で書いてください（付近: " + (token || "なし") + "）");
+        const n = Number(token);
+        if (!allowZero && n === 0) err(label + "は 1 以上の整数で書いてください");
+        return n;
+      };
+      // mac address-table の表記ゆれ（mac-address-table）を mac + address-table にそろえる
+      const macToks = (() => {
+        if (toks[0] === "mac-address-table") return ["mac", "address-table"].concat(toks.slice(1));
+        if (toks[0] === "mac" && toks[1] === "address-table") return toks;
+        return null;
+      })();
+
+      if (line === "?") {
+        ctx.outputs.push("[ヘルプ] frame <ポート> <送信元> <宛先> [vlan <10|20>] / show mac address-table [vlan <番号>] / clear mac address-table dynamic [vlan <番号>] / mac address-table static <MAC> vlan <番号> interface <ポート> / mac address-table aging-time <秒> / tick <秒>");
+        return;
+      }
+
+      if (c0 === "frame") {
+        // frame <port> <src> <dst> [vlan N]（src と dst の間の > や -> は読み飛ばす）
+        let ft = toks.slice(1);
+        if (ft.length >= 4 && (ft[2] === ">" || ft[2] === "->" || ft[2] === ">>")) ft = [ft[0], ft[1]].concat(ft.slice(3));
+        if (ft.length !== 3 && ft.length !== 5) err("% Incomplete command.（frame <ポート> <送信元> <宛先> [vlan <番号>] の形で書きます。例: frame fa0/1 pc-a broadcast）");
+        const key = normIface(ft[0]);
+        const def = key ? portDef(key) : null;
+        if (!def) err("% Invalid interface name. 使えるポートは Fa0/1、Fa0/2、Fa0/3、Fa0/4、Gi0/1 です（付近: " + toksOrig[1] + "）");
+        const src = normalizeMacToken(ft[1]);
+        if (!src) err("送信元 MAC が解釈できません。pc-a〜pc-e の別名か、00:11:22:33:44:01 の形で書いてください（付近: " + toksOrig[2] + "）");
+        if (isBroadcastMac(src) || isMulticastMac(src)) err("送信元にブロードキャスト／マルチキャスト MAC は使えません。フレームの送信元はユニキャスト MAC です（付近: " + toksOrig[2] + "）");
+        let dst;
+        if (ft[2] === "broadcast") dst = BROADCAST;
+        else {
+          dst = normalizeMacToken(ft[2]);
+          if (!dst) err("宛先 MAC が解釈できません。pc-a〜pc-e の別名か broadcast か、MAC アドレスで書いてください（付近: " + (toksOrig[3] || "なし") + "）");
+        }
+        let vlan;
+        if (def.mode === "access") {
+          vlan = def.vlan;
+          if (ft.length === 5) {
+            if (ft[3] !== "vlan") err("% Incomplete command.（vlan <番号> の形で付けます。例: frame fa0/1 pc-a broadcast vlan 10）");
+            const v = parseVlanNum(ft[4], "frame の vlan");
+            if (v !== def.vlan) err(def.disp + " は access ポート（VLAN " + def.vlan + "）です。外の VLAN " + v + " のフレームはこのポートへ入れられません");
+          }
+        } else {
+          if (ft.length !== 5 || ft[3] !== "vlan") err("トランク " + def.disp + " ではタグ vlan 10 または vlan 20 が必須です（例: frame gi0/1 pc-e pc-a vlan 10）");
+          vlan = parseVlanNum(ft[4], "frame の vlan");
+          if (!portCarries(def, vlan)) err(def.disp + " の許可 VLAN は 10,20 です（付近: vlan " + vlan + "）");
+        }
+        // 学習（送信元）
+        const ekey = fdbKey(vlan, src);
+        const existing = state.fdb.get(ekey) || null;
+        let learnAction = "なし";
+        if (existing && existing.type === "static") {
+          learnAction = "静的エントリのため学習では上書きしない";
+          ctx.events.push({ seq: ctx.seq++, type: "static-kept", vlan, mac: src, portDisp: existing.portDisp, ingress: def.disp });
+        } else if (!existing) {
+          state.fdb.set(ekey, { vlan, mac: src, port: def.short, portDisp: def.disp, type: "dynamic", learnedAt: state.clock });
+          learnAction = "学習 " + hostLabel(src) + " @" + def.disp;
+          ctx.events.push({ seq: ctx.seq++, type: "learn", vlan, mac: src, portDisp: def.disp });
+        } else if (existing.port !== def.short) {
+          const oldDisp = existing.portDisp;
+          existing.port = def.short; existing.portDisp = def.disp; existing.learnedAt = state.clock;
+          learnAction = "移動 " + hostLabel(src) + " " + oldDisp + " -> " + def.disp;
+          ctx.events.push({ seq: ctx.seq++, type: "move", vlan, mac: src, fromDisp: oldDisp, portDisp: def.disp });
+        } else {
+          existing.learnedAt = state.clock;
+          learnAction = "再学習（時刻更新）" + hostLabel(src) + " @" + def.disp;
+          ctx.events.push({ seq: ctx.seq++, type: "learn", vlan, mac: src, portDisp: def.disp, refresh: true });
+        }
+        // 転送判定（宛先を同じ VLAN の FDB で引く）
+        const floodEgress = portsCarrying(vlan).filter(d => d.short !== def.short).map(d => d.disp);
+        let kind, egress, kindLabel;
+        if (isBroadcastMac(dst)) {
+          kind = "broadcast-flood"; egress = floodEgress; kindLabel = "フラッド（ブロードキャスト）";
+        } else if (isMulticastMac(dst)) {
+          kind = "multicast-flood"; egress = floodEgress; kindLabel = "フラッド（マルチキャスト）";
+        } else {
+          const destEntry = entryOf(state, vlan, dst);
+          if (!destEntry) {
+            kind = "unknown-unicast-flood"; egress = floodEgress; kindLabel = "フラッド（宛先不明ユニキャスト）";
+          } else if (destEntry.port === def.short) {
+            kind = "filter"; egress = []; kindLabel = "フィルタ（宛先ポートが入口と同じ）";
+          } else {
+            kind = "unicast"; egress = [destEntry.portDisp]; kindLabel = "ユニキャスト転送";
+          }
+        }
+        const decision = { seq: ctx.seq++, vlan, src, dst, ingress: def.disp, ingressShort: def.short, kind, egress: egress.slice(), learnAction };
+        ctx.decisions.push(decision);
+        ctx.logLines.push("#" + ctx.decisions.length + " t=" + state.clock + " VLAN " + vlan + " " + def.disp + " " + macLabel(src) + " -> " + macLabel(dst) + ": " + learnAction + " / " + kindLabel + (egress.length ? " [" + egress.join(", ") + "]" : " [なし]"));
+        return;
+      }
+
+      if (c0 === "tick") {
+        if (toks.length !== 2) err("% Incomplete command.（tick <秒> の形で書きます。例: tick 61）");
+        const n = parseCount(toks[1], "tick の秒数", false);
+        state.clock += n;
+        ctx.events.push({ seq: ctx.seq++, type: "tick", seconds: n, clock: state.clock });
+        ctx.logLines.push("tick " + n + " -> t=" + state.clock + " 秒");
+        expireEntries(state, ctx);
+        return;
+      }
+
+      if (c0 === "show" || c0 === "sh") {
+        const rest = toks[0] === "show" ? toks.slice(1) : toks.slice(1);
+        let mt = null;
+        if (rest[0] === "mac-address-table") mt = ["mac", "address-table"].concat(rest.slice(1));
+        else if (rest[0] === "mac" && rest[1] === "address-table") mt = rest;
+        if (!mt) err("% Invalid input detected at '^' marker.（使える show は show mac address-table です。付近: " + line + "）");
+        const filter = { vlan: null, type: null };
+        for (let i = 2; i < mt.length; i++) {
+          if (mt[i] === "vlan") {
+            if (filter.vlan !== null) err("vlan の指定が重複しています");
+            filter.vlan = parseVlanNum(mt[i + 1], "show の vlan");
+            i++;
+          } else if (mt[i] === "dynamic" || mt[i] === "static") {
+            filter.type = mt[i];
+          } else {
+            err("% Invalid input detected at '^' marker.（show mac address-table のあとは vlan <番号> か dynamic / static だけを付けられます。付近: " + mt[i] + "）");
+          }
+        }
+        ctx.showMac = true;
+        ctx.events.push({ seq: ctx.seq++, type: "show", vlan: filter.vlan, filterType: filter.type });
+        ctx.outputs.push(renderShow(state, filter));
+        ctx.logLines.push("t=" + state.clock + " show mac address-table" + (filter.vlan ? " vlan " + filter.vlan : "") + (filter.type ? " " + filter.type : "") + " -> FDB " + (filter.vlan || filter.type ? sortedEntries(state).filter(e => (!filter.vlan || e.vlan === filter.vlan) && (!filter.type || e.type === filter.type)).length : state.fdb.size) + " 件");
+        return;
+      }
+
+      if (c0 === "clear") {
+        const rest = toks.slice(1);
+        let mt = null;
+        if (rest[0] === "mac-address-table") mt = ["mac", "address-table"].concat(rest.slice(1));
+        else if (rest[0] === "mac" && rest[1] === "address-table") mt = rest;
+        if (!mt || mt[2] !== "dynamic") err("% Incomplete command.（この教材で使える clear は clear mac address-table dynamic [vlan <番号>] です）");
+        let vlanFilter = null;
+        for (let i = 3; i < mt.length; i++) {
+          if (mt[i] === "vlan") {
+            if (vlanFilter !== null) err("vlan の指定が重複しています");
+            vlanFilter = parseVlanNum(mt[i + 1], "clear の vlan");
+            i++;
+          } else {
+            err("% Invalid input detected at '^' marker.（clear mac address-table dynamic のあとは vlan <番号> だけを付けられます。付近: " + mt[i] + "）");
+          }
+        }
+        const removed = [];
+        for (const e of sortedEntries(state)) {
+          if (e.type !== "dynamic") continue;
+          if (vlanFilter !== null && e.vlan !== vlanFilter) continue;
+          removed.push({ vlan: e.vlan, mac: e.mac, portDisp: e.portDisp });
+          state.fdb.delete(fdbKey(e.vlan, e.mac));
+        }
+        ctx.events.push({ seq: ctx.seq++, type: "clear-dynamic", vlan: vlanFilter, removed });
+        ctx.logLines.push("t=" + state.clock + " clear mac address-table dynamic" + (vlanFilter ? " vlan " + vlanFilter : "") + " -> 動的エントリ " + removed.length + " 件を消去" + (removed.length ? " [" + removed.map(r => "VLAN " + r.vlan + " " + hostLabel(r.mac)).join(", ") + "]" : ""));
+        return;
+      }
+
+      if (macToks) {
+        const sub = macToks[2];
+        if (sub === "static") {
+          const rest = macToks.slice(3);
+          const mac = rest.length ? normalizeMacToken(rest[0]) : null;
+          if (!mac) err("% Incomplete command.（mac address-table static <MAC> vlan <番号> interface <ポート> の形で書きます。例: mac address-table static 00:11:22:33:44:02 vlan 10 interface fa0/2）");
+          if (isBroadcastMac(mac) || isMulticastMac(mac)) err("静的エントリにブロードキャスト／マルチキャスト MAC は登録できません（付近: " + toksOrig[3] + "）");
+          let vlan = null, ifaceTok = null;
+          for (let i = 1; i < rest.length; i++) {
+            if (rest[i] === "vlan") { vlan = parseVlanNum(rest[i + 1], "static の vlan"); i++; }
+            else if (rest[i] === "interface" || rest[i] === "int") { ifaceTok = rest[i + 1]; i++; }
+            else err("% Invalid input detected at '^' marker.（static の書き方が違います。mac address-table static <MAC> vlan <番号> interface <ポート> の順で書きます。付近: " + rest[i] + "）");
+          }
+          if (vlan === null || !ifaceTok) err("% Incomplete command.（mac address-table static <MAC> vlan <番号> interface <ポート> の形で書きます）");
+          const key = normIface(ifaceTok);
+          const def = key ? portDef(key) : null;
+          if (!def) err("% Invalid interface name. 使えるポートは Fa0/1、Fa0/2、Fa0/3、Fa0/4、Gi0/1 です（付近: " + ifaceTok + "）");
+          if (!portCarries(def, vlan)) err(def.disp + " は VLAN " + vlan + " を運びません（アクセスポートの VLAN か、トランクの許可 VLAN を確認してください）");
+          state.fdb.set(fdbKey(vlan, mac), { vlan, mac, port: def.short, portDisp: def.disp, type: "static", learnedAt: state.clock });
+          ctx.events.push({ seq: ctx.seq++, type: "static", vlan, mac, portDisp: def.disp });
+          ctx.logLines.push("t=" + state.clock + " static 登録 VLAN " + vlan + " " + hostLabel(mac) + " (" + mac + ") @" + def.disp);
+          return;
+        }
+        if (sub === "aging-time") {
+          if (macToks.length !== 4) err("% Incomplete command.（mac address-table aging-time <秒> の形で書きます。0 は無期限です）");
+          const n = parseCount(macToks[3], "aging-time の秒数", true);
+          if (n > 86400) err("aging-time は 0〜86400 秒で書いてください（付近: " + macToks[3] + "）");
+          state.agingTime = n;
+          ctx.events.push({ seq: ctx.seq++, type: "aging-set", value: n });
+          ctx.logLines.push("t=" + state.clock + " aging-time を " + (n === 0 ? "0（無期限）" : n + " 秒") + " に設定");
+          return;
+        }
+        err("% Invalid input detected at '^' marker.（mac address-table の次は static か aging-time が使えます。付近: " + (toksOrig[2] || "なし") + "）" + FORMAT_HINT);
+      }
+
+      err("% Invalid input detected at '^' marker.（解釈できないコマンドです。付近: " + line + "）" + FORMAT_HINT);
+    });
+    return { state, ctx };
+  }
+
+  // ---- task checks -------------------------------------------------------------
+  function entryIs(state, vlan, mac, portDisp, type){
+    const e = entryOf(state, vlan, mac);
+    return !!e && e.portDisp === portDisp && (!type || e.type === type);
+  }
+  function findEvent(ctx, pred){
+    return ctx.events.find(pred) || null;
+  }
+  function findDecision(ctx, pred){
+    return ctx.decisions.find(pred) || null;
+  }
+  function sameEgress(decision, arr){
+    if (!decision) return false;
+    if (decision.egress.length !== arr.length) return false;
+    return arr.every(x => decision.egress.indexOf(x) >= 0);
+  }
+
+  const TASKS = [
+    { id: "learn-a-broadcast-v10",
+      prompt: "Fa0/1 の PC-A（00:11:22:33:44:01）からブロードキャスト宛て（ff:ff:ff:ff:ff:ff）に 1 フレーム送り、VLAN 10 の FDB に A が Fa0/1 で学習され、フレームが VLAN 10 内にフラッディングされることを確認する",
+      hint: "学習されるのは送信元 MAC です。<ポート> <送信元> <宛先> の順に書く frame コマンドで、入口ポート Fa0/1 から A を送信元にして broadcast 宛てを 1 フレーム送ります。宛先の B はまだ何も送信していないので学習されません。",
+      ref: "frame fa0/1 pc-a broadcast",
+      answer: "送信元 A が VLAN 10 / Fa0/1 に学習され、ブロードキャストは入口を除く VLAN 10 のポート（Fa0/2 とトランク Gi0/1）へフラッディングされます。入口を Fa0/2 にすると A は Fa0/2 に学習され、pc-b を送信元にすると学習されるのは B です。宛先だけでは FDB にエントリは作られません。",
+      check: (s, ctx) => entryIs(s, 10, MAC_A, "Fa0/1", "dynamic") && !!findDecision(ctx, d => d.kind === "broadcast-flood" && d.vlan === 10 && d.src === MAC_A && d.ingress === "Fa0/1" && sameEgress(d, ["Fa0/2", "Gi0/1"])) },
+    { id: "flood-unknown-unicast-to-b",
+      prompt: "PC-A から PC-B（00:11:22:33:44:02）宛てのユニキャストを最初に 1 フレーム送り、宛先がまだ FDB にないため VLAN 10 内にフラッディングされることと、A が Fa0/1 に学習されることを確認する（B はまだ学習されない）",
+      hint: "このタスクでは B から先に送ってはいけません。A→B の 1 フレームだけを送ると、B のエントリがないため宛先不明としてフラッディングされ、学習されるのは送信元の A だけです。broadcast 宛てにするとユニキャストではなくなります。",
+      ref: "frame fa0/1 pc-a pc-b",
+      answer: "最初の一投では B のエントリがないので、ユニキャストでも VLAN 10 内にフラッディングされます。学習されるのは送信元の A だけです。先に B→A を送ると B が学習済みになり、A→B はフラッドではなく Fa0/2 へのユニキャスト転送になってしまいます。",
+      check: (s, ctx) => entryIs(s, 10, MAC_A, "Fa0/1", "dynamic") && !entryOf(s, 10, MAC_B) && !!findDecision(ctx, d => d.kind === "unknown-unicast-flood" && d.vlan === 10 && d.src === MAC_A && d.dst === MAC_B && d.ingress === "Fa0/1" && sameEgress(d, ["Fa0/2", "Gi0/1"])) },
+    { id: "learn-b-then-unicast-to-b",
+      prompt: "まず PC-B から PC-A 宛てに 1 フレーム送って B を学習させ（このとき A は未学習なのでフラッドしてよい）、次に PC-A から PC-B 宛てに送り、B 宛てが Fa0/2 へのユニキャスト転送になることを確認する",
+      hint: "宛先のホストは、自分からフレームを送ったときに初めて学習されます。B→A の順に 1 行目を書き、続けて A→B を 2 行目に書きます。2 行目の時点では B が学習済みなので、転送は Fa0/2 だけになります。",
+      ref: "frame fa0/2 pc-b pc-a\nframe fa0/1 pc-a pc-b",
+      answer: "1 行目の B→A で B が Fa0/2 に学習されます（A は未学習なのでこのフレームはフラッドします）。2 行目の A→B では B が学習済みのため Fa0/2 へだけユニキャスト転送され、A も Fa0/1 に学習されます。A→B だけでは B が学習されずフラッドのままです。",
+      check: (s, ctx) => {
+        const bLearn = findEvent(ctx, e => (e.type === "learn" || e.type === "move") && e.vlan === 10 && e.mac === MAC_B);
+        const uni = findDecision(ctx, d => d.kind === "unicast" && d.vlan === 10 && d.src === MAC_A && d.dst === MAC_B && d.ingress === "Fa0/1" && sameEgress(d, ["Fa0/2"]));
+        return entryIs(s, 10, MAC_A, "Fa0/1", "dynamic") && entryIs(s, 10, MAC_B, "Fa0/2", "dynamic") && !!bLearn && !!uni && uni.seq > bLearn.seq;
+      } },
+    { id: "vlan20-broadcast-scope",
+      prompt: "VLAN 20 の PC-C（00:11:22:33:44:03、Fa0/3）からブロードキャストを 1 フレーム送り、C が VLAN 20 で Fa0/3 に学習され、フラッドの宛先が Fa0/4 と Gi0/1（trunk）だけで、VLAN 10 のポートへは出ないことを確認する",
+      hint: "入口ポートが Fa0/3 なら、そのポートの VLAN 20 が学習とフラッドのスコープになります。C からの broadcast を 1 フレーム送ります。宛先を PC-D のユニキャストにすると、ブロードキャストではなくなります。",
+      ref: "frame fa0/3 pc-c broadcast",
+      answer: "C は VLAN 20 / Fa0/3 に学習され、ブロードキャストは VLAN 20 を運ぶポートのうち入口以外の Fa0/4 と Gi0/1 へだけフラッディングされます。VLAN 10 の Fa0/1・Fa0/2 へは出ません。学習もフラッディングも VLAN ごとに閉じます。",
+      check: (s, ctx) => entryIs(s, 20, MAC_C, "Fa0/3", "dynamic") && sortedEntries(s).every(e => e.vlan === 20) && !!findDecision(ctx, d => d.kind === "broadcast-flood" && d.vlan === 20 && d.src === MAC_C && d.ingress === "Fa0/3" && sameEgress(d, ["Fa0/4", "Gi0/1"])) },
+    { id: "mac-move-fa01-to-fa02",
+      prompt: "PC-A のケーブルが Fa0/1 から Fa0/2 に付け替わった場面を追う: 最初 Fa0/1 からブロードキャストを送って学習させ、次に Fa0/2 から PC-B 宛てに 1 フレーム送り、A のエントリが Fa0/2 へ移動して重複しないことを確認する",
+      hint: "1 行目で A を Fa0/1 に学習させ、2 行目は同じ送信元 A のまま入口ポートだけを Fa0/2 に変えます。同じ VLAN + MAC のエントリは 1 つしかなく、別のポートで受信すると新しいポートへ上書き（移動）されます。",
+      ref: "frame fa0/1 pc-a broadcast\nframe fa0/2 pc-a pc-b",
+      answer: "最初は A が Fa0/1 に学習されます。Fa0/2 から同じ A が送信されると、エントリは Fa0/2 へ移動し、Fa0/1 の古いエントリは残りません（同じ VLAN + MAC のエントリは 1 つだけです）。2 行目を pc-b の送信にすると、移動するのは B のエントリで A は Fa0/1 のままです。",
+      check: (s, ctx) => {
+        const firstLearn = findEvent(ctx, e => e.type === "learn" && e.vlan === 10 && e.mac === MAC_A && e.portDisp === "Fa0/1");
+        const move = findEvent(ctx, e => e.type === "move" && e.vlan === 10 && e.mac === MAC_A && e.fromDisp === "Fa0/1" && e.portDisp === "Fa0/2");
+        return entryIs(s, 10, MAC_A, "Fa0/2", "dynamic") && !!firstLearn && !!move && move.seq > firstLearn.seq;
+      } },
+    { id: "aging-expire-after-tick",
+      prompt: "mac address-table aging-time 60 を設定してから PC-A からブロードキャストを 1 フレーム送って学習させ、tick 61 で 61 秒進め、A の動的エントリがエージングで消えることを確認する",
+      hint: "aging-time は学習したあとの寿命です。先に aging-time 60 を書いてからフレームを送り、tick 61 で時刻を進めます。tick 59 ではまだ寿命（60 秒）に達しないためエントリは残ります。",
+      ref: "mac address-table aging-time 60\nframe fa0/1 pc-a broadcast\ntick 61",
+      answer: "A は学習されますが、tick 61 で学習からの経過が 61 秒になり aging-time 60 を超えるため、動的エントリはエージングで消えます。tick 59 では経過 59 秒で寿命未満のため残ります。既定の aging-time は 300 秒ですが、このタスクでは 60 秒の設定が条件です。",
+      check: (s, ctx) => {
+        const aging = findEvent(ctx, e => e.type === "aging-set" && e.value === 60);
+        const learn = findEvent(ctx, e => e.type === "learn" && e.vlan === 10 && e.mac === MAC_A);
+        const expire = findEvent(ctx, e => e.type === "expire" && e.vlan === 10 && e.mac === MAC_A);
+        return !entryOf(s, 10, MAC_A) && !!aging && !!learn && !!expire && aging.seq < learn.seq && learn.seq < expire.seq;
+      } },
+    { id: "static-survives-clear-dynamic",
+      prompt: "PC-B の MAC（00:11:22:33:44:02）を VLAN 10・Fa0/2 に静的登録（mac address-table static …）し、PC-A からブロードキャストを送って動的に学習させたあと、clear mac address-table dynamic で動的エントリだけを消す。最後に残るのは B の静的エントリだけであること",
+      hint: "静的エントリはフレームを送らなくても登録できます。1 行目で B を VLAN 10 / Fa0/2 に static 登録し、2 行目で A を動的に学習させ、3 行目で clear mac address-table dynamic を実行します。clear は動的エントリだけを消します。",
+      ref: "mac address-table static 00:11:22:33:44:02 vlan 10 interface fa0/2\nframe fa0/1 pc-a broadcast\nclear mac address-table dynamic",
+      answer: "B の静的エントリは clear mac address-table dynamic の後も残りますが、動的に学習した A は消えます。静的登録がないと B のエントリも残らず、clear を実行しないと A の動的エントリが残ってしまいます。",
+      check: (s, ctx) => {
+        const stat = findEvent(ctx, e => e.type === "static" && e.vlan === 10 && e.mac === MAC_B && e.portDisp === "Fa0/2");
+        const learn = findEvent(ctx, e => e.type === "learn" && e.vlan === 10 && e.mac === MAC_A);
+        const cleared = findEvent(ctx, e => e.type === "clear-dynamic" && e.removed.some(r => r.vlan === 10 && r.mac === MAC_A));
+        const entries = sortedEntries(s);
+        return entries.length === 1 && entryIs(s, 10, MAC_B, "Fa0/2", "static") && !!stat && !!learn && !!cleared && stat.seq < cleared.seq && learn.seq < cleared.seq;
+      } },
+    { id: "integrated-fdb-both-vlans",
+      prompt: "次の流れをすべて実行し、最後に show mac address-table を実行する: (1) PC-A から broadcast、(2) PC-B から PC-A 宛て、(3) PC-C から broadcast、(4) PC-D から PC-C 宛て、(5) トランク Gi0/1 の PC-E から VLAN 10 タグ付きで PC-A 宛て。最後に VLAN 10 の A・B・E と VLAN 20 の C・D がそれぞれのポートに学習されていること",
+      hint: "各フレームは「送信したホストが学習され、学習済みの宛先へはユニキャスト、未学習の宛先とブロードキャストはその VLAN 内にフラッド」という順でつながります。(5) のトランク入口では vlan 10 を付けます。最後に show mac address-table で FDB を読みます。",
+      ref: "frame fa0/1 pc-a broadcast\nframe fa0/2 pc-b pc-a\nframe fa0/3 pc-c broadcast\nframe fa0/4 pc-d pc-c\nframe gi0/1 pc-e pc-a vlan 10\nshow mac address-table",
+      answer: "(1) で A が VLAN 10 に、(2) で B が学習され B→A は Fa0/1 へのユニキャストになります。(3)(4) で C と D も VLAN 20 に学習されます。(5) では E が VLAN 10 / Gi0/1 に学習され、A 宛ては Fa0/1 へのユニキャストです。show を実行しないとこのタスクの条件を満たしません。(5) を vlan 20 にすると E は VLAN 20 に学習され、A 宛ては VLAN 20 内のフラッドになってしまいます。",
+      check: (s, ctx) => {
+        const show = findEvent(ctx, e => e.type === "show");
+        const lastDecisionSeq = ctx.decisions.length ? Math.max.apply(null, ctx.decisions.map(d => d.seq)) : -1;
+        const uniBA = findDecision(ctx, d => d.kind === "unicast" && d.vlan === 10 && d.src === MAC_B && d.dst === MAC_A && sameEgress(d, ["Fa0/1"]));
+        const uniDC = findDecision(ctx, d => d.kind === "unicast" && d.vlan === 20 && d.src === MAC_D && d.dst === MAC_C && sameEgress(d, ["Fa0/3"]));
+        const uniEA = findDecision(ctx, d => d.kind === "unicast" && d.vlan === 10 && d.src === MAC_E && d.dst === MAC_A && d.ingress === "Gi0/1" && sameEgress(d, ["Fa0/1"]));
+        return entryIs(s, 10, MAC_A, "Fa0/1", "dynamic") && entryIs(s, 10, MAC_B, "Fa0/2", "dynamic") && entryIs(s, 10, MAC_E, "Gi0/1", "dynamic")
+          && entryIs(s, 20, MAC_C, "Fa0/3", "dynamic") && entryIs(s, 20, MAC_D, "Fa0/4", "dynamic") && sortedEntries(s).length === 5
+          && !!uniBA && !!uniDC && !!uniEA && !!show && show.seq > lastDecisionSeq;
+      } }
+  ];
+  function taskSatisfied(task, state, ctx){
+    try { return !!task.check(state, ctx); } catch (_) { return false; }
+  }
+  for (const t of TASKS) {
+    const r = runFdbInput(t.ref);
+    t.refOk = taskSatisfied(t, r.state, r.ctx);
+  }
+  console.assert(TASKS.every(t => t.refOk), "net-switching-fdb: reference commands satisfy their tasks");
+  // Independent spot-checks of the FDB semantics used above.
+  {
+    const r1 = runFdbInput("frame fa0/1 pc-a pc-b");
+    console.assert(r1.ctx.decisions.length === 1 && r1.ctx.decisions[0].kind === "unknown-unicast-flood" && r1.ctx.decisions[0].egress.join(",") === "Fa0/2,Gi0/1", "net-switching-fdb: unknown unicast floods in VLAN 10");
+    console.assert(entryIs(r1.state, 10, MAC_A, "Fa0/1", "dynamic") && !entryOf(r1.state, 10, MAC_B), "net-switching-fdb: only the source is learned");
+    const r2 = runFdbInput("frame fa0/2 pc-b pc-a\nframe fa0/1 pc-a pc-b");
+    console.assert(r2.ctx.decisions[1].kind === "unicast" && r2.ctx.decisions[1].egress.join(",") === "Fa0/2", "net-switching-fdb: learned destination is unicast only");
+    const r3 = runFdbInput("frame fa0/1 pc-a broadcast\nframe fa0/1 pc-b pc-a");
+    console.assert(r3.ctx.decisions[1].kind === "filter" && r3.ctx.decisions[1].egress.length === 0, "net-switching-fdb: destination on the ingress port is filtered");
+    const r4 = runFdbInput("frame fa0/1 pc-a broadcast\nframe fa0/2 pc-a pc-b");
+    console.assert(entryIs(r4.state, 10, MAC_A, "Fa0/2", "dynamic") && r4.ctx.events.some(e => e.type === "move"), "net-switching-fdb: entry moves to the new port");
+    const r5 = runFdbInput("mac address-table aging-time 60\nframe fa0/1 pc-a broadcast\ntick 59");
+    console.assert(entryIs(r5.state, 10, MAC_A, "Fa0/1", "dynamic"), "net-switching-fdb: entry survives before aging-time elapses");
+    const r6 = runFdbInput("mac address-table aging-time 60\nframe fa0/1 pc-a broadcast\ntick 61");
+    console.assert(!entryOf(r6.state, 10, MAC_A) && r6.ctx.events.some(e => e.type === "expire"), "net-switching-fdb: entry expires after aging-time");
+    const r7 = runFdbInput("mac address-table static 00:11:22:33:44:02 vlan 10 interface fa0/2\nframe fa0/1 pc-a broadcast\nclear mac address-table dynamic");
+    console.assert(sortedEntries(r7.state).length === 1 && entryIs(r7.state, 10, MAC_B, "Fa0/2", "static"), "net-switching-fdb: static entry survives clear dynamic");
+    const r8 = runFdbInput("frame fa0/3 pc-c broadcast");
+    console.assert(r8.ctx.decisions[0].egress.join(",") === "Fa0/4,Gi0/1" && sortedEntries(r8.state).every(e => e.vlan === 20), "net-switching-fdb: VLAN 20 flood stays in VLAN 20");
+    const r9 = runFdbInput("frame fa0/1 0011.2233.4401 0011.2233.4402");
+    console.assert(entryIs(r9.state, 10, MAC_A, "Fa0/1", "dynamic"), "net-switching-fdb: dotted MAC form resolves to the same address");
+    let threw = false;
+    try { runFdbInput("frame gi0/1 pc-e pc-a"); } catch (_) { threw = true; }
+    console.assert(threw, "net-switching-fdb: trunk ingress frame requires a vlan tag");
+    threw = false;
+    try { runFdbInput("frame fa0/1 broadcast pc-b"); } catch (_) { threw = true; }
+    console.assert(threw, "net-switching-fdb: broadcast source is rejected");
+  }
+  // ====CORE END====
+
+  // ---- rendering --------------------------------------------------------------
+  const errEl = $("err"), statusEl = $("status"), countEl = $("count"), cfgInput = $("config"), resultEl = $("result"), resMetaEl = $("resMeta");
+  const RESULT_PLACEHOLDER = "実行すると、適用後の FDB 表と実行ログ（および show コマンドの出力）が出ます。タスクの方針と比べてください。";
+
+  function topologyTable(){
+    const head = el("tr", {},
+      el("th", {}, "ポート"), el("th", {}, "種類"), el("th", {}, "VLAN"), el("th", {}, "接続ホスト"), el("th", {}, "MAC アドレス"));
+    const body = PORT_DEFS.map(d => el("tr", {},
+      el("td", {}, d.disp + "（" + d.name + "）"),
+      el("td", {}, d.mode === "access" ? "access" : "trunk（許可 10,20 / ネイティブ 1）"),
+      el("td", {}, d.mode === "access" ? String(d.vlan) : "10, 20"),
+      el("td", {}, d.host),
+      el("td", {}, d.mac)));
+    return el("table", {}, el("caption", {}, "ポートと接続ホスト"), el("thead", {}, head), el("tbody", {}, ...body));
+  }
+  function fdbTable(state){
+    const rows = sortedEntries(state);
+    const head = el("tr", {},
+      el("th", {}, "VLAN"), el("th", {}, "MAC アドレス"), el("th", {}, "ポート"), el("th", {}, "種別"), el("th", {}, "学習時刻 / 経過"));
+    const body = rows.map(e => el("tr", {},
+      el("td", {}, String(e.vlan)),
+      el("td", {}, e.mac + (HOST_BY_MAC[e.mac] ? "（" + HOST_BY_MAC[e.mac] + "）" : "")),
+      el("td", {}, e.portDisp),
+      el("td", {}, e.type),
+      el("td", {}, e.type === "dynamic" ? "t=" + e.learnedAt + " 秒 / 経過 " + (state.clock - e.learnedAt) + " 秒" : "エージングなし")));
+    const table = el("table", {}, el("caption", {}, "MAC アドレステーブル（FDB）"), el("thead", {}, head), el("tbody", {}, ...body));
+    if (!rows.length) return el("div", {},
+      el("div", { className: "tablewrap" }, table),
+      el("div", { className: "empty" }, "FDB は空です（エントリはありません）。フレームを送ると送信元 MAC が学習されます。"));
+    return el("div", { className: "tablewrap" }, table);
+  }
+
+  (function renderInitial(){
+    $("initialSheet").append(
+      el("div", { className: "tablewrap" }, topologyTable()),
+      fdbTable(initialState()));
+  })();
+
+  function renderResult(res){
+    resultEl.replaceChildren();
+    resMetaEl.textContent = "";
+    if (!res) { resultEl.append(el("div", { className: "empty" }, RESULT_PLACEHOLDER)); return; }
+    resultEl.append(fdbTable(res.state));
+    resultEl.append(
+      el("div", { className: "subh" }, "実行ログ（学習と転送判断）"),
+      el("div", { className: "cmdout" }, res.ctx.logLines.length ? res.ctx.logLines.join("\n") : "（ログはありません）"));
+    if (res.ctx.outputs.length) {
+      resultEl.append(
+        el("div", { className: "subh" }, "コマンド出力（show の結果）"),
+        el("div", { className: "cmdout" }, res.ctx.outputs.join("\n\n")));
+    }
+    resMetaEl.textContent = "FDB " + res.state.fdb.size + " 件 / 時刻 t=" + res.state.clock + " 秒 / aging-time " + (res.state.agingTime === 0 ? "無期限（0）" : res.state.agingTime + " 秒");
+  }
+
+  const taskStates = TASKS.map(t => {
+    const mark = el("div", { className: "mark" });
+    mark.setAttribute("data-result", "");
+    const hintBox = el("div", { className: "hint", hidden: true }, t.hint);
+    const answerBox = el("div", { className: "answerbox", hidden: true },
+      el("code", {}, t.ref), el("p", {}, t.answer));
+    const hintBtn = el("button", { type: "button" }, "ヒント");
+    const ansBtn = el("button", { type: "button" }, "解答を見る");
+    const state = { task: t, mark, hintBox, answerBox, hintBtn, ansBtn, achieved: false, seenBeforeAnswer: false, seenBeforeAchieved: false };
+    hintBtn.addEventListener("click", () => {
+      hintBox.hidden = !hintBox.hidden;
+      hintBtn.textContent = hintBox.hidden ? "ヒント" : "ヒントを隠す";
+    });
+    ansBtn.addEventListener("click", () => {
+      const opening = answerBox.hidden;
+      answerBox.hidden = !opening;
+      if (opening && !state.achieved) state.seenBeforeAnswer = true;
+      ansBtn.textContent = opening ? "解答を隠す" : "解答を見る";
+    });
+    const li = el("li", {},
+      mark,
+      el("div", { className: "prompt" }, t.prompt),
+      el("div", { className: "btns" }, hintBtn, ansBtn),
+      hintBox, answerBox);
+    li.setAttribute("data-task", t.id);
+    state.li = li;
+    $("tasks").append(li);
+    return state;
+  });
+
+  function setStatus(text, ok){
+    statusEl.textContent = text || "";
+    statusEl.className = ok ? "ok" : "";
+  }
+  function updateTasks(){
+    let done = 0, seenDone = 0;
+    for (const s of taskStates) {
+      s.li.classList.toggle("done", s.achieved);
+      s.mark.textContent = s.achieved ? (s.seenBeforeAchieved ? "○ 達成（解答を見て達成）" : "○ 達成") : "";
+      if (s.achieved) { done++; if (s.seenBeforeAchieved) seenDone++; }
+    }
+    countEl.textContent = "達成 " + done + " / " + TASKS.length + (seenDone ? "（うち解答を見て達成 " + seenDone + "）" : "");
+  }
+
+  function applyConfig(raw){
+    const q = String(raw || "").normalize("NFKC").trim();
+    if (!q) {
+      errEl.textContent = "";
+      cfgInput.classList.remove("bad");
+      setStatus("フレームやコマンドを入力して「実行」を押してください。");
+      return;
+    }
+    try {
+      const res = runFdbInput(q);
+      errEl.textContent = "";
+      cfgInput.classList.remove("bad");
+      renderResult(res);
+      const newly = [];
+      for (const s of taskStates) {
+        if (!s.achieved && taskSatisfied(s.task, res.state, res.ctx)) newly.push(s);
+      }
+      for (const s of newly) {
+        s.achieved = true;
+        s.seenBeforeAchieved = s.seenBeforeAnswer;
+        s.answerBox.hidden = false;
+        s.ansBtn.textContent = "解答を隠す";
+      }
+      updateTasks();
+      if (newly.length) setStatus("○ 達成: " + newly.map(s => s.task.prompt).join(" / "), true);
+      else setStatus("新しい達成はありませんでした。実行ログの学習・転送判断と FDB 表をタスクの方針と比べてください。フレームの順序（先に学習させる必要があるか）、VLAN のスコープ、show の実行も確認してください。");
+    } catch (e) {
+      errEl.textContent = "実行エラー: " + (e && e.message ? e.message : String(e));
+      cfgInput.classList.add("bad");
+      setStatus("実行できませんでした。エラーのメッセージを見て、書き直して再実行してください。");
+    }
+  }
+
+  $("run").addEventListener("click", () => applyConfig(cfgInput.value));
+  $("clear").addEventListener("click", () => { cfgInput.value = ""; cfgInput.focus(); });
+  cfgInput.addEventListener("keydown", e => {
+    // Textarea: plain Enter inserts a newline; Ctrl/Cmd+Enter executes.
+    // IME composition Enter must not execute (common-spec answering rules).
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); applyConfig(cfgInput.value); }
+  });
+  $("reset").addEventListener("click", () => {
+    cfgInput.value = "";
+    cfgInput.classList.remove("bad");
+    errEl.textContent = "";
+    setStatus("");
+    renderResult(null);
+    document.getElementById("guide").open = true;
+    for (const s of taskStates) {
+      s.achieved = false; s.seenBeforeAnswer = false; s.seenBeforeAchieved = false;
+      s.hintBox.hidden = true; s.hintBtn.textContent = "ヒント";
+      s.answerBox.hidden = true; s.ansBtn.textContent = "解答を見る";
+    }
+    updateTasks();
+    cfgInput.focus();
+  });
+
+  renderResult(null);
+  updateTasks();
+})();
+</script>
+</body>
+</html>

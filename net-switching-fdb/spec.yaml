@@ -1,0 +1,201 @@
+schema: sim-spec/v1
+id: net-switching-fdb
+version: "1.0.0"
+case_sensitive: false
+title: スイッチのMACアドレステーブルの追跡
+tool: スイッチ MAC アドレステーブル（FDB）シミュレータ（教材内の簡易実行環境）
+audience: ネットワーク初学者（net-vlan と wireshark を終えた人）
+language: ja
+summary: >
+  スイッチにフレームを送り、送信元 MAC アドレスの学習（VLAN + MAC → ポート）、
+  宛先不明ユニキャストとブロードキャストのフラッディング、学習後のユニキャスト転送、
+  VLAN ごとのエントリとフラッドのスコープ、ポートを変えた端末の移動、エージングによる
+  消去、静的エントリの残存を FDB と転送判断のログで追跡する 1 枚 HTML の教材。全8問。
+  net-vlan は VLAN・アクセスポート・トランクの設定までであり、学習とフラッディングの
+  追跡は本教材で新しく扱う。wireshark は表示フィルタでパケットを読むまでであり、
+  本教材ではフレームの送信元・宛先 MAC から FDB がどう作られるかを追う。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - フレームの送信元 MAC が、入口ポートと VLAN ごとに FDB へ学習される（宛先は学習されない）ことを追える
+  - 宛先が FDB にないユニキャストとブロードキャストが、その VLAN を運ぶポートへフラッディングされることを確認できる
+  - 宛先の MAC が学習済みになったあとは、そのポートへだけユニキャスト転送され、入口と同じポートならフィルタされることを確認できる
+  - FDB のエントリは VLAN ごとに分かれ、フラッディングも VLAN の外へ出ないことを確認できる（トランクは許可 VLAN だけを運ぶ）
+  - 端末を別のポートへつなぎ直すと、同じ MAC のエントリが新しいポートへ移動することを確認できる
+  - 動的エントリは aging-time の経過で消え（tick でシミュレーション時刻を進める）、静的エントリは消えず clear でも残ることを確認できる
+  - show mac address-table で FDB を読み、clear mac address-table dynamic で動的エントリだけを消せる
+
+prerequisites:
+  - "net-vlan: アクセスポートが 1 つの VLAN に属すること、トランクが複数 VLAN を運び switchport trunk allowed vlan で許可する VLAN を絞ること、ネイティブ VLAN がタグなしで運ばれること"
+  - "wireshark: イーサネットフレームの送信元・宛先 MAC アドレス、ブロードキャスト宛て（ff:ff:ff:ff:ff:ff）の読み方"
+  - "MAC アドレス: 6 オクテットを : で区切る表記（00:11:22:33:44:01 など）と、スイッチが IP ではなく MAC で転送先を決めること"
+
+dataset:
+  switch: 1 台（教材内の簡易シミュレーション。FDB は VLAN + MAC をキーにする）
+  ports:
+    - { short: "fa0/1", name: FastEthernet0/1, mode: access, vlan: 10, host: PC-A }
+    - { short: "fa0/2", name: FastEthernet0/2, mode: access, vlan: 10, host: PC-B }
+    - { short: "fa0/3", name: FastEthernet0/3, mode: access, vlan: 20, host: PC-C }
+    - { short: "fa0/4", name: FastEthernet0/4, mode: access, vlan: 20, host: PC-D }
+    - { short: "gi0/1", name: GigabitEthernet0/1, mode: trunk, allowed_vlans: [10, 20], native_vlan: 1, host: PC-E }
+  notes:
+    - "ポートとホストの対応は次のとおり。Fa0/1 access VLAN 10 / PC-A、Fa0/2 access VLAN 10 / PC-B、Fa0/3 access VLAN 20 / PC-C、Fa0/4 access VLAN 20 / PC-D、Gi0/1 trunk（許可 VLAN 10,20、ネイティブ VLAN 1）/ 上流側の PC-E"
+    - "ホストと MAC アドレス: PC-A 00:11:22:33:44:01、PC-B 00:11:22:33:44:02、PC-C 00:11:22:33:44:03、PC-D 00:11:22:33:44:04、PC-E 00:11:22:33:44:05"
+    - "すべての実行は空の FDB、シミュレーション時刻 t=0、aging-time 300 秒の初期状態から始め、行を上から順に適用する"
+    - "簡略化: スイッチは 1 台だけ（スパニングツリーは扱わない）。トランクの入口フレームは vlan 10 または vlan 20 のタグ付きとして書く（ネイティブ VLAN 1 の端末フレームは扱わない）。マルチキャスト宛てはブロードキャストと同じフラッドとして扱う。show の出力は Cisco 式の . 区切り MAC 表記で出す"
+
+simulator_subset:
+  - "frame <ポート> <送信元> <宛先> [vlan <番号>]（シミュレーションへのフレーム投入。ポートは fa0/1〜fa0/4、gi0/1 および長い形。送信元・宛先はホスト名の別名 pc-a〜pc-e でも、MAC アドレス（: 区切り、. 区切り、区切りなしの 12 桁でも可）でも書ける。宛先の broadcast は ff:ff:ff:ff:ff:ff。アクセスポートでは vlan を書く場合はそのポートの VLAN と同じ番号に限る。トランク gi0/1 では vlan 10 または vlan 20 が必須。送信元がブロードキャストやマルチキャストのフレームはエラーにする）"
+  - "学習: フレームを受けると送信元 MAC を（その VLAN、入口ポート）で FDB に登録する。同じポートで再受信すると学習時刻が更新され、別のポートで受信するとエントリは新しいポートへ移動する。静的エントリは学習では上書きしない"
+  - "転送判定: 宛先がブロードキャスト、マルチキャスト、または同じ VLAN の FDB にないユニキャストなら、その VLAN を運ぶポート（その VLAN のアクセスポートと、許可するトランク）に入口以外へフラッディングする。宛先が同じ VLAN で学習済みならそのポートへだけユニキャスト転送し、宛先ポートが入口と同じならフィルタ（そのポートへは送らない）"
+  - "show mac address-table [vlan <番号>] / show mac-address-table、sh mac address-table（実行した時点の FDB を Cisco 式の表で出す）"
+  - "clear mac address-table dynamic [vlan <番号>] / clear mac-address-table dynamic（動的エントリだけを消す。静的エントリは残る）"
+  - "mac address-table static <MAC> vlan <番号> interface <ポート> / mac-address-table static …（静的エントリを登録する。その VLAN を運ぶポートに限る。動的エントリがあっても静的に置き換わる）"
+  - "mac address-table aging-time <秒> / mac-address-table aging-time …（動的エントリの寿命。0 は無期限。既定は 300 秒）"
+  - "tick <秒>（シミュレーションへの時刻進め。経過が aging-time 以上になった動的エントリは消える）"
+  - "?（ヘルプの 1 行を出す）"
+  - "空行と ! または # で始まる行は読み飛ばす。コマンド・MAC アドレス・ホスト名・ポート名の大文字小文字は区別しない（case_sensitive: false）"
+  - "エラー表示: 書式違い、使えないポート、送信元がブロードキャスト、トランクの vlan 欠落や許可外 VLAN、静的登録のポートと VLAN の不一致などは行番号つきで赤いエラー行に出し、クラッシュしない"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た最終 FDB（VLAN + MAC → ポートと種別）、実行中の転送判断
+    （フラッド / ユニキャスト / フィルタとその宛先ポート）、学習・移動・エージング消去・
+    静的登録・クリアの出来事の順序と、show mac address-table の実行がタスクの条件を
+    満たしたときに達成する。tasks[].check のとおり、最終状態が偶然同じでも、途中の
+    判断や出来事がタスク文と違えば達成にならない（例: 先に B が送信して学習済みの
+    ときの A→B はユニキャストであり、宛先不明フラッドのタスクにはならない）。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    コマンドは上から順に適用され、各フレームの学習と転送判断はその時点の FDB で行われる
+    （先に送ったフレームで学習した宛先にだけ、あとのフレームがユニキャスト転送される）。
+    tick は時刻だけを進め、aging-time の経過した動的エントリをその時点で消す。
+
+input_rules:
+  - "コマンドはテキスト欄に 1 行に 1 つずつ書く（複数行の回答は改行で区切る）"
+  - "キーワード・MAC アドレス・ホスト名・インターフェース名の大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ トポロジ表（ポート・VLAN・接続ホストと MAC）/ 入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 実行結果（FDB 表・実行ログ・show の出力）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ FDB の読み方の早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: learn-a-broadcast-v10
+    type: command
+    prompt: "Fa0/1 の PC-A（00:11:22:33:44:01）からブロードキャスト宛て（ff:ff:ff:ff:ff:ff）に 1 フレーム送り、VLAN 10 の FDB に A が Fa0/1 で学習され、フレームが VLAN 10 内にフラッディングされることを確認する"
+    hint: "学習されるのは送信元 MAC です。<ポート> <送信元> <宛先> の順に書く frame コマンドで、入口ポート Fa0/1 から A を送信元にして broadcast 宛てを 1 フレーム送ります。宛先の B はまだ何も送信していないので学習されません。"
+    accept:
+      - "frame fa0/1 pc-a broadcast"
+      - "frame fa0/1 00:11:22:33:44:01 ff:ff:ff:ff:ff:ff"
+    reject:
+      - "frame fa0/2 pc-a broadcast"
+      - "frame fa0/1 pc-b broadcast"
+    reference_query: "frame fa0/1 pc-a broadcast"
+    explanation: "送信元 A が VLAN 10 / Fa0/1 に学習され、ブロードキャストは入口を除く VLAN 10 のポート（Fa0/2 とトランク Gi0/1）へフラッディングされます。入口を Fa0/2 にすると A は Fa0/2 に学習され、pc-b を送信元にすると学習されるのは B です。宛先だけでは FDB にエントリは作られません。"
+    check: "VLAN 10 に A（00:11:22:33:44:01）が Fa0/1 の動的エントリとしてあり、A からのブロードキャスト判断が Fa0/2 と Gi0/1 へのフラッドである"
+  - id: flood-unknown-unicast-to-b
+    type: command
+    prompt: "PC-A から PC-B（00:11:22:33:44:02）宛てのユニキャストを最初に 1 フレーム送り、宛先がまだ FDB にないため VLAN 10 内にフラッディングされることと、A が Fa0/1 に学習されることを確認する（B はまだ学習されない）"
+    hint: "このタスクでは B から先に送ってはいけません。A→B の 1 フレームだけを送ると、B のエントリがないため宛先不明としてフラッディングされ、学習されるのは送信元の A だけです。broadcast 宛てにするとユニキャストではなくなります。"
+    accept:
+      - "frame fa0/1 pc-a pc-b"
+      - "frame fa0/1 00:11:22:33:44:01 00:11:22:33:44:02"
+    reject:
+      - "frame fa0/2 pc-b pc-a\nframe fa0/1 pc-a pc-b"
+      - "frame fa0/1 pc-a broadcast"
+    reference_query: "frame fa0/1 pc-a pc-b"
+    explanation: "最初の一投では B のエントリがないので、ユニキャストでも VLAN 10 内にフラッディングされます。学習されるのは送信元の A だけです。先に B→A を送ると B が学習済みになり、A→B はフラッドではなく Fa0/2 へのユニキャスト転送になってしまいます。"
+    check: "A→B の判断が宛先不明ユニキャストのフラッド（Fa0/2 と Gi0/1）であり、VLAN 10 に A が Fa0/1 で学習され、B のエントリがない"
+  - id: learn-b-then-unicast-to-b
+    type: command
+    prompt: "まず PC-B から PC-A 宛てに 1 フレーム送って B を学習させ（このとき A は未学習なのでフラッドしてよい）、次に PC-A から PC-B 宛てに送り、B 宛てが Fa0/2 へのユニキャスト転送になることを確認する"
+    hint: "宛先のホストは、自分からフレームを送ったときに初めて学習されます。B→A の順に 1 行目を書き、続けて A→B を 2 行目に書きます。2 行目の時点では B が学習済みなので、転送は Fa0/2 だけになります。"
+    accept:
+      - "frame fa0/2 pc-b pc-a\nframe fa0/1 pc-a pc-b"
+      - "frame fa0/2 00:11:22:33:44:02 00:11:22:33:44:01\nframe fa0/1 00:11:22:33:44:01 00:11:22:33:44:02"
+    reject:
+      - "frame fa0/1 pc-a pc-b"
+      - "frame fa0/2 pc-b pc-a"
+    reference_query: "frame fa0/2 pc-b pc-a\nframe fa0/1 pc-a pc-b"
+    explanation: "1 行目の B→A で B が Fa0/2 に学習されます（A は未学習なのでこのフレームはフラッドします）。2 行目の A→B では B が学習済みのため Fa0/2 へだけユニキャスト転送され、A も Fa0/1 に学習されます。A→B だけでは B が学習されずフラッドのままです。"
+    check: "VLAN 10 に A が Fa0/1、B が Fa0/2 の動的エントリがあり、B の学習のあとの A→B の判断が Fa0/2 だけへのユニキャストである"
+  - id: vlan20-broadcast-scope
+    type: command
+    prompt: "VLAN 20 の PC-C（00:11:22:33:44:03、Fa0/3）からブロードキャストを 1 フレーム送り、C が VLAN 20 で Fa0/3 に学習され、フラッドの宛先が Fa0/4 と Gi0/1（trunk）だけで、VLAN 10 のポートへは出ないことを確認する"
+    hint: "入口ポートが Fa0/3 なら、そのポートの VLAN 20 が学習とフラッドのスコープになります。C からの broadcast を 1 フレーム送ります。宛先を PC-D のユニキャストにすると、ブロードキャストではなくなります。"
+    accept:
+      - "frame fa0/3 pc-c broadcast"
+      - "frame fa0/3 00:11:22:33:44:03 ff:ff:ff:ff:ff:ff"
+    reject:
+      - "frame fa0/1 pc-a broadcast"
+      - "frame fa0/3 pc-c pc-d"
+    reference_query: "frame fa0/3 pc-c broadcast"
+    explanation: "C は VLAN 20 / Fa0/3 に学習され、ブロードキャストは VLAN 20 を運ぶポートのうち入口以外の Fa0/4 と Gi0/1 へだけフラッディングされます。VLAN 10 の Fa0/1・Fa0/2 へは出ません。学習もフラッディングも VLAN ごとに閉じます。"
+    check: "VLAN 20 に C が Fa0/3 の動的エントリがあり、C からのブロードキャスト判断が Fa0/4 と Gi0/1 だけへのフラッドで、VLAN 10 のエントリがない"
+  - id: mac-move-fa01-to-fa02
+    type: command
+    prompt: "PC-A のケーブルが Fa0/1 から Fa0/2 に付け替わった場面を追う: 最初 Fa0/1 からブロードキャストを送って学習させ、次に Fa0/2 から PC-B 宛てに 1 フレーム送り、A のエントリが Fa0/2 へ移動して重複しないことを確認する"
+    hint: "1 行目で A を Fa0/1 に学習させ、2 行目は同じ送信元 A のまま入口ポートだけを Fa0/2 に変えます。同じ VLAN + MAC のエントリは 1 つしかなく、別のポートで受信すると新しいポートへ上書き（移動）されます。"
+    accept:
+      - "frame fa0/1 pc-a broadcast\nframe fa0/2 pc-a pc-b"
+      - "frame fa0/1 pc-a broadcast\nframe fa0/2 pc-a broadcast"
+    reject:
+      - "frame fa0/2 pc-a pc-b"
+      - "frame fa0/1 pc-a broadcast\nframe fa0/2 pc-b broadcast"
+    reference_query: "frame fa0/1 pc-a broadcast\nframe fa0/2 pc-a pc-b"
+    explanation: "最初は A が Fa0/1 に学習されます。Fa0/2 から同じ A が送信されると、エントリは Fa0/2 へ移動し、Fa0/1 の古いエントリは残りません（同じ VLAN + MAC のエントリは 1 つだけです）。2 行目を pc-b の送信にすると、移動するのは B のエントリで A は Fa0/1 のままです。"
+    check: "VLAN 10 の A が Fa0/2 の動的エントリであり、A が Fa0/1 に学習されたあと Fa0/2 へ移動した出来事がある"
+  - id: aging-expire-after-tick
+    type: command
+    prompt: "mac address-table aging-time 60 を設定してから PC-A からブロードキャストを 1 フレーム送って学習させ、tick 61 で 61 秒進め、A の動的エントリがエージングで消えることを確認する"
+    hint: "aging-time は学習したあとの寿命です。先に aging-time 60 を書いてからフレームを送り、tick 61 で時刻を進めます。tick 59 ではまだ寿命（60 秒）に達しないためエントリは残ります。"
+    accept:
+      - "mac address-table aging-time 60\nframe fa0/1 pc-a broadcast\ntick 61"
+      - "mac-address-table aging-time 60\nframe fa0/1 pc-a broadcast\ntick 61"
+    reject:
+      - "mac address-table aging-time 60\nframe fa0/1 pc-a broadcast\ntick 59"
+      - "mac address-table aging-time 60\nframe fa0/1 pc-a broadcast"
+    reference_query: "mac address-table aging-time 60\nframe fa0/1 pc-a broadcast\ntick 61"
+    explanation: "A は学習されますが、tick 61 で学習からの経過が 61 秒になり aging-time 60 を超えるため、動的エントリはエージングで消えます。tick 59 では経過 59 秒で寿命未満のため残ります。既定の aging-time は 300 秒ですが、このタスクでは 60 秒の設定が条件です。"
+    check: "aging-time 60 の設定のあとに A が学習され、そのあとのエージング消去の出来事があり、最後に VLAN 10 の A のエントリがない"
+  - id: static-survives-clear-dynamic
+    type: command
+    prompt: "PC-B の MAC（00:11:22:33:44:02）を VLAN 10・Fa0/2 に静的登録（mac address-table static …）し、PC-A からブロードキャストを送って動的に学習させたあと、clear mac address-table dynamic で動的エントリだけを消す。最後に残るのは B の静的エントリだけであること"
+    hint: "静的エントリはフレームを送らなくても登録できます。1 行目で B を VLAN 10 / Fa0/2 に static 登録し、2 行目で A を動的に学習させ、3 行目で clear mac address-table dynamic を実行します。clear は動的エントリだけを消します。"
+    accept:
+      - "mac address-table static 00:11:22:33:44:02 vlan 10 interface fa0/2\nframe fa0/1 pc-a broadcast\nclear mac address-table dynamic"
+      - "mac address-table static pc-b vlan 10 interface fa0/2\nframe fa0/1 pc-a broadcast\nclear mac-address-table dynamic"
+    reject:
+      - "frame fa0/1 pc-a broadcast\nclear mac address-table dynamic"
+      - "mac address-table static 00:11:22:33:44:02 vlan 10 interface fa0/2\nframe fa0/1 pc-a broadcast"
+    reference_query: "mac address-table static 00:11:22:33:44:02 vlan 10 interface fa0/2\nframe fa0/1 pc-a broadcast\nclear mac address-table dynamic"
+    explanation: "B の静的エントリは clear mac address-table dynamic の後も残りますが、動的に学習した A は消えます。静的登録がないと B のエントリも残らず、clear を実行しないと A の動的エントリが残ってしまいます。"
+    check: "B が VLAN 10 / Fa0/2 の静的エントリとして残り、A が学習されたあとに clear mac address-table dynamic で消され、最後の FDB は B の静的エントリだけである"
+  - id: integrated-fdb-both-vlans
+    type: command
+    prompt: "次の流れをすべて実行し、最後に show mac address-table を実行する: (1) PC-A から broadcast、(2) PC-B から PC-A 宛て、(3) PC-C から broadcast、(4) PC-D から PC-C 宛て、(5) トランク Gi0/1 の PC-E から VLAN 10 タグ付きで PC-A 宛て。最後に VLAN 10 の A・B・E と VLAN 20 の C・D がそれぞれのポートに学習されていること"
+    hint: "各フレームは「送信したホストが学習され、学習済みの宛先へはユニキャスト、未学習の宛先とブロードキャストはその VLAN 内にフラッド」という順でつながります。(5) のトランク入口では vlan 10 を付けます。最後に show mac address-table で FDB を読みます。"
+    accept:
+      - "frame fa0/1 pc-a broadcast\nframe fa0/2 pc-b pc-a\nframe fa0/3 pc-c broadcast\nframe fa0/4 pc-d pc-c\nframe gi0/1 pc-e pc-a vlan 10\nshow mac address-table"
+      - "frame fa0/1 pc-a broadcast\nframe fa0/2 pc-b pc-a\nframe fa0/3 pc-c broadcast\nframe fa0/4 pc-d pc-c\nframe gi0/1 pc-e pc-a vlan 10\nshow mac-address-table"
+    reject:
+      - "frame fa0/1 pc-a broadcast\nframe fa0/2 pc-b pc-a\nframe fa0/3 pc-c broadcast\nframe fa0/4 pc-d pc-c\nframe gi0/1 pc-e pc-a vlan 10"
+      - "frame fa0/1 pc-a broadcast\nframe fa0/2 pc-b pc-a\nframe fa0/3 pc-c broadcast\nframe fa0/4 pc-d pc-c\nframe gi0/1 pc-e pc-a vlan 20\nshow mac address-table"
+    reference_query: "frame fa0/1 pc-a broadcast\nframe fa0/2 pc-b pc-a\nframe fa0/3 pc-c broadcast\nframe fa0/4 pc-d pc-c\nframe gi0/1 pc-e pc-a vlan 10\nshow mac address-table"
+    explanation: "(1) で A が VLAN 10 に、(2) で B が学習され B→A は Fa0/1 へのユニキャストになります。(3)(4) で C と D も VLAN 20 に学習されます。(5) では E が VLAN 10 / Gi0/1 に学習され、A 宛ては Fa0/1 へのユニキャストです。show を実行しないとこのタスクの条件を満たしません。(5) を vlan 20 にすると E は VLAN 20 に学習され、A 宛ては VLAN 20 内のフラッドになってしまいます。"
+    check: "VLAN 10 に A が Fa0/1、B が Fa0/2、E が Gi0/1 の動的エントリがあり、VLAN 20 に C が Fa0/3、D が Fa0/4 の動的エントリがあり、B→A・D→C・E→A がそれぞれユニキャスト転送で、すべてのフレームのあとに show mac address-table を実行した"

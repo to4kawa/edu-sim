@@ -1,0 +1,255 @@
+schema: sim-spec/v1
+id: net-snmp-monitor
+version: "1.0.0"
+case_sensitive: true
+title: SNMP 監視値の読み取り
+tool: Net-SNMP（snmpget / snmpgetnext / snmpwalk、教材内の簡易エージェント）
+audience: ネットワーク初学者 / CCNA 学習者（net-dhcp-nat と cisco-router を終えた人）
+language: ja
+summary: >
+  監視ホスト NMS1 から SNMPv2c で R1 と SRV1 のエージェントを読み、
+  snmpget / snmpgetnext / snmpwalk を使い分けて system グループと ifTable の
+  OID の値を取り出す練習をする 1 枚 HTML の教材。全 8 問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - snmpget / snmpgetnext / snmpwalk の書式（-v 2c -c <コミュニティ> <ホスト> <OID>）を使い分けられる
+  - scalar はオブジェクト OID にインスタンス番号 .0 を付けること、テーブルはカラム OID + index で 1 つの値を指すことを読み分けられる
+  - system グループ（sysDescr / sysUpTime / sysContact / sysName / sysLocation）と ifTable（ifDescr / ifOperStatus / ifInOctets / ifInErrors など）の OID の読み方を覚える
+  - sysUpTime の Timeticks（1/100 秒単位の累計）から経過時間へ換算できる
+  - Counter32 の絶対値と、2 回の読み取りの差から求める速度の違いが分かる
+  - コミュニティ違い・ホスト違い・インスタンス番号なしのときの Timeout / No Such Object / No Such Instance の出方を切り分けられる
+
+prerequisites:
+  - net-dhcp-nat: 社内 LAN 192.168.10.0/24、R1 の Gi0/0 = 192.168.10.1、社内サーバ 192.168.10.20 の置き場所
+  - cisco-router: R1 のインターフェース名 GigabitEthernet0/0・GigabitEthernet0/1 と、show ではなく監視側から読む発想への切り替え
+  - Linux のコマンドラインの基本形（コマンド名・オプション・引数を空白で区切る形。本教材ではコマンド名とオプションの前にモード遷移はない）
+
+dataset:
+  manager: NMS1（192.168.10.30、教材内ではコマンドを実行する監視ホストとしてだけ名前が出る）
+  agents:
+    - name: R1
+      ip: "192.168.10.1"
+      role: Cisco IOS ルータ（Gi0/0 は社内側、Gi0/1 は社外側）
+      sysDescr: "Cisco IOS Software, Version 15.2(4)M7"
+      sysUpTimeTicks: 18364200
+      sysContact: noc-team
+      sysName: R1
+      sysLocation: "Tokyo HQ 3F Rack A"
+      ifNumber: 2
+      interfaces:
+        - { index: 1, ifDescr: GigabitEthernet0/0, ifType: 6, ifMtu: 1500, ifSpeed: 1000000000, ifOperStatus: 1, ifInOctets: 1284930556, ifInErrors: 0, ifOutOctets: 967205441, ifOutErrors: 0 }
+        - { index: 2, ifDescr: GigabitEthernet0/1, ifType: 6, ifMtu: 1500, ifSpeed: 1000000000, ifOperStatus: 1, ifInOctets: 856204913, ifInErrors: 12, ifOutOctets: 743118602, ifOutErrors: 3 }
+    - name: SRV1
+      ip: "192.168.10.20"
+      role: Linux サーバ（eth0 が 1 つ）
+      sysDescr: "Linux srv1 5.15.0-105-generic #115-Ubuntu SMP x86_64"
+      sysUpTimeTicks: 88200000
+      sysContact: srv-team
+      sysName: SRV1
+      sysLocation: "Tokyo HQ DC Rack B1"
+      ifNumber: 1
+      interfaces:
+        - { index: 1, ifDescr: eth0, ifType: 6, ifMtu: 1500, ifSpeed: 1000000000, ifOperStatus: 1, ifInOctets: 2417806335, ifInErrors: 137, ifOutOctets: 3102555781, ifOutErrors: 0 }
+  snmp:
+    version: 2c
+    community: public
+    port: 161
+    operations: [snmpget, snmpgetnext, snmpwalk]
+  notes:
+    - "教材のエージェントは system グループの sysDescr(.1.1)・sysUpTime(.1.3)・sysContact(.1.4)・sysName(.1.5)・sysLocation(.1.6) と ifNumber(.2.1) の scalar、および ifTable の ifIndex(.1)・ifDescr(.2)・ifType(.3)・ifMtu(.4)・ifSpeed(.5)・ifOperStatus(.8)・ifInOctets(.10)・ifInErrors(.14)・ifOutOctets(.16)・ifOutErrors(.20) カラムだけを定義する部分集合である。実機のエージェントには sysObjectID(.1.2) や sysServices(.1.7) なども出る"
+    - "カウンタ値（ifInOctets など）と sysUpTime は教材用の固定値で、実行のたびに増えることはない。実機では読み取るたびに値が進み、速度は 2 回の読み取りの差で求める"
+    - "192.168.10.0/24 は net-dhcp-nat から続く社内 LAN で、R1 の社内側アドレス 192.168.10.1 とサーバ 192.168.10.20 をそのまま使う"
+
+net_snmp_subset:
+  - "コマンドはテキスト欄に 1 行に 1 つずつ書く（複数行の回答は改行で区切る）。実行ごとに教材エージェントへ順に問い合わせ、行ごとの出力（$ コマンド行の後に OID = 型: 値 の行）を出す。読み取りだけなので実行で設定は変わらない"
+  - "書式: snmpget|snmpgetnext|snmpwalk [-t <秒>] [-r <回数>] -v <版> -c <コミュニティ> <ホスト> [OID ...]。-v と -c の順序は入れ替えてもよく、-v2c や -cpublic のように続けて書く形も受け付ける。-t と -r は指定しても応答に影響しない"
+  - "ホストは IP アドレスのほか、R1 / SRV1 のホスト名（DNS 名として大文字小文字不問）でも指定できる。ポートを付ける場合は :161 の形だけが応答し、別のポートは Timeout になる"
+  - "版は 1 / 2c / 3 を構文としては受け付けるが、教材エージェントは SNMPv2c のみに応答する。版が 2c でない、コミュニティが public でない、ホストが教材エージェントでない場合はいずれも Timeout: No Response from <ホスト> とだけ出る（原因は出力だけでは切り分けられない）"
+  - "OID は先頭の . の有無を問いわず数値で書ける（.1.3.6.1... も 1.3.6.1... も同じ）。MIB 名も使える: system / interfaces / ifTable のグループ名、sysDescr / sysUpTime / sysName などの scalar 名、ifDescr / ifInOctets などのカラム名に、必要なら .0 や index を続ける（IF-MIB::ifInOctets のような接頭辞つきも受け付ける）。未知の名前は構文エラーにする"
+  - "snmpget は指定した OID のインスタンスそのものを返す。オブジェクトだけ（scalar の .0 なし、カラムの index なし）を指定すると No Such Instance、定義されていない OID を指定すると No Such Object が値の代わりに出る。複数 OID を 1 行に並べることもできる"
+  - "snmpgetnext は指定した OID の次（辞書順で 1 つ大きいインスタンス）を返す。scalar のオブジェクト OID（例: .1.3）を指定すると .3.0 が返る。最後のインスタンスの次を指定すると No more variables below requested OID が出る"
+  - "snmpwalk は指定した OID 配下のインスタンスを辞書順にすべて返す。OID を省略すると 1.3.6.1.2.1 配下を歩く。配下が空の場合は値の行は出ない。walk に複数 OID は書けない"
+  - "出力の型は実物の Net-SNMP に合わせる: STRING は引用符つき、INTEGER はそのまま、Counter32 / Gauge32 は型名つき、Timeticks は (値) と人間向けの経過時間（日数と時:分:秒.1/100秒）が並ぶ"
+  - "ifOperStatus の値は 1 = up、2 = down。ifInOctets / ifOutOctets は Counter32（2^32 で一周する累計）で、受信・送信バイト数の累計である"
+  - "空行と # で始まる行は読み飛ばす。コマンド名・オプション・コミュニティ・OID 名と数値は大文字小文字を区別する（case_sensitive: true。ホスト名だけは DNS 名として区別しない）。未知のコマンド、オプション不足、OID の書き違いは行番号つきで赤いエラー行に出し、クラッシュしない。Timeout と No Such は構文エラーではなく実行結果として出力に出る"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た成功行（エージェント・OID・型・値の組）がタスクの条件を満たし、
+    さらにタスク文で指定されたコマンド種別と引数で読み取った場合に達成する。
+    tasks[].check の条件に加えて required_features の要素をすべて満たす必要がある。
+    required_features は次のとおり: get-sysname-r1 は snmpget で R1 の .1.5.0 を読んだこと、
+    getnext-sysuptime-r1 は snmpgetnext で R1 の .1.3 を指定して .1.3.0 を受け取ったこと、
+    walk-ifdescr-r1 は snmpwalk で R1 の ifDescr カラム (.2.2.1.2) を歩いたこと、
+    get-sysdescr-srv1 は snmpget で SRV1 の .1.1.0 を読んだこと、
+    get-ifinoctets-r1-2 は snmpget で R1 の .10.2 を読んだこと、
+    walk-ifinerrors-srv1 は snmpwalk で SRV1 の ifInErrors カラム (.14) を歩いたこと、
+    walk-system-srv1 は snmpwalk で SRV1 の system グループ (.1) を歩いたこと、
+    walk-ifoperstatus-r1 は snmpwalk で R1 の ifOperStatus カラム (.8) を歩いたこと、
+    get-sysname-srv1 は snmpget で SRV1 の .1.5.0 を読んだこと（いずれも、同じ値が結果に
+    現れても指定コマンドで読んでいなければ達成にならない）。
+    Timeout と No Such の行は成功行に数えない。一度達成したタスクの ○ はリセットまで消えない。
+    解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    読み取りコマンドは互いに干渉しないため、複数行の順序は問いません。
+    ただしタスク文が snmpget / snmpgetnext / snmpwalk の種別を指定している場合は、
+    結果の行が一致しても指定コマンド以外では達成になりません（例: snmpget で .3.0 を
+    直接読んでも、snmpgetnext のタスクにはなりません）。
+
+input_rules:
+  - "コマンドはテキスト欄に 1 行に 1 コマンドずつ書く（複数行の回答は改行で区切る）"
+  - "コマンド名・オプション・コミュニティ・OID 名の大文字小文字は区別する（case_sensitive: true。実際の Net-SNMP は Unix のコマンドであり、SNMPGET や -C PUBLIC は通らない）。ホスト名だけは DNS 名として区別しない"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ エージェント表 / コマンド入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 実行結果（行ごとの出力ブロック）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ SNMP コマンドと OID の早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: get-sysname-r1
+    type: command
+    prompt: "R1（192.168.10.1）に対して snmpget -v 2c -c public で sysName の OID 1.3.6.1.2.1.1.5.0 を読み、値が R1 であることを確認する"
+    hint: "scalar（単独の値）はインスタンスサフィックス .0 が必要です。sysName は 1.3.6.1.2.1.1.5 がオブジェクトで、.5.0 がそのインスタンスです。コマンド名とコミュニティ public は小文字のままにします。ホストは 192.168.10.1 です。"
+    required_features: [get-sysname-r1]
+    accept:
+      - "snmpget -v 2c -c public 192.168.10.1 1.3.6.1.2.1.1.5.0"
+      - "snmpget -c public -v 2c 192.168.10.1 .1.3.6.1.2.1.1.5.0"
+    reject:
+      - "snmpget -v 2c -c private 192.168.10.1 1.3.6.1.2.1.1.5.0"
+      - "snmpget -v 2c -c public 192.168.10.1 1.3.6.1.2.1.1.5"
+    reference_query: "snmpget -v 2c -c public 192.168.10.1 1.3.6.1.2.1.1.5.0"
+    explanation: "1.3.6.1.2.1.1.5.0 = STRING: \"R1\" が返ります。コミュニティを public 以外にするとこの教材のエージェントは応答せず Timeout: No Response from 192.168.10.1 だけが出ます。インスタンス番号 .0 を付けずに .5 だけを指定すると No Such Instance available on this agent at this OID になり、値は得られません。"
+    check: "snmpget で R1（192.168.10.1）の 1.3.6.1.2.1.1.5.0 を読み、値が文字列 R1 である"
+  - id: getnext-sysuptime-r1
+    type: command
+    prompt: "R1（192.168.10.1）に対して snmpgetnext -v 2c -c public で sysUpTime のオブジェクト 1.3.6.1.2.1.1.3（インスタンス番号なし）を指定し、次である .3.0 の Timeticks の値を確認する"
+    hint: "snmpgetnext は指定した OID の「次」のインスタンスを返します。sysUpTime のインスタンスは .3 の次、つまり .3.0 です。このタスクは snmpgetnext で読むことが条件で、snmpget で .3.0 を直接読んでも達成にはなりません。"
+    required_features: [getnext-sysuptime-r1]
+    accept:
+      - "snmpgetnext -v 2c -c public 192.168.10.1 1.3.6.1.2.1.1.3"
+      - "snmpgetnext -v 2c -c public 192.168.10.1 sysUpTime"
+    reject:
+      - "snmpget -v 2c -c public 192.168.10.1 1.3.6.1.2.1.1.3.0"
+      - "snmpgetnext -v 2c -c public 192.168.10.1 1.3.6.1.2.1.1.3.0"
+    reference_query: "snmpgetnext -v 2c -c public 192.168.10.1 1.3.6.1.2.1.1.3"
+    explanation: "1.3.6.1.2.1.1.3.0 = Timeticks: (18364200) 2 days, 3:00:42.00 が返ります。Timeticks は 1/100 秒単位の累計なので、18364200 ÷ 100 = 183642 秒 = 2 日と 3:00:42 です。.3.0 を指定して snmpgetnext すると次は sysContact の .4.0 になり、別の値が返ります。"
+    check: "snmpgetnext で R1 の 1.3.6.1.2.1.1.3 を指定し、返ってきた .3.0 の値が Timeticks 18364200 である"
+  - id: walk-ifdescr-r1
+    type: command
+    prompt: "R1（192.168.10.1）に対して snmpwalk -v 2c -c public で ifDescr カラム 1.3.6.1.2.1.2.2.1.2 を歩き、index 1 が GigabitEthernet0/0、index 2 が GigabitEthernet0/1 である対応を確認する"
+    hint: "テーブルではカラム OID の後ろの番号がインスタンス（index）です。ifDescr カラムを walk すると .2.1 と .2.2 の 2 行が返ります。index 1 の行だけを snmpget してもこのタスクにはなりません。"
+    required_features: [walk-ifdescr-r1]
+    accept:
+      - "snmpwalk -v 2c -c public 192.168.10.1 1.3.6.1.2.1.2.2.1.2"
+      - "snmpwalk -v 2c -c public 192.168.10.1 ifDescr"
+    reject:
+      - "snmpget -v 2c -c public 192.168.10.1 1.3.6.1.2.1.2.2.1.2.1"
+      - "snmpwalk -v 2c -c public 192.168.10.1 1.3.6.1.2.1.2.2.1.8"
+    reference_query: "snmpwalk -v 2c -c public 192.168.10.1 1.3.6.1.2.1.2.2.1.2"
+    explanation: "1.3.6.1.2.1.2.2.1.2.1 = STRING: \"GigabitEthernet0/0\" と .2.2 = STRING: \"GigabitEthernet0/1\" の 2 行が返ります。カラム（.2）の後ろの 1 と 2 がインターフェースの index で、cisco-router で設定した Gi0/0・Gi0/1 に対応します。.8 は ifOperStatus カラムで、インターフェース名ではなく up/down の数値が返ります。"
+    check: "snmpwalk で R1 の ifDescr カラム 1.3.6.1.2.1.2.2.1.2 を歩き、.2.1 が GigabitEthernet0/0、.2.2 が GigabitEthernet0/1 である"
+  - id: get-sysdescr-srv1
+    type: command
+    prompt: "SRV1（192.168.10.20）に対して snmpget -v 2c -c public で sysDescr の OID 1.3.6.1.2.1.1.1.0 を読み、R1 とは異なる値が返ることを確認する"
+    hint: "今度は宛先ホストを 192.168.10.20（SRV1）に変えます。OID は sysDescr の .1.1.0 で、R1 のときと同じ形のままです。同じ OID でもエージェントが違えば値は変わります。"
+    required_features: [get-sysdescr-srv1]
+    accept:
+      - "snmpget -v 2c -c public 192.168.10.20 1.3.6.1.2.1.1.1.0"
+      - "snmpget -v 2c -c public 192.168.10.20 sysDescr.0"
+    reject:
+      - "snmpget -v 2c -c public 192.168.10.1 1.3.6.1.2.1.1.1.0"
+      - "snmpget -v 2c -c public 192.168.10.20 1.3.6.1.2.1.1.1"
+    reference_query: "snmpget -v 2c -c public 192.168.10.20 1.3.6.1.2.1.1.1.0"
+    explanation: "1.3.6.1.2.1.1.1.0 = STRING: \"Linux srv1 5.15.0-105-generic #115-Ubuntu SMP x86_64\" が返ります。R1 の .1.1.0 は Cisco IOS の文字列で、同じ OID でも宛先エージェントで中身が変わります（OID は「何を指すか」、値はエージェントごと）。SRV1 で .0 を付け忘れると No Such Instance になります。"
+    check: "snmpget で SRV1（192.168.10.20）の 1.3.6.1.2.1.1.1.0 を読み、値が Linux の sysDescr 文字列である"
+  - id: get-ifinoctets-r1-2
+    type: command
+    prompt: "R1（192.168.10.1）に対して snmpget -v 2c -c public で ifInOctets の index 2（Gi0/1）のインスタンス 1.3.6.1.2.1.2.2.1.10.2 を読み、Counter32 の値を確認する"
+    hint: "ifInOctets は .10 カラム、Gi0/1 は index 2 です。インスタンスは .10.2 で、scalar のような .0 ではありません。index 1 は Gi0/0 です。"
+    required_features: [get-ifinoctets-r1-2]
+    accept:
+      - "snmpget -v 2c -c public 192.168.10.1 1.3.6.1.2.1.2.2.1.10.2"
+      - "snmpget -v 2c -c public 192.168.10.1 ifInOctets.2"
+    reject:
+      - "snmpget -v 2c -c public 192.168.10.1 1.3.6.1.2.1.2.2.1.10.1"
+      - "snmpget -v 2c -c public 192.168.10.1 1.3.6.1.2.1.2.2.1.10.0"
+    reference_query: "snmpget -v 2c -c public 192.168.10.1 1.3.6.1.2.1.2.2.1.10.2"
+    explanation: "1.3.6.1.2.1.2.2.1.10.2 = Counter32: 856204913 が返ります。これは Gi0/1 が受信したバイト数の累計で、index 1（Gi0/0）は 1284930556 です。index 0 のインターフェースは存在しないため .10.0 は No Such Instance になります。Counter32 は 2^32 で一周するため、速度は 1 回の絶対値ではなく 2 回の読み取りの差で求めます。"
+    check: "snmpget で R1 の 1.3.6.1.2.1.2.2.1.10.2 を読み、値が Counter32 856204913 である"
+  - id: walk-ifinerrors-srv1
+    type: command
+    prompt: "SRV1（192.168.10.20）に対して snmpwalk -v 2c -c public で ifInErrors カラム 1.3.6.1.2.1.2.2.1.14 を歩き、eth0 の受信エラーカウンタが 0 でないことを確認する"
+    hint: "ifInErrors は .14 カラムです。SRV1 の eth0 は index 1 なので、walk すると .14.1 が 1 行返ります。このタスクは snmpwalk で読むことが条件で、snmpget で .14.1 を読んでも達成にはなりません。"
+    required_features: [walk-ifinerrors-srv1]
+    accept:
+      - "snmpwalk -v 2c -c public 192.168.10.20 1.3.6.1.2.1.2.2.1.14"
+      - "snmpwalk -v 2c -c public 192.168.10.20 ifInErrors"
+    reject:
+      - "snmpget -v 2c -c public 192.168.10.20 1.3.6.1.2.1.2.2.1.14.1"
+      - "snmpwalk -v 2c -c public 192.168.10.20 1.3.6.1.2.1.2.2.1.20"
+    reference_query: "snmpwalk -v 2c -c public 192.168.10.20 1.3.6.1.2.1.2.2.1.14"
+    explanation: "1.3.6.1.2.1.2.2.1.14.1 = Counter32: 137 が返ります。受信エラーが累計 137 件あることを示します。.20 カラムは ifOutErrors（送信エラー）でこちらは 0 です。受信か送信か、カラムの取り違えに注意してください。エラーが現在も増えているかどうかは、時間を置いて 2 回読み、差を見る必要があります。"
+    check: "snmpwalk で SRV1 の ifInErrors カラム 1.3.6.1.2.1.2.2.1.14 を歩き、.14.1 の値が Counter32 137 である"
+  - id: walk-system-srv1
+    type: command
+    prompt: "SRV1（192.168.10.20）に対して snmpwalk -v 2c -c public で system グループ 1.3.6.1.2.1.1 を歩き、sysDescr・sysUpTime・sysContact・sysName・sysLocation の 5 つの scalar を一度に確認する"
+    hint: "walk の引数にグループ OID 1.3.6.1.2.1.1 を指定すると、その配下の全インスタンスが返ります。1.3.6.1.2.1.1.5 のように 1 つの scalar だけを歩くのではなく、グループ全体を歩きます。"
+    required_features: [walk-system-srv1]
+    accept:
+      - "snmpwalk -v 2c -c public 192.168.10.20 1.3.6.1.2.1.1"
+      - "snmpwalk -v 2c -c public 192.168.10.20 system"
+    reject:
+      - "snmpwalk -v 2c -c public 192.168.10.20 1.3.6.1.2.1.1.5"
+      - "snmpwalk -v 2c -c public 192.168.10.1 1.3.6.1.2.1.1"
+    reference_query: "snmpwalk -v 2c -c public 192.168.10.20 1.3.6.1.2.1.1"
+    explanation: "SRV1 の .1.1.0 は Linux の sysDescr 文字列、.1.3.0 は Timeticks: (88200000) 10 days, 5:00:00.00（882000 秒 = 10 日と 5 時間）、.1.4.0 は srv-team、.1.5.0 は SRV1、.1.6.0 は Tokyo HQ DC Rack B1 が返ります。1.3.6.1.2.1.1.5 だけを歩くと sysName の 1 行しか返りません。宛先を R1 にすると値がすべて R1 側に変わります。"
+    check: "snmpwalk で SRV1 の system グループ 1.3.6.1.2.1.1 を歩き、.1.1.0・.1.3.0・.1.4.0・.1.5.0・.1.6.0 の 5 行がすべて SRV1 の値で返る"
+  - id: integrated-monitor-read
+    type: command
+    prompt: "1 回の実行で次の 4 つをすべて読む: (1) R1（192.168.10.1）を snmpgetnext で sysUpTime のオブジェクト 1.3.6.1.2.1.1.3 の次を読む、(2) R1 を snmpwalk で ifOperStatus カラム 1.3.6.1.2.1.2.2.1.8 を歩く、(3) SRV1（192.168.10.20）を snmpget で sysName の 1.3.6.1.2.1.1.5.0 を読む、(4) SRV1 を snmpwalk で ifInErrors カラム 1.3.6.1.2.1.2.2.1.14 を歩く。各行 1 コマンドずつ 4 行書く"
+    hint: "4 つの読み取りを 1 回の実行にそろえます。行の順番は問いません。snmpgetnext の引数はインスタンス番号なしの .3、snmpwalk はカラム OID、snmpget の scalar は .0 を付けます。タスク文で指定したコマンド種別でそれぞれ読むことが条件です。"
+    required_features: [getnext-sysuptime-r1, walk-ifoperstatus-r1, get-sysname-srv1, walk-ifinerrors-srv1]
+    accept:
+      - |-
+        snmpgetnext -v 2c -c public 192.168.10.1 1.3.6.1.2.1.1.3
+        snmpwalk -v 2c -c public 192.168.10.1 1.3.6.1.2.1.2.2.1.8
+        snmpget -v 2c -c public 192.168.10.20 1.3.6.1.2.1.1.5.0
+        snmpwalk -v 2c -c public 192.168.10.20 1.3.6.1.2.1.2.2.1.14
+      - |-
+        snmpgetnext -v 2c -c public 192.168.10.1 sysUpTime
+        snmpwalk -v 2c -c public 192.168.10.1 ifOperStatus
+        snmpget -v 2c -c public 192.168.10.20 sysName.0
+        snmpwalk -v 2c -c public 192.168.10.20 ifInErrors
+    reject:
+      - |-
+        snmpgetnext -v 2c -c public 192.168.10.1 1.3.6.1.2.1.1.3
+        snmpget -v 2c -c public 192.168.10.1 1.3.6.1.2.1.2.2.1.8.1
+        snmpget -v 2c -c public 192.168.10.20 1.3.6.1.2.1.1.5.0
+        snmpwalk -v 2c -c public 192.168.10.20 1.3.6.1.2.1.2.2.1.14
+      - |-
+        snmpgetnext -v 2c -c public 192.168.10.1 1.3.6.1.2.1.1.3
+        snmpwalk -v 2c -c public 192.168.10.1 1.3.6.1.2.1.2.2.1.8
+        snmpget -v 2c -c private 192.168.10.20 1.3.6.1.2.1.1.5.0
+        snmpwalk -v 2c -c public 192.168.10.20 1.3.6.1.2.1.2.2.1.14
+    reference_query: |-
+      snmpgetnext -v 2c -c public 192.168.10.1 1.3.6.1.2.1.1.3
+      snmpwalk -v 2c -c public 192.168.10.1 1.3.6.1.2.1.2.2.1.8
+      snmpget -v 2c -c public 192.168.10.20 1.3.6.1.2.1.1.5.0
+      snmpwalk -v 2c -c public 192.168.10.20 1.3.6.1.2.1.2.2.1.14
+    explanation: "R1 の sysUpTime は Timeticks: (18364200) 2 days, 3:00:42.00、R1 の ifOperStatus は .8.1 と .8.2 の両方が INTEGER: 1（up）、SRV1 の sysName は STRING: \"SRV1\"、SRV1 の ifInErrors.1 は Counter32: 137 が返ります。ifOperStatus を snmpget の 1 行だけで読むと index 2 の状態が分からず、SRV1 への問い合わせでコミュニティを間違えると Timeout になり、このタスクでは達成になりません。"
+    check: "snmpgetnext で R1 の .1.3.0（18364200）、snmpwalk で R1 の ifOperStatus カラム（.8.1 と .8.2 が両方 1）、snmpget で SRV1 の .1.5.0（SRV1）、snmpwalk で SRV1 の ifInErrors カラム（.14.1 が 137）をすべて読む"

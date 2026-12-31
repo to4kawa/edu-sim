@@ -1,0 +1,604 @@
+schema: sim-spec/v1
+id: net-multicast
+version: "1.0.0"
+case_sensitive: false
+title: マルチキャスト配信の設計
+tool: Cisco IOS マルチキャスト（教材内の簡易配信シミュレータ）
+audience: ネットワーク初学者（CCNA 学習者。net-routing と net-dhcp-nat を終えた人）
+language: ja
+summary: >
+  ルータ R1 の 3 LAN（LAN-A / LAN-B / LAN-C）と 8 台の受信ホストに対して、
+  ip multicast-routing、インターフェースごとの PIM モード（sparse / dense /
+  sparse-dense）と RP、VLAN ごとの IGMP snooping を書いて実行し、6 件の
+  ストリームがどのホストに届き、どのリンクに何コピー送られるか（配信先と
+  複製の追跡）を確認する 1 枚 HTML の教材。TTL の境界、グループの
+  MAC アドレス変換（01:00:5e:xx:xx:xx）も練習する。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - マルチキャストアドレスは 224.0.0.0/4（224〜239 で始まる）で、239.0.0.0/8 は管理スコープ用であること、対応する MAC アドレスは下位 23 ビットだけを使う（01:00:5e:xx:xx:xx）ため異なる IP が同じ MAC になることを確認できる
+  - 受信ホストが IGMP で参加（join）したグループだけがルータに伝わり、ルータは参加者のいるインターフェースへだけ（sparse のとき）コピーを複製することを、配信先の一覧で確かめられる
+  - ip multicast-routing と PIM の両方が、入ってきた側と出ていく側のインターフェースにそろわないと LAN を越えて届かないことを確認できる
+  - PIM のモードの違い（dense は全 PIM インターフェースへ flood、sparse は RP が必要でメンバーへだけ、sparse-dense は RP の有無で切り替わる）を、無駄なコピーの有無で区別できる
+  - TTL=1 は送信元 LAN の中だけ、TTL=2 は 1 台のルータで 1 減らしてから送れることを境界で確認できる
+  - IGMP snooping を付けた VLAN ではメンバーがいるポートにだけコピーが行き、付けていない VLAN では全ポートへ flood されることを区別できる
+
+prerequisites:
+  - net-routing: IP アドレスによる転送の考え方（宛先を見て次のホップへ送ること）。マルチキャストも宛先アドレスで転送先を決める点は共通だが、転送先が「1つの次ホップ」ではなく「参加者のいる複数のインターフェース」になる点が新しい
+  - net-dhcp-nat: DHCP と NAT の変換表の考え方。NAT は 1 対 1 のアドレス変換だが、マルチキャストは変換をせず、送信元 1 台から参加者複数へそのまま複製して届ける点が違う
+
+dataset:
+  router: R1
+  interfaces:
+    - { name: "GigabitEthernet0/0", short: "Gi0/0", ip: "192.168.10.1", prefix: 24, vlan: 10, peer: "LAN-A（192.168.10.0/24、送信サーバ srvA と PC1・PC2）" }
+    - { name: "GigabitEthernet0/1", short: "Gi0/1", ip: "192.168.20.1", prefix: 24, vlan: 20, peer: "LAN-B（192.168.20.0/24、送信サーバ srvB と PC3・PC4・PC5）" }
+    - { name: "GigabitEthernet0/2", short: "Gi0/2", ip: "192.168.30.1", prefix: 24, vlan: 30, peer: "LAN-C（192.168.30.0/24、送信サーバ srvC と PC6・PC7・PC8）" }
+  hosts:
+    - { name: PC1, ip: "192.168.10.21", lan: LAN-A, groups: ["239.1.1.1"] }
+    - { name: PC2, ip: "192.168.10.22", lan: LAN-A, groups: [] }
+    - { name: PC3, ip: "192.168.20.21", lan: LAN-B, groups: ["239.1.1.1"] }
+    - { name: PC4, ip: "192.168.20.22", lan: LAN-B, groups: ["239.2.2.2"] }
+    - { name: PC5, ip: "192.168.20.23", lan: LAN-B, groups: [] }
+    - { name: PC6, ip: "192.168.30.21", lan: LAN-C, groups: ["239.1.1.1"] }
+    - { name: PC7, ip: "192.168.30.22", lan: LAN-C, groups: ["239.2.2.2"] }
+    - { name: PC8, ip: "192.168.30.23", lan: LAN-C, groups: [] }
+  streams:
+    - { n: 1, source: srvA, source_ip: "192.168.10.100", source_lan: LAN-A, group: "239.1.1.1", ttl: 64 }
+    - { n: 2, source: srvA, source_ip: "192.168.10.100", source_lan: LAN-A, group: "239.1.1.1", ttl: 1 }
+    - { n: 3, source: srvB, source_ip: "192.168.20.100", source_lan: LAN-B, group: "239.2.2.2", ttl: 64 }
+    - { n: 4, source: srvA, source_ip: "192.168.10.100", source_lan: LAN-A, group: "239.2.2.2", ttl: 64 }
+    - { n: 5, source: srvC, source_ip: "192.168.30.100", source_lan: LAN-C, group: "239.1.1.1", ttl: 64 }
+    - { n: 6, source: srvA, source_ip: "192.168.10.100", source_lan: LAN-A, group: "239.1.1.1", ttl: 2 }
+  notes:
+    - "グループは 239.1.1.1（G1、メンバー PC1・PC3・PC6）と 239.2.2.2（G2、メンバー PC4・PC7）の 2 つ。LAN-A には G2 のメンバーがいない（dense の flood が無駄になる判別子）"
+    - "初期状態（マルチキャスト設定なし）では、どのストリームも送信元 LAN の中だけに届く。#4 は送信元 LAN-A に G2 のメンバーがいないため、どこにも届かない"
+    - "この教材のトポロジは R1 1 台だけなので、他 LAN への転送は R1 で TTL が 1 減る（TTL=1 は R1 で 0 になり越えない、TTL=2 は 1 が残って越えられる）"
+    - "対応する MAC アドレスは 239.1.1.1 → 01:00:5e:01:01:01、239.129.1.1 → 01:00:5e:01:01:01（第2オクテットの最上位ビットが落ちるため同じになる判別子）、239.2.2.2 → 01:00:5e:02:02:02"
+
+multicast_subset:
+  - "コマンドはテキスト欄に 1 行に 1 つずつ、上から順に書く（複数行の回答は改行で区切る）。実行ごとに初期状態（R1 の設定なし）へ戻して順に適用し、最終状態の表と実行中の出力・配信結果を出す。enable / configure terminal などのモード操作は省略し、設定の行だけを書く（実際の IOS では interface の配下で PIM を設定する点はこの教材でも interface の行で切り替える）"
+  - "ip multicast-routing / no ip multicast-routing（全体設定。マルチキャスト転送そのものの有効化。これがないと LAN を越えるコピーは出ない）"
+  - "interface <g0/0|g0/1|g0/2>（設定先の切り替え。gi0/0、GigabitEthernet0/0 の形も受け付ける）、exit（全体設定に戻る）"
+  - "ip pim sparse-mode | ip pim dense-mode | ip pim sparse-dense-mode（interface の配下のみ。同じインターフェースに複数回書いた場合は最後に書いたモードが残る）"
+  - "ip pim rp-address <IP>（全体設定のみ。RP のアドレスは R1 自身のインターフェース IP（192.168.10.1 / 192.168.20.1 / 192.168.30.1）のどれかでなければならない。違うアドレスはエラーにする）"
+  - "ip igmp snooping vlan <10|20|30> / no ip igmp snooping vlan <10|20|30>（全体設定のみ。VLAN 10=LAN-A、20=LAN-B、30=LAN-C のスイッチで IGMP snooping を有効／無効にする）"
+  - "show ip mroute（その時点の設定で、6 件のストリームについて (送信元, グループ) ごとの入ってくるインターフェースと出ていくインターフェースを表示）"
+  - "show ip igmp groups（その時点の参加情報。インターフェースごとに、どのグループに誰が参加しているかを表示）"
+  - "stream-trace <1〜6>（教材だけの補助コマンド。実際の IOS にこのコマンドはない。その時点の設定で、そのストリームがどの LAN にコピーされ、どのホストに届くかを表示）"
+  - "group-mac <IP>（教材だけの補助コマンド。実際の IOS にこのコマンドはない。その IP に対応するマルチキャスト MAC アドレスを表示する。マルチキャスト範囲（224.0.0.0/4）でなければ「該当しません」と出す）"
+  - "転送の決まり（この教材の単純化）: TTL=1 は送信元 LAN の中だけに届く（R1 は越えない）。TTL>=2 は R1 で 1 減らして他 LAN へ送れる。送信元 LAN の中では、メンバーがいるホストに届く（snooping なしの VLAN では全ポートへ flood され、snooping ありではメンバーのポートにだけ送られる）"
+  - "LAN を越える転送には ip multicast-routing、入ってくる側と出ていく側の両方のインターフェースの PIM がそろう必要がある。出ていく側のモードで決まる: dense はメンバーがいなくても全 PIM インターフェースへコピーを flood する（実際の IOS の flood-and-prune のうち、初回の flood の範囲を残して追う単純化）。sparse は RP が設定されているときだけ、メンバーのいるインターフェースへコピーを送る（RP がなければ越えない）。sparse-dense は RP があれば sparse として、RP がなければ dense として振る舞う"
+  - "空行と ! で始まる行は読み飛ばす。キーワードとインターフェース名の大文字小文字は区別しない（case_sensitive: false）"
+  - "エラー表示: モード違い（interface の外の PIM など）、引数の不足や IP・番号の範囲外、RP のアドレスが R1 の IP でない、解釈できない行は行番号つきで赤いエラー行に出し、クラッシュしない。実行ごとに初期状態から計算し、前回の実行は残さない"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た最終状態（ip multicast-routing の有無、RP の有無とアドレス、
+    インターフェースごとの PIM モード、各 VLAN の IGMP snooping の有無）が決める
+    6 件のストリームの配信結果（LAN ごとのコピーの種類と、届くホストの並び）が
+    タスクの期待する並びと一致し、かつ tasks[].required_features の要素をすべて
+    満たしたときに達成する。一度達成したタスクの ○ はリセットまで消えない。
+    解答を見てから達成した場合はその旨を表示する。配信結果の記号は、LAN ごとに
+    「コピーなし（0）／送信元 LAN へ（L）／メンバーのいる LAN へだけ（M）／
+    flood（F）」と、その LAN の snooping の有無（s=あり、f=なし）を組み合わせて表す。
+  required_features:
+    - "routing-on: ip multicast-routing が有効なこと"
+    - "rp-set: ip pim rp-address が設定されていること"
+    - "no-rp: ip pim rp-address が設定されていないこと"
+    - "pim-g00: Gi0/0 に PIM が設定されていること（モードは問わない）"
+    - "pim-g01: Gi0/1 に PIM が設定されていること（モードは問わない）"
+    - "pim-all: 3 つのインターフェースすべてに PIM が設定されていること（モードは問わない）"
+    - "dense-all: 3 つのインターフェースすべてが dense-mode であること"
+    - "sd-all: 3 つのインターフェースすべてが sparse-dense-mode であること"
+    - "snooping20: VLAN 20（LAN-B）で IGMP snooping が有効なこと"
+    - "snooping-all: VLAN 10・20・30 すべてで IGMP snooping が有効なこと"
+    - "trace1〜trace6: stream-trace で該当番号のストリームを追跡したこと"
+    - "mac-g1: group-mac 239.1.1.1 を実行したこと"
+    - "mac-collide: group-mac 239.129.1.1 を実行したこと"
+    - "show-mroute: show ip mroute を実行したこと"
+    - "show-igmp: show ip igmp groups を実行したこと"
+  ordering_note: >
+    設定の行の順序は最終状態に影響しない（ただし show と stream-trace の出力は
+    その行を実行した時点の設定で出す）。PIM のモードを書き直した場合は最後に
+    書いたものが残る。dense の flood と sparse-dense（RP なし）の flood は
+    配信結果が同じになるため、dense-all と sd-all のタスクは required_features で区別する。
+
+input_rules:
+  - "コマンドはテキスト欄に 1 行に 1 コマンドずつ書く（複数行の回答は改行で区切る）"
+  - "キーワードとインターフェース名の大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ R1 のインターフェースとホスト・参加グループの表 / ストリーム一覧（6 件）/ コマンド入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 実行結果（コマンド出力・設定後の状態表・ストリームごとの配信表）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ マルチキャストの早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: ttl1-local-only
+    type: command
+    prompt: "補助コマンド stream-trace 2 を実行して、TTL=1 のストリーム #2（192.168.10.100 → 239.1.1.1）が送信元 LAN-A の PC1 にだけ届き、R1 を越えないことを確認する（マルチキャストの設定は不要）"
+    hint: "stream-trace <番号> と書きます。TTL=1 は 1 ホップ先までしか生きられず、R1 で TTL が 1 減って 0 になるため、他の LAN へは転送されません。設定は足さずに #2 だけを追跡してください。"
+    required_features: [trace2]
+    accept:
+      - "stream-trace 2"
+      - |-
+        stream-trace 2
+        show ip igmp groups
+    reject:
+      - "stream-trace 1"
+      - "stream-trace 6"
+    reference_query: "stream-trace 2"
+    explanation: "#2 は TTL=1 のため、送信元 LAN-A の中にあるメンバー PC1 にだけ届きます。TTL=2 の #6 は R1 で 1 減っても 1 が残るため転送の対象になり、#1（TTL=64）も LAN を越えられます。TTL の値と「越えるかどうか」の取り違えに注意してください。"
+  - id: sparse-to-member-lan
+    type: command
+    prompt: "ip multicast-routing を有効にし、Gi0/0 と Gi0/1 に PIM sparse-mode を付け、RP を 192.168.10.1（R1 自身）に設定する。stream-trace 1 で、#1（239.1.1.1）が PC1 と PC3（LAN-B）に届き、PIM のない LAN-C の PC6 には届かないことを確認する"
+    hint: "interface g0/0 と書いてから、その次の行に ip pim sparse-mode と書きます。RP は全体設定で ip pim rp-address 192.168.10.1 と書きます（R1 自身のインターフェース IP のどれかでなければエラーになります）。sparse-mode は RP がないと LAN を越えられません。"
+    required_features: [routing-on, rp-set, pim-g00, pim-g01, trace1]
+    accept:
+      - |-
+        ip multicast-routing
+        ip pim rp-address 192.168.10.1
+        interface g0/0
+        ip pim sparse-mode
+        exit
+        interface g0/1
+        ip pim sparse-mode
+        exit
+        stream-trace 1
+      - |-
+        ip multicast-routing
+        ip pim rp-address 192.168.10.1
+        interface g0/0
+        ip pim sparse-dense-mode
+        exit
+        interface g0/1
+        ip pim sparse-dense-mode
+        exit
+        stream-trace 1
+    reject:
+      - |-
+        ip multicast-routing
+        interface g0/0
+        ip pim sparse-mode
+        exit
+        interface g0/1
+        ip pim sparse-mode
+        exit
+        stream-trace 1
+      - |-
+        ip multicast-routing
+        ip pim rp-address 192.168.10.1
+        interface g0/0
+        ip pim sparse-mode
+        exit
+        interface g0/1
+        ip pim sparse-mode
+        exit
+        interface g0/2
+        ip pim sparse-mode
+        exit
+        stream-trace 1
+    reference_query: |-
+      ip multicast-routing
+      ip pim rp-address 192.168.10.1
+      interface g0/0
+      ip pim sparse-mode
+      exit
+      interface g0/1
+      ip pim sparse-mode
+      exit
+      stream-trace 1
+    explanation: "RP がある sparse-mode では、コピーはメンバーのいる LAN-B へだけ複製され、PC1 と PC3 に届きます。RP がなければ sparse は LAN を越えられません。Gi0/2 にも PIM を付けると LAN-C の PC6 にも届いてしまいます。sparse-dense-mode でも、RP があれば同じように sparse として振る舞います。"
+  - id: dense-flood-waste
+    type: command
+    prompt: "ip multicast-routing を有効にし、3 つのインターフェースすべてに PIM dense-mode を付ける（RP は設定しない）。stream-trace 3 で、#3（192.168.20.100 → 239.2.2.2）が PC4 と PC7 に届く一方、239.2.2.2 のメンバーがいない LAN-A にもコピーが flood されることを確認する"
+    hint: "dense-mode は RP を必要とせず、メンバーの有無を見ずに全 PIM インターフェースへ複製します。interface の切り替えを 3 回書きます。LAN-A に G2 のメンバーがいない点が、無駄なコピーの判別子です。"
+    required_features: [routing-on, dense-all, trace3]
+    accept:
+      - |-
+        ip multicast-routing
+        interface g0/0
+        ip pim dense-mode
+        exit
+        interface g0/1
+        ip pim dense-mode
+        exit
+        interface g0/2
+        ip pim dense-mode
+        exit
+        stream-trace 3
+      - |-
+        IP MULTICAST-ROUTING
+        INTERFACE G0/0
+        IP PIM DENSE-MODE
+        EXIT
+        INTERFACE G0/1
+        IP PIM DENSE-MODE
+        EXIT
+        INTERFACE G0/2
+        IP PIM DENSE-MODE
+        EXIT
+        STREAM-TRACE 3
+    reject:
+      - |-
+        ip multicast-routing
+        ip pim rp-address 192.168.10.1
+        interface g0/0
+        ip pim sparse-mode
+        exit
+        interface g0/1
+        ip pim sparse-mode
+        exit
+        interface g0/2
+        ip pim sparse-mode
+        exit
+        stream-trace 3
+      - |-
+        ip multicast-routing
+        interface g0/1
+        ip pim dense-mode
+        exit
+        interface g0/2
+        ip pim dense-mode
+        exit
+        stream-trace 3
+    reference_query: |-
+      ip multicast-routing
+      interface g0/0
+      ip pim dense-mode
+      exit
+      interface g0/1
+      ip pim dense-mode
+      exit
+      interface g0/2
+      ip pim dense-mode
+      exit
+      stream-trace 3
+    explanation: "dense-mode では、コピーはメンバーの有無にかかわらず全 PIM インターフェースへ送られます。そのため #3 は PC4・PC7 に届きますが、G2 のメンバーのいない LAN-A にも無駄なコピーが送られます。RP つきの sparse-mode では LAN-A へはコピーが送られず、Gi0/0 に PIM がないと LAN-A への flood 自体が起きません。"
+  - id: sparse-dense-without-rp
+    type: command
+    prompt: "ip multicast-routing を有効にし、3 つのインターフェースすべてに PIM sparse-dense-mode を付けるが、RP は設定しない。stream-trace 4 で、#4（192.168.10.100 → 239.2.2.2）が PC4 と PC7 に届くことと、RP がないため sparse-dense が dense として振る舞い、全インターフェースへ flood することを確認する"
+    hint: "sparse-dense-mode は「RP があれば sparse、なければ dense」です。RP の行を書かないことがこのタスクの条件です（no-rp も判定に入ります）。モードは sparse-dense-mode と書く点に注意してください（dense-mode だけではこのタスクの条件を満たしません）。"
+    required_features: [routing-on, sd-all, no-rp, trace4]
+    accept:
+      - |-
+        ip multicast-routing
+        interface g0/0
+        ip pim sparse-dense-mode
+        exit
+        interface g0/1
+        ip pim sparse-dense-mode
+        exit
+        interface g0/2
+        ip pim sparse-dense-mode
+        exit
+        stream-trace 4
+      - |-
+        ip multicast-routing
+        interface g0/2
+        ip pim sparse-dense-mode
+        exit
+        interface g0/1
+        ip pim sparse-dense-mode
+        exit
+        interface g0/0
+        ip pim sparse-dense-mode
+        exit
+        stream-trace 4
+    reject:
+      - |-
+        ip multicast-routing
+        ip pim rp-address 192.168.10.1
+        interface g0/0
+        ip pim sparse-dense-mode
+        exit
+        interface g0/1
+        ip pim sparse-dense-mode
+        exit
+        interface g0/2
+        ip pim sparse-dense-mode
+        exit
+        stream-trace 4
+      - |-
+        ip multicast-routing
+        interface g0/0
+        ip pim dense-mode
+        exit
+        interface g0/1
+        ip pim dense-mode
+        exit
+        interface g0/2
+        ip pim dense-mode
+        exit
+        stream-trace 4
+    reference_query: |-
+      ip multicast-routing
+      interface g0/0
+      ip pim sparse-dense-mode
+      exit
+      interface g0/1
+      ip pim sparse-dense-mode
+      exit
+      interface g0/2
+      ip pim sparse-dense-mode
+      exit
+      stream-trace 4
+    explanation: "RP がなければ sparse-dense-mode は dense として振る舞うため、#4 は PC4・PC7 に届きながら、メンバーのいない送信元 LAN-A の外にも flood されます（配信結果の flood 表示で確認できます）。RP を足すと sparse としてメンバーの LAN へだけ送るようになり、dense-mode だけではモードの条件を満たしません。RP の有無で木の作り方が切り替わる点が要です。"
+  - id: ttl-boundary-crossing
+    type: command
+    prompt: "ip multicast-routing を有効にし、3 つのインターフェースすべてに PIM sparse-mode を付け、RP を 192.168.10.1 に設定する。stream-trace 2 と stream-trace 6 の両方を実行して、TTL=1 の #2 は PC1 にだけ届く一方、TTL=2 の #6 は R1 で TTL が 1 になって PC1・PC3・PC6 の全員に届くことを確認する"
+    hint: "2 つの stream-trace を両方書きます（順番は問いません）。TTL=2 は R1 を 1 台越えるのにちょうど足り、TTL=1 は R1 で消えます。sparse の配信先はメンバーがいる 3 LAN すべてです。"
+    required_features: [routing-on, rp-set, pim-all, trace2, trace6]
+    accept:
+      - |-
+        ip multicast-routing
+        ip pim rp-address 192.168.10.1
+        interface g0/0
+        ip pim sparse-mode
+        exit
+        interface g0/1
+        ip pim sparse-mode
+        exit
+        interface g0/2
+        ip pim sparse-mode
+        exit
+        stream-trace 2
+        stream-trace 6
+      - |-
+        ip multicast-routing
+        ip pim rp-address 192.168.10.1
+        interface g0/0
+        ip pim sparse-dense-mode
+        exit
+        interface g0/1
+        ip pim sparse-dense-mode
+        exit
+        interface g0/2
+        ip pim sparse-dense-mode
+        exit
+        stream-trace 6
+        stream-trace 2
+    reject:
+      - |-
+        ip multicast-routing
+        interface g0/0
+        ip pim sparse-mode
+        exit
+        interface g0/1
+        ip pim sparse-mode
+        exit
+        interface g0/2
+        ip pim sparse-mode
+        exit
+        stream-trace 2
+        stream-trace 6
+      - |-
+        ip multicast-routing
+        ip pim rp-address 192.168.10.1
+        interface g0/0
+        ip pim sparse-mode
+        exit
+        interface g0/1
+        ip pim sparse-mode
+        exit
+        stream-trace 2
+        stream-trace 6
+    reference_query: |-
+      ip multicast-routing
+      ip pim rp-address 192.168.10.1
+      interface g0/0
+      ip pim sparse-mode
+      exit
+      interface g0/1
+      ip pim sparse-mode
+      exit
+      interface g0/2
+      ip pim sparse-mode
+      exit
+      stream-trace 2
+      stream-trace 6
+    explanation: "同じ sparse の設定でも、TTL=1 の #2 は R1 で TTL が 0 になって越えず PC1 だけに届き、TTL=2 の #6 は R1 で 1 が残って越えられ、PC1・PC3・PC6 に届きます。RP がなければ sparse は越えられず、Gi0/2 に PIM がないと PC6 には届きません。TTL とルータの台数の取り違え（TTL=2 は「2 台のルータを越える」ではなく「1 台越えても 1 残る」）に注意してください。"
+  - id: igmp-snooping-vlan20
+    type: command
+    prompt: "ip multicast-routing と 3 つのインターフェースの PIM sparse-mode、RP 192.168.10.1 に加えて、ip igmp snooping vlan 20 だけを入れる。stream-trace 1 で、LAN-B ではメンバーの PC3 のポートにだけコピーが行き（PC5 へは送られない）、snooping のない LAN-C では全ポートへ flood されることを確認する"
+    hint: "配信先（どの LAN にコピーするか）は PIM が決め、LAN の中での配り方はスイッチの IGMP snooping が決めます。snooping は vlan 20 の 1 行だけを足してください。VLAN 10・30 にも付けると LAN-A・LAN-C の flood 表示が変わってしまいます。"
+    required_features: [routing-on, rp-set, pim-all, snooping20, trace1]
+    accept:
+      - |-
+        ip multicast-routing
+        ip pim rp-address 192.168.10.1
+        ip igmp snooping vlan 20
+        interface g0/0
+        ip pim sparse-mode
+        exit
+        interface g0/1
+        ip pim sparse-mode
+        exit
+        interface g0/2
+        ip pim sparse-mode
+        exit
+        stream-trace 1
+      - |-
+        ip multicast-routing
+        ip pim rp-address 192.168.10.1
+        ip igmp snooping vlan 20
+        interface g0/0
+        ip pim sparse-dense-mode
+        exit
+        interface g0/1
+        ip pim sparse-dense-mode
+        exit
+        interface g0/2
+        ip pim sparse-dense-mode
+        exit
+        stream-trace 1
+    reject:
+      - |-
+        ip multicast-routing
+        ip pim rp-address 192.168.10.1
+        interface g0/0
+        ip pim sparse-mode
+        exit
+        interface g0/1
+        ip pim sparse-mode
+        exit
+        interface g0/2
+        ip pim sparse-mode
+        exit
+        stream-trace 1
+      - |-
+        ip multicast-routing
+        ip pim rp-address 192.168.10.1
+        ip igmp snooping vlan 10
+        ip igmp snooping vlan 20
+        ip igmp snooping vlan 30
+        interface g0/0
+        ip pim sparse-mode
+        exit
+        interface g0/1
+        ip pim sparse-mode
+        exit
+        interface g0/2
+        ip pim sparse-mode
+        exit
+        stream-trace 1
+    reference_query: |-
+      ip multicast-routing
+      ip pim rp-address 192.168.10.1
+      ip igmp snooping vlan 20
+      interface g0/0
+      ip pim sparse-mode
+      exit
+      interface g0/1
+      ip pim sparse-mode
+      exit
+      interface g0/2
+      ip pim sparse-mode
+      exit
+      stream-trace 1
+    explanation: "VLAN 20 の snooping により、LAN-B のコピーはメンバーの PC3 のポートにだけ送られ、PC5 へは送られません。一方 LAN-C は snooping がないため全ポートへ flood されます（PC6 は届きますが PC7・PC8 にもコピーが送られます）。snooping がなければ LAN-B も flood され、全 VLAN に付けると LAN-C の flood 表示も消えてしまいます。"
+  - id: group-mac-mapping
+    type: command
+    prompt: "補助コマンド group-mac 239.1.1.1 と group-mac 239.129.1.1 の両方を実行して、IP アドレスは異なるのにマルチキャスト MAC アドレスがどちらも 01:00:5e:01:01:01 になること（第 2 オクテットの最上位ビットが MAC 変換で落ちるため）を確認する"
+    hint: "group-mac <IP> と書きます。239.129.1.1 は 239.1.1.1 と第 2 オクテットが 129 と 1 で違いますが、MAC アドレスは下位 23 ビットだけを使うため同じになります。2 つとも実行することが条件です。"
+    required_features: [mac-g1, mac-collide]
+    accept:
+      - |-
+        group-mac 239.1.1.1
+        group-mac 239.129.1.1
+      - |-
+        group-mac 239.129.1.1
+        group-mac 239.1.1.1
+    reject:
+      - |-
+        group-mac 239.1.1.1
+        group-mac 239.2.2.2
+      - "group-mac 239.129.1.1"
+    reference_query: |-
+      group-mac 239.1.1.1
+      group-mac 239.129.1.1
+    explanation: "239.1.1.1 も 239.129.1.1 も 01:00:5e:01:01:01 になります（239.2.2.2 は 01:00:5e:02:02:02 です）。マルチキャストの MAC 変換は下位 23 ビットしか使わないため、異なる 32 個の IP グループが 1 つの MAC アドレスを共有します。同じ MAC を受けるホストは IP 層で自分のグループかどうかを確かめて捨てる必要があり、この取り違えを「MAC の衝突」と呼びます。"
+  - id: capstone-multicast-design
+    type: command
+    prompt: "総合: ip multicast-routing を有効にし、3 つのインターフェースすべてに PIM sparse-dense-mode を付け、RP を 192.168.10.1 に設定し、VLAN 10・20・30 すべてに IGMP snooping を入れて、show ip mroute と show ip igmp groups を実行する。#1 が PC1・PC3・PC6 に無駄なコピーなく届き、#3 が PC4・PC7 に届いてメンバーのいない LAN-A へはコピーが送られないことを確認する"
+    hint: "設定をそろえます: 全体設定 3 種（routing・RP・snooping 3 行）とインターフェースごとの PIM 3 セット、最後に show 2 行です。RP があるため sparse-dense は sparse として振る舞い、メンバーなしの LAN へは複製されません。snooping を 1 つでも落とすと、その LAN が flood 表示になります。"
+    required_features: [routing-on, rp-set, pim-all, snooping-all, show-mroute, show-igmp]
+    accept:
+      - |-
+        ip multicast-routing
+        ip pim rp-address 192.168.10.1
+        ip igmp snooping vlan 10
+        ip igmp snooping vlan 20
+        ip igmp snooping vlan 30
+        interface g0/0
+        ip pim sparse-dense-mode
+        exit
+        interface g0/1
+        ip pim sparse-dense-mode
+        exit
+        interface g0/2
+        ip pim sparse-dense-mode
+        exit
+        show ip mroute
+        show ip igmp groups
+      - |-
+        ip multicast-routing
+        ip pim rp-address 192.168.10.1
+        ip igmp snooping vlan 10
+        ip igmp snooping vlan 20
+        ip igmp snooping vlan 30
+        interface g0/0
+        ip pim sparse-mode
+        exit
+        interface g0/1
+        ip pim sparse-mode
+        exit
+        interface g0/2
+        ip pim sparse-mode
+        exit
+        show ip mroute
+        show ip igmp groups
+    reject:
+      - |-
+        ip multicast-routing
+        ip igmp snooping vlan 10
+        ip igmp snooping vlan 20
+        ip igmp snooping vlan 30
+        interface g0/0
+        ip pim sparse-dense-mode
+        exit
+        interface g0/1
+        ip pim sparse-dense-mode
+        exit
+        interface g0/2
+        ip pim sparse-dense-mode
+        exit
+        show ip mroute
+        show ip igmp groups
+      - |-
+        ip multicast-routing
+        ip pim rp-address 192.168.10.1
+        ip igmp snooping vlan 10
+        ip igmp snooping vlan 20
+        interface g0/0
+        ip pim sparse-dense-mode
+        exit
+        interface g0/1
+        ip pim sparse-dense-mode
+        exit
+        interface g0/2
+        ip pim sparse-dense-mode
+        exit
+        show ip mroute
+        show ip igmp groups
+    reference_query: |-
+      ip multicast-routing
+      ip pim rp-address 192.168.10.1
+      ip igmp snooping vlan 10
+      ip igmp snooping vlan 20
+      ip igmp snooping vlan 30
+      interface g0/0
+      ip pim sparse-dense-mode
+      exit
+      interface g0/1
+      ip pim sparse-dense-mode
+      exit
+      interface g0/2
+      ip pim sparse-dense-mode
+      exit
+      show ip mroute
+      show ip igmp groups
+    explanation: "RP のある sparse-dense は sparse として振る舞うため、コピーはメンバーのいる LAN にだけ複製され、#3 はメンバーのいない LAN-A へ送られません。全 VLAN の snooping により各 LAN の中でもメンバーのポートにだけ送られます。RP を落とすと dense として flood して無駄なコピーが出て、VLAN 30 の snooping を落とすと LAN-C が flood 表示になります。"

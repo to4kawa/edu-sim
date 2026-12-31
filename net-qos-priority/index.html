@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QoS の優先制御の計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0}
+  details.guide ul{margin:8px 0 0;padding-left:18px}
+  details.guide li{margin:2px 0}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul.tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  ul.tasks li.done{border-color:var(--ok)}
+  ul.tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul.tasks li .mark{font-family:Consolas,monospace;margin-right:4px}
+  ul.tasks li.done .mark{color:var(--ok)}
+  ul.tasks li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>QoS の優先制御の計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 重み付き公平キューイングの保証帯域と余剰配分、厳密優先の残り帯域、CIR の合計と余裕込みの必要リンク容量、トークンバケットの補充と上限、Tc/Te のバースト量、優先キューの待ち時間を計算できるようになります。</p>
+      <p><strong>前提知識:</strong> 伝送速度（1Mbps=10<sup>6</sup>ビット/秒、1バイト=8ビット）と待ち時間の考え方です（教材 fe-network で学習）。割合は重み÷合計、%の逆算は割り算で求めます。1秒=1000000マイクロ秒です。各問題文に必要な定義と単位が書かれています。</p>
+      <p><strong>公式の確認:</strong></p>
+      <ul>
+        <li>WFQ の保証帯域 = リンク帯域 ×（自クラスの重み ÷ 重みの合計）</li>
+        <li>余剰配分（この教材の簡略モデル）: 使われなかった保証帯域を、保証以上を希望するクラスへ重み比で配分する</li>
+        <li>厳密優先: 上位クラスから順に使用帯域を引き、残りが次クラスへ回る（残りがなければ0）</li>
+        <li>CIR の未割当 = リンク容量 − CIR の合計</li>
+        <li>余裕込みの必要リンク容量 = CIR の合計 ÷ 収める割合（例: 80%までに収めるなら ÷0.80）</li>
+        <li>トークンバケット: 蓄積 = レート × 時間（ただしバケット容量の上限で止まる）、満タンまでの時間 = 容量 ÷ レート</li>
+        <li>Tc = CIR × Tc区間、Te = (PIR − CIR) × Tc区間（この教材での定義）</li>
+        <li>シリアライゼーション = ビット数 ÷ 伝送速度。プリエンプションなしの優先キューでは、送信中のパケットが終わるまで待つ</li>
+      </ul>
+      <p><strong>進め方:</strong> 各問の入力欄に数値だけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます（NFKC）。桁区切りのカンマは付けず、単位（Mbps、秒、ビット、マイクロ秒）も書かないでください。すべての問題で整数で答えてください。空欄は判定しません。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（10問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul class="tasks" id="tasks"></ul></section>
+    <details class="card ref"><summary>早見表</summary>
+      <p class="mono">保証帯域 = リンク帯域 × 重み ÷ 重み合計</p>
+      <p class="mono">厳密優先の残り = リンク − 上位の使用帯域</p>
+      <p class="mono">CIR未割当 = リンク容量 − CIR合計 / 必要容量 = CIR合計 ÷ 収める割合</p>
+      <p class="mono">トークン蓄積 = レート×時間（上限で止まる）</p>
+      <p class="mono">Tc = CIR×Tc区間 / Te = (PIR−CIR)×Tc区間</p>
+      <p class="mono">1Mbps = 10^6ビット/秒 / 1秒 = 1000000マイクロ秒</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"wfq-guaranteed-share-vod", format:"int",
+    prompt:"リンク帯域100Mbpsの重み付き公平キューイングで、音声(重み2)・動画(重み3)・データ(重み5)の3クラスがすべて混雑している。このとき動画の保証帯域は何Mbpsか。保証帯域=リンク帯域×(自クラスの重み÷重みの合計)として、整数で答えなさい（単位は書かないこと）。",
+    hint:"重みの合計は2+3+5=10です。動画の割合は3÷10で、100Mbpsに掛けます。",
+    wrong:"重みそのもの(3)ではなく割合です。また3クラスで均等に割る(100÷3)とも違います。重みの合計10で割ってから掛けてください。",
+    explanation:"重みの合計は10なので、動画の保証帯域は100×3÷10=30Mbpsです。",
+    accept:["30"], reject:["3","33"] },
+  { id:"wfq-excess-redistribution-vod", format:"int",
+    prompt:"リンク帯域100Mbpsの重み付き公平キューイングで、音声(重み2)・動画(重み3)・データ(重み5)の保証帯域はそれぞれ20Mbps・30Mbps・50Mbpsである。音声と動画は保証以上を希望しているが、データは20Mbpsしか使わない。使われなかった保証帯域は未達クラスへ重み比で配分される。このとき動画が実際に得られる合計帯域は何Mbpsか。整数で答えなさい（単位は書かないこと）。",
+    hint:"データが使わなかった分は50−20=30Mbpsです。動画はその30Mbpsを音声と動画の重み比2:3で受け取り、保証30Mbpsに足します。",
+    wrong:"保証帯域30Mbpsだけで止まっていませんか。データの未使用分30Mbpsを音声と動画で重み比配分する分も足します。余剰をすべて動画がもらうわけではありません。",
+    explanation:"データの未使用分は30Mbpsで、動画の受け取りは30×3÷(2+3)=18Mbpsです。合計は保証30+18=48Mbpsです。",
+    accept:["48"], reject:["30","60"] },
+  { id:"strict-priority-remaining-data", format:"int",
+    prompt:"リンク帯域100Mbpsで厳密優先(音声>動画>データ)を使う。音声が20Mbps、動画が50Mbpsを使用中である。データ(最下位のクラス)が得られる残り帯域は何Mbpsか。整数で答えなさい（単位は書かないこと）。",
+    hint:"厳密優先では上位から順に引いていきます。残りは100−20−50です。",
+    wrong:"音声だけを引いた残り(80Mbps)でも、動画だけを引いた残り(50Mbps)でもありません。上位2クラスを両方引いた残りがデータの分です。",
+    explanation:"100−20−50=30Mbpsが残りで、これがデータに回る帯域です。",
+    accept:["30"], reject:["50","80"] },
+  { id:"cir-unallocated-bandwidth", format:"int",
+    prompt:"リンク容量200Mbpsに対し、CIR(コミット情報レート)の合計が160Mbps(音声20Mbps・動画80Mbps・データ60Mbps)である。どのクラスにも保証されていない残り帯域は何Mbpsか。残り=リンク容量−CIRの合計として、整数で答えなさい（単位は書かないこと）。",
+    hint:"保証されていない残りは、リンク容量からCIRの合計を引いたものです。",
+    wrong:"CIRの合計(160Mbps)そのものではありません。リンク容量200Mbpsから160Mbpsを引いた残りです。",
+    explanation:"200−160=40Mbpsが、まだどのクラスにも保証されていない帯域です。",
+    accept:["40"], reject:["160","200"] },
+  { id:"token-bucket-fill-time", format:"int",
+    prompt:"トークンバケットの容量は24000トークン(1トークン=1バイトとして数える)で、トークンは4000トークン/秒のレートで補充される。バケットが空で送信がないとき、満タンになるまで何秒かかるか。整数で答えなさい（単位は書かないこと）。",
+    hint:"満タンまでの時間は、容量÷補充レートです。",
+    wrong:"容量(24000)やレート(4000)そのものではありません。24000÷4000で求めます。",
+    explanation:"24000÷4000=6秒です。",
+    accept:["6"], reject:["24000","4000"] },
+  { id:"token-bucket-cap-after-idle", format:"int",
+    prompt:"トークンバケットの容量は10000トークン(1トークン=1バイトとして数える)で、レートは2000トークン/秒である。バケットが空の状態から送信なしで10秒間放置したとき、溜まっているトークンはいくつか。蓄積はバケット容量を超えず、その上限で止まるものとして、整数で答えなさい（単位は書かないこと）。",
+    hint:"レート×時間で蓄積を求めますが、容量の上限10000で止まります。",
+    wrong:"2000×10=20000と上限なしで計算していませんか。また1秒分の2000で止まってもいません。10秒分の蓄積を容量10000で止めた値です。",
+    explanation:"2000×10=20000ですが、上限は10000トークンなので、溜まるのは10000トークンです。",
+    accept:["10000"], reject:["20000","2000"] },
+  { id:"committed-burst-tc", format:"int",
+    prompt:"CIRが10Mbpsのクラスで、Tc区間が0.1秒である。この教材ではコミットバースト量Tc=CIR×Tc区間と定義する。Tcは何ビットか。1Mbps=10^6ビット/秒として、整数で答えなさい（単位は書かないこと）。",
+    hint:"まず10Mbpsをビット/秒になおし、Tc区間0.1秒を掛けます。",
+    wrong:"10Mbpsを10000000ビット/秒になおしたあと、0.1秒を掛け忘れていませんか。0.1を掛けると1桁小さくなります。",
+    explanation:"10Mbpsは10000000ビット/秒で、×0.1秒=1000000ビットです。",
+    accept:["1000000"], reject:["10000000","100000"] },
+  { id:"excess-burst-te", format:"int",
+    prompt:"CIRが10Mbps、PIR(ピーク情報レート)が30Mbpsのクラスで、Tc区間が0.1秒である。この教材では超過バースト量Te=(PIR−CIR)×Tc区間と定義する。Teは何ビットか。1Mbps=10^6ビット/秒として、整数で答えなさい（単位は書かないこと）。",
+    hint:"Teは超過分(PIR−CIR)にTc区間を掛けたものです。PIR全体ではありません。",
+    wrong:"CIR分のTc(1000000ビット)とも、PIR全体のバースト(3000000ビット)とも違います。超過分20Mbpsに0.1秒を掛けてください。",
+    explanation:"(30−10)×1000000×0.1=2000000ビットです。合計許容バーストはTc+Te=3000000ビットですが、Te自体は超過分だけです。",
+    accept:["2000000"], reject:["1000000","3000000"] },
+  { id:"priority-queue-waiting-us", format:"int",
+    prompt:"伝送速度10Mbpsのリンクで、15000ビットの高優先パケットの送信が始まった直後に低優先パケットが到着した。先行パケットの送信が終わるまで待つものとして(プリエンプションなし)、低優先パケットの待ち時間は何マイクロ秒か。1Mbps=10^6ビット/秒、1秒=1000000マイクロ秒として、整数で答えなさい（単位は書かないこと）。",
+    hint:"待ち時間は先行パケット15000ビットのシリアライゼーション時間です。ビット数÷伝送速度をマイクロ秒になおします。",
+    wrong:"ビット数(15000)そのものではありません。15000÷10000000秒をマイクロ秒になおしてください(1秒=1000000マイクロ秒)。また0.0015秒の桁を1つ落とさないようにしてください。",
+    explanation:"15000÷10000000=0.0015秒=1500マイクロ秒です。",
+    accept:["1500"], reject:["150","15000"] },
+  { id:"required-link-capacity-headroom", format:"int",
+    prompt:"CIRの合計160Mbpsを保証し、リンク容量の80%までに収めたい(残り20%を余裕とする)。必要なリンク容量は何Mbpsか。必要容量=CIRの合計÷0.80として、整数で答えなさい（単位は書かないこと）。",
+    hint:"余裕を残す逆算は掛け算ではなく割り算です。160÷0.80で求めます。",
+    wrong:"余裕を忘れた160Mbpsでも、160×1.20で求めた192Mbpsでもありません。80%に収めるための逆算は÷0.80です。",
+    explanation:"160÷0.80=200Mbpsです。×1.20では元の80%に戻りません(200×0.80=160)。",
+    accept:["200"], reject:["160","192"] }
+];
+
+const FORMAT_EXAMPLE = {
+  int:"整数で書いてください（例: 150 のような整数。カンマや単位は不要です）"
+};
+const PLACEHOLDER = { int:"例: 150" };
+const FORMAT_RE = {
+  int:/^[+-]?\d+$/
+};
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+function normalizeAnswer(format, raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  s = s.replace(/^0+(?=\d)/, "");
+  return (s === "0" ? "" : sign) + s;
+}
+function formatOk(task, raw){
+  const s = stripCommon(raw);
+  return FORMAT_RE[task.format].test(s);
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(100 * 3 / (2 + 3 + 5) === Number(TASKS[0].accept[0]), "q1 wfq guaranteed share");
+console.assert(30 + (50 - 20) * 3 / (2 + 3) === Number(TASKS[1].accept[0]), "q2 wfq excess total");
+console.assert(100 - 20 - 50 === Number(TASKS[2].accept[0]), "q3 strict priority remaining");
+console.assert(200 - (20 + 80 + 60) === Number(TASKS[3].accept[0]), "q4 cir unallocated");
+console.assert(24000 / 4000 === Number(TASKS[4].accept[0]), "q5 token fill time");
+console.assert(Math.min(10000, 2000 * 10) === Number(TASKS[5].accept[0]), "q6 token cap");
+console.assert(10 * 1000000 * 0.1 === Number(TASKS[6].accept[0]), "q7 committed burst Tc");
+console.assert((30 - 10) * 1000000 * 0.1 === Number(TASKS[7].accept[0]), "q8 excess burst Te");
+console.assert(15000 / (10 * 1000000) * 1000000 === Number(TASKS[8].accept[0]), "q9 priority queue waiting");
+console.assert(160 / 0.8 === Number(TASKS[9].accept[0]), "q10 required link capacity");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER[task.format] || "" });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(task.format, a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(row.task.format, raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(row.task, raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(row.task.format, cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

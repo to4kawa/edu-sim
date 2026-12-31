@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>物理層の距離と給電の計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0}
+  details.guide ul{margin:8px 0 0;padding-left:18px}
+  details.guide li{margin:2px 0}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul.tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  ul.tasks li.done{border-color:var(--ok)}
+  ul.tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul.tasks li .mark{font-family:Consolas,monospace;margin-right:4px}
+  ul.tasks li.done .mark{color:var(--ok)}
+  ul.tasks li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>物理層の距離と給電の計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 論理設定（IPアドレスやVLAN）とは別に、銅線チャネルの長さと残りの余裕、配線経路の実長、光ファイバの損失合計と光リンクの余裕、ケーブル中の伝播時間、PoEの電力・電圧降下・供給予算でまかなえる台数、無線のEIRPを計算できるようになります。</p>
+      <p><strong>前提知識:</strong> <code>fe-network</code>（伝送時間の計算）と <code>net-vlan</code>（スイッチの設定）を終えていることを想定します。各問題文に出発点となる数値（上限や損失、抵抗など）が書かれているので、暗記ではなく、その前提で式に当てはめて計算します。この教材では銅線チャネルの上限を100mとして扱います。実際の設計では、水平配線90mとパッチコードの配分など、規格の配線モデルを確認してください。</p>
+      <p><strong>公式の確認:</strong></p>
+      <ul>
+        <li>銅線チャネル長 = 水平配線 + 両端のパッチコード。余裕 = 上限 − 実際の配線長（迂回や余長も含める）</li>
+        <li>光ファイバ損失の合計 = 長さ × 伝送損失（dB/km）+ コネクタ損失 + 融着接続の損失</li>
+        <li>光リンクの余裕 = （送信光出力 − 受信感度）− 損失合計（dBm同士の差はdBで表す）</li>
+        <li>伝播時間 = 長さ ÷ ケーブル中の速度（1μs = 1000ns、1秒 = 10<sup>9</sup>ns）</li>
+        <li>電力 P = 電圧 V × 電流 I。電圧降下 = I × R（ループ抵抗）。ケーブルでの電力損失 = I<sup>2</sup> × R</li>
+        <li>PD（受電側）の電力 = PSE（給電側）の電力 − ケーブル損失。台数は予算 ÷ 1台の消費電力を切り捨てる</li>
+        <li>EIRP = 送信出力（dBm）+ アンテナ利得（dBi）− 給電損失（dB）</li>
+      </ul>
+      <p><strong>進め方:</strong> 各問の入力欄に数値だけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます（NFKC）。桁区切りのカンマは付けず、単位（m、dB、Wなど）も書かないでください。「小数第2位まで」と書かれた問題では2.14のように小数第2位まで書いてください。空欄は判定しません。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（10問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul class="tasks" id="tasks"></ul></section>
+    <details class="card ref"><summary>早見表</summary>
+      <p class="mono">チャネル長 = 水平配線 + 両端のパッチコード</p>
+      <p class="mono">余裕 = 上限 − 実際の配線長（迂回・余長込み）</p>
+      <p class="mono">光損失 = 長さ×dB/km + コネクタ + 融着</p>
+      <p class="mono">光の余裕 = (送信出力−受信感度) − 損失</p>
+      <p class="mono">伝播時間 = 長さ ÷ ケーブル中の速度</p>
+      <p class="mono">P = V×I / 電圧降下 = I×R / 損失 = I^2×R</p>
+      <p class="mono">EIRP = 送信出力dBm + 利得dBi − 損失dB</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"channel-total-length", format:"int",
+    prompt:"銅線のチャネル長を求めなさい。水平配線が82m、両端のパッチコードが8mと6mである。単位はmとし、整数で答えなさい（単位は書かないこと）。",
+    hint:"チャネル長は水平配線と両端のパッチコードの合計です。",
+    wrong:"水平配線だけ(82m)で止まっていませんか。チャネルでは両端のパッチコードも含めます。90mは水平配線の目安であり、チャネル合計ではありません。",
+    explanation:"82+8+6=96mです。チャネル上限を100mとすると、この例は上限以下です。",
+    accept:["96"], reject:["82","90"] },
+  { id:"routed-length-margin", format:"int",
+    prompt:"床面図上の直線距離は72mだが、実際の配線経路では上下の迂回が9m、予備の余長が5mある。チャネル上限を100mとして、実際の配線長を上限から引いた残りの余裕を求めなさい。単位はmとし、整数で答えなさい（単位は書かないこと）。",
+    hint:"実際の配線長は直線距離に迂回と余長を加えます。余裕は100mからその実際の配線長を引いたものです。",
+    wrong:"平面図の直線距離(72m)だけで引いていませんか。迂回9mと余長5mも実際の配線長に含めます。",
+    explanation:"実際の配線長は72+9+5=86mです。余裕は100-86=14mです。",
+    accept:["14"], reject:["28","19"] },
+  { id:"fiber-total-loss", format:"dec2",
+    prompt:"光ファイバの損失合計を求めなさい。長さ2.4km、伝送損失0.35dB/km、コネクタ損失0.50dBが2か所、融着接続の損失0.10dBが3か所ある。単位はdBとし、小数第2位までで答えなさい（単位は書かないこと）。",
+    hint:"伝送路の損失は長さ×0.35dB/kmです。コネクタと融着の損失も回数分を加えます。",
+    wrong:"ファイバ自体の損失(0.84dB)だけで止まっていませんか。コネクタ2か所と融着3か所の損失も加えます。",
+    explanation:"2.4×0.35=0.84dB、コネクタは0.50×2=1.00dB、融着は0.10×3=0.30dBで、合計は0.84+1.00+0.30=2.14dBです。",
+    accept:["2.14"], reject:["0.84","1.84"] },
+  { id:"optical-link-margin", format:"int",
+    prompt:"光リンクの余裕を求めなさい。送信光出力は-2dBm、受信感度は-20dBm、伝送路と接続部の損失合計は12dBである。余裕=(送信光出力-受信感度)-損失合計で求めなさい。単位はdBとし、整数で答えなさい（単位は書かないこと）。",
+    hint:"送信光出力と受信感度の差が使える損失の上限です（dBm同士の差はdB）。そこから損失合計12dBを引きます。",
+    wrong:"上限の差(18dB)をそのまま余裕としていませんか。損失合計12dBを引いてください。dBmとdBの単位の違いにも注意してください。",
+    explanation:"使える損失の上限は(-2)-(-20)=18dBです。余裕は18-12=6dBです。",
+    accept:["6"], reject:["18","30"] },
+  { id:"propagation-delay", format:"int",
+    prompt:"長さ80mの銅線ケーブル中の伝播時間をナノ秒で求めなさい。ケーブル中の速度を2.0×10^8m/sとし、1μs=1000nsとして計算し、単位はnsとし、整数で答えなさい（単位は書かないこと）。",
+    hint:"時間は長さ÷速度です。求めた秒をナノ秒に換算します（1秒=10^9ns）。",
+    wrong:"長さ÷速度で秒が求まります。80÷(2.0×10^8)=4.0×10^-7秒であり、これをnsに直すと400nsです。マイクロ秒(0.40μs)と取り違えないでください。",
+    explanation:"80÷(2.0×10^8)=4.0×10^-7秒=0.40μsです。0.40μs×1000=400nsです。",
+    accept:["400"], reject:["40","4000"] },
+  { id:"poe-guaranteed-pd-power", format:"dec2",
+    prompt:"IEEE 802.3afでは、PSE（給電側）の供給電力を最大15.4Wとし、この問題ではケーブル損失を最大2.45Wとして扱う。PD（受電側）に届く電力として保証される値（PSE供給電力-ケーブル損失）を求めなさい。単位はWとし、小数第2位までで答えなさい（単位は書かないこと）。",
+    hint:"PD側に届く電力は、PSE側の電力からケーブルで失われる分を引いたものです。",
+    wrong:"PSE側の15.40WをそのままPD側としていませんか。ケーブル損失2.45Wを引いてください。",
+    explanation:"15.40-2.45=12.95Wです。これが802.3afでよく引用されるPD側の保証電力です。",
+    accept:["12.95"], reject:["15.40","2.45"] },
+  { id:"poe-cable-power-loss", format:"dec2",
+    prompt:"ループ抵抗20Ωのケーブルに0.35Aの電流が流れているとき、ケーブルで消費される電力を求めなさい。電力損失=I^2×Rで求めなさい。単位はWとし、小数第2位までで答えなさい（単位は書かないこと）。",
+    hint:"電流の2乗に抵抗を掛けます。電圧降下（I×R、単位V）とは別です。",
+    wrong:"I×R=7.00は電圧降下(V)であり、電力(W)ではありません。電力損失はI^2×Rです。",
+    explanation:"0.35^2×20=0.1225×20=2.45Wです。（参考: 電圧降下は0.35×20=7.00Vです。）",
+    accept:["2.45"], reject:["7.00","0.12"] },
+  { id:"poe-pd-voltage", format:"int",
+    prompt:"PSEの出力電圧が55V、電流が0.60A、ケーブルのループ抵抗が10Ωであるとき、PDに入る電圧を求めなさい。電圧降下=I×R、PD電圧=PSE出力電圧-電圧降下として計算し、単位はVとし、整数で答えなさい（単位は書かないこと）。",
+    hint:"まず電圧降下を求め、PSE出力電圧から引きます。",
+    wrong:"PSE出力55Vそのものや、電圧降下6Vと取り違えていませんか。PD電圧は差し引きの結果です。",
+    explanation:"電圧降下は0.60×10=6Vです。PD電圧は55-6=49Vです。",
+    accept:["49"], reject:["55","6"] },
+  { id:"poe-budget-device-count", format:"int",
+    prompt:"PoEスイッチの供給予算は30Wである。1台のAPが消費する電力を12.95Wとし、この問題ではケーブル損失は考えない。予算内で同時に給電できるAPの最大台数を求めなさい。単位は台とし、整数で答えなさい（単位は書かないこと）。",
+    hint:"予算÷1台の消費電力で割り、整数の台数に切り捨てます（端数は切り上げません）。",
+    wrong:"30÷12.95≒2.31を切り上げて3台としていませんか。3台では消費電力の合計が予算を超えます。台数は切り捨てです。",
+    explanation:"30÷12.95≒2.31なので、予算内で給電できるのは2台です（3台では38.85Wとなり、予算30Wを超えます）。",
+    accept:["2"], reject:["3","12"] },
+  { id:"wireless-eirp", format:"int",
+    prompt:"無線LANのEIRPを求めなさい。送信出力は20dBm、アンテナ利得は3dBi、送信機とアンテナの間の給電損失は2dBである。EIRP=送信出力+アンテナ利得-給電損失で求め、単位はdBmとし、整数で答えなさい（単位は書かないこと）。",
+    hint:"送信出力(dBm)にアンテナ利得(dBi)を足し、給電損失(dB)を引きます。結果の単位はdBmです。",
+    wrong:"給電損失2dBを引くか足すか、アンテナ利得3dBiを足すか引くかを確かめてください。EIRP=20+3-2です。",
+    explanation:"20+3-2=21dBmです。",
+    accept:["21"], reject:["23","17"] }
+];
+
+const FORMAT_EXAMPLE = {
+  int:"整数で書いてください（例: 150 のような整数。カンマや単位は不要です）",
+  dec2:"小数第2位までで書いてください（例: 0.75 のような小数第2位までの形）"
+};
+const PLACEHOLDER = { int:"例: 150", dec2:"例: 0.75" };
+const FORMAT_RE = {
+  int:/^[+-]?\d+$/,
+  dec2:/^[+-]?\d+\.\d{2}$/
+};
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+function normalizeAnswer(format, raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  if (format === "int"){
+    s = s.replace(/^0+(?=\d)/, "");
+    return (s === "0" ? "" : sign) + s;
+  }
+  // dec2: keep the two fraction digits exactly; strip leading zeros of the integer part.
+  const pt = s.split(".");
+  if (pt.length === 2){
+    const ip = pt[0].replace(/^0+(?=\d)/, "") || "0";
+    return sign + ip + "." + pt[1];
+  }
+  return sign + s;
+}
+function formatOk(task, raw){
+  const s = stripCommon(raw);
+  return FORMAT_RE[task.format].test(s);
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(82 + 8 + 6 === Number(TASKS[0].accept[0]), "q1 channel total");
+console.assert(100 - (72 + 9 + 5) === Number(TASKS[1].accept[0]), "q2 routed margin");
+console.assert(Math.round((2.4 * 0.35 + 0.50 * 2 + 0.10 * 3) * 100) / 100 === Number(TASKS[2].accept[0]), "q3 fiber loss");
+console.assert(((-2) - (-20)) - 12 === Number(TASKS[3].accept[0]), "q4 optical margin");
+console.assert(Math.round(80 / (2.0e8) * 1e9) === Number(TASKS[4].accept[0]), "q5 propagation delay ns");
+console.assert(Math.round((15.4 - 2.45) * 100) / 100 === Number(TASKS[5].accept[0]), "q6 PoE guaranteed PD power");
+console.assert(Math.round((0.35 ** 2 * 20) * 100) / 100 === Number(TASKS[6].accept[0]), "q7 PoE cable loss");
+console.assert(55 - 0.60 * 10 === Number(TASKS[7].accept[0]), "q8 PoE PD voltage");
+console.assert(Math.floor(30 / 12.95) === Number(TASKS[8].accept[0]) && 3 * 12.95 > 30, "q9 PoE budget count");
+console.assert(20 + 3 - 2 === Number(TASKS[9].accept[0]), "q10 EIRP");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER[task.format] || "" });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(task.format, a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(row.task.format, raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(row.task, raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(row.task.format, cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

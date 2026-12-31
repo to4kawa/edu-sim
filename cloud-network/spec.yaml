@@ -1,0 +1,370 @@
+schema: sim-spec/v1
+id: cloud-network
+version: "1.0.0"
+case_sensitive: true
+title: クラウドのネットワーク設定
+tool: AWS CLI 風 ec2 コマンド（教材内の簡易 VPC ルートシミュレータ、架空 VPC）
+audience: クラウドの基礎を学ぶ人（cloud-cli-sandbox と subnet を終えた人）
+language: ja
+summary: >
+  架空 VPC（10.47.0.0/16、6 サブネット、3 ルートテーブル）に対して AWS CLI 風の
+  ec2 コマンドを書いて実行し、17 件の到達確認（サブネットから宛先への転送先）で
+  ルート表の最長一致、IGW・NAT ゲートウェイ、VPC ピアリング、サブネットの
+  関連付け（メイン関連付けを含む）を確かめる 1 枚 HTML の教材。AWS VPC の考え方
+  （最長一致、IGW、NAT ゲートウェイ、local ルート）に合わせ、細部は画面とこの
+  ファイルに明記する。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - "ルートテーブルごとに宛先 CIDR とターゲット（local / igw-main / nat-a・nat-b / pcx-peer / vgw-partner）を指定し、最長プレフィックス一致で転送先が決まることを確認できる"
+  - "public サブネットの既定経路（0.0.0.0/0 → igw-main）を create-route で追加できる"
+  - "private サブネットの既定経路を igw-main から nat-a へ replace-route で変えられる（同じ宛先は create-route では追加できないこと、NAT はアウトバウンド中心であること）"
+  - "サブネットの関連付け（associate-route-table）で、明示的な関連付けがないサブネットがメインのルートテーブルを使うことを区別できる"
+  - "ピア先の範囲（10.48.32.0/20）とパートナー網（198.51.100.0/24）の具体的な経路が、既定経路より長く一致して優先されることを確認できる"
+  - "db サブネットのように既定経路を持たずインターネットへ出ないテーブルと、VPC 内が local で届くことを区別できる"
+
+prerequisites:
+  - "cloud-cli-sandbox: aws ec2 … の形でコマンドとオプション（--route-table-id など）を書く読み方。ただしこの教材の ID（rtb-public、sn-private-b、igw-main など）は教材用に短くした架空表記で、実際の AWS の ID の形とは異なる"
+  - "subnet: IPv4 アドレス、CIDR、サブネットマスク、/20（ネットワークアドレスから次の /20 までの範囲）の読み方"
+  - "cloud-cli-sandbox のセキュリティグループとは別物であること: セキュリティグループは「どの通信を許可するか」の入口の絞り込み、この教材のルートテーブルは「宛先ごとにどこへ出すか」を決める。両方がそろって初めて通信が届くが、この教材ではルートだけを扱う"
+
+dataset:
+  vpc:
+    id: "vpc-47main"
+    cidr: "10.47.0.0/16"
+    note: "架空 VPC。リージョン名などは判定に使わない"
+  subnets:
+    - { id: "sn-public-a", cidr: "10.47.1.0/24", initial_association: "rtb-public（明示）", role: "public（インターネット向け）" }
+    - { id: "sn-public-b", cidr: "10.47.2.0/24", initial_association: "なし（メインの rtb-public）", role: "public（インターネット向け）" }
+    - { id: "sn-private-a", cidr: "10.47.11.0/24", initial_association: "rtb-private（明示）", role: "private（NAT 経由のアウトバウンドのみ）" }
+    - { id: "sn-private-b", cidr: "10.47.12.0/24", initial_association: "なし（メインの rtb-public）", role: "private（NAT 経由のアウトバウンドのみ）" }
+    - { id: "sn-db-a", cidr: "10.47.21.0/24", initial_association: "rtb-db（明示）", role: "db（インターネットへ出ない）" }
+    - { id: "sn-db-b", cidr: "10.47.22.0/24", initial_association: "なし（メインの rtb-public）", role: "db（インターネットへ出ない）" }
+  route_tables:
+    - id: "rtb-public"
+      main: true
+      initial_routes:
+        - { destination: "10.47.0.0/16", target: "local" }
+    - id: "rtb-private"
+      main: false
+      initial_routes:
+        - { destination: "10.47.0.0/16", target: "local" }
+        - { destination: "0.0.0.0/0", target: "igw-main", note: "初期状態の誤り（private が直接インターネットへ出てしまう）。replace-route で直す" }
+    - id: "rtb-db"
+      main: false
+      initial_routes:
+        - { destination: "10.47.0.0/16", target: "local" }
+  gateways:
+    - { id: "igw-main", kind: "igw（インターネットゲートウェイ）", note: "VPC にアタッチ済み。public サブネットのインターネット向けに使う" }
+    - { id: "nat-a", kind: "nat（NAT ゲートウェイ）", note: "sn-public-a の中にある。private からのアウトバウンドをまとめて出す" }
+    - { id: "nat-b", kind: "nat（NAT ゲートウェイ）", note: "sn-public-b の中にある別 AZ 用。この教材のタスクでは nat-a を使う" }
+    - { id: "pcx-peer", kind: "pcx（VPC ピアリング接続）", note: "ピア VPC（10.48.0.0/16）への接続。この教材でピア先として使う範囲は 10.48.32.0/20" }
+    - { id: "vgw-partner", kind: "vgw（仮想プライベートゲートウェイ）", note: "教材ではパートナー網 198.51.100.0/24 への経路のターゲットとして扱う（細部は vpc_subset に明記）" }
+  probes:
+    - { n: 1, subnet: "sn-public-a", destination: "10.47.11.23", note: "VPC 内（private-a）" }
+    - { n: 2, subnet: "sn-public-a", destination: "203.0.113.71", note: "インターネット（ドキュメント用範囲の架空アドレス）" }
+    - { n: 3, subnet: "sn-public-a", destination: "10.48.32.15", note: "ピア先の使う範囲（10.48.32.0/20 の中）" }
+    - { n: 4, subnet: "sn-public-a", destination: "10.48.64.15", note: "ピア先だが /20 の外（10.48.32.0〜10.48.47.255 の外）" }
+    - { n: 5, subnet: "sn-public-b", destination: "203.0.113.71", note: "インターネット（メイン関連付けの public-b）" }
+    - { n: 6, subnet: "sn-private-a", destination: "203.0.113.71", note: "インターネット（private-a）" }
+    - { n: 7, subnet: "sn-private-a", destination: "10.47.1.34", note: "VPC 内（public-a）" }
+    - { n: 8, subnet: "sn-private-a", destination: "10.48.32.15", note: "ピア先の使う範囲（private-a から）" }
+    - { n: 9, subnet: "sn-private-b", destination: "203.0.113.71", note: "インターネット（private-b）" }
+    - { n: 10, subnet: "sn-db-a", destination: "203.0.113.71", note: "インターネット（db-a、隔離）" }
+    - { n: 11, subnet: "sn-db-a", destination: "10.48.32.15", note: "ピア先の使う範囲（db-a から）" }
+    - { n: 12, subnet: "sn-private-a", destination: "198.51.100.77", note: "パートナー網（198.51.100.0/24 の中）" }
+    - { n: 13, subnet: "sn-private-a", destination: "198.51.101.77", note: "パートナー網の隣（198.51.100.0/24 の外）" }
+    - { n: 14, subnet: "sn-public-a", destination: "198.51.100.77", note: "パートナー網（public-a から）" }
+    - { n: 15, subnet: "sn-db-a", destination: "10.47.12.44", note: "VPC 内（private-b）" }
+    - { n: 16, subnet: "sn-private-b", destination: "10.48.32.15", note: "ピア先の使う範囲（private-b から）" }
+    - { n: 17, subnet: "sn-db-b", destination: "203.0.113.71", note: "インターネット（db-b、メイン関連付けのままか、rtb-db への関連付け後か）" }
+  notes:
+    - "すべてのタスクで同じ 17 件の到達確認を使う。初期状態では #6・#12・#13 が初期の誤った既定経路（rtb-private の 0.0.0.0/0 → igw-main）で igw-main になり、#1・#7・#15 だけが local、残りは到達不能"
+    - "10.48.32.0/20 の範囲は 10.48.32.0〜10.48.47.255。#3・#8・#11・#16 は範囲内、#4（10.48.64.15）は範囲外（/20 とピア全体 /16 の判別子）"
+    - "198.51.100.0/24 の外に #13（198.51.101.77）がある（/24 と /16 の判別子）。#12・#14 は /24 の中"
+    - "#5（public-b）と #9（private-b）と #17（db-b）は、明示的な関連付けがないサブネットの判別子。初期はいずれもメインの rtb-public を使う"
+    - "#10（db-a からインターネット）は隔離の確認。既定経路を付けない限り到達不能のままであること、#15 は VPC 内なので local で届くこと"
+
+vpc_subset:
+  - "書式は AWS CLI 風だが、この教材で使う範囲に限る。細部は画面の「はじめに」とこの節に明記する。ID は教材用に短くした架空表記（rtb-public、sn-private-a、igw-main、nat-a、pcx-peer、vgw-partner。nat-b も使える）で、実際の AWS の ID の形とは異なる"
+  - "aws ec2 describe-route-tables [--route-table-ids <id>...]（現在のルートテーブルとメイン表示を出す）"
+  - "aws ec2 describe-subnets [--subnet-ids <id>...]（現在のサブネットと実際に使われているルートテーブルを出す）"
+  - "aws ec2 create-route --route-table-id <id> --destination-cidr-block <CIDR> (--gateway-id igw-main|pcx-peer|vgw-partner | --nat-gateway-id nat-a|nat-b)（宛先がそのテーブルに既にある場合はエラー。追加したい場合は replace-route を使う）"
+  - "aws ec2 replace-route --route-table-id <id> --destination-cidr-block <CIDR> (--gateway-id … | --nat-gateway-id …)（宛先がそのテーブルにある場合だけ、ターゲットを変える。local ルートは変えられない）"
+  - "aws ec2 associate-route-table --route-table-id <id> --subnet-id <id>（サブネットの明示的な関連付けを、そのテーブルに変える）"
+  - "到達確認の決まり（AWS VPC の考え方に合わせる）: サブネットは明示的な関連付けがあればそのテーブル、なければメインのテーブル（rtb-public）を使う。そのテーブルで宛先を含む経路の中からプレフィックス長のいちばん長いものを選び（最長一致）、転送先は local / igw-main / nat-a / nat-b / pcx-peer / vgw-partner のいずれか。一致する経路がなければ到達不能。順序や AD のような比較はない（1 テーブルに同じ宛先は 1 件まで）"
+  - "local ルート: すべてのテーブルに 10.47.0.0/16 → local が最初から入っていて変更できない。VPC CIDR の中（= 宛先が 10.47.0.0/16 に含まれる）への経路は local 以外をこの教材では追加できない（エラー）。VPC 内の宛先は常に local と判定する"
+  - "宛先 CIDR にホストビットが残っている場合は、マスクで丸めてネットワークアドレスとして扱う（例: 10.48.32.15/20 は 10.48.32.0/20）"
+  - "NAT ゲートウェイ（nat-a / nat-b）の扱い: この教材の到達確認はサブネットから外向きの方向だけを見る。private サブネット → nat-a は「アウトバウンドは通る」が、インターネットから private へ新規に接続を開始できることは意味しない。nat-a は sn-public-a、nat-b は sn-public-b の中にあり、既に作られているものとして扱う（作るコマンドはこの教材では扱わない）"
+  - "vgw-partner の扱い: 実際の AWS では仮想プライベートゲートウェイは VPN や Direct Connect の接続点であり、経路はその接続から伝わる。この教材では簡略化して、パートナー網 198.51.100.0/24 への具体的な経路のターゲットを vgw-partner と書くものとして扱う"
+  - "コマンド・オプション名・ID・CIDR の大文字小文字は区別する（case_sensitive: true。実際の AWS CLI に合わせる）。オプションの順番は問いませんが、同じオプションを重ねて書くとエラーになります"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す。空行と # で始まる行は読み飛ばす"
+  - "実行時は行を上から処理する。途中でエラー（未対応のコマンド・オプション、存在しない ID、宛先の重複、replace-route の宛先がない、local ルートの変更など）があれば、その実行全体を赤いエラーで出し、タスクの判定は行わない（クラッシュしない）。1 回の実行は毎回、初期状態の表と関連付けに、その実行で書かれたコマンドだけを足して計算する（前回の実行は残らない）"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た到達確認表（17 件について最長一致で選ばれた転送先の並び）と
+    実行後の状態（各テーブルの経路、サブネットの関連付け、replace-route や
+    describe-route-tables を使ったかどうか）が、タスクの期待する並びと一致し、
+    かつ tasks[].required_features の要素をすべて満たしたときに達成する。
+    到達確認表だけでは区別できない場合（例: 宛先を /20 ではなく /16 で書く、
+    describe-route-tables を省く）があるため、この required_features で確かめる。
+    一度達成したタスクの ○ はリセットまで消えない。
+    解答を見てから達成した場合はその旨を表示する。
+  selection_rule:
+    - "1: サブネットが使うテーブルを決める（明示的な関連付けがあればそのテーブル、なければメイン rtb-public）"
+    - "2: そのテーブルで宛先を含む経路の中から、プレフィックス長が一番長い経路を選ぶ（最長一致）"
+    - "3: 一致する経路がなければ到達不能"
+  required_features:
+    - "public-default-igw: rtb-public に 0.0.0.0/0 → igw-main の経路があること"
+    - "private-default-nat-a: rtb-private に 0.0.0.0/0 → nat-a の経路があること"
+    - "private-default-replaced: rtb-private の 0.0.0.0/0 に対して replace-route が実行されていること"
+    - "assoc-private-b-private: sn-private-b の明示的な関連付けが rtb-private であること"
+    - "assoc-db-b-db: sn-db-b の明示的な関連付けが rtb-db であること"
+    - "public-pcx20: rtb-public に 10.48.32.0/20 → pcx-peer の経路があること"
+    - "private-pcx20: rtb-private に 10.48.32.0/20 → pcx-peer の経路があること"
+    - "db-pcx20: rtb-db に 10.48.32.0/20 → pcx-peer の経路があること"
+    - "public-vgw24: rtb-public に 198.51.100.0/24 → vgw-partner の経路があること"
+    - "private-vgw24: rtb-private に 198.51.100.0/24 → vgw-partner の経路があること"
+    - "describe-used: describe-route-tables が実行されていること"
+  ordering_note: >
+    経路と関連付けを書く順番は結果に影響しない（ただし replace-route は初期状態で
+    宛先がある rtb-private の既定経路にだけ使う。create-route は宛先が既にあると
+    エラーになる）。describe-route-tables と describe-subnets の出力内容自体は
+    判定に使わない（到達確認表と上記の要素で判定する。ただし総合タスクでは
+    describe-route-tables の実行自体が条件になる）。
+
+input_rules:
+  - "コマンドはテキスト欄に 1 行に 1 コマンドずつ書く（複数行の回答は改行で区切る）"
+  - "コマンド・オプション名・ID の大文字小文字は区別する（case_sensitive: true）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ VPC・サブネット・初期ルートテーブルとゲートウェイ / 到達確認一覧（17 件）/ コマンド入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 実行結果（コマンド出力・実行後のテーブルと関連付け・到達確認表）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ コマンドの早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: public-default-igw
+    type: command
+    prompt: "rtb-public に既定経路 0.0.0.0/0 を create-route で追加し、ターゲットを igw-main にする。#2（sn-public-a からインターネット）と #5（sn-public-b からインターネット。明示的な関連付けがないのでメインの rtb-public が使われる）の両方が igw-main へ出て、#1（VPC 内）は local のままであること"
+    hint: "書式は aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main です。sn-public-b は明示的な関連付けがないため、メイン関連付けの rtb-public を使います。rtb-private や rtb-db に既定経路を付けてはいけません。"
+    required_features: [public-default-igw]
+    accept:
+      - "aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main"
+      - "aws ec2 create-route --gateway-id igw-main --destination-cidr-block 0.0.0.0/0 --route-table-id rtb-public"
+    reject:
+      - "aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a"
+      - "aws ec2 create-route --route-table-id rtb-db --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main"
+    reference_query: "aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main"
+    explanation: "#2・#5 が igw-main へ出ます（#5 はメイン関連付けで rtb-public を使うため）。#1 は 10.47.0.0/16 の local ルートに一致し local のままです。既定経路のターゲットを nat-a にすると public のインターネット向けまで NAT 経由になり、rtb-db に付けても public サブネットには効きません。"
+  - id: private-default-nat-replace
+    type: command
+    prompt: "rtb-private の既定経路は初期状態では igw-main（private が直接インターネットへ出てしまう誤り）になっている。replace-route で 0.0.0.0/0 のターゲットを nat-a（sn-public-a の NAT ゲートウェイ）に変える。#6 が nat-a へ出て、#7（VPC 内）は local のままであること。宛先 0.0.0.0/0 は既にあるので create-route では追加できない"
+    hint: "宛先が既にあるときは create-route ではなく replace-route を使います。NAT ゲートウェイは --gateway-id ではなく --nat-gateway-id nat-a と書きます。nat-b は sn-public-b の別 AZ 用で、このタスクでは nat-a を指定します。NAT 経由は private からのアウトバウンドが中心で、インターネットから private へ新規に接続を開始できるわけではありません。"
+    required_features: [private-default-nat-a, private-default-replaced]
+    accept:
+      - "aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a"
+      - "aws ec2 replace-route --nat-gateway-id nat-a --destination-cidr-block 0.0.0.0/0 --route-table-id rtb-private"
+    reject:
+      - "aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-b"
+      - "aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main"
+      - "aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a"
+    reference_query: "aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a"
+    explanation: "#6 が nat-a へ出て、#7 は local のままです。宛先 0.0.0.0/0 が rtb-private に既にあるため create-route では「宛先が既にある」エラーになり、replace-route でターゲットだけを変えます。nat-b に変えると #6 は nat-b になり（別 AZ の NAT になるためこのタスクでは不正解）、igw-main のままでは private が直接インターネットへ出てしまいます。"
+  - id: associate-private-b
+    type: command
+    prompt: "sn-private-b を rtb-private に関連付け（associate-route-table）、あわせて rtb-private の既定経路を replace-route で nat-a に変える。#9（sn-private-b からインターネット）が nat-a へ出て、#6（sn-private-a）も nat-a になること。1 回の実行は初期状態から始まるため、関連付けと一緒に既定経路の変更も同じ実行に書く"
+    hint: "関連付けは aws ec2 associate-route-table --route-table-id rtb-private --subnet-id sn-private-b です。関連付けをしないと sn-private-b はメインの rtb-public を使い、public 用の既定経路（igw-main）の影響を受けてしまいます。rtb-private の既定経路の変更も同じ実行に書きます（前回の実行は残りません）。"
+    required_features: [private-default-nat-a, private-default-replaced, assoc-private-b-private]
+    accept:
+      - |-
+        aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a
+        aws ec2 associate-route-table --route-table-id rtb-private --subnet-id sn-private-b
+      - |-
+        aws ec2 associate-route-table --route-table-id rtb-private --subnet-id sn-private-b
+        aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a
+    reject:
+      - "aws ec2 associate-route-table --route-table-id rtb-private --subnet-id sn-private-b"
+      - |-
+        aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a
+        aws ec2 associate-route-table --route-table-id rtb-db --subnet-id sn-private-b
+      - "aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a"
+    reference_query: |-
+      aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a
+      aws ec2 associate-route-table --route-table-id rtb-private --subnet-id sn-private-b
+    explanation: "#9・#6 が nat-a へ出ます。sn-private-b は初期状態ではメインの rtb-public を使うため、関連付けだけでは rtb-private の初期既定経路（igw-main）の影響を受けて #9 が igw-main になります。rtb-db に関連付けると #9 は到達不能になります。関連付けと既定経路の変更は、同じ 1 回の実行に書く必要があります。"
+  - id: peer-longest-public
+    type: command
+    prompt: "rtb-public に、ピア先の使う範囲 10.48.32.0/20 への経路（ターゲット pcx-peer）と、既定経路 0.0.0.0/0（igw-main）を追加する。#3（10.48.32.15）は pcx-peer へ（/20 が /0 より長い最長一致）、#4（10.48.64.15、/20 の外）は igw-main へ、#2 は igw-main へ出ること"
+    hint: "10.48.32.0/20 の範囲は 10.48.32.0〜10.48.47.255 です。ピア VPC 全体の 10.48.0.0/16 で書くと #4 まで pcx-peer へ行ってしまいます。既定経路も併せて書く必要があり、順番は問いません。"
+    required_features: [public-default-igw, public-pcx20]
+    accept:
+      - |-
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+      - |-
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main
+    reject:
+      - |-
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 10.48.0.0/16 --gateway-id pcx-peer
+      - "aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer"
+      - "aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main"
+    reference_query: |-
+      aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main
+      aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+    explanation: "#3 は /20（長さ 20）と /0（長さ 0）の両方に一致し、最長一致で pcx-peer が選ばれます。#4 は /20 の外にあるため既定経路の igw-main へ出ます。ピア全体の /16 で書くと #4 まで pcx-peer へ行ってしまい、既定経路がないと #2・#4 が到達不能のままになります。"
+  - id: peer-route-private-db
+    type: command
+    prompt: "ピア先 10.48.32.0/20（pcx-peer）への経路を rtb-private と rtb-db の両方に追加し、あわせて rtb-private の既定経路を replace-route で nat-a に変える。#8（sn-private-a からピア先）は pcx-peer へ（/20 が既定経路より長い）、#6 は nat-a、#11（sn-db-a からピア先）も pcx-peer、#10（sn-db-a からインターネット）は到達不能のままであること"
+    hint: "経路はルートテーブルごとに書きます（片方のテーブルだけでは、もう一方のテーブルを使うサブネットに効きません）。宛先はピア全体の /16 ではなく、使う範囲の /20 にします。rtb-db には既定経路を付けないため、#10 は到達不能のままです。"
+    required_features: [private-default-nat-a, private-default-replaced, private-pcx20, db-pcx20]
+    accept:
+      - |-
+        aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a
+        aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+        aws ec2 create-route --route-table-id rtb-db --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+    reject:
+      - |-
+        aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a
+        aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+      - |-
+        aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a
+        aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 10.48.0.0/16 --gateway-id pcx-peer
+        aws ec2 create-route --route-table-id rtb-db --destination-cidr-block 10.48.0.0/16 --gateway-id pcx-peer
+      - |-
+        aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+        aws ec2 create-route --route-table-id rtb-db --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+    reference_query: |-
+      aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a
+      aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+      aws ec2 create-route --route-table-id rtb-db --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+    explanation: "#8 は /20 が既定経路（nat-a、/0）より長く一致するため pcx-peer へ、#6 は nat-a、#11 も pcx-peer へ出ます。rtb-db には既定経路がないため #10 は到達不能のままです。ピア全体の /16 で書くと到達確認の転送先は同じでも、使う範囲は /20 に絞ることがこのタスクの条件のため達成になりません。既定経路を変えなければ #6 が igw-main のままになります。"
+  - id: partner-vgw-private
+    type: command
+    prompt: "rtb-private にパートナー網 198.51.100.0/24（ターゲット vgw-partner）への具体的な経路を追加し、あわせて既定経路を replace-route で nat-a に変える。#12（198.51.100.77）は vgw-partner へ（/24 が既定経路より長い最長一致）、#13（198.51.101.77、/24 の外）は nat-a へ出ること"
+    hint: "宛先は 198.51.100.0/24 です。/16 の 198.51.0.0/16 で書くと #13 まで vgw-partner へ行ってしまいます。ターゲットは --gateway-id vgw-partner です（NAT ゲートウェイとは別の引数で書いてください）。"
+    required_features: [private-default-nat-a, private-default-replaced, private-vgw24]
+    accept:
+      - |-
+        aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a
+        aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 198.51.100.0/24 --gateway-id vgw-partner
+    reject:
+      - |-
+        aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a
+        aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 198.51.0.0/16 --gateway-id vgw-partner
+      - "aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 198.51.100.0/24 --gateway-id vgw-partner"
+      - |-
+        aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 198.51.100.0/24 --gateway-id vgw-partner
+    reference_query: |-
+      aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a
+      aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 198.51.100.0/24 --gateway-id vgw-partner
+    explanation: "#12 は /24 が既定経路（nat-a、/0）より長く一致するため vgw-partner へ、#13 は /24 の外にあるため nat-a へ出ます。/16 で書くと #13 まで vgw-partner へ行ってしまいます。既定経路を変えなければ #13 は igw-main のままになり、rtb-public に書いても private-a からは効きません。"
+  - id: isolate-db-b-main
+    type: command
+    prompt: "sn-db-b は明示的な関連付けがないためメインの rtb-public を使っている。rtb-public に既定経路 igw-main（0.0.0.0/0）を追加したうえで、sn-db-b を rtb-db に関連付ける。#5（sn-public-b）は igw-main へ、#17（sn-db-b からインターネット）と #10（sn-db-a）は到達不能のままであること"
+    hint: "関連付けは aws ec2 associate-route-table --route-table-id rtb-db --subnet-id sn-db-b です。関連付けをしないと sn-db-b はメイン（rtb-public）の既定経路で igw-main へ出てしまいます。rtb-db には既定経路を付けません。public-b はメイン関連付けのままにします。"
+    required_features: [public-default-igw, assoc-db-b-db]
+    accept:
+      - |-
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main
+        aws ec2 associate-route-table --route-table-id rtb-db --subnet-id sn-db-b
+      - |-
+        aws ec2 associate-route-table --route-table-id rtb-db --subnet-id sn-db-b
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main
+    reject:
+      - "aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main"
+      - |-
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main
+        aws ec2 associate-route-table --route-table-id rtb-private --subnet-id sn-db-b
+    reference_query: |-
+      aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main
+      aws ec2 associate-route-table --route-table-id rtb-db --subnet-id sn-db-b
+    explanation: "#5 は igw-main へ出ますが、#17 は sn-db-b を rtb-db に関連付けたため既定経路がなく到達不能になります。関連付けをしないと sn-db-b はメインの rtb-public を使い、#17 が igw-main へ出て db がインターネットへ開いてしまいます。rtb-private に関連付けても初期の既定経路（igw-main）が残るため到達不能にはなりません。"
+  - id: capstone-complete-vpc
+    type: command
+    prompt: "次のすべてを 1 回の実行で書く: (1) rtb-public の既定経路 0.0.0.0/0 → igw-main を create-route で追加、(2) rtb-private の既定経路を replace-route で nat-a に変更、(3) ピア先 10.48.32.0/20 → pcx-peer を rtb-public・rtb-private・rtb-db の 3 テーブルに追加、(4) パートナー網 198.51.100.0/24 → vgw-partner を rtb-public と rtb-private に追加、(5) sn-private-b を rtb-private、sn-db-b を rtb-db に関連付け、(6) 最後に describe-route-tables で確認する。結果として #2・#4・#5 は igw-main、#6・#9・#13 は nat-a、#3・#8・#11・#16 は pcx-peer、#12・#14 は vgw-partner、#1・#7・#15 は local、#10・#17 は到達不能であること"
+    hint: "全部で 10 行書きます（経路 7 本・関連付け 2 本・describe 1 本。書く順番は問いませんが、replace-route は初期状態で宛先がある rtb-private の既定経路にだけ使います）。sn-public-b はメイン関連付けのままにし、sn-private-b と sn-db-b は明示的に関連付けます。"
+    required_features: [public-default-igw, private-default-nat-a, private-default-replaced, public-pcx20, private-pcx20, db-pcx20, public-vgw24, private-vgw24, assoc-private-b-private, assoc-db-b-db, describe-used]
+    accept:
+      - |-
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main
+        aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+        aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+        aws ec2 create-route --route-table-id rtb-db --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 198.51.100.0/24 --gateway-id vgw-partner
+        aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 198.51.100.0/24 --gateway-id vgw-partner
+        aws ec2 associate-route-table --route-table-id rtb-private --subnet-id sn-private-b
+        aws ec2 associate-route-table --route-table-id rtb-db --subnet-id sn-db-b
+        aws ec2 describe-route-tables
+      - |-
+        aws ec2 associate-route-table --route-table-id rtb-db --subnet-id sn-db-b
+        aws ec2 associate-route-table --route-table-id rtb-private --subnet-id sn-private-b
+        aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 198.51.100.0/24 --gateway-id vgw-partner
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 198.51.100.0/24 --gateway-id vgw-partner
+        aws ec2 create-route --route-table-id rtb-db --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+        aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+        aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main
+        aws ec2 describe-route-tables
+    reject:
+      - |-
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main
+        aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+        aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+        aws ec2 create-route --route-table-id rtb-db --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 198.51.100.0/24 --gateway-id vgw-partner
+        aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 198.51.100.0/24 --gateway-id vgw-partner
+        aws ec2 associate-route-table --route-table-id rtb-private --subnet-id sn-private-b
+        aws ec2 associate-route-table --route-table-id rtb-db --subnet-id sn-db-b
+      - |-
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main
+        aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+        aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 198.51.100.0/24 --gateway-id vgw-partner
+        aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 198.51.100.0/24 --gateway-id vgw-partner
+        aws ec2 associate-route-table --route-table-id rtb-private --subnet-id sn-private-b
+        aws ec2 associate-route-table --route-table-id rtb-db --subnet-id sn-db-b
+        aws ec2 describe-route-tables
+      - |-
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main
+        aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+        aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+        aws ec2 create-route --route-table-id rtb-db --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+        aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 198.51.100.0/24 --gateway-id vgw-partner
+        aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 198.51.100.0/24 --gateway-id vgw-partner
+        aws ec2 associate-route-table --route-table-id rtb-private --subnet-id sn-private-b
+        aws ec2 describe-route-tables
+    reference_query: |-
+      aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 0.0.0.0/0 --gateway-id igw-main
+      aws ec2 replace-route --route-table-id rtb-private --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-a
+      aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+      aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+      aws ec2 create-route --route-table-id rtb-db --destination-cidr-block 10.48.32.0/20 --gateway-id pcx-peer
+      aws ec2 create-route --route-table-id rtb-public --destination-cidr-block 198.51.100.0/24 --gateway-id vgw-partner
+      aws ec2 create-route --route-table-id rtb-private --destination-cidr-block 198.51.100.0/24 --gateway-id vgw-partner
+      aws ec2 associate-route-table --route-table-id rtb-private --subnet-id sn-private-b
+      aws ec2 associate-route-table --route-table-id rtb-db --subnet-id sn-db-b
+      aws ec2 describe-route-tables
+    explanation: "#2・#4・#5 は igw-main（#4 は /20 の外なので既定経路）、#6・#9・#13 は nat-a、#3・#8・#11・#16 は pcx-peer（/20 が既定経路より長い最長一致）、#12・#14 は vgw-partner（/24 が最長一致）、#1・#7・#15 は local、#10・#17 は到達不能です。describe-route-tables なしではこのタスクの条件を満たしません。rtb-db のピア経路を省くと #11 が到達不能になり、sn-db-b の関連付けを省くと #17 がメイン経由で igw-main へ出てしまいます。"

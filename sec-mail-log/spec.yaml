@@ -1,0 +1,210 @@
+schema: sim-spec/v1
+id: sec-mail-log
+version: "1.0.0"
+case_sensitive: false
+title: メールログの調査
+tool: Splunk SPL（部分集合・教材内の簡易実行環境）
+audience: メールログの調査を学ぶ中級者（splunk と sec-log-correlation を終えた人）
+language: ja
+summary: >
+  架空の組織のメールゲートウェイのログ45件（送信元・宛先・件名・添付・サイズ・処理結果・
+  送信元ドメイン認証の結果・接続元 IP）を対象に、SPL の部分集合で検索・集計する
+  1 枚 HTML の教材。パスワードを狙う不審なメール、実行ファイル形式の添付、社内から
+  外部への転送、大容量メールの拒否、送信元別の偏りを見分ける。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - 件名へのワイルドカード検索と送信元ドメイン認証の結果（auth=fail）の組み合わせで、パスワードを狙う不審なメールだけを切り分けられる
+  - 添付の拡張子 ext で実行ファイル形式（exe）のメールを拾い、送信元だけで絞る場合との違いが分かる
+  - 全件を送信元アドレス別に集計して上位を表示し、一括送信の送信元を特定できる
+  - auth=fail を送信元別に集計して多い順に並べ、認証を満たさない送信元の偏りに気づける
+  - 件名の文字列で転送の連鎖をたどり、同じ件名・添付が社内から外部へ転送されたことを時刻順に確認できる
+  - action（処理結果）と size の数値条件を組み合わせて、大容量で拒否されたメールだけを絞れる
+  - 配達されたメールを送信元別に集計し、where で件数のしきい値以上の送信元だけを切り分けられる
+  - 送信元と action で絞って時刻順に並べ、table で必要な列だけを表示できる
+
+prerequisites:
+  - splunk: SPL 基礎（index= / field=value / 比較演算子 / ワイルドカード / stats count by / sort / head / table）
+  - sec-log-correlation: ログを時刻と送信元でつないで流れを追う考え方
+
+dataset:
+  index: mail
+  total_events: 45
+  indexes:
+    mail: 45  # host mail01/mail02, from, to, subject, attach, ext, size, action, auth, clientip
+  fields: [_time, index, host, source, sourcetype, from, to, subject, attach, ext, size, action, auth, clientip]
+  notes:
+    - "時刻は 09:00:08 から 09:19:29 で、全45件とも重複しない。初期表示は時刻順（データの並び）"
+    - "アドレスのドメインはいずれも予約名（example.test 系: example.test、shop.example.test、login-verify.example.test など）で、IP は予約済みの文書用範囲（203.0.113.0/24、198.51.100.0/24、192.0.2.0/24）か社内範囲の架空の値"
+    - "subject（件名）はこの教材では空白なしで表記する。attach は添付ファイル名（添付なしは -）、ext はその拡張子（小文字、添付なしは -）。auth は送信元ドメイン認証の結果を pass / fail / none に簡略化した値で、実際の SPF / DKIM 等の判定をそのまま表すものではない"
+    - "パスワードを狙う不審なメールは notice@login-verify.example.test から5件（09:03:21・09:05:59・09:08:09・09:11:12・09:13:50、いずれも件名に「パスワード」を含み auth=fail で隔離）。同じ送信元の「アカウント停止のお知らせ」（09:18:37、3120 バイト）は reject で、パスワードを含まない。社内の it@example.test からの正規の「パスワードの変更完了」（09:02:04、auth=pass）が対照として1件ある"
+    - "exe の添付は invoice@billing.example-check.test から2件（09:04:42 の請求書.exe、09:07:17 の領収書.exe、いずれも隔離）。同じ送信元から xlsm が1件（09:09:54）と scr が1件（09:12:05、auth=none）あり、info@billing.example-check.test から xlsm がもう1件ある。xlsm は計2件"
+    - "送信元別の件数は promo@bulk-mail.example.test が9件（いずれも配達）、orders@shop.example.test が8件（いずれも配達）、notice@login-verify.example.test が6件（隔離5・拒否1）の順。配達されたメールだけでは support@partner.example.test が4件で3位になる"
+    - "auth=fail は計10件で、notice@login-verify.example.test が6件、invoice@billing.example-check.test が3件、info@billing.example-check.test が1件"
+    - "転送の連鎖は件名「見積書の送付」3件（09:00:37 info@vendor.example.test → ren@example.test、09:05:33 ren@example.test → hana@example.test、09:09:28 ren@example.test → ren-private@personal.example.test、いずれも見積書.pdf 184320 バイトで配達）。「お見積りのご案内」（09:03:49）は言い回しが違う対照"
+    - "サイズの上限で拒否された大容量メールは3件（旅行写真.zip 3145728 バイト、記録動画.mp4 2621440 バイト、印刷データ.zip 4194304 バイト）。配達された展示動画.mp4（1835008 バイト）が境界の対照で、小さい拒否メール（3120 バイト）がもう1件ある"
+    - "正解・件数はいずれも node でデータと SPL 解釈部をそのまま実行して検算した（リポジトリ外の一時スクリプトで、accept は全て達成・reject はどれも対象タスクを達成しないことを確認）"
+
+spl_subset:
+  search:
+    - "field=value (quoted or bare; trailing/embedded * wildcard)"
+    - "field!=value"
+    - "field>=number / > / <= / < (numeric)"
+    - "bare text term (case-insensitive substring of _raw/fields)"
+    - "先頭の search は省略可（付けてもよい）"
+    - multiple terms are AND
+  pipes:
+    - "stats count [as alias] | stats avg(field) as alias | sum(field) | min(field) | max(field) | dc(field) [by field1, field2]"
+    - "sort [-]<field>  (- = descending; numeric-aware)"
+    - "head <N>"
+    - "table <field>[, <field>...]（区切りはカンマでも空白でもよい）"
+    - "where <field><演算子><値>（stats の後ろで count>=4 のように集計結果へ、イベント結果でも可）"
+    - "top [limit=N] <field>"
+  errors: unknown command, bad syntax must show a readable red error (never crash)
+  semantics: >
+    Default result is Events (log list). Any transforming command (stats/table/top) yields a
+    Statistics table. stats preserves first-seen group order; sort is stable.
+
+judging:
+  type: command
+  semantics: >
+    1回の検索で得た結果（イベントの id の並び、または集計・表の列数と各行の値の組）を
+    タスクの期待結果と比較する。順序を指定したタスク（tasks[].ordered が true）だけは行の
+    順序も含めて比較し、それ以外は行の順序を問わない。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+
+input_rules:
+  - "SPL は1行で書く。キーワード・フィールド値の大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可・初回は開いた状態）/ SPL 入力欄と検索ボタン・クリア・エラー行・role=status の判定文 / 結果（イベント一覧または Statistics 表、初期表示は全45件を時刻順）
+    right: task checklist（ヒント・解答は最初は閉じた状態）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    検索ボタンまたは Enter（変換確定の Enter は除く）で判定する。空欄は判定せず、入力を促す文を出す。
+    全角の英数字と記号は NFKC で半角にそろえる。前後の空白は無視する。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: phish-password-fail
+    type: command
+    ordered: false
+    required_pipes: []
+    prompt: "件名に「パスワード」を含み、かつ送信元ドメイン認証の結果が fail のメールだけを表示する"
+    hint: "件名フィールド subject へのワイルドカードと、認証結果 auth の条件を組み合わせます。件名だけで絞ると、社内から届いた正規のパスワード変更通知も入ってしまいます。"
+    accept:
+      - "index=mail subject=*パスワード* auth=fail"
+      - "auth=fail subject=*パスワード* index=mail"
+    reject:
+      - "index=mail subject=*パスワード*"
+      - "index=mail auth=fail"
+    reference_query: "index=mail subject=*パスワード* auth=fail"
+    explanation: "5件が該当します。いずれも notice@login-verify.example.test（接続元 198.51.100.66）からで、09:03:21 の「パスワードの再設定が必要です」など、件名にパスワードを含み auth=fail で隔離（quarantine）されています。件名だけで絞ると it@example.test からの正規の「パスワードの変更完了」（09:02:04、auth=pass）まで入って6件になります。auth=fail だけに絞ると、請求を装う別の送信元からのメールも入って10件です。"
+  - id: ext-exe-attach
+    type: command
+    ordered: false
+    required_pipes: []
+    prompt: "添付ファイルの拡張子 (ext) が exe のメールだけを表示する"
+    hint: "拡張子は attach ではなく ext フィールドに入っています。ext で絞れば、添付ファイル名の違いに引きずられません。同じ送信元からのメールでも、拡張子が別のものは含まれません。"
+    accept:
+      - "index=mail ext=exe"
+      - "index=mail attach=*.exe"
+    reject:
+      - "index=mail from=invoice@billing.example-check.test"
+      - "index=mail ext=xlsm"
+    reference_query: "index=mail ext=exe"
+    explanation: "2件が該当します。09:04:42 の ren@example.test 宛て「請求書の送付」（請求書.exe）と 09:07:17 の mio@example.test 宛て「請求書の送付」（領収書.exe）で、いずれも invoice@billing.example-check.test から届き隔離されています。送信元だけで絞ると、同じ送信元からの xlsm（09:09:54）と scr（09:12:05）のメールまで入って4件になります。実行ファイル形式の添付はメールでは通常使われないため、請求書を装う添付の疑いとして扱います。"
+  - id: bulk-sender-top3
+    type: command
+    ordered: true
+    required_pipes: []
+    prompt: "すべてのメールを送信元アドレス (from) 別に集計し、件数の多い順に上位3件だけを表示する"
+    hint: "対象を絞らず全件を from 別に数え、count の降順にして head で3件に絞ります。処理結果（action）で絞ると、隔離された送信元の順位が変わる点に注意してください。"
+    accept:
+      - "index=mail | stats count by from | sort - count | head 3"
+      - "index=mail | top limit=3 from"
+    reject:
+      - "index=mail | stats count by from | sort - count | head 2"
+      - "index=mail | stats count by to | sort - count | head 3"
+    reference_query: "index=mail | stats count by from | sort - count | head 3"
+    explanation: "promo@bulk-mail.example.test が9件、orders@shop.example.test が8件、notice@login-verify.example.test が6件の順です。最上位の promo はセール案内を繰り返し送る一括送信で、いずれも配達されています。3位の notice はパスワードを狙う不審なメールで、隔離と拒否が混ざっています。集計前に action で絞ると順位が変わります。"
+  - id: auth-fail-by-sender
+    type: command
+    ordered: true
+    required_pipes: []
+    prompt: "認証結果が fail のメールを送信元アドレス (from) 別に集計し、件数の多い順に表示する"
+    hint: "先に auth=fail で絞ってから from 別に数え、多い順は count の降順ソートです。パスワード関連の件名だけで集計すると、別の題材を装う fail のメールが落ちます。"
+    accept:
+      - "index=mail auth=fail | stats count by from | sort - count"
+      - "index=mail auth=fail | top limit=10 from"
+    reject:
+      - "index=mail auth=fail | stats count by from | sort count"
+      - "index=mail subject=*パスワード* | stats count by from | sort - count"
+    reference_query: "index=mail auth=fail | stats count by from | sort - count"
+    explanation: "notice@login-verify.example.test が6件、invoice@billing.example-check.test が3件、info@billing.example-check.test が1件の順です。最上位はパスワード通知を装う送信元で、「アカウント停止のお知らせ」（09:18:37、reject）の1件もここに入ります。請求を装う2つの送信元が次に続き、いずれも隔離されています。auth=fail の全体は10件です。"
+  - id: forward-chain-subject
+    type: command
+    ordered: true
+    required_pipes: []
+    prompt: "件名に「見積書の送付」を含むメールだけを、時刻順に表示する"
+    hint: "件名へのワイルドカードでその文字列を含め、_time の昇順に並べます。「見積」という語だけに広げると、別の言い回しの件名まで入る点に注意してください。"
+    accept:
+      - "index=mail subject=*見積書の送付* | sort _time"
+      - "subject=*見積書の送付* index=mail | sort _time"
+    reject:
+      - "index=mail subject=*見積* | sort _time"
+      - "index=mail subject=*見積書の送付* | sort - _time"
+    reference_query: "index=mail subject=*見積書の送付* | sort _time"
+    explanation: "3件が時刻順に並びます。09:00:37 に info@vendor.example.test から ren@example.test へ届いた見積書の送付（見積書.pdf 添付）が、09:05:33 に ren から hana@example.test へ社内で転送され、09:09:28 に ren から ren-private@personal.example.test へ外部にも転送されています。同じ件名と添付をたどることで、外部への転送を見つけられます。「お見積りのご案内」（09:03:49）は言い回しが違うため含まれません。"
+  - id: oversize-reject
+    type: command
+    ordered: false
+    required_pipes: []
+    prompt: "ゲートウェイで拒否 (reject) され、サイズが 2000000 バイト以上のメールだけを表示する"
+    hint: "処理結果 action の条件と、サイズ size の数値条件を組み合わせます。サイズだけで絞ると、配達された大きなメールも入ります。しきい値を下げると境界のメールが混ざるため、題意の数値をそのまま使います。"
+    accept:
+      - "index=mail action=reject size>=2000000"
+      - "size>=2000000 action=reject"
+    reject:
+      - "index=mail action=reject"
+      - "index=mail size>=1000000"
+    reference_query: "index=mail action=reject size>=2000000"
+    explanation: "3件が該当します。09:15:34 の旅行写真.zip（3145728 バイト）、09:17:19 の記録動画.mp4（2621440 バイト）、09:19:03 の印刷データ.zip（4194304 バイト）で、いずれもサイズ上限で拒否されています。reject だけに絞ると、サイズの小さい「アカウント停止のお知らせ」（09:18:37、3120 バイト）も入って4件になります。サイズだけで絞ると、配達された展示動画.mp4（09:10:21、1835008 バイト）も入ります。"
+  - id: delivered-sender-where
+    type: command
+    ordered: false
+    required_pipes: [where]
+    prompt: "配達 (delivered) されたメールを送信元アドレス (from) 別に集計し、件数が4件以上の送信元だけを表示する（where を使う）"
+    hint: "集計した後に結果の count 列へ条件を付けます。where は stats の後ろのパイプとして書きます。集計前の検索条件に件数の条件は書けません。4件ちょうどの送信元も含む場合は >= です。"
+    accept:
+      - "index=mail action=delivered | stats count by from | where count>=4"
+      - "index=mail action=delivered | stats count by from | where count >= 4"
+    reject:
+      - "index=mail action=delivered | stats count by from | where count>=5"
+      - "index=mail action=delivered | stats count by from"
+    reference_query: "index=mail action=delivered | stats count by from | where count>=4"
+    explanation: "promo@bulk-mail.example.test が9件、orders@shop.example.test が8件、support@partner.example.test が4件の3送信元です。where count>=4 は4件ちょうどの support を含みます。>=5 にすると support が落ちて2送信元になります。隔離や拒否されたメールは action=delivered の段階で除外されるため、パスワードを狙う送信元はここには現れません。"
+  - id: phish-quarantine-table
+    type: command
+    ordered: true
+    required_pipes: [table]
+    prompt: "送信元 notice@login-verify.example.test からの隔離 (quarantine) メールを、時刻順に _time、from、to、subject、ext の列で表示する（table を使う）"
+    hint: "先に送信元と action で絞って時刻順に並べ、最後に table で列を選びます。同じ送信元から拒否されたメールは action が違うため、結果には入りません。"
+    accept:
+      - "index=mail from=notice@login-verify.example.test action=quarantine | sort _time | table _time, from, to, subject, ext"
+      - "index=mail from=notice@login-verify.example.test action=quarantine | sort _time | table _time from to subject ext"
+    reject:
+      - "index=mail from=notice@login-verify.example.test | sort _time | table _time, from, to, subject, ext"
+      - "index=mail from=notice@login-verify.example.test action=quarantine | sort _time"
+    reference_query: "index=mail from=notice@login-verify.example.test action=quarantine | sort _time | table _time, from, to, subject, ext"
+    explanation: "5行が時刻順に並びます。09:03:21 の hana 宛て「パスワードの再設定が必要です」から 09:13:50 の hana 宛て「パスワードロックのお知らせ」まで、いずれも ext は -（添付なし）で、パスワード関連の件名が繰り返し届いていることが分かります。同じ送信元の「アカウント停止のお知らせ」（09:18:37）は reject のため含まれません。action を付けないとその1件まで入って6行になります。"

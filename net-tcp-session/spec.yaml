@@ -1,0 +1,474 @@
+schema: sim-spec/v1
+id: net-tcp-session
+version: "1.0.0"
+case_sensitive: false
+title: TCP セッションの追跡
+tool: TCP セグメント送信シミュレータ（教材内の簡易実行環境）
+audience: ネットワーク初学者（subnet と wireshark を終えた人）
+language: ja
+summary: >
+  クライアント A（10.77.12.20:53177）からサーバ B（172.31.48.19:8443）への
+  TCP セッション（S1〜S8）を対象に、send コマンドでセグメントを送って
+  3ウェイハンドシェイク、seq / ack の確認、ACK喪失時の再送、順序違いの
+  バッファと累積ACK、FIN による正常終了、RST による異常終了、SYN の再送と
+  誤った ACK の破棄を、状態遷移で追跡する 1 枚 HTML の教材。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - 3ウェイハンドシェイクを送り、A が SYN+ACK の受信で、B が最後の ACK の受信で ESTABLISHED になることを確認できる
+  - SYN と FIN が seq を1つ消費すること、データが len バイト分進むことを seq / ack の値で確かめられる
+  - 両方向のデータが相手の ACK で確認済み（snd_una が進む）になることを確認できる
+  - ACK が戻らないときに同じ seq・長さで再送することと、受け取った側の重複データ破棄を区別できる
+  - 順序違いのセグメントがバッファされ、欠けが埋まるまで ACK が進まず、累積ACKでまとめて進むことを確認できる
+  - FIN による正常終了（FIN_WAIT_1 → FIN_WAIT_2 → TIME_WAIT / CLOSE_WAIT → LAST_ACK → CLOSED）を追跡できる
+  - RST（seq が送信側の次の seq と一致するときだけ有効）で両端が CLOSED になることを確認できる
+  - 誤った ACK の SYN+ACK が破棄されることと、SYN の再送を出力で確かめられる
+
+prerequisites:
+  - subnet: IP アドレスとポート番号の読み方
+  - wireshark: パケットリストで SYN / SYN+ACK / ACK と Seq / Ack の列を読む表示フィルタの操作（この教材では表示フィルタではなく、セグメントを送って状態を追う）
+
+dataset:
+  endpoints:
+    - { role: "A", addr: "10.77.12.20:53177", label: "クライアント" }
+    - { role: "B", addr: "172.31.48.19:8443", label: "サーバ" }
+  sessions:
+    - { id: S1, isnA: 4100, isnB: 8200, winA: 900, winB: 900 }
+    - { id: S2, isnA: 7300, isnB: 3100, winA: 900, winB: 900 }
+    - { id: S3, isnA: 2600, isnB: 9400, winA: 900, winB: 900 }
+    - { id: S4, isnA: 5500, isnB: 6200, winA: 650, winB: 900 }
+    - { id: S5, isnA: 1800, isnB: 4700, winA: 900, winB: 900 }
+    - { id: S6, isnA: 9100, isnB: 2400, winA: 900, winB: 900 }
+    - { id: S7, isnA: 3600, isnB: 6800, winA: 900, winB: 900 }
+    - { id: S8, isnA: 6700, isnB: 1500, winA: 900, winB: 900 }
+  notes:
+    - "すべてのタスクで同じ8セッションを使う。各実行は全セッション初期状態（A は CLOSED、B は LISTEN）から計算する"
+    - "ISN はセッションごとに違う固定値。SYN の seq は ISN、SYN+ACK の ack は ISN+1 になる"
+    - "S4 は受信窓 A が 650 バイトで、順序違いの合計 550 バイト（300+250）が収まる。窓を超える新しいデータは破棄される"
+
+tcp_subset:
+  - "send <セッション> <A>B|B>A> flags=<SYN,ACK,FIN,RST の組合せ> seq=<番号> [ack=<番号>] [len=<バイト数>]（1 行に 1 コマンド、複数行の回答は改行で区切る）。len を省略すると 0"
+  - "ACK フラグがあるセグメントには ack= が必須。ACK フラグがない場合は ack= を書けない。SYN / RST 以外のセグメント（データと ACK だけのセグメントを含む）には ACK フラグが必須で、この教材では ACK なしのデータを扱わない"
+  - "SYN と FIN にデータは載せない（len=0）。RST は単独で書き、len=0 にする。flags の重複、SYN+FIN の組合せはエラーにする"
+  - "show session <S1〜S8> と show all は教材だけの補助コマンド（実際の道具の表示コマンドとは異なる）。その時点の snd_una / snd_high / rcv_contig・連続受信バイト・再送などの回数を表示する"
+  - "seq の消費: SYN と FIN はそれぞれ 1、データは len バイト。snd_high は送信済み範囲の上限（SYN / FIN の消費を含む）、snd_una は相手の ACK で確認済みの範囲の先頭、rcv_contig は相手から次に期待する seq"
+  - "ACK の値が送信側の rcv_contig と一致しないセグメントは破棄される（古い ACK、まだ送られていない範囲を指す ACK を含む）。ACK だけのセグメントの seq は送信側の snd_high と一致しなければならない"
+  - "新しいデータは受信窓を超えてはならない（受信側の rcv_contig から数えて窓以下）。送信済み・受信済みの範囲と部分的に重なるデータは破棄される。まったく同じ seq・長さの送り直しだけが再送として受理される。ACK でまだ確認されていない範囲の再送を再送回数に数え、すでに確認済みの範囲の送り直しは重複として数える"
+  - "順序違いの新しいデータ（seq が rcv_contig より大きい）はバッファされ、欠けた範囲が届くまで rcv_contig と ACK は進まない。欠けが埋まるとバッファも含めて連続受信になり、累積ACKで進む"
+  - "状態遷移: A は CLOSED → SYN_SENT → ESTABLISHED → FIN_WAIT_1 → FIN_WAIT_2 → TIME_WAIT。B は LISTEN → SYN_RECEIVED → ESTABLISHED → CLOSE_WAIT → LAST_ACK → CLOSED。FIN+ACK で相手の FIN への ACK を兼ねる書き方でも同じ最終状態になる。TIME_WAIT の端は最後の ACK を送れる"
+  - "RST は seq が送信側の snd_high（次に送るはずの seq）と一致するときだけ有効で、送った端と受けた端の両方が CLOSED になる。RST のあとのセグメントは破棄される"
+  - "接続を開始できるのは A だけ（同時オープンは扱わない）。SYN の再送（SYN_SENT の状態で同じ seq の SYN）は再送として数える"
+  - "キーワード・方向・フラグの大文字小文字は区別しない（case_sensitive: false）。セッション名は大文字にそろえる"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、区切りの空白は残す。書式の誤り（未知の項目・フラグ、ack の不足や過剰、数値の誤りなど）は行番号つきで赤いエラー行に出し、その実行は結果を出さない。書式は正しいが状態・seq・ack・窓の条件を満たさないセグメントは「破棄」として出力に出し、状態は進めず、処理を続ける。クラッシュしない"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得たセッション要約の並び（8 セッションそれぞれについて、A と B の状態、
+    A→B と B→A の連続受信バイト、再送回数（データ / SYN）、重複データ回数、順序違い回数、
+    バッファ残バイト、RST の有無）がタスクの期待する並びと一致し、かつ
+    tasks[].required_features の要素をすべて満たしたときに達成する。
+    required_features は次のとおり: s1-established は S1 の両端が ESTABLISHED、
+    s2-both-data-acked は S2 の両方向のデータが相手の ACK で確認済み、
+    s3-retransmitted は S3 のデータ再送が1回以上、s4-ooo は S4 の順序違いが1回以上、
+    s4-dup-ack は S4 の重複ACKが1回以上、s4-cumulative-acked は S4 で B のデータが
+    累積ACKで確認済み、s5-graceful-close は S5 が A TIME_WAIT / B CLOSED かつ RST なし、
+    s6-rst-close は S6 の両端 CLOSED かつ RST あり、s7-syn-retx は S7 の SYN 再送が1回以上、
+    s7-bad-ack-discarded は S7 の破棄が1回以上、s7-established は S7 の両端 ESTABLISHED、
+    s8-capstone は S8 の show session の実行・s5 と同じ正常終了・両方向の ACK 確認済み。
+    重複ACK回数と破棄回数は要約の並びには含めず、required_features で確かめる
+    （重複ACKを2回送る書き方や、show を足す書き方でも要約が同じなら達成する）。
+    タスク文で指定された中間の要素（SYN の再送、誤った ACK の破棄、重複ACK、show）は、
+    最終状態だけでは区別できない場合があるため、この required_features で確かめる。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    セグメントを書く順番は状態遷移で決まるため、ハンドシェイクや FIN の前後関係を入れ替えることはできない。
+    ただし、相手への ACK をデータセグメントに載せる書き方（piggyback）と独立した ACK セグメントを送る書き方、
+    FIN を受けた側が ACK を独立したセグメントで送るか FIN+ACK で兼ねるかは、最終状態が同じであればどちらでもよい。
+    show コマンドを足しても要約は変わらない（ただし総合タスクでは必須）。
+
+input_rules:
+  - "コマンドはテキスト欄に 1 行に 1 コマンドずつ書く（複数行の回答は改行で区切る）"
+  - "キーワード・方向・フラグの大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、区切りの空白は残す"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ セッション一覧と初期状態（8件）/ コマンド入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 実行結果（コマンド出力・セッション要約表）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ seq / ack と状態遷移の早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: handshake-three-way
+    type: command
+    prompt: "S1（A の ISN は 4100、B の ISN は 8200）で3ウェイハンドシェイクを完了させ、両端を ESTABLISHED にする。A→B の SYN、B→A の SYN+ACK、A→B の ACK の3セグメントを送る（SYN は seq を1つ消費する）"
+    hint: "SYN の seq は ISN そのもの（4100）です。SYN+ACK の ack は 4100 ではなく 4101（SYN が消費した次の番号）で、seq は B の ISN 8200 です。最後の ACK は seq=4101、ack=8201 です。B は最後の ACK を受け取って初めて ESTABLISHED になります。"
+    required_features: [s1-established]
+    accept:
+      - |-
+        send S1 A>B flags=SYN seq=4100 len=0
+        send S1 B>A flags=SYN,ACK seq=8200 ack=4101 len=0
+        send S1 A>B flags=ACK seq=4101 ack=8201 len=0
+      - |-
+        send S1 A>B flags=SYN seq=4100 len=0
+        send S1 B>A flags=SYN,ACK seq=8200 ack=4101 len=0
+        send S1 A>B flags=ACK seq=4101 ack=8201 len=0
+        show session S1
+    reject:
+      - |-
+        send S1 A>B flags=SYN seq=4100 len=0
+        send S1 B>A flags=SYN,ACK seq=8200 ack=4101 len=0
+      - |-
+        send S1 A>B flags=SYN seq=4100 len=0
+        send S1 B>A flags=SYN,ACK seq=8200 ack=4100 len=0
+    reference_query: |-
+      send S1 A>B flags=SYN seq=4100 len=0
+      send S1 B>A flags=SYN,ACK seq=8200 ack=4101 len=0
+      send S1 A>B flags=ACK seq=4101 ack=8201 len=0
+    explanation: "A が SYN_SENT になり、SYN+ACK の受信で ESTABLISHED、B は最後の ACK で ESTABLISHED になります。SYN も FIN も seq を1つ消費します。最後の ACK を省くと B は SYN_RECEIVED のままで、SYN+ACK の ack を 4100 にすると 4101 でなければならないため破棄されます。"
+  - id: data-both-directions
+    type: command
+    prompt: "S2（A の ISN は 7300、B の ISN は 3100）でハンドシェイクを終えたあと、A から140バイトのデータを送って B に ACK させ、B から90バイトのデータを送って A に ACK させる。両方向のデータが、相手からの ACK で確認済みになること"
+    hint: "A のデータは seq=7301 から140バイトで終わりは 7441 なので、B の ACK は ack=7441 です。B のデータは seq=3101 から90バイトで 3191 までなので、A の ACK は ack=3191 です。データのセグメントにも ACK フラグと ack= が必要です（B のデータに B から A への ACK を載せる書き方でも同じ結果になります）。"
+    required_features: [s2-both-data-acked]
+    accept:
+      - |-
+        send S2 A>B flags=SYN seq=7300 len=0
+        send S2 B>A flags=SYN,ACK seq=3100 ack=7301 len=0
+        send S2 A>B flags=ACK seq=7301 ack=3101 len=0
+        send S2 A>B flags=ACK seq=7301 ack=3101 len=140
+        send S2 B>A flags=ACK seq=3101 ack=7441 len=0
+        send S2 B>A flags=ACK seq=3101 ack=7441 len=90
+        send S2 A>B flags=ACK seq=7441 ack=3191 len=0
+      - |-
+        send S2 A>B flags=SYN seq=7300 len=0
+        send S2 B>A flags=SYN,ACK seq=3100 ack=7301 len=0
+        send S2 A>B flags=ACK seq=7301 ack=3101 len=0
+        send S2 A>B flags=ACK seq=7301 ack=3101 len=140
+        send S2 B>A flags=ACK seq=3101 ack=7441 len=90
+        send S2 A>B flags=ACK seq=7441 ack=3191 len=0
+        send S2 B>A flags=ACK seq=3191 ack=7441 len=0
+    reject:
+      - |-
+        send S2 A>B flags=SYN seq=7300 len=0
+        send S2 B>A flags=SYN,ACK seq=3100 ack=7301 len=0
+        send S2 A>B flags=ACK seq=7301 ack=3101 len=0
+        send S2 A>B flags=ACK seq=7301 ack=3101 len=140
+        send S2 B>A flags=ACK seq=3101 ack=7441 len=0
+      - |-
+        send S2 A>B flags=SYN seq=7300 len=0
+        send S2 B>A flags=SYN,ACK seq=3100 ack=7301 len=0
+        send S2 A>B flags=ACK seq=7301 ack=3101 len=0
+        send S2 A>B flags=ACK seq=7301 ack=3101 len=140
+        send S2 B>A flags=ACK seq=3101 ack=7441 len=0
+        send S2 B>A flags=ACK seq=3101 ack=7441 len=90
+        send S2 A>B flags=ACK seq=7441 ack=3101 len=0
+    reference_query: |-
+      send S2 A>B flags=SYN seq=7300 len=0
+      send S2 B>A flags=SYN,ACK seq=3100 ack=7301 len=0
+      send S2 A>B flags=ACK seq=7301 ack=3101 len=0
+      send S2 A>B flags=ACK seq=7301 ack=3101 len=140
+      send S2 B>A flags=ACK seq=3101 ack=7441 len=0
+      send S2 B>A flags=ACK seq=3101 ack=7441 len=90
+      send S2 A>B flags=ACK seq=7441 ack=3191 len=0
+    explanation: "A のデータ（seq=7301 len=140）の終わりは 7441 で、B の ACK（ack=7441）で確認済みになります。B のデータ（seq=3101 len=90）の終わりは 3191 で、A の ACK（ack=3191）で確認済みです。ACK の値が相手の次に期待する seq と違う ACK（例: B のデータへの ack=3101）は破棄され、確認済みにはなりません。"
+  - id: retransmit-after-ack-loss
+    type: command
+    prompt: "S3（A の ISN は 2600、B の ISN は 9400）でハンドシェイクしたあと、A が200バイトのデータを送る。B からの ACK は戻らないものとして、A が同じ seq・同じ長さのセグメントを再送し、B が最後に ack=2801 を送る"
+    hint: "最初のデータは seq=2601 len=200 です。ACK が戻らない間、A の snd_una は 2601 のままなので、再送も seq=2601 len=200 です。seq=2801 から送るのは再送ではなく新しいデータで、受け取った範囲の続きになってしまいます。"
+    required_features: [s3-retransmitted]
+    accept:
+      - |-
+        send S3 A>B flags=SYN seq=2600 len=0
+        send S3 B>A flags=SYN,ACK seq=9400 ack=2601 len=0
+        send S3 A>B flags=ACK seq=2601 ack=9401 len=0
+        send S3 A>B flags=ACK seq=2601 ack=9401 len=200
+        send S3 A>B flags=ACK seq=2601 ack=9401 len=200
+        send S3 B>A flags=ACK seq=9401 ack=2801 len=0
+      - |-
+        show session S3
+        send S3 A>B flags=SYN seq=2600 len=0
+        send S3 B>A flags=SYN,ACK seq=9400 ack=2601 len=0
+        send S3 A>B flags=ACK seq=2601 ack=9401 len=0
+        send S3 A>B flags=ACK seq=2601 ack=9401 len=200
+        send S3 A>B flags=ACK seq=2601 ack=9401 len=200
+        send S3 B>A flags=ACK seq=9401 ack=2801 len=0
+    reject:
+      - |-
+        send S3 A>B flags=SYN seq=2600 len=0
+        send S3 B>A flags=SYN,ACK seq=9400 ack=2601 len=0
+        send S3 A>B flags=ACK seq=2601 ack=9401 len=0
+        send S3 A>B flags=ACK seq=2601 ack=9401 len=200
+        send S3 A>B flags=ACK seq=2801 ack=9401 len=200
+      - |-
+        send S3 A>B flags=SYN seq=2600 len=0
+        send S3 B>A flags=SYN,ACK seq=9400 ack=2601 len=0
+        send S3 A>B flags=ACK seq=2601 ack=9401 len=0
+        send S3 A>B flags=ACK seq=2601 ack=9401 len=200
+        send S3 A>B flags=ACK seq=2602 ack=9401 len=200
+    reference_query: |-
+      send S3 A>B flags=SYN seq=2600 len=0
+      send S3 B>A flags=SYN,ACK seq=9400 ack=2601 len=0
+      send S3 A>B flags=ACK seq=2601 ack=9401 len=0
+      send S3 A>B flags=ACK seq=2601 ack=9401 len=200
+      send S3 A>B flags=ACK seq=2601 ack=9401 len=200
+      send S3 B>A flags=ACK seq=9401 ack=2801 len=0
+    explanation: "ACK が戻らないため A は範囲を確認済みにならず、同じ seq=2601 len=200 を再送します。B はすでに受け取った範囲の重複データとして破棄し、最後に累積の ack=2801 を送ります。再送（まだ確認されていない範囲の送り直し）と重複データ（受け取った側から見た重複）を区別してください。新しい seq=2801 のデータを送ると再送にはなりません。"
+  - id: out-of-order-gap-fill
+    type: command
+    prompt: "S4（A の ISN は 5500、B の ISN は 6200）でハンドシェイクしたあと、B が2本目の250バイト（seq=6501）を先に送る（1本目の seq=6201 長さ300 はまだ届かない）。A は古い ack=6201 をもう一度送る。その後1本目が届き、A が累積 ACK ack=6751 を送る"
+    hint: "2本目が先に届いても、欠けた300バイトより先は連続受信にならないので、A の rcv_contig は 6201 のままです。そのため A の ACK は ack=6201 の重複ACKになります。1本目（seq=6201 len=300）が届くとバッファの250バイトも連続になり、6201+300+250=6751 まで進みます。"
+    required_features: [s4-ooo, s4-dup-ack, s4-cumulative-acked]
+    accept:
+      - |-
+        send S4 A>B flags=SYN seq=5500 len=0
+        send S4 B>A flags=SYN,ACK seq=6200 ack=5501 len=0
+        send S4 A>B flags=ACK seq=5501 ack=6201 len=0
+        send S4 B>A flags=ACK seq=6501 ack=5501 len=250
+        send S4 A>B flags=ACK seq=5501 ack=6201 len=0
+        send S4 B>A flags=ACK seq=6201 ack=5501 len=300
+        send S4 A>B flags=ACK seq=5501 ack=6751 len=0
+      - |-
+        send S4 A>B flags=SYN seq=5500 len=0
+        send S4 B>A flags=SYN,ACK seq=6200 ack=5501 len=0
+        send S4 A>B flags=ACK seq=5501 ack=6201 len=0
+        send S4 B>A flags=ACK seq=6501 ack=5501 len=250
+        send S4 A>B flags=ACK seq=5501 ack=6201 len=0
+        send S4 A>B flags=ACK seq=5501 ack=6201 len=0
+        send S4 B>A flags=ACK seq=6201 ack=5501 len=300
+        send S4 A>B flags=ACK seq=5501 ack=6751 len=0
+    reject:
+      - |-
+        send S4 A>B flags=SYN seq=5500 len=0
+        send S4 B>A flags=SYN,ACK seq=6200 ack=5501 len=0
+        send S4 A>B flags=ACK seq=5501 ack=6201 len=0
+        send S4 B>A flags=ACK seq=6501 ack=5501 len=250
+        send S4 A>B flags=ACK seq=5501 ack=6751 len=0
+        send S4 B>A flags=ACK seq=6201 ack=5501 len=300
+      - |-
+        send S4 A>B flags=SYN seq=5500 len=0
+        send S4 B>A flags=SYN,ACK seq=6200 ack=5501 len=0
+        send S4 A>B flags=ACK seq=5501 ack=6201 len=0
+        send S4 B>A flags=ACK seq=6201 ack=5501 len=300
+        send S4 A>B flags=ACK seq=5501 ack=6501 len=0
+    reference_query: |-
+      send S4 A>B flags=SYN seq=5500 len=0
+      send S4 B>A flags=SYN,ACK seq=6200 ack=5501 len=0
+      send S4 A>B flags=ACK seq=5501 ack=6201 len=0
+      send S4 B>A flags=ACK seq=6501 ack=5501 len=250
+      send S4 A>B flags=ACK seq=5501 ack=6201 len=0
+      send S4 B>A flags=ACK seq=6201 ack=5501 len=300
+      send S4 A>B flags=ACK seq=5501 ack=6751 len=0
+    explanation: "順序違いの2本目はバッファされ、A の ACK は欠けた範囲の手前（6201）のままで重複ACKになります。1本目が届いて欠けが埋まると、バッファも含めて連続し、累積ACK ack=6751 でまとめて確認済みになります。2本目を受け取った直後に ack=6751 を送っても、欠けている範囲を確認したことにはならないため破棄されます。"
+  - id: graceful-fin-close
+    type: command
+    prompt: "S5（A の ISN は 1800、B の ISN は 4700）でハンドシェイクと A から80バイトの送信をしたあと、FIN による正常終了を行う：A の FIN、B の ACK、B の FIN、A の ACK の順で送り、最後に A が TIME_WAIT、B が CLOSED になること。RST は使わない"
+    hint: "A のデータは seq=1801 から80バイト（終わり1881）です。FIN は seq=1881 で1つ消費するので、B が FIN を ACK するときの ack は 1882 です。B の FIN は seq=4701 で、A の最終 ACK は seq=1882 ack=4702 です。B の FIN+ACK で A の FIN への ACK を兼ねても同じ最終状態になります。"
+    required_features: [s5-graceful-close]
+    accept:
+      - |-
+        send S5 A>B flags=SYN seq=1800 len=0
+        send S5 B>A flags=SYN,ACK seq=4700 ack=1801 len=0
+        send S5 A>B flags=ACK seq=1801 ack=4701 len=0
+        send S5 A>B flags=ACK seq=1801 ack=4701 len=80
+        send S5 B>A flags=ACK seq=4701 ack=1881 len=0
+        send S5 A>B flags=FIN,ACK seq=1881 ack=4701 len=0
+        send S5 B>A flags=ACK seq=4701 ack=1882 len=0
+        send S5 B>A flags=FIN,ACK seq=4701 ack=1882 len=0
+        send S5 A>B flags=ACK seq=1882 ack=4702 len=0
+      - |-
+        send S5 A>B flags=SYN seq=1800 len=0
+        send S5 B>A flags=SYN,ACK seq=4700 ack=1801 len=0
+        send S5 A>B flags=ACK seq=1801 ack=4701 len=0
+        send S5 A>B flags=ACK seq=1801 ack=4701 len=80
+        send S5 B>A flags=ACK seq=4701 ack=1881 len=0
+        send S5 A>B flags=FIN,ACK seq=1881 ack=4701 len=0
+        send S5 B>A flags=FIN,ACK seq=4701 ack=1882 len=0
+        send S5 A>B flags=ACK seq=1882 ack=4702 len=0
+    reject:
+      - |-
+        send S5 A>B flags=SYN seq=1800 len=0
+        send S5 B>A flags=SYN,ACK seq=4700 ack=1801 len=0
+        send S5 A>B flags=ACK seq=1801 ack=4701 len=0
+        send S5 A>B flags=ACK seq=1801 ack=4701 len=80
+        send S5 B>A flags=ACK seq=4701 ack=1881 len=0
+        send S5 A>B flags=FIN,ACK seq=1881 ack=4701 len=0
+        send S5 B>A flags=ACK seq=4701 ack=1882 len=0
+        send S5 B>A flags=FIN,ACK seq=4701 ack=1882 len=0
+      - |-
+        send S5 A>B flags=SYN seq=1800 len=0
+        send S5 B>A flags=SYN,ACK seq=4700 ack=1801 len=0
+        send S5 A>B flags=ACK seq=1801 ack=4701 len=0
+        send S5 A>B flags=ACK seq=1801 ack=4701 len=80
+        send S5 B>A flags=ACK seq=4701 ack=1881 len=0
+        send S5 A>B flags=FIN,ACK seq=1881 ack=4701 len=0
+        send S5 B>A flags=ACK seq=4701 ack=1882 len=0
+        send S5 B>A flags=RST seq=4701 len=0
+    reference_query: |-
+      send S5 A>B flags=SYN seq=1800 len=0
+      send S5 B>A flags=SYN,ACK seq=4700 ack=1801 len=0
+      send S5 A>B flags=ACK seq=1801 ack=4701 len=0
+      send S5 A>B flags=ACK seq=1801 ack=4701 len=80
+      send S5 B>A flags=ACK seq=4701 ack=1881 len=0
+      send S5 A>B flags=FIN,ACK seq=1881 ack=4701 len=0
+      send S5 B>A flags=ACK seq=4701 ack=1882 len=0
+      send S5 B>A flags=FIN,ACK seq=4701 ack=1882 len=0
+      send S5 A>B flags=ACK seq=1882 ack=4702 len=0
+    explanation: "A の FIN で A は FIN_WAIT_1、B は CLOSE_WAIT になります。B の ACK（ack=1882）で A は FIN_WAIT_2、B の FIN で B は LAST_ACK、A は TIME_WAIT になります。最後の ACK で B が CLOSED です。FIN も seq を1つ消費します。最後の ACK を省くと B は LAST_ACK のままで、RST で閉じると A は TIME_WAIT ではなく CLOSED になります。"
+  - id: rst-abort-close
+    type: command
+    prompt: "S6（A の ISN は 9100、B の ISN は 2400）でハンドシェイクしたあと、B が160バイトのデータを送り、次に RST を送って異常終了させる。両端が CLOSED になること。RST の seq は B が次に送るはずの番号に合わせる"
+    hint: "B のデータは seq=2401 から160バイトで終わりは 2561 です。RST の seq は 2561 です（2401 のままでは古い RST として破棄されます）。RST に ACK フラグは付けず、len=0 です。RST のあとは同じセッションにセグメントを送れません。"
+    required_features: [s6-rst-close]
+    accept:
+      - |-
+        send S6 A>B flags=SYN seq=9100 len=0
+        send S6 B>A flags=SYN,ACK seq=2400 ack=9101 len=0
+        send S6 A>B flags=ACK seq=9101 ack=2401 len=0
+        send S6 B>A flags=ACK seq=2401 ack=9101 len=160
+        send S6 A>B flags=ACK seq=9101 ack=2561 len=0
+        send S6 B>A flags=RST seq=2561 len=0
+      - |-
+        send S6 A>B flags=SYN seq=9100 len=0
+        send S6 B>A flags=SYN,ACK seq=2400 ack=9101 len=0
+        send S6 A>B flags=ACK seq=9101 ack=2401 len=0
+        send S6 B>A flags=ACK seq=2401 ack=9101 len=160
+        send S6 B>A flags=RST seq=2561 len=0
+    reject:
+      - |-
+        send S6 A>B flags=SYN seq=9100 len=0
+        send S6 B>A flags=SYN,ACK seq=2400 ack=9101 len=0
+        send S6 A>B flags=ACK seq=9101 ack=2401 len=0
+        send S6 B>A flags=ACK seq=2401 ack=9101 len=160
+        send S6 A>B flags=ACK seq=9101 ack=2561 len=0
+        send S6 B>A flags=FIN,ACK seq=2561 ack=9101 len=0
+      - |-
+        send S6 A>B flags=SYN seq=9100 len=0
+        send S6 B>A flags=SYN,ACK seq=2400 ack=9101 len=0
+        send S6 A>B flags=ACK seq=9101 ack=2401 len=0
+        send S6 B>A flags=ACK seq=2401 ack=9101 len=160
+        send S6 A>B flags=ACK seq=9101 ack=2561 len=0
+        send S6 B>A flags=RST seq=2401 len=0
+    reference_query: |-
+      send S6 A>B flags=SYN seq=9100 len=0
+      send S6 B>A flags=SYN,ACK seq=2400 ack=9101 len=0
+      send S6 A>B flags=ACK seq=9101 ack=2401 len=0
+      send S6 B>A flags=ACK seq=2401 ack=9101 len=160
+      send S6 A>B flags=ACK seq=9101 ack=2561 len=0
+      send S6 B>A flags=RST seq=2561 len=0
+    explanation: "B のデータ（seq=2401 len=160）の終わりは 2561 で、RST の seq は B が次に送るはずの 2561 です。これを受けると両端とも CLOSED になります。FIN で閉じる正常終了とは違い、最後の ACK を待たずに即座に閉じます。seq が 2401 の RST は古いものとして破棄されます。"
+  - id: syn-retransmit-bad-ack
+    type: command
+    prompt: "S7（A の ISN は 3600、B の ISN は 6800）で、A の SYN を2回送る（2回目は再送）。次に B が ack=3600 の SYN+ACK を送るが、これは破棄される。最後に正しい SYN+ACK と A の ACK で両端を ESTABLISHED にする"
+    hint: "正しい SYN+ACK の ack は ISN+1 の 3601 です。ack=3600 では A が破棄し、状態は進みません。再送の SYN は seq=3600 のままです。間違った SYN+ACK のあと、正しい SYN+ACK（seq=6800 ack=3601）を送り直し、A が ACK（seq=3601 ack=6801）を返します。"
+    required_features: [s7-syn-retx, s7-bad-ack-discarded, s7-established]
+    accept:
+      - |-
+        send S7 A>B flags=SYN seq=3600 len=0
+        send S7 A>B flags=SYN seq=3600 len=0
+        send S7 B>A flags=SYN,ACK seq=6800 ack=3600 len=0
+        send S7 B>A flags=SYN,ACK seq=6800 ack=3601 len=0
+        send S7 A>B flags=ACK seq=3601 ack=6801 len=0
+      - |-
+        send S7 A>B flags=SYN seq=3600 len=0
+        send S7 A>B flags=SYN seq=3600 len=0
+        send S7 B>A flags=SYN,ACK seq=6800 ack=3600 len=0
+        send S7 B>A flags=SYN,ACK seq=6800 ack=3601 len=0
+        send S7 A>B flags=ACK seq=3601 ack=6801 len=0
+        show session S7
+    reject:
+      - |-
+        send S7 A>B flags=SYN seq=3600 len=0
+        send S7 B>A flags=SYN,ACK seq=6800 ack=3601 len=0
+        send S7 A>B flags=ACK seq=3601 ack=6801 len=0
+      - |-
+        send S7 A>B flags=SYN seq=3600 len=0
+        send S7 A>B flags=SYN seq=3600 len=0
+        send S7 B>A flags=SYN,ACK seq=6800 ack=3600 len=0
+    reference_query: |-
+      send S7 A>B flags=SYN seq=3600 len=0
+      send S7 A>B flags=SYN seq=3600 len=0
+      send S7 B>A flags=SYN,ACK seq=6800 ack=3600 len=0
+      send S7 B>A flags=SYN,ACK seq=6800 ack=3601 len=0
+      send S7 A>B flags=ACK seq=3601 ack=6801 len=0
+    explanation: "SYN が戻ってこないため A は同じ SYN（seq=3600）を再送します。ack=3600 の SYN+ACK は、SYN が消費した seq の確認（ack=3601）になっていないため A に破棄されます。正しい SYN+ACK で A が ESTABLISHED になり、最後の ACK で B も ESTABLISHED です。"
+  - id: capstone-full-session
+    type: command
+    prompt: "S8（A の ISN は 6700、B の ISN は 1500）の総合：ハンドシェイク、A から180バイトのデータ（B が ACK）、B から240バイトのデータ（A が ACK）、FIN による正常終了（A の FIN、B の ACK、B の FIN、A の ACK）、最後に show session S8 で確認する。最後は A が TIME_WAIT、B が CLOSED で、両方向のデータが ACK で確認済みであること"
+    hint: "A のデータは seq=6701 から180バイトで 6881 まで、B の ACK は ack=6881 です。B のデータは seq=1501 から240バイトで 1741 まで、A の ACK は ack=1741 です。FIN は seq を1つ消費するので、A の FIN（seq=6881）への B の ACK は 6882、B の FIN（seq=1741）への A の ACK は 1742 です。"
+    required_features: [s8-capstone]
+    accept:
+      - |-
+        send S8 A>B flags=SYN seq=6700 len=0
+        send S8 B>A flags=SYN,ACK seq=1500 ack=6701 len=0
+        send S8 A>B flags=ACK seq=6701 ack=1501 len=0
+        send S8 A>B flags=ACK seq=6701 ack=1501 len=180
+        send S8 B>A flags=ACK seq=1501 ack=6881 len=0
+        send S8 B>A flags=ACK seq=1501 ack=6881 len=240
+        send S8 A>B flags=ACK seq=6881 ack=1741 len=0
+        send S8 A>B flags=FIN,ACK seq=6881 ack=1741 len=0
+        send S8 B>A flags=ACK seq=1741 ack=6882 len=0
+        send S8 B>A flags=FIN,ACK seq=1741 ack=6882 len=0
+        send S8 A>B flags=ACK seq=6882 ack=1742 len=0
+        show session S8
+      - |-
+        send S8 A>B flags=SYN seq=6700 len=0
+        send S8 B>A flags=SYN,ACK seq=1500 ack=6701 len=0
+        send S8 A>B flags=ACK seq=6701 ack=1501 len=0
+        send S8 A>B flags=ACK seq=6701 ack=1501 len=180
+        send S8 B>A flags=ACK seq=1501 ack=6881 len=0
+        send S8 B>A flags=ACK seq=1501 ack=6881 len=240
+        send S8 A>B flags=ACK seq=6881 ack=1741 len=0
+        send S8 A>B flags=FIN,ACK seq=6881 ack=1741 len=0
+        send S8 B>A flags=FIN,ACK seq=1741 ack=6882 len=0
+        send S8 A>B flags=ACK seq=6882 ack=1742 len=0
+        show session S8
+    reject:
+      - |-
+        send S8 A>B flags=SYN seq=6700 len=0
+        send S8 B>A flags=SYN,ACK seq=1500 ack=6701 len=0
+        send S8 A>B flags=ACK seq=6701 ack=1501 len=0
+        send S8 A>B flags=ACK seq=6701 ack=1501 len=180
+        send S8 B>A flags=ACK seq=1501 ack=6881 len=0
+        send S8 B>A flags=ACK seq=1501 ack=6881 len=240
+        send S8 A>B flags=ACK seq=6881 ack=1741 len=0
+        send S8 A>B flags=FIN,ACK seq=6881 ack=1741 len=0
+        send S8 B>A flags=ACK seq=1741 ack=6882 len=0
+        send S8 B>A flags=FIN,ACK seq=1741 ack=6882 len=0
+        send S8 A>B flags=ACK seq=6882 ack=1742 len=0
+      - |-
+        send S8 A>B flags=SYN seq=6700 len=0
+        send S8 B>A flags=SYN,ACK seq=1500 ack=6701 len=0
+        send S8 A>B flags=ACK seq=6701 ack=1501 len=0
+        send S8 A>B flags=ACK seq=6701 ack=1501 len=180
+        send S8 B>A flags=ACK seq=1501 ack=6881 len=240
+        send S8 A>B flags=ACK seq=6881 ack=1741 len=0
+        send S8 A>B flags=FIN,ACK seq=6881 ack=1741 len=0
+        send S8 B>A flags=ACK seq=1741 ack=6882 len=0
+        send S8 B>A flags=FIN,ACK seq=1741 ack=6882 len=0
+        show session S8
+    reference_query: |-
+      send S8 A>B flags=SYN seq=6700 len=0
+      send S8 B>A flags=SYN,ACK seq=1500 ack=6701 len=0
+      send S8 A>B flags=ACK seq=6701 ack=1501 len=0
+      send S8 A>B flags=ACK seq=6701 ack=1501 len=180
+      send S8 B>A flags=ACK seq=1501 ack=6881 len=0
+      send S8 B>A flags=ACK seq=1501 ack=6881 len=240
+      send S8 A>B flags=ACK seq=6881 ack=1741 len=0
+      send S8 A>B flags=FIN,ACK seq=6881 ack=1741 len=0
+      send S8 B>A flags=ACK seq=1741 ack=6882 len=0
+      send S8 B>A flags=FIN,ACK seq=1741 ack=6882 len=0
+      send S8 A>B flags=ACK seq=6882 ack=1742 len=0
+      show session S8
+    explanation: "A の180バイトは ack=6881、B の240バイトは ack=1741 で確認済みになります。FIN の消費を合わせると、B の FIN への ACK は 6882、B の FIN への ACK は 1742 です。最後の ACK で B が CLOSED、A は TIME_WAIT です。show session S8 を付けないと総合タスクの条件を満たしません。"

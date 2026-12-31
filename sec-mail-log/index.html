@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>メールログの調査</title>
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2430;--line:#2d3a4a;--text:#dbe4f0;--dim:#93a1b5;--accent:#f85149;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341;--mono:Consolas,"Courier New",monospace}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.55}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:820px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.guide{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary.g{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary.g{cursor:pointer}
+  .guide ul{margin:4px 0 8px;padding-left:18px}
+  .guide li{margin:2px 0}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .srow{display:flex;gap:6px;align-items:stretch}
+  #spl{flex:1 1 auto;min-width:0;background:#0b1710;border:1px solid #2f6b4a;border-radius:5px;color:#d7ffe4;padding:7px 9px;font-family:var(--mono);font-size:13px}
+  #spl.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  #spl:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  #err{color:var(--bad);font-size:12px;min-height:1.2em;margin-top:4px;word-break:break-word}
+  #status{font-size:12.5px;margin:4px 0 0;min-height:1.2em;color:var(--dim);word-break:break-word}
+  #status.ok{color:var(--ok)}
+  .tablewrap{overflow-x:auto;margin:0 0 12px}
+  .tablewrap:last-child{margin-bottom:2px}
+  table{border-collapse:collapse;font-family:var(--mono);font-size:12px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 9px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  .empty{color:var(--dim);padding:6px 0}
+  .event{border:1px solid #263445;border-left:3px solid var(--accent);border-radius:4px;margin-bottom:7px;background:#121923;padding:6px 8px}
+  .event .ehead{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-family:var(--mono);font-size:11.5px;color:var(--dim);margin-bottom:4px}
+  .event .eraw{font-family:var(--mono);font-size:12px;color:#d7e6f8;white-space:pre-wrap;word-break:break-word;line-height:1.45}
+  .tag{display:inline-block;padding:0 5px;border-radius:3px;background:#1e2a3a;color:#a9c4e6;font-family:var(--mono);font-size:11px;border:1px solid #2c3a4e}
+  .tag.mail{color:#65c466;border-color:#2f6b3f}
+  .chips2{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px}
+  .fchip{background:#1a2432;border:1px solid #2b394b;border-radius:3px;padding:0 5px;font-family:var(--mono);font-size:11px;color:#9fb2c8}
+  ul.tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:var(--panel2)}
+  ul.tasks li.done{border-color:var(--ok);box-shadow:inset 3px 0 0 var(--ok)}
+  .mark{font-weight:700;color:var(--ok);min-height:1em}
+  .mark:empty{display:none}
+  .prompt{font-size:12.5px;line-height:1.45;margin-top:2px}
+  .btns{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+  .hint,.answerbox{margin-top:6px;color:var(--dim);font-size:12px;word-break:break-word}
+  .answerbox{color:var(--text);background:#121a26;border:1px solid var(--line);border-radius:5px;padding:7px 9px}
+  .answerbox code{display:block;font-family:var(--mono);font-size:12px;color:#9fd0ff;white-space:pre-wrap;word-break:break-word;margin-bottom:5px}
+  .answerbox p{margin:0}
+  .mono{font-family:var(--mono)}
+  #count{font-size:12px;color:var(--dim)}
+</style>
+</head>
+<body>
+<header>
+  <h1>メールログの調査 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count">達成 0 / 8</span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<main>
+  <div class="col">
+    <details class="guide" open>
+      <summary class="g">はじめに（この教材でできるようになること・進め方）</summary>
+      <ul>
+        <li>できるようになること: メールゲートウェイのログから、送信元（アドレスと接続元 IP）、件名の文字列、添付ファイルの形式、転送の流れを、SPL の検索と集計で追えるようになります。パスワードを狙う不審なメール、実行ファイルの添付、社内から外部への転送、大容量メールの拒否などを見分ける練習です。</li>
+        <li>場面: 架空の組織のメールゲートウェイのログ45件（09:00:08〜09:19:29）が入っています。アドレスのドメインはいずれも予約名（example.test 系）で、IP は文書用の予約範囲など架空の値です。社内の通常のメール（注文確認、発送連絡、見積書の送付など）も混ざっています。どこに不審なメールが混ざるかは、検索して確かめてください。</li>
+        <li>前提知識: 前教材 splunk の SPL 基礎（<span class="mono">index=</span>、<span class="mono">field=value</span>、<span class="mono">stats count by</span>、<span class="mono">sort - field</span>、<span class="mono">head</span>、<span class="mono">table</span>）と、sec-log-correlation でログを時刻と送信元でつなぐ考え方は既習として進めます。</li>
+        <li>メールログのフィールド: 時刻は <span class="mono">_time</span>、送信元アドレスは <span class="mono">from</span>、宛先アドレスは <span class="mono">to</span>、件名は <span class="mono">subject</span>（この教材では空白なしで表記）、添付ファイル名は <span class="mono">attach</span>（添付なしは <span class="mono">-</span>）、その拡張子は <span class="mono">ext</span>（小文字、添付なしは <span class="mono">-</span>）、サイズ（バイト数）は <span class="mono">size</span>、ゲートウェイの処理は <span class="mono">action</span>（<span class="mono">delivered</span> 配達 / <span class="mono">reject</span> 拒否 / <span class="mono">quarantine</span> 隔離）、送信元ドメイン認証の結果は <span class="mono">auth</span>（<span class="mono">pass</span> / <span class="mono">fail</span> / <span class="mono">none</span> を簡略化した値）、接続元 IP は <span class="mono">clientip</span> です。</li>
+        <li>進め方: 右のタスクを1つ選び、検索欄に SPL を1行で書いて「検索」ボタン（または Enter）を押します。結果が下に出て、条件を満たしたタスクに「○ 達成」が付きます。判定は結果の内容（順序を指定したタスクでは並びも）で行います。大文字小文字は区別しません。全角の英数字・記号は半角にそろえてから読みます。</li>
+        <li>使える SPL: 検索条件（<span class="mono">field=value / != / &gt;=</span> など、<span class="mono">*</span> のワイルドカード、素の検索語、先頭の <span class="mono">search</span> も可）と、パイプ <span class="mono">stats count [by フィールド]</span>（<span class="mono">avg / sum / min / max / dc</span> も可）、<span class="mono">sort [-]フィールド</span>、<span class="mono">head 件数</span>、<span class="mono">table フィールド…</span>、<span class="mono">where フィールド 演算子 値</span>、<span class="mono">top limit=件数 フィールド</span>。未対応のコマンドや書式の誤りは赤いエラーで出し、止まりません。</li>
+        <li>解く順番: 順不同。どのタスクから始めてもよく、検索は何度でも試せます。一度付いた「○ 達成」はリセットするまで消えません。解答を表示してから達成したタスクは、達成数の中で区別して数えます。</li>
+        <li>進捗は保存されません。再読み込みすると最初に戻ります。最初からやり直すときは右上の「リセット」を押します（入力・判定・ヒントと解答の開閉がすべて戻ります）。</li>
+      </ul>
+    </details>
+
+    <section>
+      <h2>SPL を実行する</h2>
+      <label for="spl" class="note" style="display:block">SPL を1行で入力する（例: index=mail auth=fail | stats count by from | sort - count）</label>
+      <div class="srow">
+        <input id="spl" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="index=... | stats count by ...">
+        <button id="run" type="button">検索</button>
+        <button id="clear" type="button">クリア</button>
+      </div>
+      <div id="err"></div>
+      <p id="status" role="status"></p>
+    </section>
+
+    <section>
+      <h2>実行結果 <span id="resMeta" style="float:right;font-weight:400"></span></h2>
+      <div id="results"></div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section>
+      <h2>タスク</h2>
+      <ul class="tasks" id="tasks"></ul>
+    </section>
+  </div>
+</main>
+<script>
+(function(){
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); for (const k of kids) { if (k === null || k === undefined) continue; e.append(k.nodeType ? k : document.createTextNode(String(k))); } return e; };
+  const MONO_FIELDS = ["from","to","subject","attach","ext","size","action","auth","clientip"];
+
+  // ---- dataset (45 events, chronological) ----------------------------------
+  const defs = [
+    ["09:00:08","mail","mail01","mail_gateway",{from:"orders@shop.example.test",to:"hana@example.test",subject:"注文確認のご連絡",attach:"-",ext:"-",size:3420,action:"delivered",auth:"pass",clientip:"203.0.113.21"}],
+    ["09:00:37","mail","mail02","mail_gateway",{from:"info@vendor.example.test",to:"ren@example.test",subject:"見積書の送付",attach:"見積書.pdf",ext:"pdf",size:184320,action:"delivered",auth:"pass",clientip:"198.51.100.14"}],
+    ["09:01:05","mail","mail01","mail_gateway",{from:"support@partner.example.test",to:"mio@example.test",subject:"サポート窓口のご案内",attach:"-",ext:"-",size:2140,action:"delivered",auth:"pass",clientip:"192.0.2.31"}],
+    ["09:01:32","mail","mail01","mail_gateway",{from:"hana@example.test",to:"daiki@example.test",subject:"会議資料の共有",attach:"会議資料.pptx",ext:"pptx",size:412800,action:"delivered",auth:"pass",clientip:"10.0.0.20"}],
+    ["09:02:04","mail","mail02","mail_gateway",{from:"it@example.test",to:"mio@example.test",subject:"パスワードの変更完了",attach:"-",ext:"-",size:1860,action:"delivered",auth:"pass",clientip:"10.0.0.5"}],
+    ["09:02:29","mail","mail01","mail_gateway",{from:"promo@bulk-mail.example.test",to:"daiki@example.test",subject:"春のセールのお知らせ",attach:"-",ext:"-",size:2920,action:"delivered",auth:"pass",clientip:"203.0.113.88"}],
+    ["09:02:57","mail","mail02","mail_gateway",{from:"orders@shop.example.test",to:"mio@example.test",subject:"発送完了のご連絡",attach:"-",ext:"-",size:3180,action:"delivered",auth:"pass",clientip:"203.0.113.21"}],
+    ["09:03:21","mail","mail01","mail_gateway",{from:"notice@login-verify.example.test",to:"hana@example.test",subject:"パスワードの再設定が必要です",attach:"-",ext:"-",size:2640,action:"quarantine",auth:"fail",clientip:"198.51.100.66"}],
+    ["09:03:49","mail","mail02","mail_gateway",{from:"info@vendor.example.test",to:"daiki@example.test",subject:"お見積りのご案内",attach:"-",ext:"-",size:2380,action:"delivered",auth:"pass",clientip:"198.51.100.14"}],
+    ["09:04:16","mail","mail01","mail_gateway",{from:"promo@bulk-mail.example.test",to:"ren@example.test",subject:"新商品のご紹介",attach:"-",ext:"-",size:2740,action:"delivered",auth:"pass",clientip:"203.0.113.88"}],
+    ["09:04:42","mail","mail02","mail_gateway",{from:"invoice@billing.example-check.test",to:"ren@example.test",subject:"請求書の送付",attach:"請求書.exe",ext:"exe",size:286720,action:"quarantine",auth:"fail",clientip:"192.0.2.120"}],
+    ["09:05:08","mail","mail01","mail_gateway",{from:"orders@shop.example.test",to:"daiki@example.test",subject:"注文確認のご連絡",attach:"-",ext:"-",size:3310,action:"delivered",auth:"pass",clientip:"203.0.113.21"}],
+    ["09:05:33","mail","mail02","mail_gateway",{from:"ren@example.test",to:"hana@example.test",subject:"見積書の送付",attach:"見積書.pdf",ext:"pdf",size:184320,action:"delivered",auth:"pass",clientip:"10.0.0.12"}],
+    ["09:05:59","mail","mail01","mail_gateway",{from:"notice@login-verify.example.test",to:"mio@example.test",subject:"パスワードが期限切れです",attach:"-",ext:"-",size:2510,action:"quarantine",auth:"fail",clientip:"198.51.100.66"}],
+    ["09:06:24","mail","mail02","mail_gateway",{from:"mio@example.test",to:"hana@example.test",subject:"議事録の送付",attach:"議事録.docx",ext:"docx",size:96400,action:"delivered",auth:"pass",clientip:"10.0.0.18"}],
+    ["09:06:51","mail","mail01","mail_gateway",{from:"promo@bulk-mail.example.test",to:"hana@example.test",subject:"タイムセール開催中",attach:"-",ext:"-",size:2830,action:"delivered",auth:"pass",clientip:"203.0.113.88"}],
+    ["09:07:17","mail","mail02","mail_gateway",{from:"invoice@billing.example-check.test",to:"mio@example.test",subject:"請求書の送付",attach:"領収書.exe",ext:"exe",size:274560,action:"quarantine",auth:"fail",clientip:"192.0.2.120"}],
+    ["09:07:43","mail","mail01","mail_gateway",{from:"support@partner.example.test",to:"daiki@example.test",subject:"メンテナンスのお知らせ",attach:"-",ext:"-",size:2290,action:"delivered",auth:"pass",clientip:"192.0.2.31"}],
+    ["09:08:09","mail","mail02","mail_gateway",{from:"notice@login-verify.example.test",to:"daiki@example.test",subject:"パスワードの確認をお願いします",attach:"-",ext:"-",size:2570,action:"quarantine",auth:"fail",clientip:"198.51.100.66"}],
+    ["09:08:36","mail","mail01","mail_gateway",{from:"orders@shop.example.test",to:"ren@example.test",subject:"発送完了のご連絡",attach:"-",ext:"-",size:3050,action:"delivered",auth:"pass",clientip:"203.0.113.21"}],
+    ["09:09:02","mail","mail02","mail_gateway",{from:"promo@bulk-mail.example.test",to:"mio@example.test",subject:"人気商品ランキング",attach:"-",ext:"-",size:2680,action:"delivered",auth:"pass",clientip:"203.0.113.88"}],
+    ["09:09:28","mail","mail01","mail_gateway",{from:"ren@example.test",to:"ren-private@personal.example.test",subject:"見積書の送付",attach:"見積書.pdf",ext:"pdf",size:184320,action:"delivered",auth:"pass",clientip:"10.0.0.12"}],
+    ["09:09:54","mail","mail02","mail_gateway",{from:"invoice@billing.example-check.test",to:"hana@example.test",subject:"請求金額のお知らせ",attach:"請求書.xlsm",ext:"xlsm",size:198400,action:"quarantine",auth:"fail",clientip:"192.0.2.120"}],
+    ["09:10:21","mail","mail01","mail_gateway",{from:"info@vendor.example.test",to:"ren@example.test",subject:"動画ファイルの送付",attach:"展示動画.mp4",ext:"mp4",size:1835008,action:"delivered",auth:"pass",clientip:"198.51.100.14"}],
+    ["09:10:47","mail","mail02","mail_gateway",{from:"promo@bulk-mail.example.test",to:"daiki@example.test",subject:"会員限定クーポン",attach:"-",ext:"-",size:2760,action:"delivered",auth:"pass",clientip:"203.0.113.88"}],
+    ["09:11:12","mail","mail01","mail_gateway",{from:"notice@login-verify.example.test",to:"ren@example.test",subject:"アカウントのパスワード変更手順",attach:"-",ext:"-",size:2590,action:"quarantine",auth:"fail",clientip:"198.51.100.66"}],
+    ["09:11:39","mail","mail02","mail_gateway",{from:"orders@shop.example.test",to:"hana@example.test",subject:"納品書の送付",attach:"納品書.pdf",ext:"pdf",size:128400,action:"delivered",auth:"pass",clientip:"203.0.113.21"}],
+    ["09:12:05","mail","mail01","mail_gateway",{from:"invoice@billing.example-check.test",to:"daiki@example.test",subject:"請求書の送付",attach:"請求書.scr",ext:"scr",size:241280,action:"quarantine",auth:"none",clientip:"192.0.2.120"}],
+    ["09:12:31","mail","mail02","mail_gateway",{from:"promo@bulk-mail.example.test",to:"ren@example.test",subject:"セール最終日のお知らせ",attach:"-",ext:"-",size:2890,action:"delivered",auth:"pass",clientip:"203.0.113.88"}],
+    ["09:12:58","mail","mail01","mail_gateway",{from:"support@partner.example.test",to:"hana@example.test",subject:"障害対応のご報告",attach:"-",ext:"-",size:3120,action:"delivered",auth:"pass",clientip:"192.0.2.31"}],
+    ["09:13:24","mail","mail02","mail_gateway",{from:"orders@shop.example.test",to:"mio@example.test",subject:"注文確認のご連絡",attach:"-",ext:"-",size:3380,action:"delivered",auth:"pass",clientip:"203.0.113.21"}],
+    ["09:13:50","mail","mail01","mail_gateway",{from:"notice@login-verify.example.test",to:"hana@example.test",subject:"パスワードロックのお知らせ",attach:"-",ext:"-",size:2620,action:"quarantine",auth:"fail",clientip:"198.51.100.66"}],
+    ["09:14:16","mail","mail02","mail_gateway",{from:"promo@bulk-mail.example.test",to:"mio@example.test",subject:"新作入荷のお知らせ",attach:"-",ext:"-",size:2710,action:"delivered",auth:"pass",clientip:"203.0.113.88"}],
+    ["09:14:42","mail","mail01","mail_gateway",{from:"info@billing.example-check.test",to:"ren@example.test",subject:"支払いのお願い",attach:"振込依頼書.xlsm",ext:"xlsm",size:186880,action:"quarantine",auth:"fail",clientip:"192.0.2.121"}],
+    ["09:15:08","mail","mail02","mail_gateway",{from:"hana@example.test",to:"mio@example.test",subject:"週報の共有",attach:"週報.xlsx",ext:"xlsx",size:86400,action:"delivered",auth:"pass",clientip:"10.0.0.20"}],
+    ["09:15:34","mail","mail01","mail_gateway",{from:"customer@travel.example.test",to:"daiki@example.test",subject:"旅行写真の送付",attach:"旅行写真.zip",ext:"zip",size:3145728,action:"reject",auth:"pass",clientip:"203.0.113.140"}],
+    ["09:16:01","mail","mail02","mail_gateway",{from:"promo@bulk-mail.example.test",to:"hana@example.test",subject:"夏物セールのご案内",attach:"-",ext:"-",size:2940,action:"delivered",auth:"pass",clientip:"203.0.113.88"}],
+    ["09:16:27","mail","mail01","mail_gateway",{from:"orders@shop.example.test",to:"daiki@example.test",subject:"発送完了のご連絡",attach:"-",ext:"-",size:3020,action:"delivered",auth:"pass",clientip:"203.0.113.21"}],
+    ["09:16:53","mail","mail02","mail_gateway",{from:"mio@example.test",to:"ren@example.test",subject:"打ち合わせ日程の調整",attach:"-",ext:"-",size:1980,action:"delivered",auth:"pass",clientip:"10.0.0.18"}],
+    ["09:17:19","mail","mail01","mail_gateway",{from:"customer@travel.example.test",to:"mio@example.test",subject:"動画データの送付",attach:"記録動画.mp4",ext:"mp4",size:2621440,action:"reject",auth:"pass",clientip:"203.0.113.140"}],
+    ["09:17:45","mail","mail02","mail_gateway",{from:"promo@bulk-mail.example.test",to:"daiki@example.test",subject:"ポイントアップのお知らせ",attach:"-",ext:"-",size:2870,action:"delivered",auth:"pass",clientip:"203.0.113.88"}],
+    ["09:18:11","mail","mail01","mail_gateway",{from:"support@partner.example.test",to:"ren@example.test",subject:"定期点検のご連絡",attach:"-",ext:"-",size:2240,action:"delivered",auth:"pass",clientip:"192.0.2.31"}],
+    ["09:18:37","mail","mail02","mail_gateway",{from:"notice@login-verify.example.test",to:"mio@example.test",subject:"アカウント停止のお知らせ",attach:"-",ext:"-",size:3120,action:"reject",auth:"fail",clientip:"198.51.100.66"}],
+    ["09:19:03","mail","mail01","mail_gateway",{from:"order@photo.example.test",to:"hana@example.test",subject:"印刷用データの送付",attach:"印刷データ.zip",ext:"zip",size:4194304,action:"reject",auth:"pass",clientip:"192.0.2.77"}],
+    ["09:19:29","mail","mail02","mail_gateway",{from:"orders@shop.example.test",to:"ren@example.test",subject:"注文確認のご連絡",attach:"-",ext:"-",size:3350,action:"delivered",auth:"pass",clientip:"203.0.113.21"}]
+  ];
+  const logs = defs.map((d, i) => {
+    const [time, index, host, sourcetype, fields] = d;
+    const raw = time + " host=" + host + " index=" + index + " " + Object.keys(fields).map(k => k + "=" + fields[k]).join(" ");
+    return Object.assign({ id: i + 1, _time: time, index, host, source: "/var/log/" + index + ".log", sourcetype }, fields, { _raw: raw });
+  });
+
+  // ---- SPL engine (subset: search, stats, sort, head, table, where, top) --
+  function splitTop(s, delim){
+    const out = []; let cur = "", q = false, depth = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === '"' && s[i-1] !== "\\") { q = !q; cur += c; continue; }
+      if (!q) {
+        if (c === "(") depth++;
+        if (c === ")") depth--;
+        if (c === delim && depth === 0) { out.push(cur); cur = ""; continue; }
+      }
+      cur += c;
+    }
+    out.push(cur);
+    return out;
+  }
+  function splitTerms(s){
+    const out = []; let cur = "", q = false;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === '"') { q = !q; cur += c; continue; }
+      if (!q && /\s/.test(c)) { if (cur) { out.push(cur); cur = ""; } continue; }
+      cur += c;
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+  function unquote(s){ if (s.length >= 2 && s[0] === '"' && s[s.length-1] === '"') return s.slice(1,-1).replace(/\\"/g,'"'); return s; }
+  function wildcardMatch(val, pat){
+    const re = "^" + pat.split("*").map(x => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$";
+    return new RegExp(re, "i").test(val);
+  }
+  function compareVal(cur, op, val){
+    if (cur === undefined || cur === null) return op === "!=";
+    if (op === "=") return String(cur) === val || wildcardMatch(String(cur), val);
+    if (op === "!=") return String(cur) !== val && !wildcardMatch(String(cur), val);
+    const a = Number(cur), b = Number(val);
+    if (Number.isNaN(a) || Number.isNaN(b)) return false;
+    if (op === ">=") return a >= b;
+    if (op === "<=") return a <= b;
+    if (op === ">") return a > b;
+    if (op === "<") return a < b;
+    return false;
+  }
+  function matchTerm(log, term){
+    const m = /^([A-Za-z_][A-Za-z0-9_.]*)(>=|<=|!=|=|>|<)(.+)$/.exec(term);
+    if (m) return compareVal(log[m[1]], m[2], unquote(m[3]));
+    return String(log._raw).toLowerCase().includes(unquote(term).toLowerCase());
+  }
+  function parseSearch(seg){
+    const s = seg.trim().replace(/^search\s+/i, "");
+    const terms = splitTerms(s);
+    return logs.filter(l => terms.every(t => matchTerm(l, t)));
+  }
+  function statsTransform(rows, argsStr){
+    let aggPart = argsStr, byPart = "";
+    const m = /\s+by\s+(.+)$/i.exec(argsStr);
+    if (m) { aggPart = argsStr.slice(0, m.index); byPart = m[1].trim(); }
+    const aggSpecs = splitTop(aggPart, ",").map(x => x.trim()).filter(Boolean).map(expr => {
+      const mm = /^([A-Za-z_]\w*)(?:\((.*?)\))?(?:\s+as\s+([A-Za-z_]\w*))?$/i.exec(expr);
+      if (!mm) throw new Error("stats: 解釈できない集計式: " + expr);
+      const fn = mm[1].toLowerCase(), field = mm[2] ? mm[2].trim() : null, alias = mm[3] || (field ? fn + "(" + field + ")" : fn);
+      if (!["count","dc","avg","sum","min","max"].includes(fn)) throw new Error("stats: 未対応の関数: " + fn);
+      if (fn !== "count" && !field) throw new Error("stats: " + fn + " にはフィールドが必要です");
+      return { fn, field, alias };
+    });
+    if (!aggSpecs.length) throw new Error("stats: 集計式がありません");
+    const byFields = byPart ? byPart.split(",").flatMap(x => x.trim().split(/\s+/)).filter(Boolean) : [];
+    const groups = new Map();
+    for (const r of rows) {
+      const key = byFields.map(f => String(r[f] === undefined ? "-" : r[f])).join("\u0001");
+      if (!groups.has(key)) groups.set(key, { keyVals: byFields.map(f => r[f] === undefined ? "-" : r[f]), rows: [] });
+      groups.get(key).rows.push(r);
+    }
+    if (!byFields.length && groups.size === 0) groups.set("", { keyVals: [], rows: [] });
+    const columns = byFields.concat(aggSpecs.map(a => a.alias));
+    const out = [];
+    for (const g of groups.values()) {
+      const vals = g.keyVals.slice();
+      for (const a of aggSpecs) {
+        if (a.fn === "count") { vals.push(g.rows.length); continue; }
+        const nums = g.rows.map(r => r[a.field]).filter(v => v !== undefined && v !== null);
+        if (a.fn === "dc") { vals.push(new Set(nums.map(String)).size); continue; }
+        const numsOnly = nums.map(Number).filter(v => !Number.isNaN(v));
+        if (!numsOnly.length) { vals.push(null); continue; }
+        if (a.fn === "avg") vals.push(numsOnly.reduce((s,v)=>s+v,0) / numsOnly.length);
+        else if (a.fn === "sum") vals.push(numsOnly.reduce((s,v)=>s+v,0));
+        else if (a.fn === "min") vals.push(Math.min(...numsOnly));
+        else if (a.fn === "max") vals.push(Math.max(...numsOnly));
+      }
+      out.push(vals);
+    }
+    return { kind: "stats", columns, rows: out };
+  }
+  function runQuery(query){
+    const pipes = splitTop(query, "|").map(s => s.trim());
+    const searchPart = pipes.shift() || "";
+    let result = { kind: "events", events: parseSearch(searchPart) };
+    for (const seg of pipes) {
+      if (!seg) continue;
+      const sp = seg.search(/\s/);
+      const cmd = (sp < 0 ? seg : seg.slice(0, sp)).toLowerCase();
+      const args = sp < 0 ? "" : seg.slice(sp + 1).trim();
+      if (cmd === "stats") {
+        if (result.kind !== "events") throw new Error("stats: イベント結果に対してのみ使えます");
+        result = statsTransform(result.events, args);
+      } else if (cmd === "sort") {
+        const mm = /^([+-])?\s*(\d+)?\s*([A-Za-z_][\w.]*)$/.exec(args.trim());
+        if (!mm) throw new Error("sort: 書式は sort - field です: " + args);
+        const desc = mm[1] === "-", field = mm[3];
+        if (result.kind === "stats") {
+          const ci = result.columns.indexOf(field);
+          if (ci < 0) throw new Error("sort: 列が見つかりません: " + field + "（列は " + result.columns.join(", ") + "）");
+          result.rows.sort((r1, r2) => {
+            const a = r1[ci], b = r2[ci];
+            const an = Number(a), bn = Number(b);
+            const cmp = (!Number.isNaN(an) && !Number.isNaN(bn) && a !== "" && b !== "") ? an - bn : String(a).localeCompare(String(b));
+            return desc ? -cmp : cmp;
+          });
+        } else {
+          result.events.sort((r1, r2) => {
+            const a = r1[field], b = r2[field];
+            const an = Number(a), bn = Number(b);
+            const cmp = (!Number.isNaN(an) && !Number.isNaN(bn) && a !== undefined && b !== undefined) ? an - bn : String(a ?? "").localeCompare(String(b ?? ""));
+            return desc ? -cmp : cmp;
+          });
+        }
+      } else if (cmd === "head") {
+        const n = Number(args.split(/\s+/)[0]);
+        if (!Number.isInteger(n) || n < 0) throw new Error("head: 数値が必要です: " + args);
+        if (result.kind === "stats") result.rows = result.rows.slice(0, n);
+        else result.events = result.events.slice(0, n);
+      } else if (cmd === "table") {
+        const fields = args.includes(",") ? splitTop(args, ",").map(x => x.trim()).filter(Boolean) : args.split(/\s+/).filter(Boolean);
+        if (!fields.length) throw new Error("table: フィールド名が必要です");
+        if (result.kind === "events") {
+          result = { kind: "stats", columns: fields, rows: result.events.map(e => fields.map(f => e[f] === undefined ? null : e[f])) };
+        } else {
+          const idxs = fields.map(f => { const i = result.columns.indexOf(f); if (i < 0) throw new Error("table: 列が見つかりません: " + f); return i; });
+          result = { kind: "stats", columns: fields, rows: result.rows.map(r => idxs.map(i => r[i])) };
+        }
+      } else if (cmd === "where") {
+        const mm = /^([A-Za-z_][\w.]*)\s*(>=|<=|!=|=|>|<)\s*(.+)$/.exec(args.trim());
+        if (!mm) throw new Error("where: 書式は where field>=value です: " + args);
+        const field = mm[1], op = mm[2], val = unquote(mm[3].trim());
+        if (result.kind === "stats") {
+          const ci = result.columns.indexOf(field);
+          if (ci < 0) throw new Error("where: 列が見つかりません: " + field + "（列は " + result.columns.join(", ") + "）");
+          result.rows = result.rows.filter(r => compareVal(r[ci], op, val));
+        } else {
+          result.events = result.events.filter(e => compareVal(e[field], op, val));
+        }
+      } else if (cmd === "top") {
+        if (result.kind !== "events") throw new Error("top: イベント結果に対してのみ使えます");
+        let limit = 10, field = null;
+        for (const tok of args.split(/\s+/)) {
+          if (/^limit=\d+$/.test(tok)) limit = Number(tok.slice(6));
+          else field = tok;
+        }
+        if (!field) throw new Error("top: フィールド名が必要です");
+        const st = statsTransform(result.events, "count by " + field);
+        const ci = st.columns.indexOf("count");
+        st.rows.sort((a,b) => b[ci] - a[ci]);
+        st.rows = st.rows.slice(0, limit);
+        result = st;
+      } else {
+        throw new Error("不明なコマンド: " + cmd + "（使えるのは stats / sort / head / table / where / top です）");
+      }
+    }
+    return result;
+  }
+
+  // ---- tasks --------------------------------------------------------------
+  const TASKS = [
+    { id:"phish-password-fail", ordered:false, required:[],
+      prompt:"件名に「パスワード」を含み、かつ送信元ドメイン認証の結果が fail のメールだけを表示する",
+      hint:"件名フィールド subject へのワイルドカードと、認証結果 auth の条件を組み合わせます。件名だけで絞ると、社内から届いた正規のパスワード変更通知も入ってしまいます。",
+      ref:"index=mail subject=*パスワード* auth=fail",
+      answer:"5件が該当します。いずれも notice@login-verify.example.test（接続元 198.51.100.66）からで、09:03:21 の「パスワードの再設定が必要です」など、件名にパスワードを含み auth=fail で隔離（quarantine）されています。件名だけで絞ると it@example.test からの正規の「パスワードの変更完了」（09:02:04、auth=pass）まで入って6件になります。auth=fail だけに絞ると、請求を装う別の送信元からのメールも入って10件です。" },
+    { id:"ext-exe-attach", ordered:false, required:[],
+      prompt:"添付ファイルの拡張子 (ext) が exe のメールだけを表示する",
+      hint:"拡張子は attach ではなく ext フィールドに入っています。ext で絞れば、添付ファイル名の違いに引きずられません。同じ送信元からのメールでも、拡張子が別のものは含まれません。",
+      ref:"index=mail ext=exe",
+      answer:"2件が該当します。09:04:42 の ren@example.test 宛て「請求書の送付」（請求書.exe）と 09:07:17 の mio@example.test 宛て「請求書の送付」（領収書.exe）で、いずれも invoice@billing.example-check.test から届き隔離されています。送信元だけで絞ると、同じ送信元からの xlsm（09:09:54）と scr（09:12:05）のメールまで入って4件になります。実行ファイル形式の添付はメールでは通常使われないため、請求書を装う添付の疑いとして扱います。" },
+    { id:"bulk-sender-top3", ordered:true, required:[],
+      prompt:"すべてのメールを送信元アドレス (from) 別に集計し、件数の多い順に上位3件だけを表示する",
+      hint:"対象を絞らず全件を from 別に数え、count の降順にして head で3件に絞ります。処理結果（action）で絞ると、隔離された送信元の順位が変わる点に注意してください。",
+      ref:"index=mail | stats count by from | sort - count | head 3",
+      answer:"promo@bulk-mail.example.test が9件、orders@shop.example.test が8件、notice@login-verify.example.test が6件の順です。最上位の promo はセール案内を繰り返し送る一括送信で、いずれも配達されています。3位の notice はパスワードを狙う不審なメールで、隔離と拒否が混ざっています。集計前に action で絞ると順位が変わります。" },
+    { id:"auth-fail-by-sender", ordered:true, required:[],
+      prompt:"認証結果が fail のメールを送信元アドレス (from) 別に集計し、件数の多い順に表示する",
+      hint:"先に auth=fail で絞ってから from 別に数え、多い順は count の降順ソートです。パスワード関連の件名だけで集計すると、別の題材を装う fail のメールが落ちます。",
+      ref:"index=mail auth=fail | stats count by from | sort - count",
+      answer:"notice@login-verify.example.test が6件、invoice@billing.example-check.test が3件、info@billing.example-check.test が1件の順です。最上位はパスワード通知を装う送信元で、「アカウント停止のお知らせ」（09:18:37、reject）の1件もここに入ります。請求を装う2つの送信元が次に続き、いずれも隔離されています。auth=fail の全体は10件です。" },
+    { id:"forward-chain-subject", ordered:true, required:[],
+      prompt:"件名に「見積書の送付」を含むメールだけを、時刻順に表示する",
+      hint:"件名へのワイルドカードでその文字列を含め、_time の昇順に並べます。「見積」という語だけに広げると、別の言い回しの件名まで入る点に注意してください。",
+      ref:"index=mail subject=*見積書の送付* | sort _time",
+      answer:"3件が時刻順に並びます。09:00:37 に info@vendor.example.test から ren@example.test へ届いた見積書の送付（見積書.pdf 添付）が、09:05:33 に ren から hana@example.test へ社内で転送され、09:09:28 に ren から ren-private@personal.example.test へ外部にも転送されています。同じ件名と添付をたどることで、外部への転送を見つけられます。「お見積りのご案内」（09:03:49）は言い回しが違うため含まれません。" },
+    { id:"oversize-reject", ordered:false, required:[],
+      prompt:"ゲートウェイで拒否 (reject) され、サイズが 2000000 バイト以上のメールだけを表示する",
+      hint:"処理結果 action の条件と、サイズ size の数値条件を組み合わせます。サイズだけで絞ると、配達された大きなメールも入ります。しきい値を下げると境界のメールが混ざるため、題意の数値をそのまま使います。",
+      ref:"index=mail action=reject size>=2000000",
+      answer:"3件が該当します。09:15:34 の旅行写真.zip（3145728 バイト）、09:17:19 の記録動画.mp4（2621440 バイト）、09:19:03 の印刷データ.zip（4194304 バイト）で、いずれもサイズ上限で拒否されています。reject だけに絞ると、サイズの小さい「アカウント停止のお知らせ」（09:18:37、3120 バイト）も入って4件になります。サイズだけで絞ると、配達された展示動画.mp4（09:10:21、1835008 バイト）も入ります。" },
+    { id:"delivered-sender-where", ordered:false, required:["where"],
+      prompt:"配達 (delivered) されたメールを送信元アドレス (from) 別に集計し、件数が4件以上の送信元だけを表示する（where を使う）",
+      hint:"集計した後に結果の count 列へ条件を付けます。where は stats の後ろのパイプとして書きます。集計前の検索条件に件数の条件は書けません。4件ちょうどの送信元も含む場合は >= です。",
+      ref:"index=mail action=delivered | stats count by from | where count>=4",
+      answer:"promo@bulk-mail.example.test が9件、orders@shop.example.test が8件、support@partner.example.test が4件の3送信元です。where count>=4 は4件ちょうどの support を含みます。>=5 にすると support が落ちて2送信元になります。隔離や拒否されたメールは action=delivered の段階で除外されるため、パスワードを狙う送信元はここには現れません。" },
+    { id:"phish-quarantine-table", ordered:true, required:["table"],
+      prompt:"送信元 notice@login-verify.example.test からの隔離 (quarantine) メールを、時刻順に _time、from、to、subject、ext の列で表示する（table を使う）",
+      hint:"先に送信元と action で絞って時刻順に並べ、最後に table で列を選びます。同じ送信元から拒否されたメールは action が違うため、結果には入りません。",
+      ref:"index=mail from=notice@login-verify.example.test action=quarantine | sort _time | table _time, from, to, subject, ext",
+      answer:"5行が時刻順に並びます。09:03:21 の hana 宛て「パスワードの再設定が必要です」から 09:13:50 の hana 宛て「パスワードロックのお知らせ」まで、いずれも ext は -（添付なし）で、パスワード関連の件名が繰り返し届いていることが分かります。同じ送信元の「アカウント停止のお知らせ」（09:18:37）は reject のため含まれません。action を付けないとその1件まで入って6行になります。" }
+  ];
+  function normVal(v){ if (typeof v === "number") return Math.round(v * 1000) / 1000; return v === null || v === undefined ? null : String(v); }
+  function signature(res, ordered){
+    if (res.kind === "events") {
+      const ids = res.events.map(e => e.id);
+      return JSON.stringify(ordered ? ids : ids.slice().sort((a,b) => a - b));
+    }
+    const rows = res.rows.map(r => r.map(normVal));
+    const strs = rows.map(r => JSON.stringify(r));
+    if (!ordered) strs.sort();
+    return JSON.stringify({ n: res.columns.length, rows: strs });
+  }
+  function requiredOk(query, required){
+    const n = " " + query.normalize("NFKC").toLowerCase().replace(/\s+/g, "") + " ";
+    return required.every(r => n.includes("|" + r));
+  }
+  for (const t of TASKS) t.refSig = signature(runQuery(t.ref), t.ordered);
+
+  // ---- rendering ----------------------------------------------------------
+  const splInput = $("spl"), errEl = $("err"), statusEl = $("status"), countEl = $("count");
+  let currentRes = { kind: "events", events: logs.slice() };
+  function setStatus(text, ok){
+    statusEl.textContent = text || "";
+    statusEl.className = ok ? "ok" : "";
+    statusEl.id = "status";
+  }
+  function fmtVal(v){ return v === null || v === undefined ? "-" : String(typeof v === "number" && !Number.isInteger(v) ? Math.round(v * 100) / 100 : v); }
+  function renderResult(res){
+    const wrap = $("results");
+    wrap.innerHTML = "";
+    const meta = $("resMeta");
+    if (!res) {
+      meta.textContent = "";
+      wrap.append(el("div", { className: "empty" }, "SPL を実行すると、結果がここに表示されます。最初は全45件を時刻順に表示しています。"));
+      return;
+    }
+    if (res.kind === "events") {
+      meta.textContent = res.events.length + " 件";
+      if (!res.events.length) { wrap.append(el("div", { className: "empty" }, "一致するイベントがありません")); return; }
+      for (const e of res.events) {
+        const chips = el("div", { className: "chips2" });
+        for (const f of MONO_FIELDS) if (e[f] !== undefined) chips.append(el("span", { className: "fchip" }, f + "=" + e[f]));
+        wrap.append(el("div", { className: "event" },
+          el("div", { className: "ehead" },
+            el("span", {}, e._time),
+            el("span", { className: "tag " + e.index }, e.index),
+            el("span", { className: "tag" }, e.host),
+            el("span", {}, e.sourcetype)),
+          el("div", { className: "eraw" }, e._raw),
+          chips));
+      }
+    } else {
+      meta.textContent = res.rows.length + " 行";
+      if (!res.rows.length) { wrap.append(el("div", { className: "empty" }, "該当する集計結果がありません")); return; }
+      const head = el("tr", {}, ...res.columns.map(c => el("th", { className: "num" }, String(c))));
+      const body = el("tbody", {}, ...res.rows.map(r => el("tr", {}, ...r.map(v => el("td", { className: typeof v === "number" ? "num" : "" }, fmtVal(v))))));
+      wrap.append(el("div", { className: "tablewrap" }, el("table", {}, el("thead", {}, head), body)));
+    }
+  }
+
+  const taskStates = TASKS.map(t => {
+    const mark = el("div", { className: "mark" });
+    mark.setAttribute("data-result", "");
+    const hintBox = el("div", { className: "hint", hidden: true }, t.hint);
+    const answerBox = el("div", { className: "answerbox", hidden: true },
+      el("code", {}, t.ref), el("p", {}, t.answer));
+    const hintBtn = el("button", { type: "button" }, "ヒント");
+    const ansBtn = el("button", { type: "button" }, "解答を見る");
+    const state = { task: t, mark, hintBox, answerBox, hintBtn, ansBtn, achieved: false, seenBeforeAnswer: false, seenBeforeAchieved: false };
+    hintBtn.addEventListener("click", () => {
+      hintBox.hidden = !hintBox.hidden;
+      hintBtn.textContent = hintBox.hidden ? "ヒント" : "ヒントを隠す";
+    });
+    ansBtn.addEventListener("click", () => {
+      const opening = answerBox.hidden;
+      answerBox.hidden = !opening;
+      if (opening && !state.achieved) state.seenBeforeAnswer = true;
+      ansBtn.textContent = opening ? "解答を隠す" : "解答を見る";
+    });
+    const li = el("li", {},
+      mark,
+      el("div", { className: "prompt" }, t.prompt),
+      el("div", { className: "btns" }, hintBtn, ansBtn),
+      hintBox, answerBox);
+    li.setAttribute("data-task", t.id);
+    state.li = li;
+    $("tasks").append(li);
+    return state;
+  });
+
+  function updateTasks(){
+    let done = 0, seenDone = 0;
+    for (const s of taskStates) {
+      s.li.classList.toggle("done", s.achieved);
+      s.mark.textContent = s.achieved ? (s.seenBeforeAchieved ? "○ 達成（解答を見て達成）" : "○ 達成") : "";
+      if (s.achieved) { done++; if (s.seenBeforeAchieved) seenDone++; }
+    }
+    countEl.textContent = "達成 " + done + " / " + TASKS.length + (seenDone ? "（うち解答を見て達成 " + seenDone + "）" : "");
+  }
+
+  function applyQuery(raw){
+    const q = String(raw || "").normalize("NFKC").trim();
+    if (!q) {
+      errEl.textContent = "";
+      splInput.classList.remove("bad");
+      setStatus("SPL を入力して「検索」を押してください。");
+      return;
+    }
+    try {
+      const res = runQuery(q);
+      currentRes = res;
+      errEl.textContent = "";
+      splInput.classList.remove("bad");
+      renderResult(res);
+      const newly = [];
+      for (const s of taskStates) {
+        if (!s.achieved && requiredOk(q, s.task.required) && signature(res, s.task.ordered) === s.task.refSig) newly.push(s);
+      }
+      for (const s of newly) {
+        s.achieved = true;
+        s.seenBeforeAchieved = s.seenBeforeAnswer;
+        s.answerBox.hidden = false;
+        s.ansBtn.textContent = "解答を隠す";
+      }
+      updateTasks();
+      if (newly.length) setStatus("○ 達成: " + newly.map(s => s.task.prompt).join(" / "), true);
+      else setStatus("新しい達成はありませんでした。結果の件数・列・順序をタスクのお題と比べてください。");
+    } catch (e) {
+      errEl.textContent = "SPL エラー: " + (e && e.message ? e.message : String(e));
+      splInput.classList.add("bad");
+      setStatus("実行できませんでした。エラーのメッセージを見て、書き直して再実行してください。");
+    }
+  }
+
+  $("run").addEventListener("click", () => applyQuery(splInput.value));
+  $("clear").addEventListener("click", () => { splInput.value = ""; splInput.focus(); });
+  splInput.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); applyQuery(splInput.value); }
+  });
+  $("reset").addEventListener("click", () => {
+    splInput.value = "";
+    splInput.classList.remove("bad");
+    errEl.textContent = "";
+    setStatus("");
+    currentRes = { kind: "events", events: logs.slice() };
+    renderResult(currentRes);
+    document.querySelector("details.guide").open = true;
+    for (const s of taskStates) {
+      s.achieved = false; s.seenBeforeAnswer = false; s.seenBeforeAchieved = false;
+      s.hintBox.hidden = true; s.hintBtn.textContent = "ヒント";
+      s.answerBox.hidden = true; s.ansBtn.textContent = "解答を見る";
+    }
+    updateTasks();
+    splInput.focus();
+  });
+
+  renderResult(currentRes);
+  updateTasks();
+})();
+</script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 # プロになるまでの道のり
 
 edu-sim の教材を上から下にたどるための道のりです。
-今ある教材（`catalog.jsonl` の 53 本）、分野（`tracks.json`）、コース（`courses.json`）、基本情報のカリキュラム（[`fe-curriculum.md`](./fe-curriculum.md)）、提案ファイル（`docs/proposals/*.yaml`）を正にして、ステージと系統で整理します。
+今ある教材（`catalog.jsonl` の 65 本）、分野（`tracks.json`）、コース（`courses.json`）、基本情報のカリキュラム（[`fe-curriculum.md`](./fe-curriculum.md)）、提案ファイル（`docs/proposals/*.yaml`）を正にして、ステージと系統で整理します。
 
 進み具合の日付：2026-12-31。
 
@@ -25,7 +25,7 @@ edu-sim の教材を上から下にたどるための道のりです。
 - 作るときの流れは 6 節のとおりです（提案 → `spec.yaml` → `index.html` → `npm run verify`）。
 - `catalog.jsonl` に足す行には `track`・`level`・`prereq`・`tasks`・`minutes` も含めます。前提（`prereq`）に書けるのは、すでにカタログにある教材だけです。
 - この文書のステージと、カタログの `track`・`level` の対応は次のとおりです。
-  - `intro` → Stage 0、`fe` → Stage 1（ただし `ap-*` は Stage 2）、`network`／`security`／`cloud`／`data`／`ml`／`llm` → Stage 3 の各系統。
+  - `intro` → Stage 0、`fe` → Stage 1（ただし `ap-*` は Stage 2）、`network`／`security`／`cloud`／`data`／`ml`／`llm` → Stage 3 の各系統。ただし `pro-*` はカタログの `track` によらず Stage 4 に数えます。
   - カタログの `level`（1〜3）は難易度であり、ステージとは別です。たとえば `stats-summary` は level 1 ですが、Stage 3「データ／統計」の入口として数えます。
 
 ---
@@ -44,9 +44,9 @@ edu-sim の教材を上から下にたどるための道のりです。
 - **できるようになること**：基本情報の計算と手順追跡ができる。基数変換、論理演算、稼働率、データ構造、擬似言語、SQL、正規化、待ち行列などを、数値と実行結果で確かめられる。
 - **到達の目安（資格・指標）**：IPA の [基本情報技術者試験](https://www.ipa.go.jp/shiken/kubun/fe.html) のページが参照先です。教材と試験範囲の細かい対応は、[試験要綱・シラバスの索引](https://www.ipa.go.jp/shiken/syllabus/index.html) で作る時点に確認し直してください（要確認）。
   中身の正は [`fe-curriculum.md`](./fe-curriculum.md)（11 本）と `docs/proposals/fe-additional.yaml` です。
-- **修了の判定**：`track` が `fe` の教材のうち `ap-*` を除く 13 本をすべて全問達成する。
+- **修了の判定**：`track` が `fe` の教材のうち `ap-*` を除く 15 本をすべて全問達成する。
   - 基本情報コースの 11 本：`fe-radix`、`fe-logic`、`fe-float`、`fe-availability`、`fe-network`、`fe-datastruct`、`fe-sort`、`fe-pseudocode`、`fe-sql`、`fe-normalize`、`fe-schedule`
-  - コース外の 2 本：`fe-os-scheduling`、`fe-checksum`
+  - コース外の 4 本：`fe-os-scheduling`、`fe-checksum`、`fe-amdahl`、`fe-graph`
   - おすすめの順番は `fe-curriculum.md` のとおりです（1 → 2 → 11 → 3 → 9 → 4 → 8 → 5 → 6 → 10 → 7 に、`fe-os-scheduling` と `fe-checksum` を各々の前提の後ろに足す）。
   - 並行して [`subnet`](../subnet/) を使うとネットワーク分野に強くなります（Stage 3「ネットワーク」として数えます）。
 
@@ -54,7 +54,7 @@ edu-sim の教材を上から下にたどるための道のりです。
 
 - **できるようになること**：設計の計算ができる。スループットと応答時間を見積もれる。トランザクションとロックの競合を手順で追える。
 - **到達の目安（資格・指標）**：IPA の [応用情報技術者試験](https://www.ipa.go.jp/shiken/kubun/ap.html) のページが参照先です。教材の内訳は提案ファイル `docs/proposals/batch7.yaml` の `ap-*` 2 本です（細かい対応は要確認）。
-- **修了の判定（暫定）**：[`ap-throughput`](../ap-throughput/) と [`ap-txn-lock`](../ap-txn-lock/) をすべて全問達成する。候補の `ap-cost-effect`、`ap-control-cycle` を作った時点で、修了条件に加えるか見直します。
+- **修了の判定**：[`ap-throughput`](../ap-throughput/)、[`ap-txn-lock`](../ap-txn-lock/)、[`ap-cost-effect`](../ap-cost-effect/)、[`ap-control-cycle`](../ap-control-cycle/) の 4 本をすべて全問達成する。
 
 ### Stage 3 専門（6 系統）
 
@@ -75,13 +75,13 @@ edu-sim の教材を上から下にたどるための道のりです。
 
 - **できるようになること**：障害やインシデントの場面で、時間順に入る情報から次にやることを決められる。設計文書の誤りを見つけられる。運用を自動化する手順を書ける。AI エージェントに権限を付け、逸脱を点検できる。
 - **到達の目安（資格・指標）**：資格では測りません。新しい型の教材が要るため、4 節で題材と型の案を示します。
-- **修了の判定（案）**：4 節の候補をすべて全問達成し、本物の道具での確認課題（実際のログや設計書を読む演習）を教材の外で終えること。教材の全問達成だけでは「プロ」とはしません。
+- **修了の判定（案）**：登録済みの [`pro-outage-response`](../pro-outage-response/)、[`pro-incident-order`](../pro-incident-order/)、[`pro-agent-safe-ops`](../pro-agent-safe-ops/) を全問達成し、4 節の残りの候補もすべて全問達成し、本物の道具での確認課題（実際のログや設計書を読む演習）を教材の外で終えること。教材の全問達成だけでは「プロ」とはしません。
 
 ---
 
 ## 2. 系統ごとの道筋の図
 
-色分け：青＝済み（カタログにある 53 本）、枠線のみ＝未作成の候補。
+色分け：青＝済み（カタログにある 65 本）、枠線のみ＝未作成の候補（残り 8 本）。
 
 ### IT 系（入門 → 基本情報 → 応用 → ネットワーク／セキュリティ／クラウド）
 
@@ -199,8 +199,8 @@ flowchart TD
 
     classDef done fill:#0969da,color:#ffffff,stroke:#0a3069
     classDef todo fill:#ffffff,color:#57606a,stroke:#57606a,stroke-dasharray:4 3
-    class intro_units,intro_spreadsheet,intro_csv,fe_radix,fe_logic,fe_float,fe_availability,fe_network,fe_datastruct,fe_sort,fe_pseudocode,fe_sql,fe_normalize,fe_schedule,fe_os,fe_checksum,subnet,net_ipv6,cisco_router,wireshark,splunk,windows_eventlog,sec_acl,sec_crypto_calc,sec_log_correlation,cloud_size,ap_throughput,ap_txn_lock,net_routing,cloud_scaling,cloud_cli_sandbox,net_vlan,net_dns,sec_password_risk,cloud_healthcheck done
-    class intro_datetime,intro_encoding,fe_amdahl,fe_graph,ap_cost_effect,ap_control_cycle,cloud_backup,pro_outage,pro_incident_response,pro_incident_order,pro_design_review,pro_ops_automation todo
+    class intro_units,intro_spreadsheet,intro_csv,fe_radix,fe_logic,fe_float,fe_availability,fe_network,fe_datastruct,fe_sort,fe_pseudocode,fe_sql,fe_normalize,fe_schedule,fe_os,fe_checksum,subnet,net_ipv6,cisco_router,wireshark,splunk,windows_eventlog,sec_acl,sec_crypto_calc,sec_log_correlation,cloud_size,ap_throughput,ap_txn_lock,net_routing,cloud_scaling,cloud_cli_sandbox,net_vlan,net_dns,sec_password_risk,cloud_healthcheck,ap_cost_effect,ap_control_cycle,fe_amdahl,fe_graph,pro_outage,pro_incident_order done
+    class intro_datetime,intro_encoding,cloud_backup,pro_incident_response,pro_design_review,pro_ops_automation todo
 ```
 
 ### AI 系（入門 → データ／統計 → 機械学習 → LLM・AI エージェント）
@@ -271,8 +271,8 @@ flowchart TD
 
     classDef done fill:#0969da,color:#ffffff,stroke:#0a3069
     classDef todo fill:#ffffff,color:#57606a,stroke:#57606a,stroke-dasharray:4 3
-    class intro_units,intro_spreadsheet,intro_csv,stats_summary,data_csv_select,data_aggregate,stats_bayes,stats_correlation,stats_regression,py_pandas_filter,ml_confusion,ml_error_metrics,ml_split,llm_token_cost,py_pandas_groupby,agent_log_triage,agent_policy,data_join,stats_sampling,ml_threshold,llm_prompt_slots done
-    class data_dirty,py_array_ops,ai_neuron_calc,llm_output_check,agent_run_metrics,llm_safe_request,llm_answer_review,pro_agent_safe_ops todo
+    class intro_units,intro_spreadsheet,intro_csv,stats_summary,data_csv_select,data_aggregate,stats_bayes,stats_correlation,stats_regression,py_pandas_filter,ml_confusion,ml_error_metrics,ml_split,llm_token_cost,py_pandas_groupby,agent_log_triage,agent_policy,data_join,stats_sampling,ml_threshold,llm_prompt_slots,data_dirty,py_array_ops,ai_neuron_calc,llm_output_check,llm_safe_request,pro_agent_safe_ops done
+    class agent_run_metrics,llm_answer_review todo
 ```
 
 注：図の辺は、主に `catalog.jsonl` の `prereq` と候補の前提（提案ファイル）です。重複を避けるため、AI 系の図では `fe-sql` や `splunk` など IT 系の図にある前提は省略しています（正確な前提は 3 節の表で確認できます）。
@@ -311,10 +311,10 @@ flowchart TD
 | 済み | [`fe-sql`](../fe-sql/) | SQL 基礎 | command |
 | 済み | [`fe-normalize`](../fe-normalize/) | 正規化と関数従属 | value |
 | 済み | [`fe-schedule`](../fe-schedule/) | アローダイアグラムと EVM | value |
-| 候補 | `fe-amdahl` | 並列化の限界（アムダールの法則）の計算 | value（前提: `fe-availability`） |
-| 候補 | `fe-graph` | グラフの最短路と幅優先探索のトレース | value（前提: `fe-datastruct`） |
+| 済み | [`fe-amdahl`](../fe-amdahl/) | アムダールの法則 | value |
+| 済み | [`fe-graph`](../fe-graph/) | グラフと最短経路 | value |
 
-注：`fe-os-scheduling` と `fe-checksum` は `track: fe` ですが、`courses.json` の基本情報コース（11 本）と `fe-curriculum.md` の 11 本には含まれません。
+注：`fe-os-scheduling`、`fe-checksum`、`fe-amdahl`、`fe-graph` は `track: fe` ですが、`courses.json` の基本情報コース（11 本）と `fe-curriculum.md` の 11 本には含まれません。
 
 ### 3.3 Stage 2 応用（`ap-*`）
 
@@ -322,8 +322,8 @@ flowchart TD
 | --- | --- | --- | --- |
 | 済み | [`ap-throughput`](../ap-throughput/) | スループットと応答時間の設計 | value |
 | 済み | [`ap-txn-lock`](../ap-txn-lock/) | トランザクションとロック | command |
-| 候補 | `ap-cost-effect` | 稼働率改善の費用対効果の計算 | value（`fe-availability`） |
-| 候補 | `ap-control-cycle` | 制御周期・サンプリング周期・分解能の計算 | value（`fe-availability`、`fe-radix`） |
+| 済み | [`ap-cost-effect`](../ap-cost-effect/) | 稼働率改善の費用対効果 | value |
+| 済み | [`ap-control-cycle`](../ap-control-cycle/) | 制御周期とサンプリング | value |
 
 ### 3.4 Stage 3 ネットワーク（track: network）
 
@@ -371,9 +371,9 @@ flowchart TD
 | 済み | [`py-pandas-filter`](../py-pandas-filter/) | pandas の条件抽出 | command |
 | 済み | [`py-pandas-groupby`](../py-pandas-groupby/) | pandas のグループ集計 | command |
 | 済み | [`data-join`](../data-join/) | 表の結合 | command |
-| 候補 | `data-dirty` | 欠損・重複・型違いのセルの位置特定 | value（前提: `data-csv-select`） |
+| 済み | [`data-dirty`](../data-dirty/) | 汚れたデータの点検 | value |
 | 済み | [`stats-sampling`](../stats-sampling/) | 標本と標準誤差 | value |
-| 候補 | `py-array-ops` | 配列の要素演算と集計値 | value（前提: `stats-summary`、`py-pandas-filter`） |
+| 済み | [`py-array-ops`](../py-array-ops/) | 配列の演算 | value |
 
 ### 3.8 Stage 3 機械学習（track: ml）
 
@@ -383,24 +383,33 @@ flowchart TD
 | 済み | [`ml-error-metrics`](../ml-error-metrics/) | 回帰の誤差指標 | value |
 | 済み | [`ml-split`](../ml-split/) | データの分割と交差検証 | value |
 | 済み | [`ml-threshold`](../ml-threshold/) | しきい値と評価指標 | value |
-| 候補 | `ai-neuron-calc` | ニューロンの重み付き和と活性化関数の出力計算 | value（前提: `stats-summary`） |
+| 済み | [`ai-neuron-calc`](../ai-neuron-calc/) | ニューロンの計算 | value |
 
 ### 3.9 Stage 3 LLM・AI エージェント（track: llm）
 
 | 状態 | id | 題材 | 型（前提） |
 | --- | --- | --- | --- |
 | 済み | [`llm-token-cost`](../llm-token-cost/) | トークンと料金の見積もり | value |
+| 済み | [`llm-safe-request`](../llm-safe-request/) | 安全な依頼文 | choice |
 | 済み | [`agent-log-triage`](../agent-log-triage/) | AI エージェントのログ点検 | command |
 | 済み | [`agent-policy`](../agent-policy/) | AI エージェントの権限ポリシー | command |
 | 済み | [`llm-prompt-slots`](../llm-prompt-slots/) | プロンプトの組み立て | value |
-| 候補 | `llm-output-check` | LLM の出力と資料の照合（数値・引用箇所の不一致検出） | value（前提: `data-csv-select`） |
+| 済み | [`llm-output-check`](../llm-output-check/) | LLMの出力の照合 | value |
 | 候補 | `agent-run-metrics` | エージェント実行の回数・成功率・ステップ数の集計 | value（前提: `splunk`、`stats-summary`） |
 
 ### 3.10 Stage 4 プロ
 
-今の value／command 型に合わない題材が中心です。詳細は 4 節にまとめ、ここでは候補名だけ挙げます。
+`pro-*` の教材です。カタログの `track` は表示分野であり、ここでは Stage 4 として数えます。詳細は 4 節と 5 節にまとめます。
 
-- `pro-outage-response`（障害対応）／`pro-incident-response`（セキュリティインシデント対応）／`pro-design-review`（設計レビュー）／`pro-ops-automation`（運用自動化）／`pro-agent-safe-ops`（AI エージェントの安全な運用）／`pro-incident-order`（対応手順の並べ替え）／`llm-safe-request`（安全な依頼文の選択）／`llm-answer-review`（LLM の回答の誤りの指摘）
+| 状態 | id | 題材 | 型 |
+| --- | --- | --- | --- |
+| 済み | [`pro-outage-response`](../pro-outage-response/) | 障害対応 | scenario |
+| 済み | [`pro-incident-order`](../pro-incident-order/) | インシデント対応の手順 | scenario |
+| 済み | [`pro-agent-safe-ops`](../pro-agent-safe-ops/) | AI エージェントの安全な運用 | scenario |
+| 候補 | `pro-incident-response` | セキュリティインシデント対応 | scenario（前提: `sec-log-correlation`、`pro-incident-order`） |
+| 候補 | `pro-design-review` | 設計レビュー | review（要否を決める。正式仕様はまだない） |
+| 候補 | `llm-answer-review` | LLM の回答の誤りの指摘 | review（要否を決める。正式仕様はまだない） |
+| 候補 | `pro-ops-automation` | 運用自動化 | command 拡張（要否を決める） |
 
 ---
 
@@ -411,45 +420,66 @@ Stage 4 の題材は、場面の判断と時間の流れが中心のため、次
 
 | 新しい型（仮称） | 考え方 | 主な題材（id 案） | 前提 |
 | --- | --- | --- | --- |
-| `choice`（選択型） | 場面文と選択肢を出し、次にやることや安全な対応を選ばせる。根拠も選ばせる形にできる | `llm-safe-request`（機密を入れない依頼文の選択）、`pro-agent-safe-ops`（権限逸脱への対応の選択） | `llm-token-cost`、`agent-log-triage`、`agent-policy` |
-| `review`（見直し型） | 設計書・回答・要約を示し、誤りや根拠不足の箇所を選ばせる | `pro-design-review`（設計レビュー）、`llm-answer-review`（LLM の回答の誤りの指摘） | `ap-throughput`、`ap-txn-lock`、`llm-output-check`（候補） |
+| `choice`（選択型） | 場面文と選択肢を出し、次にやることや安全な対応を選ばせる。根拠も選ばせる形にできる | `llm-safe-request`（登録済み。機密を入れない依頼文の選択） | `llm-token-cost`、`llm-prompt-slots` |
+| `review`（見直し型） | 設計書・回答・要約を示し、誤りや根拠不足の箇所を選ばせる | `pro-design-review`（設計レビュー）、`llm-answer-review`（LLM の回答の誤りの指摘） | `ap-throughput`、`ap-txn-lock`、`llm-output-check` |
 | `order`（並べ替え型） | 手順の正しい順序を並べ替える。番号列の入力なら現行の value 型で代用できるかも含めて検討（優先度は低め） | `pro-incident-order`（インシデント対応の手順） | `sec-log-correlation` |
-| `scenario`（場面進行型） | 障害やインシデントを時間順に進める。新しい情報が入るたびに次の一手を選ぶと、状態（影響範囲・復旧状況）が変わる。最後に、必須だった行動をチェックする | `pro-outage-response`（障害対応）、`pro-incident-response`（インシデント対応）、`pro-agent-safe-ops`（エージェントの逸脱への対応） | `sec-log-correlation`、`cloud-scaling`、`agent-log-triage` |
+| `scenario`（場面進行型） | 障害やインシデントを時間順に進める。新しい情報が入るたびに次の一手を選ぶと、状態（影響範囲・復旧状況）が変わる。最後に、必須だった行動をチェックする | `pro-outage-response`（登録済み。障害対応）、`pro-agent-safe-ops`（登録済み。エージェントの逸脱への対応）、`pro-incident-response`（候補。インシデント対応） | `sec-log-correlation`、`cloud-scaling`、`cloud-healthcheck`、`agent-log-triage`、`agent-policy` |
 
 補足：
 
 - `pro-ops-automation`（運用自動化）は、コマンドの部分集合を実行する形なら今の command 型で一部作れます。スクリプトの自由記述の採点は新しい型でも自動では限界があるため、「書いた手順をシミュレータで実行して結果を見る」形に寄せます。
-- 新しい型を作る前に、`common-spec.yaml` に `spec_fields` と判定の決まり、ブラウザテストでの確かめ方を足す必要があります。特に `scenario` は、状態の持ち方と必須行動の採点を先に決めます。
+- `choice` 型と `scenario` 型は [`common-spec.yaml`](../common-spec.yaml) に正式に入っています（5.1 節に要約）。`review` 型と `order` 型の正式仕様はまだありません。
 - 暗記中心の題材（試験の用語など）も `choice` 型で扱う候補になります。ただし優先順位は Stage 4 の場面判断の方が上です。
 
 ---
 
-## 5. 作る順番（次の 3 回分の作成バッチ）
+## 5. 作る順番（試作の結果を踏まえた横展開）
 
-第 8 弾の 8 本はカタログに登録済みです（カタログは 53 本）。
+新しい型の試作 4 本はカタログに登録済みです（カタログは 65 本）。
 
-- `net-vlan`、`net-dns`、`sec-password-risk`、`cloud-healthcheck`、`data-join`、`stats-sampling`、`ml-threshold`、`llm-prompt-slots`
+- `llm-safe-request`（choice）、`pro-outage-response`（scenario）、`pro-incident-order`（scenario）、`pro-agent-safe-ops`（scenario）
 
-次に作るのは次の 3 バッチです。1 バッチは 8 本前後です。
-前提に書けるのはカタログにある教材だけのため、バッチ B で作る教材を前提にするものは、その公開後に登録します。
+次に作るのは、その型の横展開 3 本と、今の型で作れる 4 本です。横展開の前提には試作教材も使えます（登録済みのため前提に書けます）。
 
-### 次バッチ B（第 9 弾・確定版）：前提がすべて揃った次の 8 本（Stage 2 の仕上げと計算系の補完）
+### 5.1 choice 型・scenario 型（正式な仕様）
 
-| id 案 | 題材 | 型 | 前提 |
-| --- | --- | --- | --- |
-| `ap-cost-effect` | 稼働率改善の費用対効果 | value | `fe-availability` |
-| `ap-control-cycle` | 制御周期・サンプリング・分解能 | value | `fe-availability`、`fe-radix` |
-| `fe-amdahl` | アムダールの法則 | value | `fe-availability` |
-| `fe-graph` | グラフの最短路と幅優先探索 | value | `fe-datastruct` |
-| `data-dirty` | 欠損・重複・型違いの位置特定 | value | `data-csv-select` |
-| `ai-neuron-calc` | 重み付き和と活性化関数 | value | `stats-summary` |
-| `py-array-ops` | 配列の要素演算と集計 | value | `stats-summary`、`py-pandas-filter` |
-| `llm-output-check` | 出力と資料の照合 | value | `data-csv-select` |
+正は [`common-spec.yaml`](../common-spec.yaml) です（`spec_fields`、`dom`、`answering`、`testing`）。以下はその要約です。
 
-### 次バッチ C（第 10 弾案・見直し済み）：Stage 4 の新しい型の試作
+**choice 型の要約**
 
-見直し点：前提のうち `llm-prompt-slots` は第 8 弾で登録済みになり、残りの前提もすべてカタログにある教材です。そのため先行条件は、新しい型の仕様（`common-spec.yaml` の拡張）を先に決めることだけになります。
-`choice` と `scenario` と `review` を 1 本ずつ試作します。合わなければ直してから広げます。
+- `tasks[].choices` は選択肢の配列（2 つ以上）。各要素は `key`（「a」〜の英字 1 文字）、`text`（選択肢の文面）、`why`（選んだときに出す理由を 1 行）を持ち、`key` はタスク内で重複しません。
+- `tasks[].multiple` は単一選択（false）か複数選択（true）かを必ず書きます。false のとき `accept` は 1 要素で、その `key` も 1 つだけです。
+- `accept` と `reject` は文字列の配列です。複数選択の正解は `key` をカンマで区切った文字列（例：「a,c」）を 1 要素にし、順不同で判定します。
+- 判定は「回答」ボタンで行い、未選択では判定しません。判定の単位は 1 問で、`data-result` に「○ 正解」か「✕ 不正解」を出します。選択を書き直したら判定は消えます。不正解のときは、選んだ選択肢ごとに `choices[].why` を 1 行ずつ出します。
+
+**scenario 型の要約**
+
+- `tasks[].steps` は段階の配列（1 つ以上）です。各要素は `id`、`text`（その段階の状況文）、`options`（選択肢の配列）を持ち、配列の最初の段階が開始段階です。直線に並べるのではなく、各選択肢の `next`（次の段階の `id` か「end」）で進む段階を選びます。
+- `options` の各要素は `id`、`text`（行動の文面）、`next`、`why`（選んだときに履歴へ出す理由を 1 行）を持ち、任意で `effects`（状態の変化を「状態名: 数値・真偽・文字列」のマップで書くもの。例：影響範囲・復旧・証拠保全）を持てます。段階の `id` と選択肢の `id` はタスク内で一意にし、到達できない段階や循環を作りません。
+- `tasks[].required` は最後までに必ずとるべき行動の選択肢 `id` の配列、`tasks[].forbidden` はとってはいけない行動の選択肢 `id` の配列です。どちらも重複させず、実在する選択肢 `id` だけを書き、`required` と `forbidden` に共通の `id` は書きません（空配列も可）。
+- `accept` は正解となる選択の経路の例で、選択肢 `id` を「>」でつないだ文字列（例：「notify>isolate」）を書きます。必須（`required`）をすべて含み禁止（`forbidden`）を含まない経路です。`reject` は禁止を含むか必須が欠ける経路を 1 つ以上書きます。
+- 1 段階を画面に出し、選択肢ボタン（`data-option`）を押して進めます。途中で戻ることはできず、選んだ行動とその `why`、`effects` による状態の変化は履歴として画面に残ります。`next` が「end」の段階を選ぶと終了し、`data-result` に「○ 達成」か「✕ 未達成」を出します。未達成のときは、欠けた必須行動と、とってしまった禁止行動を文字で示します。やり直しはリセットだけです。
+
+**検査の要約（`testing`）**
+
+- 静的検査：choice 型は `key` の重複がなく、`accept` と `reject` の `key` が `choices` にあり、`multiple` が false のとき `accept` が 1 要素で `key` が 1 つであることを確かめます。scenario 型は、`steps` の `next` が段階 `id` か `end` で、到達できない段階がなく、`required` と `forbidden` の `id` が実在し、`accept` の経路がたどれて必須を満たし禁止を含まず、`reject` の経路がたどれて条件を満たさないことを確かめます。
+- ブラウザテスト：`accept` はすべて正解・達成になり、`reject` はどれもそうなりません。choice 型は未選択では判定せず、選択を変えると判定が消えることを確かめます。scenario 型は進めた履歴が画面に残り、リセットで最初に戻ることを確かめます。
+
+### 5.2 次バッチ（第 11 弾案）：新しい型の横展開 3 本
+
+正式に入った choice 型と scenario 型を使い回します。`pro-incident-response` は scenario 型のまま横展開します。`pro-design-review` と `llm-answer-review` は review 型がテーマですが、review 型の正式仕様はまだないため、着手前に要否を決めます（下の表の「型の決め方」参照）。
+
+| id 案 | 題材 | 型 | 前提 | 型の決め方 |
+| --- | --- | --- | --- | --- |
+| `pro-incident-response` | セキュリティインシデント対応（時間順に入る情報から次の一手を選ぶ） | scenario | `sec-log-correlation`、`pro-incident-order`、`windows-eventlog` | `pro-outage-response` と同じ scenario 型。`steps` の `next` 分岐と、`required`／`forbidden` による経路判定で作ります |
+| `pro-design-review` | 設計レビュー（設計文書の誤りや根拠不足の箇所を選ぶ） | review（要否を決める） | `ap-throughput`、`ap-txn-lock`、`ap-cost-effect`、`ap-control-cycle` | 先に決めること：review 型の正式仕様を `common-spec.yaml` に足すか、scenario 型か choice 型で代替するか。代替する場合は型をそちらに変えます |
+| `llm-answer-review` | LLM の回答の誤りの指摘（回答と資料を照合する） | review（要否を決める） | `llm-output-check`、`llm-safe-request` | `pro-design-review` と同じ判断を共有します。review 型が不要なら、誤り箇所を選ぶ choice 型で代替できるか検討します |
+
+前提はすべてカタログにある教材です。
+
+### 5.3 今の型で作れる 4 本
+
+前提はすべてカタログにある教材です。横展開と並行して作れます。次のバッチは横展開 3 本とこの 4 本で計 7 本です。
 
 | id 案 | 題材 | 型 | 前提 |
 | --- | --- | --- | --- |
@@ -457,12 +487,9 @@ Stage 4 の題材は、場面の判断と時間の流れが中心のため、次
 | `cloud-backup` | バックアップと復旧の計算 | value | `cloud-size` |
 | `intro-datetime` | 日付と時刻の計算 | value | `intro-units` |
 | `intro-encoding` | 文字コードと符号化 | value | `intro-units` |
-| `llm-safe-request` | 安全な依頼文の選択（試作） | `choice`（新） | `llm-prompt-slots` |
-| `pro-outage-response` | 障害対応の場面進行（試作） | `scenario`（新） | `sec-log-correlation` |
-| `pro-design-review` | 設計レビュー（試作） | `review`（新） | `ap-throughput`、`ap-txn-lock` |
-| `pro-ops-automation` | 運用自動化の手順（試作） | command 拡張 | `intro-csv`、`py-pandas-groupby` |
 
-バッチ C の後に残るもの：`pro-incident-response`、`pro-agent-safe-ops`、`pro-incident-order`、`llm-answer-review`。新しい型の試作の結果を見てから作ります。
+次のバッチの後に残るもの：`pro-ops-automation`（運用自動化。command 拡張）。
+command 拡張の要否は、review 型の要否の判断と合わせて決めます。
 
 ---
 
@@ -474,7 +501,7 @@ Stage 4 の題材は、場面の判断と時間の流れが中心のため、次
 
 - `npm run verify`：`scripts/check-catalog.mjs`（カタログ検査）→ `scripts/check-version-bump.mjs`（版上げ検査）→ `scripts/build-dist.mjs`（ビルド）→ Playwright のブラウザテスト、を一度に実行します（`package.json` の `verify`）。
 - カタログ検査では、カタログの必須項目、`track` が `tracks.json` の id であること、`level` が 1〜3 であること、`prereq` が実在する id で循環がないこと、`tasks` が `spec.yaml` の問題数と一致すること、外部依存がないこと、`version` が `catalog.jsonl`・`spec.yaml`・HTML の `data-version` で一致すること、`role="status"` が 1 か所だけであることを確かめます。
-- ブラウザテストでは、`dist/` を `file://` で開いてオフライン動作を確認し、全教材でコンソールエラーがないこと、幅 375px ではみ出さないこと、value 型は各 `accept` が「○ 正解」・各 `reject` が「✕ 不正解」になること、command 型は `accept` で対象タスクが「○ 達成」・`reject` で対象タスクが達成されないことを確かめます。トップページとコースページ（分野の絞り込み・検索・zip の件数）も確かめます。
+- ブラウザテストでは、`dist/` を `file://` で開いてオフライン動作を確認し、全教材でコンソールエラーがないこと、幅 375px ではみ出さないこと、value 型は各 `accept` が「○ 正解」・各 `reject` が「✕ 不正解」になること、command 型は `accept` で対象タスクが「○ 達成」・`reject` で対象タスクが達成されないこと、choice 型は `accept` の選び方で「○ 正解」・`reject` の選び方で「✕ 不正解」になること、scenario 型は `accept` の経路で「○ 達成」・`reject` の経路で「✕ 未達成」になることを確かめます。トップページとコースページ（分野の絞り込み・検索・zip の件数）も確かめます。
 - pre-push：`npm install` で `.githooks/pre-push` が有効になり、push の前に `npm run verify` が自動で動きます。失敗すると push が止まります（緊急時のみ `--no-verify`）。
 - CI：push で GitHub Actions が、検査 → 版上げ検査 → ビルド → ブラウザテスト の順に実行し、通ったら Cloudflare Pages へデプロイします。
 
@@ -505,29 +532,29 @@ Stage 4 の題材は、場面の判断と時間の流れが中心のため、次
 
 ### 進み具合（2026-12-31 時点）
 
-- カタログ 53 本。分野は 8 つ（`tracks.json`）、コースは 2 つ（`courses.json`：基本情報コース 11 本、AI 入門コース 14 本）。
-- ステージ別（Stage 1 は `ap-*` を除く `fe`、Stage 2 は `ap-*` 2 本）：
+- カタログ 65 本。分野は 8 つ（`tracks.json`）、コースは 2 つ（`courses.json`：基本情報コース 11 本、AI 入門コース 14 本）。
+- ステージ別（Stage 1 は `ap-*` を除く `fe`、Stage 2 は `ap-*` 4 本）：
 
 | ステージ | 済み | 候補 |
 | --- | --- | --- |
 | Stage 0 入門 | 3 | 2 |
-| Stage 1 基礎 | 13 | 2 |
-| Stage 2 応用 | 2 | 2 |
+| Stage 1 基礎 | 15 | 0 |
+| Stage 2 応用 | 4 | 0 |
 | Stage 3 ネットワーク | 7 | 0 |
 | Stage 3 セキュリティ | 6 | 0 |
 | Stage 3 クラウド | 4 | 1 |
-| Stage 3 データ／統計 | 10 | 2 |
-| Stage 3 機械学習 | 4 | 1 |
-| Stage 3 LLM・AI エージェント | 4 | 2 |
-| Stage 4 プロ | 0 | 8（`llm-safe-request`、`llm-answer-review`、`pro-ops-automation` を含む） |
+| Stage 3 データ／統計 | 12 | 0 |
+| Stage 3 機械学習 | 5 | 0 |
+| Stage 3 LLM・AI エージェント | 6 | 1 |
+| Stage 4 プロ | 3 | 4（`pro-incident-response`、`pro-design-review`、`llm-answer-review`、`pro-ops-automation`） |
 
-- 第 8 弾の 8 本（`net-vlan`、`net-dns`、`sec-password-risk`、`cloud-healthcheck`、`data-join`、`stats-sampling`、`ml-threshold`、`llm-prompt-slots`）はカタログに登録済みで、この表の「済み」に含まれます。
+- 新しい型の試作 4 本（`llm-safe-request`、`pro-agent-safe-ops`、`pro-incident-order`、`pro-outage-response`）はカタログに登録済みで、この表の「済み」に含まれます（`llm-safe-request` は Stage 3 LLM、`pro-*` の 3 本は Stage 4 に数えます）。
 
 ### 未決事項
 
-1. **Stage 2 の修了条件**：暫定は `ap-throughput` と `ap-txn-lock` の 2 本です。候補の 2 本を足すかどうかと、IPA の試験範囲との細かい対応（要確認）を決めます。
-2. **Stage 3 の修了条件**：系統ごとに「済み」で区切る暫定の決め方を、候補を作ったあとにどう更新するか。
-3. **新しい型の仕様**：`choice`・`review`・`order`・`scenario` の `spec.yaml` の書き方と採点の意味、`common-spec.yaml` の拡張の仕方、ブラウザテストでの確かめ方。
+1. **Stage 2 の修了条件**：`ap-*` の 4 本で確定しました。残るのは IPA の試験範囲との細かい対応（要確認）だけです。
+2. **Stage 3 の修了条件**：系統ごとに「済み」で区切る暫定の決め方を、候補を作ったあとにどう更新するか（ネットワーク、セキュリティ、データ／統計、機械学習は候補がなくなりました）。
+3. **新しい型の仕様**：`choice` 型と `scenario` 型は [`common-spec.yaml`](../common-spec.yaml) に正式に入り、試作 4 本も登録済みです（要約は 5.1 節）。残るのは `review` 型の要否（`pro-design-review`、`llm-answer-review` で共有する判断）と、`order` 型を独立に作るかどうか（試作では scenario 型で表しました）です。
 4. **`scenario` 型の状態の持ち方**：必須行動のチェック、分岐の深さ、1 枚 HTML と 100KB の目安の中に収める場面の量。
 5. **コースの増やし方**：今は基本情報コースと AI 入門コースの 2 つに、ネットワーク・セキュリティ・クラウド・Stage 2・Stage 4 のコースを足すかどうか。
 6. **クラウド教材の範囲**：`cloud-cli-sandbox` の提案は特定の CLI 風の書式に寄せています。教材名と説明で、どこまでを「その道具の練習」と言うか決めます。

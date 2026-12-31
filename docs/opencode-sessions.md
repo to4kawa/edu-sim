@@ -59,3 +59,16 @@
 | `ses_stats-sampling` | `stats-sampling/` | 完成 v1.0.0（2026-12-31） |
 | `ses_ml-threshold` | `ml-threshold/` | 完成 v1.0.0（2026-12-31） |
 | `ses_llm-prompt-slots` | `llm-prompt-slots/` | 完成 v1.0.0（2026-12-31） |
+| `ses_ap-cost-effect` | `ap-cost-effect/` | 完成 v1.0.0（2026-12-31） |
+| `ses_ap-control-cycle` | `ap-control-cycle/` | 完成 v1.0.0（2026-12-31） |
+| `ses_fe-amdahl` | `fe-amdahl/` | 完成 v1.0.0（2026-12-31） |
+| `ses_fe-graph` | `fe-graph/` | 完成 v1.0.0（2026-12-31） |
+| `ses_data-dirty` | `data-dirty/` | 完成 v1.0.0（2026-12-31） |
+| `ses_ai-neuron-calc` | `ai-neuron-calc/` | 完成 v1.0.0（2026-12-31） |
+| `ses_py-array-ops` | `py-array-ops/` | 完成 v1.0.0（2026-12-31） |
+| `ses_llm-output-check` | `llm-output-check/` | 完成 v1.0.0（2026-12-31） |
+| `ses_spec` | common-spec の choice / scenario 型 | 完了（2026-12-31、未コミット） |
+| `ses_llm-safe-request` | `llm-safe-request/` | 完成 v1.0.0（2026-12-31） |
+| `ses_pro-agent-safe-ops` | `pro-agent-safe-ops/` | 完成 v1.0.0（2026-12-31） |
+| `ses_pro-incident-order` | `pro-incident-order/` | 完成 v1.0.0（2026-12-31） |
+| `ses_pro-outage-response` | `pro-outage-response/` | 完成 v1.0.0（2026-12-31） |

@@ -1,0 +1,338 @@
+schema: sim-spec/v1
+id: net-ndp
+version: "1.0.0"
+case_sensitive: false
+title: 近傍探索（NDP）の追跡
+tool: "ICMPv6 近傍探索（NDP: RS・RA・NS・NA）送信シミュレータ（教材内の簡易実行環境）"
+audience: ネットワーク初学者（net-ipv6 と wireshark を終えた人）
+language: ja
+summary: >
+  ホスト A・ルータ R・ピア B の同一リンク（2001:db8:1:1::/64）を対象に、
+  send コマンドで ICMPv6 の RS（133）・RA（134）・NS（135）・NA（136）を送り、
+  ルータ発見、アドレス解決、重複アドレス検出（DAD）、近傍キャッシュの状態遷移
+  （INCOMPLETE → REACHABLE、STALE → PROBE → REACHABLE、未Solicited NA による
+  更新、RA の lifetime=0 による既定ルータの削除、不正なメッセージの破棄）を
+  追跡する 1 枚 HTML の教材。全8問（軌跡は8件、N1〜N8）。Redirect（137）は範囲外とする。
+  net-ipv6 はアドレス表記と種類まで、wireshark は表示フィルタまでを扱う。
+  本教材は NDP の送受信と近傍表の更新を新しく扱い、net-dhcp-nat（IPv4 の割当）とも重ならない。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - RS を全ルータマルチキャスト ff02::2 へ hop limit 255 で送り、RA で既定ルータとプレフィックスを学習できる（RS の前に RA を受けるだけでは発見にならない）
+  - 未知の宛先への NS を solicited-node マルチキャストへ送って近傍を INCOMPLETE にし、Solicited な NA で REACHABLE にできる（IPv4 の ARP ブロードキャストとの違い）
+  - STALE の近傍エントリへのユニキャスト NS による確認（PROBE）と、Solicited な NA による REACHABLE への復帰を追跡できる
+  - DAD は送信元未指定アドレス :: から solicited-node マルチキャストへ、送信元リンクレイヤオプションなしで対象を指す NS を送ることと、tick による応答待ち経過後の使用可能化を確認できる
+  - 未Solicited NA の Override（O）フラグで既存近傍の MAC だけを更新し、状態は STALE のままであること（Solicited な NA との取り違え）を確認できる
+  - RA のルータ lifetime=0 で既定ルータが一覧から外れることを確認できる
+  - RA の送信元がリンクローカルでないメッセージと hop limit が 255 でないメッセージが破棄され、正しい RA だけが学習されることを確認できる
+  - 起動から RS・RA・DAD・アドレス解決までを 1 つの軌跡で順にたどり、show で締めくくれる
+
+prerequisites:
+  - net-ipv6: IPv6 アドレスの省略表記、/64、グローバルユニキャスト（2000::/3）とリンクローカル（fe80::/10）の見分け方、マルチキャスト ff00::/8。solicited-node マルチキャストの作り方はこの教材の早見表にも載せる
+  - wireshark: パケットリストでプロトコルと Info を読む表示フィルタの操作。この教材では表示フィルタではなく、send で NDP メッセージを送って近傍キャッシュの更新を追う
+  - ネットワークの基礎: 同一リンク内は直接届け、リンク外は既定ルータへ送ること、IPv4 の ARP における「要求と応答で相手の MAC を学習する」流れ
+
+dataset:
+  link:
+    prefix: "2001:db8:1:1::/64"
+    note: "2001:db8::/32 はドキュメント用の範囲。すべてのノードがこの同一リンクにいる"
+  nodes:
+    - { role: "A", name: "ホスト", linklocal: "fe80::10", global: "2001:db8:1:1::10", mac: "02:00:00:00:00:10",
+        note: "学習対象のホスト。グローバルアドレスの IID は ::10 とする（RA の /64 プレフィックスから作る候補は 2001:db8:1:1::10）" }
+    - { role: "R", name: "ルータ", linklocal: "fe80::1", global: "2001:db8:1:1::1", mac: "02:00:00:00:00:01" }
+    - { role: "B", name: "ピア", linklocal: "fe80::20", global: "2001:db8:1:1::20", mac: "02:00:00:00:00:20",
+        note: "N5 だけ NIC 交換後の MAC 02:00:00:00:00:99 を使う" }
+  icmpv6_types:
+    - { type: 133, name: "RS", full: "Router Solicitation", from: "ホスト", to: "ff02::2（全ルータ）" }
+    - { type: 134, name: "RA", full: "Router Advertisement", from: "ルータ（送信元はリンクローカル）", to: "ff02::1（全ノード）かホストへのユニキャスト" }
+    - { type: 135, name: "NS", full: "Neighbor Solicitation", from: "ホスト／ピア", to: "対象の solicited-node マルチキャストか対象へのユニキャスト" }
+    - { type: 136, name: "NA", full: "Neighbor Advertisement", from: "対象ノード", to: "Solicitor へのユニキャストか ff02::1（未Solicited）" }
+    - { type: 137, name: "Redirect", full: "Redirect", note: "この教材では扱わない（send の型として書けない）" }
+  traces:
+    - { id: N1, title: "ルータ発見（RS→RA）", initial: "A は fe80::10 だけ。既定ルータ・プレフィックス・近傍はいずれもなし" }
+    - { id: N2, title: "アドレス解決（NS→NA）", initial: "A は 2001:db8:1:1::10（使用中）と既定ルータ fe80::1 を持ち、近傍は fe80::1→02:00:00:00:00:01（REACHABLE）だけ。B（::20）は未知" }
+    - { id: N3, title: "STALE の確認（ユニキャスト NS→NA）", initial: "A の近傍の ::20（02:00:00:00:00:20）は到達確認の時間が過ぎて STALE" }
+    - { id: N4, title: "DAD（重複アドレス検出）", initial: "A の候補 2001:db8:1:1::40 が tentative（DAD 未実施）。近傍は fe80::1（REACHABLE）だけ" }
+    - { id: N5, title: "未Solicited NA による更新", initial: "A の近傍の ::20 は旧 MAC 02:00:00:00:00:20 で STALE。B の MAC は 02:00:00:00:00:99 に変わっている" }
+    - { id: N6, title: "RA の lifetime=0", initial: "A の既定ルータは fe80::1（lifetime 1800）" }
+    - { id: N7, title: "不正なメッセージの破棄", initial: "A は N1 と同じ空の状態" }
+    - { id: N8, title: "総合（起動の順序）", initial: "A は N1 と同じ空の状態" }
+  notes:
+    - "すべてのタスクで同じ8軌跡（N1〜N8）を使う。各実行は全軌跡の初期状態から計算する"
+    - "要約と判定はホスト A の既定ルータ一覧・プレフィックス一覧・アドレス状態・近傍キャッシュだけを見る。ほかのノードのキャッシュは要約に含めない（ただし送信元ノードと宛先は検証する）"
+    - "実際の道具との対応: 学習した近傍は Linux の ip -6 neigh（ip neigh）、既定ルータとプレフィックスは ip -6 route / ip -6 addr、NDP の送受信は tcpdump の icmp6 や Wireshark の icmpv6.type 133〜136 で確認する。send … の書式はこの教材だけのもので、実際の道具のコマンドではない"
+    - "RA からは近傍の MAC を学習しない。この教材で RA が作るのは既定ルータ・プレフィックスと、/64 のときの tentative アドレスだけであり、ルータの MAC は NS→NA で解決する"
+
+ndp_subset:
+  - "send <N1〜N8> <RS|RA|NS|NA> from=<A|R|B> src=<IPv6> dst=<IPv6> hop=<0〜255> [target=<IPv6>] [sll=<MAC>] [tll=<MAC>] [prefix=<IPv6>/<0〜128>] [rlifetime=<0〜65535>] [flags=<文字>]（1 行に 1 コマンド、複数行の回答は改行で区切る）。キーの順番は自由。この書式は教材だけのもので、実際の NDP 実装のコマンドではない"
+  - "型ごとに使えるキー: RS は from/src/dst/hop のみ。RA は prefix と rlifetime が必須で flags は M/O の組み合わせ（省略可）。NS は target が必須で sll は任意（通常の NS で必須、DAD の NS で禁止。どちらも意味判定で破棄する）。NA は target が必須で tll は任意（意味判定で破棄する）だが送信元の MAC と一致しなければならない。flags の文字は RA が M/O、NA が R/S/O で、重複は書けない。RS と NS に flags は書けない"
+  - "アドレスの表記ゆれ（先頭の 0 の省略・0 埋め）は同じアドレスとして扱い、表示は RFC 5952 の推奨形（小文字、最長の 0 の連続を :: に）にする。MAC は小文字にそろえる。キーワード・型・ノード名・flags の大文字小文字は区別しない（case_sensitive: false）"
+  - "書式の誤り（未知の軌跡・ノード・型・キー、必須キーの欠落、型に使えないキー、キーの重複、IPv6・MAC・prefix の形式誤り、hop と rlifetime の範囲外、flags の文字誤り・重複）は行番号つきで赤いエラー行に出し、その実行は結果を出さない。クラッシュしない"
+  - "意味の誤りは実行を止めず、そのメッセージを「破棄」として理由つきで出力し、処理を続ける。破棄の判定順序は次のとおり: (1) hop limit が 255 でない → 破棄理由 hop。(2) 送信元ノードが src を所有していない → 破棄理由 src-owner（A が所有するのは fe80::10 と、初期状態にあるか RA で作られたアドレス。tentative アドレスを通常メッセージの src に使った場合は src-tentative。ただし DAD の NS の src=:: は例外で、from=A のときだけ通す）。(3) 型固有の規則"
+  - "RS: dst が ff02::2（全ルータ）でなければ破棄理由 dst。src がリンクローカル（fe80::/10）でなければ破棄理由 rs-src。受理されると軌跡の rs-ok が立つ（要約の状態は変わらない）"
+  - "RA: src がリンクローカルでなければ破棄理由 ra-src。dst が ff02::1（全ノード）か A のユニキャストアドレスでなければ破棄理由 dst。受理されると、rlifetime が正なら既定ルータ（送信元アドレス→lifetime）を追加・更新し、0 ならそのルータを一覧から削除する。prefix は一覧に追加・更新する（ホストビットのある表記はネットワークアドレスにそろえる）。prefix が 2001:db8:1:1::/64 で A に ::10 のアドレスがまだなければ、tentative な 2001:db8:1:1::10（DAD 未実施）を作る。近傍エントリは作らない"
+  - "通常の NS: src=:: は DAD の分岐へ行く。target が送信元自身のアドレスなら破棄理由 target-self。sll がないか送信元ノードの MAC と違えば破棄理由 sll。dst が対象の solicited-node マルチキャストでも対象へのユニキャストでもなければ破棄理由 dst。受理されると、送信元が A の場合は A の近傍に対象のエントリを作る（なければ MAC なしの INCOMPLETE、STALE でユニキャスト宛てなら PROBE、STALE でマルチキャスト宛てなら STALE のまま、INCOMPLETE・PROBE・REACHABLE は状態を維持）。送信元が A でない場合は受理側の A の近傍に src→sll のエントリを作るか更新する（なければ STALE で作成し、あれば MAC を更新して状態を維持）"
+  - "DAD の NS: src=::、from=A、target が A の tentative アドレス、dst がその solicited-node マルチキャスト、sll なし、のすべてを満たすときだけ受理される（対象違いは破棄理由 dad-target、宛先違いは dst、sll がある場合は dad-sll）。受理されるとそのアドレスに DAD 実施済みの印が付く"
+  - "NA: src が target と一致しなければ破棄理由 na-src-target。tll がないか送信元ノードの MAC（N5 の B は 02:00:00:00:00:99）と違えば破棄理由 tll。dst が A のアドレスか ff02::1 でなければ破棄理由 dst。受理されると A の近傍を更新する: S（Solicited）フラグがあればエントリを作成・更新して REACHABLE にする。S がなく O（Override）があれば MAC を更新し、既存エントリの状態は維持する（なければ STALE で作成）。S も O もなければ既存エントリの MAC も状態も変えない（なければ STALE で作成）。R（Router）フラグは表示だけで状態を変えない"
+  - "tick <N1〜N8> は教材だけの補助コマンドで、DAD の応答待ち時間が経過したことを表す。DAD 実施済みの tentative アドレスだけを使用可能（preferred）にし、そのほかのタイマー（近傍の REACHABLE→STALE、lifetime の減少など）は進めない"
+  - "show trace <N1〜N8> と show all は教材だけの補助コマンド。その時点の A の要約を 1 行で表示する。要約には含めないが、総合タスク（タスク8）では show trace N8 か show all の実行を条件にする"
+  - "solicited-node マルチキャストは ff02::1:ff00:0/104 に対象アドレスの下位 24 ビット（最後の 6 桁の 16 進）を付けたアドレス（例: 2001:db8:1:1::20 なら ff02::1:ff00:20、fe80::1 なら ff02::1:ff00:1）。NDP メッセージの hop limit は 255 が決まりで、255 でないものは受け取らない"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た軌跡ごとの要約（その軌跡の A について、既定ルータ一覧・プレフィックス一覧・
+    アドレス状態と DAD 実施済みの印・近傍キャッシュ（対象→MAC と状態）・破棄理由の集合・
+    RS の受理有無）がタスクの期待する要約と一致し、かつ tasks[].required_features の要素を
+    すべて満たしたときに達成する。タスクはそれぞれ 1 つの軌跡に対応し、ほかの軌跡の状態は
+    そのタスクの要約には含めない（1 回の実行で複数軌跡分を書けば、その各軌跡のタスクを
+    同時に達成しうる）。一度達成したタスクの ○ はリセットまで消えない。
+    解答を見てから達成した場合はその旨を表示する。
+    required_features は次のとおり: n1-rs-ok は N1 で RS が受理された、
+    n1-ra-after-rs は N1 で RS の受理のあとに RA（rlifetime 正）が受理された、
+    n2-ns-solicitednode-ok は N2 で対象の solicited-node マルチキャスト宛ての通常 NS が受理された、
+    n2-na-solicited-ok は N2 で S フラグ付き NA が受理された（REACHABLE 化を含む）、
+    n3-probe-unicast-ok は N3 で STALE の ::20 へのユニキャスト NS が受理された（PROBE 化を含む）、
+    n3-na-solicited-ok は N3 で S フラグ付き NA が受理された、
+    n4-dad-ns-ok は N4 で DAD の NS が受理された、n4-dad-preferred は tick の後にそのアドレスが preferred、
+    n5-na-unsolicited-ok は N5 で S なし O ありの NA が受理され既存エントリの MAC が更新された、
+    n6-ra0-removed は N6 で rlifetime=0 の RA が受理され既定ルータが削除された、
+    n7-bad-source-discarded は N7 で送信元がリンクローカルでない RA が破棄された、
+    n7-bad-hop-discarded は N7 で hop limit が 255 でないメッセージが破棄された、
+    n7-ra-learned は N7 で rlifetime 正の RA が受理された、
+    n8-rs-ok と n8-ra-after-rs と n8-dad-ns-ok と n8-dad-preferred は N8 でも同じ意味で、
+    n8-ns-solicitednode-ok は N8 で fe80::1 への solicited-node 宛て NS が受理され、
+    n8-na-solicited-ok は N8 で S フラグ付き NA が受理され、n8-show は show trace N8 か show all が実行されたこと。
+    RS の前に RA を受ける順序、DAD の NS と tick の順序、未Solicited NA と Solicited NA の区別、
+    ユニキャスト NS と solicited-node マルチキャスト NS の区別は最終状態だけでは区別できない場合があるため、
+    この required_features で確かめる（show を足す書き方でも要約が同じなら達成する）。
+  selection_order:
+    - "共通: hop limit が 255 か → 送信元ノードが src を所有するか（tentative を通常の src に使っていないか）"
+    - "RS: dst が ff02::2 か → src がリンクローカルか"
+    - "RA: src がリンクローカルか → dst が ff02::1 か A へのユニキャストか"
+    - "通常の NS: target が送信元自身でないか → sll が送信元の MAC か → dst が solicited-node か対象へのユニキャストか"
+    - "DAD の NS: from=A か → target が tentative アドレスか → dst がその solicited-node か → sll がないか"
+    - "NA: src が target と一致するか → tll が送信元の MAC か → dst が A か ff02::1 か"
+  ordering_note: >
+    メッセージを書く順番は RS→RA、NS→NA、DAD NS→tick のように対応で決まるため、順序を入れ替えると
+    達成しない。RA の宛先（ff02::1 かホストへのユニキャストの応答）、NA の宛先（A のグローバルか
+    リンクローカルへのユニキャスト）、NS の src（A のグローバルかリンクローカル）の書き方の違いは、
+    最終状態が同じであればどちらでもよい。show コマンドを足しても要約は変わらない
+    （ただし総合タスクでは必須）。1 回の実行に複数軌跡分の行を書いてもよい
+    （その場合は書かれた各軌跡分だけが進む）。
+
+input_rules:
+  - "コマンドはテキスト欄に 1 行に 1 コマンドずつ書く（複数行の回答は改行で区切る）"
+  - "キーワード・型・ノード名・flags・アドレス・MAC の大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+  - "空行と ! で始まるコメント行は読み飛ばす"
+
+verification_notes:
+  - "solicited-node マルチキャスト（Python の ipaddress と node の BigInt で検算）: 2001:db8:1:1::10 → ff02::1:ff00:10、2001:db8:1:1::20 → ff02::1:ff00:20、2001:db8:1:1::40 → ff02::1:ff00:40、fe80::1 → ff02::1:ff00:1、2001:db8:1:1::1 → ff02::1:ff00:1（下位 24 ビットだけが効く）"
+  - "RFC 5952 の推奨形（Python ipaddress で検算）: ff02::1:ff00:0020 は ff02::1:ff00:20 になり、先頭の 0 の省略と 0 埋めは同じアドレスとして扱う。リンクローカル fe80::/10 に fe80::1 と fe80::10 が入り、2001:db8:1:1::1 は入らないことも確かめた"
+  - "ICMPv6 type 番号: RS=133、RA=134、NS=135、NA=136、Redirect=137（RFC 4861）。この教材の send で書けるのは 133〜136 だけである"
+  - "accept / reject は教材の JavaScript とは別に、各軌跡の初期状態と上の規則（破棄判定の順序、NA の flags による更新、RA の lifetime、DAD と tick）から判定し、HTML の判定と一致させる"
+  - "全タスク（node で検算）: 各タスクの reference_query の要約が互いに異なり、accept はすべて達成条件を満たし、reject はどれも対象タスクの達成条件を満たさないことを確かめる"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ ノードと軌跡の初期状態カード（3ノードと8軌跡）/ コマンド入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 実行結果（コマンド出力・軌跡ごとの要約表）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ NDP の早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: rs-ra-router-discovery
+    type: command
+    prompt: "N1 で、RS（from=A src=fe80::10 dst=ff02::2 hop=255）を送ったあと、RA（from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800）を受ける。既定ルータ fe80::1 とプレフィックス 2001:db8:1:1::/64 を学習し、候補アドレス 2001:db8:1:1::10 が tentative で作られること"
+    hint: "RS の宛先は全ルータの ff02::2 で、全ノードの ff02::1 ではありません。src はリンクローカルの fe80::10、hop は 255 です。RA はルータのリンクローカルアドレス fe80::1 から送られ、プレフィックスの /64 とルータの lifetime（1800 秒）を載せます。RA は RS のあとに受けます。"
+    required_features: [n1-rs-ok, n1-ra-after-rs]
+    accept:
+      - |-
+        send N1 RS from=A src=fe80::10 dst=ff02::2 hop=255
+        send N1 RA from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800
+      - |-
+        send N1 RS from=A src=fe80::10 dst=ff02::2 hop=255
+        send N1 RA from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800
+        show trace N1
+    reject:
+      - "send N1 RA from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800"
+      - |-
+        send N1 RS from=A src=fe80::10 dst=ff02::1 hop=255
+        send N1 RA from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800
+    reference_query: |-
+      send N1 RS from=A src=fe80::10 dst=ff02::2 hop=255
+      send N1 RA from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800
+    explanation: "RS は全ルータ宛て ff02::2 に hop limit 255 で送り、そのあと RA を受けると既定ルータ fe80::1（lifetime 1800）とプレフィックス 2001:db8:1:1::/64 を学習し、候補の 2001:db8:1:1::10 が tentative で作られます。RS なしの RA だけでは「RS のあとに RA を受けた」ことにならず、全ノード ff02::1 宛ての RS は宛先違いで破棄されます。ff02::1（全ノード）と ff02::2（全ルータ）の取り違えに注意してください。"
+  - id: ns-na-address-resolution
+    type: command
+    prompt: "N2 で、B（2001:db8:1:1::20）の MAC が未知の状態から、NS（from=A src=2001:db8:1:1::10 dst=ff02::1:ff00:20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10）を送って近傍を INCOMPLETE にし、続けて B の NA（from=B src=2001:db8:1:1::20 dst=2001:db8:1:1::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:20 flags=S）を受けて REACHABLE にする"
+    hint: "宛先は solicited-node マルチキャスト ff02::1:ff00:20（対象の下位 24 ビットから作ります）で、全ノードの ff02::1 ではありません。NS の sll は送る側 A の MAC です。NA は B が自分のアドレスを target にして tll=自分の MAC を載せ、Solicited の S フラグを付けます。"
+    required_features: [n2-ns-solicitednode-ok, n2-na-solicited-ok]
+    accept:
+      - |-
+        send N2 NS from=A src=2001:db8:1:1::10 dst=ff02::1:ff00:20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10
+        send N2 NA from=B src=2001:db8:1:1::20 dst=2001:db8:1:1::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:20 flags=S
+      - |-
+        send N2 NS from=A src=2001:db8:1:1::10 dst=ff02::1:ff00:20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10
+        send N2 NA from=B src=2001:db8:1:1::20 dst=fe80::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:20 flags=S
+    reject:
+      - "send N2 NS from=A src=2001:db8:1:1::10 dst=ff02::1:ff00:20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10"
+      - |-
+        send N2 NS from=A src=2001:db8:1:1::10 dst=ff02::1 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10
+        send N2 NA from=B src=2001:db8:1:1::20 dst=2001:db8:1:1::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:20 flags=S
+    reference_query: |-
+      send N2 NS from=A src=2001:db8:1:1::10 dst=ff02::1:ff00:20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10
+      send N2 NA from=B src=2001:db8:1:1::20 dst=2001:db8:1:1::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:20 flags=S
+    explanation: "NS を solicited-node マルチキャスト ff02::1:ff00:20 へ送ると、A の近傍に ::20 の INCOMPLETE エントリができます。S フラグ付きの NA を受けると MAC 02:00:00:00:00:20 で REACHABLE になります。NS だけでは MAC が分からず、ff02::1（全ノード）宛ての NS は宛先違いで破棄されます。IPv4 の ARP と違い、NDP にブロードキャストはありません。"
+  - id: nud-unicast-probe
+    type: command
+    prompt: "N3 で、STALE の ::20 に対してユニキャスト NS（from=A src=2001:db8:1:1::10 dst=2001:db8:1:1::20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10）で到達確認（PROBE）を行い、B の NA（from=B src=2001:db8:1:1::20 dst=2001:db8:1:1::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:20 flags=S）を受けて REACHABLE に戻す。宛先は solicited-node マルチキャストではなく B 自身のユニキャストにする"
+    hint: "既存の STALE エントリへの確認はユニキャスト NS で行います。宛先を対象アドレスそのものにします。マルチキャスト宛てにすると確認（PROBE）にはなりません。NA は B から A へのユニキャストで S フラグを付けます。"
+    required_features: [n3-probe-unicast-ok, n3-na-solicited-ok]
+    accept:
+      - |-
+        send N3 NS from=A src=2001:db8:1:1::10 dst=2001:db8:1:1::20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10
+        send N3 NA from=B src=2001:db8:1:1::20 dst=2001:db8:1:1::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:20 flags=S
+      - |-
+        send N3 NS from=A src=fe80::10 dst=2001:db8:1:1::20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10
+        send N3 NA from=B src=2001:db8:1:1::20 dst=2001:db8:1:1::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:20 flags=S
+    reject:
+      - |-
+        send N3 NS from=A src=2001:db8:1:1::10 dst=ff02::1:ff00:20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10
+        send N3 NA from=B src=2001:db8:1:1::20 dst=2001:db8:1:1::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:20 flags=S
+      - "send N3 NS from=A src=2001:db8:1:1::10 dst=2001:db8:1:1::20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10"
+    reference_query: |-
+      send N3 NS from=A src=2001:db8:1:1::10 dst=2001:db8:1:1::20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10
+      send N3 NA from=B src=2001:db8:1:1::20 dst=2001:db8:1:1::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:20 flags=S
+    explanation: "STALE のエントリへのユニキャスト NS で状態が PROBE になり、S フラグ付き NA を受けて REACHABLE に戻ります。solicited-node マルチキャスト宛ての NS では STALE のまま確認にならず、NA だけを送っても PROBE の確認をしたことにはなりません。ユニキャスト NS（確認）とマルチキャスト NS（解決）の取り違えに注意してください。"
+  - id: dad-tentative-address
+    type: command
+    prompt: "N4 で、tentative な候補 2001:db8:1:1::40 に対して DAD の NS（from=A src=:: dst=ff02::1:ff00:40 hop=255 target=2001:db8:1:1::40、sll なし）を送り、続けて tick N4 で応答待ちの経過を表す。応答がないため候補が使用可能（preferred）になること"
+    hint: "DAD の NS は送信元が未指定アドレス :: で、宛先は候補アドレスの solicited-node マルチキャスト、sll は付けません。自分のアドレスを送信元にした通常の NS とは違います。NS のあとに tick N4 を書いて応答待ちの経過を表します。"
+    required_features: [n4-dad-ns-ok, n4-dad-preferred]
+    accept:
+      - |-
+        send N4 NS from=A src=:: dst=ff02::1:ff00:40 hop=255 target=2001:db8:1:1::40
+        tick N4
+      - |-
+        send N4 NS from=A src=:: dst=ff02::1:ff00:40 hop=255 target=2001:db8:1:1::40
+        tick N4
+        show trace N4
+    reject:
+      - "send N4 NS from=A src=:: dst=ff02::1:ff00:40 hop=255 target=2001:db8:1:1::40"
+      - |-
+        send N4 NS from=A src=fe80::10 dst=ff02::1:ff00:40 hop=255 target=2001:db8:1:1::40 sll=02:00:00:00:00:10
+        tick N4
+    reference_query: |-
+      send N4 NS from=A src=:: dst=ff02::1:ff00:40 hop=255 target=2001:db8:1:1::40
+      tick N4
+    explanation: "DAD の NS は src=::、宛先 ff02::1:ff00:40、sll なしで送ります。tick N4 で応答待ちが経過すると、応答がなかった候補が preferred（使用可能）になります。tick がないと tentative のままです。自分の IP を送信元にした通常の NS（sll 付き）は DAD ではなく、候補自身を対象にすると破棄されます。通常のアドレス解決 NS と DAD の NS の取り違えに注意してください。"
+  - id: unsolicited-na-override
+    type: command
+    prompt: "N5 で、B の新しい MAC（02:00:00:00:00:99）についての未Solicited NA（from=B src=2001:db8:1:1::20 dst=ff02::1 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:99 flags=O）を受ける。Override（O）で既存の STALE 近傍の MAC だけが更新され、状態は STALE のままであること"
+    hint: "未Solicited の NA は S フラグを付けず、O フラグを付けます。宛先は全ノードの ff02::1 で、tll は B の新しい MAC です。S フラグを付けると Solicited な NA として REACHABLE になってしまいます。"
+    required_features: [n5-na-unsolicited-ok]
+    accept:
+      - "send N5 NA from=B src=2001:db8:1:1::20 dst=ff02::1 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:99 flags=O"
+      - |-
+        send N5 NA from=B src=2001:db8:1:1::20 dst=ff02::1 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:99 flags=O
+        show trace N5
+    reject:
+      - "send N5 NA from=B src=2001:db8:1:1::20 dst=ff02::1 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:99"
+      - "send N5 NA from=B src=2001:db8:1:1::20 dst=2001:db8:1:1::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:99 flags=S"
+    reference_query: "send N5 NA from=B src=2001:db8:1:1::20 dst=ff02::1 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:99 flags=O"
+    explanation: "S なし O ありの未Solicited NA を受けると、既存エントリの MAC が 02:00:00:00:00:99 に更新されますが、状態は STALE のままです。flags を省略すると O がないため既存エントリの MAC は更新されません。S フラグ付きのユニキャスト NA は Solicited な NA として REACHABLE になり、未Solicited の更新とは別物です。O（上書き）と S（Solicited）の取り違えに注意してください。"
+  - id: ra-lifetime-zero-remove
+    type: command
+    prompt: "N6 で、R から RA（from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=0）を受ける。ルータ lifetime が 0 のため、既定ルータ fe80::1 が一覧から外れること"
+    hint: "RA の送信元はルータのリンクローカル fe80::1、宛先は全ノード ff02::1 です。違いは rlifetime=0 だけです。lifetime が正の RA は既定ルータの更新（維持）になります。"
+    required_features: [n6-ra0-removed]
+    accept:
+      - "send N6 RA from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=0"
+      - "send N6 RA from=R src=fe80::1 dst=fe80::10 hop=255 prefix=2001:db8:1:1::/64 rlifetime=0"
+    reject:
+      - "send N6 RA from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800"
+      - "send N6 RA from=R src=2001:db8:1:1::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=0"
+    reference_query: "send N6 RA from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=0"
+    explanation: "RA のルータ lifetime が 0 だと、そのルータは既定ルータとして使わなくなるため一覧から外れます。lifetime=1800 の RA は更新であり削除ではありません。送信元がグローバルアドレスの RA はリンクローカルでないため破棄され、既定ルータは残ります。プレフィックス情報の lifetime とルータ lifetime の取り違えに注意してください（ここで 0 なのはルータの lifetime です）。"
+  - id: invalid-messages-discarded
+    type: command
+    prompt: "N7 で、次の3つを順に送る: (1) 送信元がグローバルアドレスの RA（from=R src=2001:db8:1:1::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800）、(2) hop limit が 254 の RA（from=R src=fe80::1 dst=ff02::1 hop=254 prefix=2001:db8:1:1::/64 rlifetime=1800）、(3) 正しい RA（from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800）。(1) と (2) は破棄され、(3) だけが既定ルータとして学習されること"
+    hint: "(1) は RA の送信元がリンクローカルでないため破棄されます。(2) は hop limit が 255 でないため破棄されます。NDP メッセージはすべて hop=255 で書きます。(3) は送信元 fe80::1、hop=255 の正しい RA です。"
+    required_features: [n7-bad-source-discarded, n7-bad-hop-discarded, n7-ra-learned]
+    accept:
+      - |-
+        send N7 RA from=R src=2001:db8:1:1::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800
+        send N7 RA from=R src=fe80::1 dst=ff02::1 hop=254 prefix=2001:db8:1:1::/64 rlifetime=1800
+        send N7 RA from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800
+      - |-
+        send N7 RA from=R src=2001:db8:1:1::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800
+        send N7 RA from=R src=fe80::1 dst=ff02::1 hop=254 prefix=2001:db8:1:1::/64 rlifetime=1800
+        send N7 RA from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800
+        show trace N7
+    reject:
+      - "send N7 RA from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800"
+      - |-
+        send N7 RA from=R src=2001:db8:1:1::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800
+        send N7 RA from=R src=fe80::1 dst=ff02::1 hop=254 prefix=2001:db8:1:1::/64 rlifetime=1800
+    reference_query: |-
+      send N7 RA from=R src=2001:db8:1:1::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800
+      send N7 RA from=R src=fe80::1 dst=ff02::1 hop=254 prefix=2001:db8:1:1::/64 rlifetime=1800
+      send N7 RA from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800
+    explanation: "RA の送信元はルータのリンクローカルアドレスでなければならず、グローバルアドレスからの RA は破棄されます。NDP の hop limit は 255 が決まりで、254 の RA も破棄されます（リンク外からの偽装 RA を防ぐためです）。破棄されたメッセージは学習されず、正しい RA だけが既定ルータ fe80::1 として学習されます。正しい RA だけを送っても破棄の確認にはなりません。"
+  - id: capstone-boot-sequence
+    type: command
+    prompt: "N8 の総合: (1) RS（from=A src=fe80::10 dst=ff02::2 hop=255）、(2) RA（from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800）で tentative な 2001:db8:1:1::10 を作り、(3) DAD の NS（from=A src=:: dst=ff02::1:ff00:10 hop=255 target=2001:db8:1:1::10、sll なし）、(4) tick N8、(5) ルータのリンクローカル fe80::1 への NS（from=A src=fe80::10 dst=ff02::1:ff00:1 hop=255 target=fe80::1 sll=02:00:00:00:00:10）、(6) R の NA（from=R src=fe80::1 dst=fe80::10 hop=255 target=fe80::1 tll=02:00:00:00:00:01 flags=S）、(7) show trace N8。最後は既定ルータ fe80::1・アドレス 2001:db8:1:1::10 が preferred・近傍 fe80::1 が REACHABLE であること"
+    hint: "順番は RS→RA→DAD の NS→tick→ルータへの NS→NA→show です。DAD の NS は src=:: で sll なし、宛先は候補の solicited-node ff02::1:ff00:10 です。ルータ解決の NS の宛先は fe80::1 の solicited-node ff02::1:ff00:1 で、src はリンクローカルの fe80::10 を使います。"
+    required_features: [n8-rs-ok, n8-ra-after-rs, n8-dad-ns-ok, n8-dad-preferred, n8-ns-solicitednode-ok, n8-na-solicited-ok, n8-show]
+    accept:
+      - |-
+        send N8 RS from=A src=fe80::10 dst=ff02::2 hop=255
+        send N8 RA from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800
+        send N8 NS from=A src=:: dst=ff02::1:ff00:10 hop=255 target=2001:db8:1:1::10
+        tick N8
+        send N8 NS from=A src=fe80::10 dst=ff02::1:ff00:1 hop=255 target=fe80::1 sll=02:00:00:00:00:10
+        send N8 NA from=R src=fe80::1 dst=fe80::10 hop=255 target=fe80::1 tll=02:00:00:00:00:01 flags=S
+        show trace N8
+      - |-
+        send N8 RS from=A src=fe80::10 dst=ff02::2 hop=255
+        send N8 RA from=R src=fe80::1 dst=fe80::10 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800
+        send N8 NS from=A src=:: dst=ff02::1:ff00:10 hop=255 target=2001:db8:1:1::10
+        tick N8
+        send N8 NS from=A src=fe80::10 dst=ff02::1:ff00:1 hop=255 target=fe80::1 sll=02:00:00:00:00:10
+        send N8 NA from=R src=fe80::1 dst=fe80::10 hop=255 target=fe80::1 tll=02:00:00:00:00:01 flags=S
+        show all
+    reject:
+      - |-
+        send N8 RS from=A src=fe80::10 dst=ff02::2 hop=255
+        send N8 RA from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800
+        send N8 NS from=A src=:: dst=ff02::1:ff00:10 hop=255 target=2001:db8:1:1::10
+        send N8 NS from=A src=fe80::10 dst=ff02::1:ff00:1 hop=255 target=fe80::1 sll=02:00:00:00:00:10
+        send N8 NA from=R src=fe80::1 dst=fe80::10 hop=255 target=fe80::1 tll=02:00:00:00:00:01 flags=S
+        show trace N8
+      - |-
+        send N8 RS from=A src=fe80::10 dst=ff02::2 hop=255
+        send N8 RA from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800
+        send N8 NS from=A src=fe80::10 dst=ff02::1:ff00:1 hop=255 target=fe80::1 sll=02:00:00:00:00:10
+        send N8 NA from=R src=fe80::1 dst=fe80::10 hop=255 target=fe80::1 tll=02:00:00:00:00:01 flags=S
+        show trace N8
+    reference_query: |-
+      send N8 RS from=A src=fe80::10 dst=ff02::2 hop=255
+      send N8 RA from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800
+      send N8 NS from=A src=:: dst=ff02::1:ff00:10 hop=255 target=2001:db8:1:1::10
+      tick N8
+      send N8 NS from=A src=fe80::10 dst=ff02::1:ff00:1 hop=255 target=fe80::1 sll=02:00:00:00:00:10
+      send N8 NA from=R src=fe80::1 dst=fe80::10 hop=255 target=fe80::1 tll=02:00:00:00:00:01 flags=S
+      show trace N8
+    explanation: "起動の順序は RS→RA→DAD の NS→tick→ルータへの NS→NA→show です。RA で tentative な 2001:db8:1:1::10 が作られ、DAD の NS（src=::、sll なし）と tick で preferred になります。続いて fe80::1 の solicited-node ff02::1:ff00:1 への NS で近傍が INCOMPLETE になり、S フラグ付き NA で fe80::1 が REACHABLE になります。tick を省くとアドレスが tentative のままで、DAD の NS を省くと DAD を実施したことになりません。show trace N8（または show all）で締めることも条件です。"

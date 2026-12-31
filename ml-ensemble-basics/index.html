@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>アンサンブルの基礎計算（投票と平均）</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f0883e;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:var(--panel2);border:1px solid var(--line);border-radius:5px;color:var(--text);padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>アンサンブルの基礎計算（投票と平均） <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 複数のモデルが出した予測を 1 つにまとめるアンサンブルの基礎計算ができるようになります。分類では各モデル 1 票の多数決（hard voting）で勝つクラスを求め、予測確率を平均する柔らかい投票（soft voting）や重み付き投票を扱います。回帰では予測値の単純平均と重み付き平均を扱います。最後に、アンサンブル予測に対する平均絶対誤差（MAE）と正解率を求めます。</p>
+      <p><strong>前提知識:</strong> 前教材「混同行列と評価指標」（ml-confusion）で、クラス番号と正解率（正しく予測した件数を全体で割る）の読み方を確認してください。「回帰の誤差指標」（ml-error-metrics）で、平均絶対誤差（MAE）の定義を思い出してください。ここでは 1 つのモデルではなく、複数モデルの予測を投票や平均でまとめてから評価します。</p>
+      <p><strong>この教材の定義:</strong> 多数決（hard voting）は、各モデル 1 票で最も票が多いクラスを選ぶことです。柔らかい投票（soft voting）は、クラスごとに予測確率を平均し、2 クラスの場合は平均が 0.5 以上ならクラス 1、未満ならクラス 0 とする規則です（先に各モデルをクラスへ変える硬い投票とは手順が違います）。回帰の重み付き平均は「Σ（重み×予測値）」で、重み付き投票は「クラスごとに重みを合計して比べる」ことです。アンサンブルの MAE や正解率は、まずデータごとに予測をまとめてから計算します。票数が同数になるケースはこの教材では出さないので、同数のときの勝ち手は考えなくて構いません。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えだけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください。同じ値は同じ扱いです（例: 1と1.0、0.7と0.70は同じ値として判定します）。クラス番号を答える問題では、クラス番号だけを入力してください。丸めを指定していない問題の答えは正確に表せます。丸めを指定した問題では、小数第4位まで四捨五入した値を入力してください（四捨五入前の長い小数は正解になりません）。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし、多数決（1〜2問目）と柔らかい投票（3〜4問目）を先に解くと、重み付き投票（7問目）やアンサンブルの正解率（9問目）で規則を確認し直しを省けます。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（9問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>定義と規則の早見表</summary>
+      <p class="mono">多数決（hard voting）: 各モデル1票。最も票が多いクラスを選ぶ</p>
+      <p class="mono">柔らかい投票（soft voting）: クラスごとに予測確率の平均を取る</p>
+      <p class="mono">2クラスの決定: 平均確率が0.5以上ならクラス1、未満ならクラス0</p>
+      <p class="mono">回帰の単純平均: 予測値の合計 ÷ モデル数</p>
+      <p class="mono">回帰の重み付き平均: Σ（重み × 予測値）（重み合計1の問題）</p>
+      <p class="mono">重み付き投票: クラスごとに重みを合計し、大きい方を選ぶ</p>
+      <p class="mono">アンサンブルのMAE: データごとに予測を平均してからMAEを計算する</p>
+      <p class="mono">アンサンブルの正解率: データごとに多数決してから正解率を計算する</p>
+      <p class="mono">票数が同数のケースはこの教材では出さない</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"majority-vote-binary", placeholder:"クラス番号を入力（0か1）",
+    prompt:"分類モデル5つが、あるデータに対してクラス0かクラス1のどちらかを予測した。モデル1から5の予測は順に 0、1、1、0、1 である。多数決（hard voting）で最も票が多いクラス番号を答える。多数決では各モデル1票とし、クラスごとに票を数えて最も多いクラスを選ぶ",
+    hint:"クラス0の票とクラス1の票をそれぞれ数えます。",
+    wrong:"0は票が少ない方のクラスです。3はクラス1の票数で、クラス番号ではありません。5つの予測をクラスごとに数え直してください。",
+    explanation:"予測は 0、1、1、0、1 で、クラス1は3票、クラス0は2票です。最も多いのはクラス1です。",
+    accept:["1"], reject:["0","3"] },
+  { id:"majority-vote-three-class", placeholder:"クラス番号を入力（0〜2）",
+    prompt:"3クラスの分類モデル5つが、あるデータに対してクラス0・1・2のどれかを予測した。モデル1から5の予測は順に 2、1、1、0、1 である。多数決（hard voting）で最も票が多いクラス番号を答える。各モデル1票とし、3クラス分の票をそれぞれ数える",
+    hint:"クラス0・1・2の票をそれぞれ数えます。",
+    wrong:"3は最多クラスの票数で、クラス番号ではありません。0は1票だけのクラスです。3クラス分の票を数え直してください。",
+    explanation:"予測は 2、1、1、0、1 で、クラス1が3票、クラス0とクラス2が各1票です。最多はクラス1です。",
+    accept:["1"], reject:["0","3"] },
+  { id:"soft-vote-average-probability", placeholder:"平均予測確率を入力",
+    prompt:"3つの分類モデルが、あるデータについて「クラス1である確率」をそれぞれ出した。モデル1は0.8、モデル2は0.9、モデル3は0.4である。柔らかい投票（soft voting）では、クラスごとにモデルが出した予測確率の平均を取る。このデータのクラス1の平均予測確率を求める。答えは小数で入力し、丸めは不要である（正確に表せる）",
+    hint:"3つの確率を足して、モデル数3で割ります。",
+    wrong:"2.1は3つの確率の合計で、割っていません。0.8は確率を大きさ順に並べた真ん中の値（中央値）です。平均は合計÷3です。",
+    explanation:"(0.8+0.9+0.4)÷3=2.1÷3=0.7です。合計そのものの2.1や、真ん中の値の0.8ではありません。",
+    accept:["0.7"], reject:["2.1","0.8"] },
+  { id:"soft-vote-decision", placeholder:"クラス番号を入力（0か1）",
+    prompt:"3つの分類モデルが、あるデータについて「クラス1である確率」をそれぞれ出した。モデル1は0.9、モデル2は0.4、モデル3は0.4である。柔らかい投票（soft voting）で最終的なクラス番号を答える。規則は、3つの確率を平均して、その平均が0.5以上ならクラス1、0.5未満ならクラス0とする。各モデルを先にクラスへ変えてから投票する硬い投票とは手順が違うことに注意する",
+    hint:"まず3つの確率の平均を求め、0.5以上かどうかで判定します。各モデルを0.5以上か未満かで先にクラスに変えてから数える多数決ではありません。",
+    wrong:"0は各モデルを0.5以上か未満かで先にクラスに変えてから多数決した結果です。柔らかい投票では先に確率を平均します。0.5667は平均確率を小数第4位に丸めた数で、クラス番号ではありません。",
+    explanation:"平均は(0.9+0.4+0.4)÷3=1.7÷3=0.5666…で0.5以上なのでクラス1です。先に各モデルをクラスにすると 1、0、0 となり硬い投票では0になりますが、柔らかい投票では確率の平均が0.5を超えるため1になります。",
+    accept:["1"], reject:["0","0.5667"] },
+  { id:"regression-simple-average", placeholder:"平均予測値を入力",
+    prompt:"回帰モデル4つが、あるデータについて予測値（万円）をそれぞれ出した。モデル1は110、モデル2は130、モデル3は180、モデル4は240である。4つの予測値を単純平均したアンサンブルの予測値を求める。答えは数値だけを入力する",
+    hint:"4つの予測値をすべて足して4で割ります。",
+    wrong:"660は4つの予測値の合計で、割っていません。155は4つの予測値を大きさ順に並べて真ん中2つ（130と180）の平均を取った中央値です。求めるのは単純平均です。",
+    explanation:"(110+130+180+240)÷4=660÷4=165です。",
+    accept:["165"], reject:["660","155"] },
+  { id:"regression-weighted-average", placeholder:"重み付き平均を入力",
+    prompt:"回帰モデル3つが、あるデータについて予測値（万円）をそれぞれ出した。モデル1は80（重み0.5）、モデル2は100（重み0.3）、モデル3は120（重み0.2）である。重み付き平均 Σ（重み×予測値）でアンサンブルの予測値を求める。重みの合計は1である",
+    hint:"各予測値にその重みを掛けて足します。重みを付けずに3つの予測値を割る単純平均ではありません。",
+    wrong:"100は3つの予測値の単純平均で、重みを付けていません。300は予測値の合計です。予測値ごとに重みを掛けてから足します。",
+    explanation:"0.5×80+0.3×100+0.2×120=40+30+24=94です。重みを付けない単純平均は(80+100+120)÷3=100になります。",
+    accept:["94"], reject:["100","300"] },
+  { id:"weighted-majority-vote", placeholder:"クラス番号を入力（0か1）",
+    prompt:"分類モデル3つが、あるデータに対してクラス0かクラス1を予測した。モデルの重みは順に3、1、1で、予測は順に 0、1、1 である。重み付き投票で最終的なクラス番号を答える。規則は、予測したクラスごとにモデルの重みを合計し、合計が大きいクラスを選ぶ。各モデル1票の多数決ではない",
+    hint:"クラス0の重み合計とクラス1の重み合計をそれぞれ求めます。",
+    wrong:"1は重みを付けずに票数だけで数えた多数決の結果です。3はクラス0の重み合計で、クラス番号ではありません。重みはモデルごとに違うので、クラスごとに重みを合計します。",
+    explanation:"クラス0はモデル1（重み3）だけなので重み合計は3、クラス1はモデル2と3（重み1ずつ）で合計2です。3>2なのでクラス0です。票数だけならクラス1が2票で勝ちますが、重み付きではクラス0です。",
+    accept:["0"], reject:["1","3"] },
+  { id:"ensemble-regression-mae", placeholder:"アンサンブルのMAEを入力（小数第4位まで）",
+    prompt:"回帰モデル2つ（モデルAとモデルB）が3件のデータX1からX3について予測値（万円）を出した。真正解は X1=100、X2=200、X3=300である。モデルAの予測は X1=90、X2=180、X3=330、モデルBの予測は X1=110、X2=210、X3=270である。アンサンブルの予測は各データについて2モデルの予測値の平均とし、アンサンブルの平均絶対誤差（MAE）は |真正解−アンサンブル予測| を3件について平均して求める。アンサンブルのMAEを求める。答えは小数第4位まで四捨五入する",
+    hint:"まずX1からX3ごとに2モデルの平均を取り、真正解との絶対誤差を求めます。その後、絶対誤差3つの平均を取ります。",
+    wrong:"20はモデルAだけのMAE、16.6667はモデルBだけのMAE（小数第4位に丸めた値）です。それぞれのモデルではなく、まず各データで2モデルの平均を取り、そのアンサンブル予測でMAEを計算してください。",
+    explanation:"X1のアンサンブル予測は(90+110)÷2=100で絶対誤差は0、X2は(180+210)÷2=195で絶対誤差は5、X3は(330+270)÷2=300で絶対誤差は0です。MAE=(0+5+0)÷3=1.6666…で、小数第4位で四捨五入すると1.6667です。",
+    accept:["1.6667"], reject:["20","16.6667"] },
+  { id:"ensemble-accuracy", placeholder:"アンサンブルの正解率を入力",
+    prompt:"分類モデル3つ（モデル1から3）が5件のデータS1からS5を予測した。真正解は S1=1、S2=0、S3=1、S4=0、S5=1である。各データのモデル1・2・3の予測は次のとおりである。S1: 1、1、0。S2: 0、1、0。S3: 0、1、1。S4: 0、0、1。S5: 1、0、1。各データで多数決（各モデル1票）してアンサンブルの予測とし、5件に対するアンサンブルの正解率（正しく予測した件数÷5）を求める",
+    hint:"データごとに3票を数えて多数決し、真正解と比べます。最後に合っていた件数を5で割ります。",
+    wrong:"0.8は最も正解率が高い単一モデル（モデル1）の正解率です。0.6667は3モデルの正解率を単純平均した値です。求めるのはデータごとに多数決したアンサンブルの予測の正解率です。",
+    explanation:"データごとの多数決は S1=1、S2=0、S3=1、S4=0、S5=1 で、すべて真正解と一致します。正解率は5÷5=1です。各モデル単独ではモデル1が0.8、モデル2と3が各0.6で、アンサンブルは単一モデルのどの正解率よりも高くなりました。",
+    accept:["1"], reject:["0.8","0.6667"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 1、0.7、165）。単位は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Majority vote, mean, median and weighted sums from the raw predictions above.
+const majority = preds => {
+  const counts = {};
+  for (const p of preds) counts[p] = (counts[p] || 0) + 1;
+  return Number(Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0]);
+};
+const mean = xs => xs.reduce((s, x) => s + x, 0) / xs.length;
+const median = xs => {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+const mae = (truth, preds) => mean(truth.map((t, i) => Math.abs(t - preds[i])));
+const round4 = x => Math.round(x * 10000) / 10000;
+const eq = (a, b) => Math.abs(a - b) < 1e-9;
+
+// Independent arithmetic self-checks for the answers above.
+{
+  console.assert(majority([0, 1, 1, 0, 1]) === 1, "task1 binary majority");
+  console.assert(majority([2, 1, 1, 0, 1]) === 1, "task2 three-class majority");
+  console.assert(eq(mean([0.8, 0.9, 0.4]), 0.7) && eq(median([0.8, 0.9, 0.4]), 0.8), "task3 soft-vote average");
+  const soft4 = mean([0.9, 0.4, 0.4]);
+  console.assert(round4(soft4) === 0.5667 && soft4 >= 0.5 && majority([0.9, 0.4, 0.4].map(p => p >= 0.5 ? 1 : 0)) === 0, "task4 soft vs hard vote");
+  console.assert(eq(mean([110, 130, 180, 240]), 165) && eq(median([110, 130, 180, 240]), 155), "task5 regression mean");
+  console.assert(eq(0.5 * 80 + 0.3 * 100 + 0.2 * 120, 94) && eq(mean([80, 100, 120]), 100), "task6 weighted regression average");
+  const w0 = 3, w1 = 1 + 1;
+  console.assert(w0 > w1 && majority([0, 1, 1]) === 1, "task7 weighted vote");
+  const truth8 = [100, 200, 300], ens8 = [100, 195, 300];
+  console.assert(ens8[0] === (90 + 110) / 2 && ens8[1] === (180 + 210) / 2 && ens8[2] === (330 + 270) / 2, "task8 ensemble predictions");
+  console.assert(round4(mae(truth8, ens8)) === 1.6667 && eq(mae(truth8, [90, 180, 330]), 20) && round4(mae(truth8, [110, 210, 270])) === 16.6667, "task8 ensemble MAE");
+  const truth9 = [1, 0, 1, 0, 1];
+  const rows9 = [[1, 1, 0], [0, 1, 0], [0, 1, 1], [0, 0, 1], [1, 0, 1]];
+  const ens9 = rows9.map(r => majority(r));
+  const accs9 = [0, 1, 2].map(m => rows9.filter((r, i) => r[m] === truth9[i]).length / 5);
+  console.assert(ens9.every((p, i) => p === truth9[i]) && eq(ens9.filter((p, i) => p === truth9[i]).length / 5, 1), "task9 ensemble accuracy");
+  console.assert(eq(accs9[0], 0.8) && eq(accs9[1], 0.6) && eq(accs9[2], 0.6) && round4(mean(accs9)) === 0.6667, "task9 single-model accuracy rejects");
+}
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 1, 1.0, 01 and 0.7, 0.70 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

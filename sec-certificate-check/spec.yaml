@@ -1,0 +1,419 @@
+schema: sim-spec/v1
+id: sec-certificate-check
+version: "1.0.0"
+case_sensitive: false
+title: 証明書の棚卸しと確認
+tool: 架空組織の公開証明書の棚卸し表（期限・SAN の対象・チェーン・鍵と署名・用途・所有者と更新方式・有効開始と失効の点検）
+audience: TLS ハンドシェイクの追跡と Web アクセスログの調査を終えた学習者
+language: ja
+summary: >
+  架空組織の公開証明書の棚卸し表42件（基準日2026年12月31日、本番公開・社内のみ・廃止済みを含む）を対象に、
+  期限切れのまま本番公開されている証明書、あと30日以内に切れる証明書、SAN に対象ホスト名が入っていない証明書、
+  チェーンを検証できない証明書、弱い鍵・署名の証明書、サーバ認証の用途がない証明書、
+  所有者が未記録か手動更新の証明書、有効期間に入っていないか失効済みの証明書をすべて選ぶ choice 型の教材。
+  全8問（すべて複数選択）。
+  net-tls-handshake は接続時の検証の流れであり、本教材は接続ではなく証明書の一覧から問題のある証明書を
+  洗い出す棚卸し判断で対象が別である。pro-outage-response に証明書の期限切れの場面があるが、あちらは
+  障害対応の手順であり、本教材は棚卸し表の判定である。ホスト名・組織名・日付はいずれも架空（example.test 系）であり、
+  数え方としきい値は各問の問題文で定義する。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - 有効期間の最終日（not_after 当日）まで有効であることを踏まえ、基準日より前に期限切れなのに本番公開されている証明書をすべて選べる
+  - 残日数（not_after − 基準日）が0〜30日で、まだ有効な本番公開証明書を「あと30日以内に切れる」ものとして選べる
+  - 判定は CN ではなく SAN で行い、ワイルドカードが1ラベルだけに一致することを踏まえて、対象ホスト名が SAN に入っていない証明書をすべて選べる
+  - リーフ→中間→ルートのチェーンで、中間証明書の届いていないもの、自己署名でルートが信頼できないもの、中間証明書の期限切れがあるものを洗い出せる
+  - RSA の鍵長と署名アルゴリズムで弱さを判定し（RSA 1024以下、または SHA-1 / MD5 署名）、EC 鍵を RSA のビット数と直接比べない
+  - Web サーバ用証明書に EKU の serverAuth が必要であること、EKU 欄がない証明書は全用途に使えるものとして扱うことを区別して選べる
+  - 所有者の未記録と手動更新という条件を OR で組み合わせ、本番公開証明書だけを対象に洗い出せる
+  - 有効期間の開始日（not_before）より前、または失効済みで本番公開されている証明書をすべて選べる
+
+prerequisites:
+  - net-tls-handshake（TLS ハンドシェイクの追跡。TLS 1.2/1.3 の流れ・証明書検証と Alert・セッション再開を学ぶ教材。本教材はその接続時の検証の知識のうえで、証明書の一覧の棚卸し判断を扱う）
+  - sec-web-log（Web アクセスログの調査。架空の Web サイト example.test へのアクセスを SPL で調べる教材。本教材の棚卸し表は Web サーバ運用の側面を共有する）
+  - 日付の数え方は基準日2026年12月31日を基準に、各問の問題文で示す（not_before・not_after の当日を含む有効期間、残日数は not_after − 基準日）
+  - 根拠は教材内の棚卸し表と各問の定義だけにすること（一般知識で補わない）
+
+certificate_basis:
+  reference_date: "2026-12-31"
+  validity_inclusive: "not_before 当日と not_after 当日は有効期間に含む。期限切れは not_after が基準日より前（2026-12-30 以前）"
+  remaining_days: "残日数 = not_after − 基準日（日数の差。両端を含めて数えない）"
+  san_rules:
+    - "ホスト名の判定は CN ではなく SAN（Subject Alternative Name）で行う"
+    - "ワイルドカード *.example.test は1つのラベルだけに一致する。files.example.test には一致するが、example.test（ラベルなし）と sub.api.example.test（2ラベル）には一致しない"
+  chain_rules:
+    - "チェーンはリーフ証明書→中間証明書→ルート証明書（クライアント側の信頼ストアにある）の順に検証する"
+    - "中間証明書が届いていない、ルートが信頼ストアになく自己署名である、中間証明書の有効期間が切れている場合は検証できない"
+  weak_crypto_rules:
+    - "この教材では RSA の鍵長が1024ビット以下、または署名アルゴリズムに SHA-1 / MD5 を含むものを弱いとする"
+    - "EC P-256 の鍵は RSA のビット数と直接比べない"
+  usage_rules:
+    - "Web サーバ用証明書には EKU（拡張キーUsage）に serverAuth が必要である"
+    - "EKU 欄がない証明書は全用途に使えるものとして扱う"
+  certificates:
+    # 期限切れ・残日数（本番公開が基本。shop は社内のみ、legacy は廃止済み）
+    - {host: "login.example.test", deployment: "本番公開", cn: "login.example.test", san: ["login.example.test"], chain: "complete", not_before: "2026-02-01", not_after: "2027-07-31", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "Web班", renewal: "自動（ACME）", revoked: false}
+    - {host: "api.example.test", deployment: "本番公開", cn: "api.example.test", san: ["api.example.test"], chain: "complete", not_before: "2025-07-01", not_after: "2026-07-01", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "Web班", renewal: "自動（ACME）", revoked: false}
+    - {host: "pay.example.test", deployment: "本番公開", cn: "pay.example.test", san: ["pay.example.test"], chain: "complete", not_before: "2025-12-31", not_after: "2026-12-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "決済班", renewal: "自動（ACME）", revoked: false}
+    - {host: "shop.example.test", deployment: "社内のみ", cn: "shop.example.test", san: ["shop.example.test"], chain: "complete", not_before: "2025-09-01", not_after: "2026-08-31", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "社内システム班", renewal: "自動（ACME）", revoked: false}
+    - {host: "legacy.example.test", deployment: "廃止済み", cn: "legacy.example.test", san: ["legacy.example.test"], chain: "complete", not_before: "2025-01-01", not_after: "2025-12-31", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "Web班", renewal: "自動（ACME）", revoked: false}
+    - {host: "cart.example.test", deployment: "本番公開", cn: "cart.example.test", san: ["cart.example.test"], chain: "complete", not_before: "2025-12-01", not_after: "2026-11-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "Web班", renewal: "自動（ACME）", revoked: false}
+    - {host: "portal.example.test", deployment: "本番公開", cn: "portal.example.test", san: ["portal.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2026-12-31", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "Web班", renewal: "自動（ACME）", revoked: false}
+    - {host: "status.example.test", deployment: "本番公開", cn: "status.example.test", san: ["status.example.test"], chain: "complete", not_before: "2026-02-01", not_after: "2027-01-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "運用班", renewal: "自動（ACME）", revoked: false}
+    - {host: "blog.example.test", deployment: "本番公開", cn: "blog.example.test", san: ["blog.example.test"], chain: "complete", not_before: "2026-02-01", not_after: "2027-01-31", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "広報班", renewal: "自動（ACME）", revoked: false}
+    - {host: "docs.example.test", deployment: "本番公開", cn: "docs.example.test", san: ["docs.example.test"], chain: "complete", not_before: "2026-02-01", not_after: "2027-01-05", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "運用班", renewal: "自動（ACME）", revoked: false}
+    - {host: "wiki.example.test", deployment: "社内のみ", cn: "wiki.example.test", san: ["wiki.example.test"], chain: "complete", not_before: "2026-02-01", not_after: "2027-01-10", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "社内システム班", renewal: "自動（ACME）", revoked: false}
+    # SAN の対象（mail は CN が一致しても SAN に mail がない。example.test と sub.api はワイルドカードに一致しない）
+    - {host: "mail.example.test", deployment: "本番公開", cn: "mail.example.test", san: ["smtp.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "運用班", renewal: "自動（ACME）", revoked: false}
+    - {host: "example.test", deployment: "本番公開", cn: "example.test", san: ["*.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "Web班", renewal: "自動（ACME）", revoked: false}
+    - {host: "sub.api.example.test", deployment: "本番公開", cn: "sub.api.example.test", san: ["*.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "Web班", renewal: "自動（ACME）", revoked: false}
+    - {host: "files.example.test", deployment: "本番公開", cn: "files.example.test", san: ["*.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "運用班", renewal: "自動（ACME）", revoked: false}
+    - {host: "vpn.example.test", deployment: "本番公開", cn: "gateway.example.test", san: ["vpn.example.test", "gateway.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "基盤班", renewal: "自動（ACME）", revoked: false}
+    - {host: "git.example.test", deployment: "本番公開", cn: "git.example.test", san: ["www.example.test", "git.example.test", "portal.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "開発基盤班", renewal: "自動（ACME）", revoked: false}
+    # チェーン（search は中間なし、billing は自己署名、media は中間期限切れ。ops-backup は社内のみ、oldssl は廃止済み）
+    - {host: "search.example.test", deployment: "本番公開", cn: "search.example.test", san: ["search.example.test"], chain: "missing-intermediate", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "検索班", renewal: "自動（ACME）", revoked: false}
+    - {host: "billing.example.test", deployment: "本番公開", cn: "billing.example.test", san: ["billing.example.test"], chain: "self-signed", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "基盤班", renewal: "自動（ACME）", revoked: false}
+    - {host: "media.example.test", deployment: "本番公開", cn: "media.example.test", san: ["media.example.test"], chain: "intermediate-expired", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "配信班", renewal: "自動（ACME）", revoked: false}
+    - {host: "ops-backup.example.test", deployment: "社内のみ", cn: "ops-backup.example.test", san: ["ops-backup.example.test"], chain: "missing-intermediate", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "運用班", renewal: "自動（ACME）", revoked: false}
+    - {host: "oldssl.example.test", deployment: "廃止済み", cn: "oldssl.example.test", san: ["oldssl.example.test"], chain: "self-signed", not_before: "2026-01-01", not_after: "2027-03-31", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "Web班", renewal: "自動（ACME）", revoked: false}
+    # 弱い鍵・署名（otp は RSA 1024、token は SHA1 署名、webhook は MD5 署名。keys は EC、vault は RSA 3072）
+    - {host: "otp.example.test", deployment: "本番公開", cn: "otp.example.test", san: ["otp.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 1024", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "基盤班", renewal: "自動（ACME）", revoked: false}
+    - {host: "token.example.test", deployment: "本番公開", cn: "token.example.test", san: ["token.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA1withRSAEncryption", eku: ["serverAuth"], owner: "基盤班", renewal: "自動（ACME）", revoked: false}
+    - {host: "webhook.example.test", deployment: "本番公開", cn: "webhook.example.test", san: ["webhook.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "MD5withRSAEncryption", eku: ["serverAuth"], owner: "基盤班", renewal: "自動（ACME）", revoked: false}
+    - {host: "keys.example.test", deployment: "本番公開", cn: "keys.example.test", san: ["keys.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "EC P-256", signature: "ECDSAwithSHA256", eku: ["serverAuth"], owner: "基盤班", renewal: "自動（ACME）", revoked: false}
+    - {host: "vault.example.test", deployment: "本番公開", cn: "vault.example.test", san: ["vault.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 3072", signature: "SHA384withRSAEncryption", eku: ["serverAuth"], owner: "基盤班", renewal: "自動（ACME）", revoked: false}
+    # 用途（client は clientAuth のみ、updater は codeSigning のみ、alerts は emailProtection のみ、open は EKU なし）
+    - {host: "client.example.test", deployment: "本番公開", cn: "client.example.test", san: ["client.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["clientAuth"], owner: "基盤班", renewal: "自動（ACME）", revoked: false}
+    - {host: "updater.example.test", deployment: "本番公開", cn: "updater.example.test", san: ["updater.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["codeSigning"], owner: "運用班", renewal: "自動（ACME）", revoked: false}
+    - {host: "alerts.example.test", deployment: "本番公開", cn: "alerts.example.test", san: ["alerts.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["emailProtection"], owner: "運用班", renewal: "自動（ACME）", revoked: false}
+    - {host: "gateway.example.test", deployment: "本番公開", cn: "gateway.example.test", san: ["gateway.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth", "clientAuth"], owner: "基盤班", renewal: "自動（ACME）", revoked: false}
+    - {host: "open.example.test", deployment: "本番公開", cn: "open.example.test", san: ["open.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: null, owner: "Web班", renewal: "自動（ACME）", revoked: false}
+    # 所有者・更新方式（report は所有者未記録、scheduler は手動、pipeline は両方。batch は社内のみ、metrics は廃止済み）
+    - {host: "report.example.test", deployment: "本番公開", cn: "report.example.test", san: ["report.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: null, renewal: "自動（ACME）", revoked: false}
+    - {host: "scheduler.example.test", deployment: "本番公開", cn: "scheduler.example.test", san: ["scheduler.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "運用班", renewal: "手動", revoked: false}
+    - {host: "pipeline.example.test", deployment: "本番公開", cn: "pipeline.example.test", san: ["pipeline.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: null, renewal: "手動", revoked: false}
+    - {host: "batch.example.test", deployment: "社内のみ", cn: "batch.example.test", san: ["batch.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: null, renewal: "手動", revoked: false}
+    - {host: "metrics.example.test", deployment: "廃止済み", cn: "metrics.example.test", san: ["metrics.example.test"], chain: "complete", not_before: "2026-01-01", not_after: "2027-06-30", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: null, renewal: "手動", revoked: false}
+    # 有効開始・失効（fresh と schedule は開始前、leaked は失効済み。firstday は今日開始、deadkey は廃止済みで失効済み）
+    - {host: "fresh.example.test", deployment: "本番公開", cn: "fresh.example.test", san: ["fresh.example.test"], chain: "complete", not_before: "2027-01-01", not_after: "2028-01-01", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "Web班", renewal: "自動（ACME）", revoked: false}
+    - {host: "schedule.example.test", deployment: "本番公開", cn: "schedule.example.test", san: ["schedule.example.test"], chain: "complete", not_before: "2027-02-01", not_after: "2028-02-01", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "運用班", renewal: "自動（ACME）", revoked: false}
+    - {host: "leaked.example.test", deployment: "本番公開", cn: "leaked.example.test", san: ["leaked.example.test"], chain: "complete", not_before: "2026-03-01", not_after: "2027-03-01", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "基盤班", renewal: "自動（ACME）", revoked: true}
+    - {host: "firstday.example.test", deployment: "本番公開", cn: "firstday.example.test", san: ["firstday.example.test"], chain: "complete", not_before: "2026-12-31", not_after: "2027-12-31", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "Web班", renewal: "自動（ACME）", revoked: false}
+    - {host: "deadkey.example.test", deployment: "廃止済み", cn: "deadkey.example.test", san: ["deadkey.example.test"], chain: "complete", not_before: "2025-06-01", not_after: "2026-06-01", key: "RSA 2048", signature: "SHA256withRSAEncryption", eku: ["serverAuth"], owner: "Web班", renewal: "自動（ACME）", revoked: true}
+
+input_rules:
+  - "choice 型。すべての問で複数選択（multiple: true）であり、条件に当たる証明書をすべて選んで「回答」ボタンを押す"
+  - "同じ証明書が別の問に出ることがあるが、問ごとの条件が違うため選ぶかどうかが変わる"
+  - "未選択のときは判定しない。選択を書き直したら、その問題の判定は消える"
+  - "複数選択の accept は key をカンマで区切った文字列（例: \"a,c\"）で、順不同で比べる"
+  - "根拠は教材内の棚卸し表と各問の定義だけにする。一般知識や経験で内容を補わない"
+  - "選択中の表示は正誤を示唆しない中立の色にする"
+  - "教材に出てくるホスト名・組織名・担当班・日付はすべて架空である（example.test 系）"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    below_header: role=status の読み上げ領域を1か所だけ置き、直近の判定結果を書く
+    left: guidance（折りたたみ可・初回は開いた状態）/ 棚卸しの基準（有効期間・SAN・チェーン・鍵と用途・管理） / 問題8問（対象と根拠・選択肢・回答ボタン・判定・選んだ選択肢の理由・ヒント・解答を見る・解説）
+    right: task checklist（達成状況の反映）+ 棚卸しの見方の早見表（折りたたみ）
+  style: dark palette, no external assets
+  feedback: >
+    choice 型。各問の容器に data-task、選べる要素に data-choice（複数選択はチェックボックス）、
+    判定結果の要素に data-result を付け、「回答」ボタンで判定し「○ 正解」/「✕ 不正解」を文字でも出す。
+    不正解のときは選んだ選択肢ごとに choices[].why を1行ずつ出す。未選択では判定せず、選択を書き直すと判定は消える。
+    選択中の色は正誤を示唆しない中立色にする。
+    正解と解説は、正解したあとか「解答を見る」を押したときに出す。解答を見てから達成した問題は
+    「解答後」として達成数とタスク一覧で区別する。リセットで選択・判定・ヒントの開閉を最初に戻す。
+    進捗は保存しない。
+
+verification_notes:
+  - "日付の検算（node）: 基準日2026-12-31から2026-12-30は-1日（期限切れ）、2026-12-31は0日（当日まで有効）、2027-01-05は+5日、2027-01-30は+30日、2027-01-31は+31日、2026-07-01は-183日、2026-11-30は-31日、2027-02-01は+32日"
+  - "accept / reject は教材の JavaScript とは別に、certificate_basis.certificates の属性（公開範囲・有効期間・CN と SAN・チェーンの状態・鍵と署名・EKU・所有者と更新方式・失効の有無）から各タスクの条件で判定し、タスクの選択肢の先頭のホスト名で引き当てて HTML の判定と一致させる"
+  - "第1問（nodeで検算）: 本番公開かつ not_after が2026-12-31より前の証明書は api・pay・cart の3件。portal は当日まで有効、shop は社内のみ、legacy は廃止済みで対象外"
+  - "第2問（nodeで検算）: 本番公開かつ not_after が基準日以降で残日数が30日以下の証明書は docs（5日）・portal（0日）・status（30日）の3件。blog は31日、wiki は社内のみ、api は期限切れ済みで対象外"
+  - "第3問（nodeで検算）: SAN に対象ホストが含まれないのは mail（SAN は smtp のみ）、sub.api（ワイルドカードは2ラベルに一致しない）、example.test（ワイルドカードはラベルなしに一致しない）の3件。files はワイルドカードが1ラベルに一致し、vpn と git は SAN にホストが含まれる"
+  - "第4問（nodeで検算）: 本番公開でチェーンを検証できないのは search（中間なし）・billing（自己署名）・media（中間期限切れ）の3件。login は完全なチェーン、ops-backup は社内のみ、oldssl は廃止済みで対象外"
+  - "第5問（nodeで検算）: 弱い鍵・署名は otp（RSA 1024）・token（SHA1 署名）・webhook（MD5 署名）の3件。keys は EC P-256、vault は RSA 3072 / SHA384、login は RSA 2048 / SHA256 で対象外"
+  - "第6問（nodeで検算）: serverAuth を含まない EKU は client（clientAuth のみ）・updater（codeSigning のみ）・alerts（emailProtection のみ）の3件。gateway は serverAuth を含み、open は EKU なし（全用途）、login は serverAuth で対象外"
+  - "第7問（nodeで検算）: 本番公開で所有者未記録または手動更新は report（未記録）・scheduler（手動）・pipeline（両方）の3件。batch は社内のみ、metrics は廃止済み、login は所有者ありで自動更新のため対象外"
+  - "第8問（nodeで検算）: 本番公開で開始前または失効済みは fresh（開始2027-01-01）・schedule（開始2027-02-01）・leaked（失効済み）の3件。firstday は今日開始、portal は期間内で失効なし、deadkey は廃止済みで対象外"
+
+tasks:
+  - id: expired-in-production
+    type: choice
+    multiple: true
+    prompt: "期限切れなのに、本番公開されている証明書をすべて選ぶ"
+    material:
+      - "棚卸しの基準日は2026年12月31日です。有効期間は not_after の当日を含みます。つまり、not_after が2026年12月31日の証明書は今日まで有効で、「期限切れ」には入りません。"
+      - "対象は、公開範囲が「本番公開」で、not_after が基準日より前（2026年12月30日以前）の証明書です。"
+      - "社内のみ・廃止済みの証明書は、期限切れでもこの問題では対象外です。"
+    hint: "not_after と基準日を比べます。not_after が今日ちょうどのものはまだ有効です。公開範囲が本番公開でないものは、期限切れでも選びません。"
+    explanation: "正解は a、d、f です。a は not_after が2026年7月1日で基準日より前、d は2026年12月30日で1日前、f は2026年11月30日で31日前のため、いずれも期限切れで本番公開されています。b は not_after が今日2026年12月31日のため当日の最終日まで有効です。c は期限切れですが社内のみ、e は期限切れですが廃止済みのため対象外です。"
+    choices:
+      - key: "a"
+        text: "api.example.test（本番公開／有効期間2025年7月1日〜2026年7月1日）"
+        why: "not_after が2026年7月1日で基準日より前です。本番公開のまま期限切れになっています。"
+      - key: "b"
+        text: "portal.example.test（本番公開／有効期間2026年1月1日〜2026年12月31日）"
+        why: "not_after が今日2026年12月31日のため、今日まで有効です。期限切れには入りません。"
+      - key: "c"
+        text: "shop.example.test（社内のみ／有効期間2025年9月1日〜2026年8月31日）"
+        why: "期限切れですが、公開範囲が社内のみのためこの問題では対象外です。"
+      - key: "d"
+        text: "pay.example.test（本番公開／有効期間2025年12月31日〜2026年12月30日）"
+        why: "not_after が2026年12月30日で、基準日の1日前です。本番公開のまま期限切れになっています。"
+      - key: "e"
+        text: "legacy.example.test（廃止済み／有効期間2025年1月1日〜2025年12月31日）"
+        why: "期限切れですが、廃止済みのため対象外です。"
+      - key: "f"
+        text: "cart.example.test（本番公開／有効期間2025年12月1日〜2026年11月30日）"
+        why: "not_after が2026年11月30日で基準日より31日前です。本番公開のまま期限切れになっています。"
+    accept:
+      - "a,d,f"
+    reject:
+      - "a,d"
+      - "a,b,d,f"
+  - id: expiring-within-30-days
+    type: choice
+    multiple: true
+    prompt: "まだ有効なのに、あと30日以内に期限切れになる本番公開の証明書をすべて選ぶ"
+    material:
+      - "残日数は「not_after − 基準日2026年12月31日」で数えます（両端を含めて数えません）。not_after が今日2026年12月31日の証明書は残日数0日で、今日が最終日です。"
+      - "対象は、公開範囲が「本番公開」で、まだ有効（not_after が基準日以降）であり、残日数が30日以下の証明書です。"
+      - "すでに期限切れの証明書（not_after が基準日より前）と、社内のみの証明書は対象外です。"
+    hint: "残日数が0〜30日のものを選びます。残日数31日は「30日以内」には入りません。すでに切れているものは「まだ有効」ではないため、この問題では選びません。"
+    explanation: "正解は b、d、f です。b は2027年1月5日で残日数5日、d は今日2026年12月31日で残日数0日、f は2027年1月30日で残日数ちょうど30日のため、いずれも30日以内に切れます。a は2027年1月31日で残日数31日のため入りません。c は残日数10日ですが社内のみ、e はすでに期限切れのため対象外です。"
+    choices:
+      - key: "a"
+        text: "blog.example.test（本番公開／有効期限2027年1月31日）"
+        why: "残日数は31日で、「30日以内」には入りません。対象外です。"
+      - key: "b"
+        text: "docs.example.test（本番公開／有効期限2027年1月5日）"
+        why: "残日数は5日です。まだ有効で、30日以内に切れます。対象です。"
+      - key: "c"
+        text: "wiki.example.test（社内のみ／有効期限2027年1月10日）"
+        why: "残日数は10日ですが、公開範囲が社内のみのため対象外です。"
+      - key: "d"
+        text: "portal.example.test（本番公開／有効期限2026年12月31日）"
+        why: "残日数は0日で、今日が最終日です。まだ有効で30日以内に切れるため対象です。"
+      - key: "e"
+        text: "api.example.test（本番公開／有効期限2026年7月1日）"
+        why: "すでに期限切れのため、「まだ有効」には当たりません。この問題では対象外です（期限切れの問題で洗い出します）。"
+      - key: "f"
+        text: "status.example.test（本番公開／有効期限2027年1月30日）"
+        why: "残日数はちょうど30日です。「30日以下」に含まれるため対象です。"
+    accept:
+      - "b,d,f"
+    reject:
+      - "b,d"
+      - "a,b,d,f"
+  - id: hostname-not-in-san
+    type: choice
+    multiple: true
+    prompt: "対象ホスト名が SAN に入っていない本番公開の証明書をすべて選ぶ"
+    material:
+      - "ホスト名の判定は CN（コモンネーム）ではなく SAN（Subject Alternative Name）で行います。この棚卸しでは CN が一致しても SAN に対象ホストがなければ、対象外れとして扱います。"
+      - "ワイルドカード「*.example.test」は1つのラベルだけに一致します。files.example.test には一致しますが、example.test（ラベルなし）や sub.api.example.test（ラベルが2つ）には一致しません。"
+      - "SAN の一覧に対象ホストが含まれていれば、CN が別の名前でも、他の名前も併記されていても一致します。対象は本番公開の証明書です。"
+    hint: "CN は見ずに SAN の一覧だけを対象ホストと比べます。ワイルドカードは「直前の1ラベルだけ」を置き換えるものとして数えます。"
+    explanation: "正解は b、d、f です。b は CN が mail.example.test と一致しますが、SAN は smtp.example.test のみで mail が入っていません。d は SAN の *.example.test がラベル2つの sub.api.example.test に一致しません。f は SAN の *.example.test がラベルなしの example.test に一致しません。a は *.example.test が files の1ラベルに一致します。c は CN が違いますが SAN に vpn.example.test が含まれます。e は SAN の一覧に git.example.test が含まれます。"
+    choices:
+      - key: "a"
+        text: "files.example.test（対象: files.example.test／CN: files.example.test／SAN: *.example.test）"
+        why: "*.example.test は1ラベルに一致するため files.example.test が一致します。対象外です。"
+      - key: "b"
+        text: "mail.example.test（対象: mail.example.test／CN: mail.example.test／SAN: smtp.example.test）"
+        why: "CN は一致しますが SAN には smtp.example.test しかなく、mail.example.test が入っていません。SAN で判定するため対象です。"
+      - key: "c"
+        text: "vpn.example.test（対象: vpn.example.test／CN: gateway.example.test／SAN: vpn.example.test, gateway.example.test）"
+        why: "CN は違いますが、SAN の一覧に vpn.example.test が含まれます。CN は判定に使いません。"
+      - key: "d"
+        text: "sub.api.example.test（対象: sub.api.example.test／CN: sub.api.example.test／SAN: *.example.test）"
+        why: "*.example.test は1ラベルだけに一致するため、ラベルが2つの sub.api.example.test には一致しません。対象です。"
+      - key: "e"
+        text: "git.example.test（対象: git.example.test／CN: git.example.test／SAN: www.example.test, git.example.test, portal.example.test）"
+        why: "SAN の一覧に対象ホスト git.example.test が含まれています。他の名前が併記されても一致します。"
+      - key: "f"
+        text: "example.test（対象: example.test／CN: example.test／SAN: *.example.test）"
+        why: "*.example.test はラベルが1つある名前にだけ一致するため、ラベルなしの example.test には一致しません。対象です。"
+    accept:
+      - "b,d,f"
+    reject:
+      - "b,d"
+      - "a,b,d,f"
+  - id: chain-not-verifiable
+    type: choice
+    multiple: true
+    prompt: "チェーンを検証できない本番公開の証明書をすべて選ぶ"
+    material:
+      - "証明書のチェーンは、リーフ証明書→中間証明書→ルート証明書（クライアント側の信頼ストアにあるもの）の順に検証されます。"
+      - "対象は、公開範囲が「本番公開」で、次のいずれかに当たる証明書です。中間証明書がサーバから届いていない、ルートが信頼ストアになく自己署名である、中間証明書の有効期間が切れている。"
+      - "社内のみ・廃止済みの証明書は、チェーンに問題があってもこの問題では対象外です。"
+    hint: "「届いているか」「ルートが信頼できるか」「中間が切れていないか」の3点を見ます。リーフ自身の有効期間だけでは判断しません。"
+    explanation: "正解は a、d、f です。a は中間証明書が届いていないためチェーンがつながりません。d は自己署名で、ルートが信頼ストアになく検証できません。f は中間証明書の有効期間が切れているため検証に失敗します。b はリーフ→中間→信頼ルートの完全なチェーンです。c は中間なしですが社内のみ、e は自己署名ですが廃止済みのため対象外です。"
+    choices:
+      - key: "a"
+        text: "search.example.test（本番公開／中間証明書が届いていない）"
+        why: "リーフだけでは中間までつながらず、チェーンを検証できません。対象です。"
+      - key: "b"
+        text: "login.example.test（本番公開／リーフ→中間→信頼ルートのチェーンが揃っている）"
+        why: "中間証明書が届き、ルートも信頼ストアにあります。検証できます。"
+      - key: "c"
+        text: "ops-backup.example.test（社内のみ／中間証明書が届いていない）"
+        why: "チェーンは不足していますが、公開範囲が社内のみのためこの問題では対象外です。"
+      - key: "d"
+        text: "billing.example.test（本番公開／自己署名でルートが信頼ストアにない）"
+        why: "発行者と主体が同じ自己署名で、信頼ストアのルートにたどり着けません。対象です。"
+      - key: "e"
+        text: "oldssl.example.test（廃止済み／自己署名でルートが信頼ストアにない）"
+        why: "自己署名ですが、廃止済みのため対象外です。"
+      - key: "f"
+        text: "media.example.test（本番公開／中間証明書の有効期間が切れている）"
+        why: "リーフが有効でも、中間証明書が期限切れではチェーン検証に失敗します。対象です。"
+    accept:
+      - "a,d,f"
+    reject:
+      - "a,d"
+      - "a,b,d,f"
+  - id: weak-key-or-signature
+    type: choice
+    multiple: true
+    prompt: "弱い鍵または弱い署名アルゴリズムの本番公開証明書をすべて選ぶ"
+    material:
+      - "この教材での「弱い」の基準は次のとおりです。RSA の鍵長が1024ビット以下であること、または署名アルゴリズムに SHA-1 / MD5 を含むこと。どちらか一方に当たれば対象です。"
+      - "EC P-256 の鍵は RSA のビット数と直接比べません（楕円曲線の鍵であり、256 を RSA 256ビットとして扱いません）。"
+      - "対象は本番公開の証明書です。"
+    hint: "鍵の種類とビット数、署名アルゴリズムの名前を分けて見ます。鍵が弱いものと、鍵は強くても署名が弱いものがあります。EC の数字は RSA と並べないでください。"
+    explanation: "正解は a、c、e です。a は RSA 2048 ですが署名が SHA1 で弱いものに当たります。c は RSA 2048 ですが署名が MD5 です。e は署名は SHA256 ですが鍵が RSA 1024 で基準以下です。b の EC P-256 は RSA のビット数と直接比べるものではなく、署名も ECDSAwithSHA256 です。d は RSA 3072 / SHA384、f は RSA 2048 / SHA256 でいずれも基準を満たしています。"
+    choices:
+      - key: "a"
+        text: "token.example.test（本番公開／鍵: RSA 2048／署名: SHA1withRSAEncryption）"
+        why: "鍵は RSA 2048 ですが、署名アルゴリズムが SHA-1 のため弱いものに当たります。"
+      - key: "b"
+        text: "keys.example.test（本番公開／鍵: EC P-256／署名: ECDSAwithSHA256）"
+        why: "EC P-256 は楕円曲線の鍵で、RSA のビット数と直接比べません。署名も SHA-256 系です。対象外です。"
+      - key: "c"
+        text: "webhook.example.test（本番公開／鍵: RSA 2048／署名: MD5withRSAEncryption）"
+        why: "鍵は RSA 2048 ですが、署名が MD5 のため弱いものに当たります。"
+      - key: "d"
+        text: "vault.example.test（本番公開／鍵: RSA 3072／署名: SHA384withRSAEncryption）"
+        why: "RSA 3072 で署名は SHA-384 です。どちらもこの教材の弱い基準には当たりません。"
+      - key: "e"
+        text: "otp.example.test（本番公開／鍵: RSA 1024／署名: SHA256withRSAEncryption）"
+        why: "署名は SHA-256 ですが、鍵が RSA 1024 で基準以下です。対象です。"
+      - key: "f"
+        text: "login.example.test（本番公開／鍵: RSA 2048／署名: SHA256withRSAEncryption）"
+        why: "RSA 2048 で SHA-256 署名です。弱い基準には当たりません。"
+    accept:
+      - "a,c,e"
+    reject:
+      - "a,c"
+      - "a,b,c,e"
+  - id: server-auth-usage-missing
+    type: choice
+    multiple: true
+    prompt: "サーバ認証の用途がない本番公開証明書をすべて選ぶ"
+    material:
+      - "Web サーバ用証明書には、EKU（拡張キーUsage）に serverAuth が含まれている必要があります。EKU が serverAuth を含まなければ、期限や名前が合っていてもサーバ証明書としては使えません。"
+      - "この教材では、EKU の欄自体がない証明書は全用途に使えるものとして扱います。"
+      - "対象は本番公開の証明書です。"
+    hint: "EKU の一覧に serverAuth という語があるかだけを見ます。他の用途が併記されていても serverAuth があれば満たします。EKU 欄がない場合は「全用途」と扱う定義を確認してください。"
+    explanation: "正解は b、d、f です。b は codeSigning のみ、d は clientAuth のみ、f は emailProtection のみで、いずれも serverAuth が含まれません。a は serverAuth のみ、c は serverAuth と clientAuth の併記、e は EKU 欄がない（全用途として扱う）ため対象外です。"
+    choices:
+      - key: "a"
+        text: "login.example.test（本番公開／EKU: serverAuth）"
+        why: "serverAuth が含まれています。Web サーバ用として使えます。"
+      - key: "b"
+        text: "updater.example.test（本番公開／EKU: codeSigning のみ）"
+        why: "codeSigning のみで serverAuth が含まれていません。対象です。"
+      - key: "c"
+        text: "gateway.example.test（本番公開／EKU: serverAuth, clientAuth）"
+        why: "clientAuth も併記されていますが、serverAuth が含まれています。満たします。"
+      - key: "d"
+        text: "client.example.test（本番公開／EKU: clientAuth のみ）"
+        why: "clientAuth のみで serverAuth が含まれていません。対象です。"
+      - key: "e"
+        text: "open.example.test（本番公開／EKU: 欄なし）"
+        why: "EKU の欄自体がないため、この教材の定義では全用途に使えるものとして扱います。対象外です。"
+      - key: "f"
+        text: "alerts.example.test（本番公開／EKU: emailProtection のみ）"
+        why: "emailProtection のみで serverAuth が含まれていません。対象です。"
+    accept:
+      - "b,d,f"
+    reject:
+      - "b,d"
+      - "a,b,d,f"
+  - id: owner-unknown-or-manual-renewal
+    type: choice
+    multiple: true
+    prompt: "所有者が未記録か、手動更新になっている本番公開の証明書をすべて選ぶ"
+    material:
+      - "対象は、公開範囲が「本番公開」で、次のどちらか一方に当てはまる証明書です。所有者（担当班）が未記録であること、または更新方式が手動であること。条件は OR（どちらか一方）です。"
+      - "所有者が記録されていても更新が手動なら対象になり、自動更新（ACME）でも所有者が未記録なら対象になります。"
+      - "社内のみ・廃止済みの証明書は、条件に当たっても対象外です。"
+    hint: "「所有者未記録」と「手動更新」を別々にチェックし、どちらか一方でも当たれば選びます。両方が揃う必要はありません。公開範囲も確認してください。"
+    explanation: "正解は a、d、f です。a は所有者が未記録で自動更新ですが、条件の片方に当たります。d は所有者も未記録で手動更新のため両方に当たります。f は所有者は記録されていますが手動更新のため当たります。b は両条件に当たりますが社内のみ、e は廃止済みのため対象外です。c は所有者も記録され自動更新のため問題ありません。"
+    choices:
+      - key: "a"
+        text: "report.example.test（本番公開／所有者: 未記録／更新: 自動（ACME））"
+        why: "自動更新でも、所有者が未記録のため条件の片方に当たります。対象です。"
+      - key: "b"
+        text: "batch.example.test（社内のみ／所有者: 未記録／更新: 手動）"
+        why: "所有者未記録で手動更新ですが、公開範囲が社内のみのため対象外です。"
+      - key: "c"
+        text: "login.example.test（本番公開／所有者: Web班／更新: 自動（ACME））"
+        why: "所有者も記録され、自動更新です。問題ありません。"
+      - key: "d"
+        text: "pipeline.example.test（本番公開／所有者: 未記録／更新: 手動）"
+        why: "所有者が未記録で、更新も手動です。両方の条件に当たります。"
+      - key: "e"
+        text: "metrics.example.test（廃止済み／所有者: 未記録／更新: 手動）"
+        why: "条件には当たりますが、廃止済みのため対象外です。"
+      - key: "f"
+        text: "scheduler.example.test（本番公開／所有者: 運用班／更新: 手動）"
+        why: "所有者は記録されていますが、更新が手動のため条件の片方に当たります。対象です。"
+    accept:
+      - "a,d,f"
+    reject:
+      - "a,d"
+      - "a,b,d,f"
+  - id: not-yet-valid-or-revoked
+    type: choice
+    multiple: true
+    prompt: "まだ有効期間に入っていないか、失効済みなのに本番公開されている証明書をすべて選ぶ"
+    material:
+      - "有効期間は not_before の当日を含みます。not_before が今日2026年12月31日の証明書は今日から有効です。"
+      - "対象は、公開範囲が「本番公開」で、次のどちらか一方に当たる証明書です。not_before が基準日より後（まだ有効期間前）であること、または失効済みであること。"
+      - "有効期限（not_after）の問題はこの問題では扱いません。廃止済みの証明書は、失効済みでも対象外です。"
+    hint: "開始日と基準日を比べ、次に失効の有無を見ます。開始日が今日ちょうどのものは「まだ」には入りません。失効済みは、期間内でも使えません。"
+    explanation: "正解は b、c、f です。b は開始が2027年2月1日、f は2027年1月1日のため基準日時点でまだ有効期間に入っていません。c は期間内ですが失効済みです。a は開始が今日2026年12月31日のため有効です。d は期間内で失効もしていません。e は失効済みですが廃止済みのため対象外です。"
+    choices:
+      - key: "a"
+        text: "firstday.example.test（本番公開／有効期間2026年12月31日〜2027年12月31日／失効なし）"
+        why: "開始日が今日2026年12月31日のため、今日から有効です。「まだ期間前」には入りません。"
+      - key: "b"
+        text: "schedule.example.test（本番公開／有効期間2027年2月1日〜2028年2月1日／失効なし）"
+        why: "開始日が基準日より後です。まだ有効期間に入っていません。対象です。"
+      - key: "c"
+        text: "leaked.example.test（本番公開／有効期間2026年3月1日〜2027年3月1日／失効済み）"
+        why: "有効期間内ですが失効済みです。使えません。対象です。"
+      - key: "d"
+        text: "portal.example.test（本番公開／有効期間2026年1月1日〜2026年12月31日／失効なし）"
+        why: "期間内で失効もしていません。not_after が今日でも、この問題の条件には当たりません。"
+      - key: "e"
+        text: "deadkey.example.test（廃止済み／有効期間2025年6月1日〜2026年6月1日／失効済み）"
+        why: "失効済みですが、廃止済みのため対象外です。"
+      - key: "f"
+        text: "fresh.example.test（本番公開／有効期間2027年1月1日〜2028年1月1日／失効なし）"
+        why: "開始日が明日の2027年1月1日です。基準日時点ではまだ有効期間に入っていません。対象です。"
+    accept:
+      - "b,c,f"
+    reject:
+      - "b,c"
+      - "a,b,c,f"

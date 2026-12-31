@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLMの費用比較と損益分岐</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#7ee787;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>LLMの費用比較と損益分岐 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> キャッシュの一部ヒット時の月額削減額と、キャッシュの保存料をまかなう損益分岐のヒット率を計算できます。バッチ基盤の固定費の損益分岐回数、入力と出力の利用量で最安モデルが変わることと損益分岐の出力トークン数、自前運用（固定費+変動費）の損益分岐回数と損益分岐を超えたときの削減額、リアルタイム・バッチ・自前の3方式の最安月額も比べられます。</p>
+      <p><strong>前提知識:</strong> 前提教材の「トークンと料金の見積もり」（llm-token-cost）と「コスト最適化の計算」（cloud-cost-optimize）を終えていることを前提にします。1回料金は「入力トークン÷1000000×入力単価 + 出力トークン÷1000000×出力単価」で求め、損益分岐の回数は「固定費÷1回あたりの差額」で求めます。ヒット率などの割合は小数で答えます。実在のモデル名や実際の料金は使いません。すべて架空の単価で、各問題文に単価と利用量を示してあります。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位（円・回・トークン）やカンマや % は書かないでください（数値だけです）。割合は小数で書いてください（例: 25%なら0.25）。同じ値は同じ扱いです（例: 432と432.0、0.25と0.250は同じ値として判定します）。すべての答えは整数か小数で正確に表せます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。各問題文に単価と利用量を明記してあるので、他の問題の数値は使いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">1回料金 = 入力トークン数÷1000000×入力単価 + 出力トークン数÷1000000×出力単価</p>
+      <p class="mono">キャッシュ時入力料金 = ヒット分×キャッシュ単価 + ミス分×通常単価（割引はヒット分だけ）</p>
+      <p class="mono">ヒット1単位あたりの節約 = 通常単価 − キャッシュ単価</p>
+      <p class="mono">損益分岐ヒット率 = 保存料 ÷（全入力がヒットした場合の節約額）</p>
+      <p class="mono">損益分岐の回数 = 固定費 ÷ 1回あたりの差額</p>
+      <p class="mono">自前運用の月額 = 固定費 + 変動費×回数</p>
+      <p class="mono">モデルの月額 = 入力料金 + 出力料金（モデルごとにそろえて比べる）</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"cache-partial-monthly-saving", format:"decimal",
+    prompt:"架空モデルは入力単価300円/100万トークン、出力単価900円/100万トークンである。キャッシュした入力だけ通常単価の90%割引（通常の10%の料金）になる。ある月の入力は合計2000000トークンで、その80%がキャッシュにヒットし、出力は200000トークンで方式によらず同じ料金であるとき、キャッシュなしと比べて月額でいくら削減できるか（単位は円）",
+    hint:"削減額は入力料金だけの差です。ヒットするトークン数（合計の80%）とミス分を分け、ヒット分だけ割引単価で計算します。出力料金はどちらの方式でも同じなので差には入りません。",
+    wrong:"すべてヒットしたことにした削減額540円や、キャッシュ時の入力料金そのもの168円になっていませんか。ヒットは80%だけで、残り20%は通常単価です。",
+    explanation:"ヒットは1600000トークン、ミスは400000トークンです。キャッシュなしの入力は2000000÷1000000×300=600円、キャッシュ時は1600000÷1000000×30+400000÷1000000×300=48+120=168円で、削減額は600-168=432円です。出力料金はどちらの方式でも同じなので差には入りません。",
+    accept:["432"], reject:["540","168"] },
+  { id:"cache-breakeven-hit-rate", format:"decimal",
+    prompt:"架空モデルは入力単価通常400円/100万トークンで、キャッシュにヒットした入力だけ90%割引（通常の10%、40円/100万トークン）になる。キャッシュの保存料は月額18000円で、入力は月200000000トークン、出力料金は方式によらず同じである。保存料を差し引いてキャッシュ方式が通常方式とちょうど同じになるヒット率（ヒットした入力トークン数÷全入力トークン数）を小数で求める",
+    hint:"ヒット1トークンあたりの節約は通常単価との差400-40です。保存料18000円をその節約でまかなうのに必要なヒット量を求め、全入力トークンで割ります。ヒットしても40円/100万トークンは払います。",
+    wrong:"通常単価400円をそのまま節約額として計算した0.225や、料金比0.1をヒット率と取り違えた0.1になっていませんか。節約額は400-40=360円/100万トークンです。",
+    explanation:"100%ヒットなら節約は200×(400-40)=72000円です。保存料18000円をまかなうにはその72000円の何割ヒットすればよいかで、18000÷72000=0.25です。必要なヒット量は18000÷360×1000000=50000000トークンで、全200000000トークンの0.25です。0.225は節約額を360円ではなく400円として計算した値です。",
+    accept:["0.25"], reject:["0.225","0.1"] },
+  { id:"batch-breakeven-calls", format:"decimal",
+    prompt:"架空の料金で、同じ処理をリアルタイム方式では1回100円で実行する。バッチ（一括）方式では1回60円で実行できるが、バッチ基盤の固定費が月額60000円かかる。バッチ方式の月額合計（1回単価×回数+固定費）がリアルタイム方式とちょうど同じになる月あたりの回数を求める",
+    hint:"1回あたりの差額は100-60=40円です。何回で固定費60000円を取り戻せるか、固定費を1回あたりの差額で割ります。",
+    wrong:"固定費を100円で割った600回（バッチ単価を無料として扱った計算）や、60円で割った1000回（差額ではなくバッチ単価そのものを使った計算）になっていませんか。除するのは1回あたりの節約40円です。",
+    explanation:"1回あたり40円安くなるので、60000÷40=1500回で固定費を取り戻します。1500回ではリアルタイムは100×1500=150000円、バッチは60×1500+60000=150000円で一致します。",
+    accept:["1500"], reject:["600","1000"] },
+  { id:"model-cheapest-monthly", format:"decimal",
+    prompt:"架空の2つのモデルを比べる。モデルAは入力100円/100万トークン、出力1500円/100万トークン。モデルBは入力350円/100万トークン、出力500円/100万トークンである。ある月の利用量は入力10000000トークン、出力6000000トークンであるとき、安い方のモデルの月額料金（円）を求める",
+    hint:"モデルごとに「入力トークン数÷1000000×入力単価」と「出力トークン数÷1000000×出力単価」をそれぞれ求めて足します。入力単価だけが安いモデルが出力も多い利用量では安くなるとは限りません。",
+    wrong:"入力単価が安いモデルAを選んだ10000円や、モデルBの入力料金だけの3500円になっていませんか。各モデルで入力と出力の両方を足して比べます。",
+    explanation:"モデルAは10×100+6×1500=1000+9000=10000円です。モデルBは10×350+6×500=3500+3000=6500円です。出力が多いこの利用量ではBが安く、月額は6500円です。3500円はBの入力料金だけです。",
+    accept:["6500"], reject:["10000","3500"] },
+  { id:"model-breakeven-output", format:"decimal",
+    prompt:"架空の2つのモデルを比べる。モデルAは入力100円/100万トークン、出力1500円/100万トークン。モデルBは入力350円/100万トークン、出力500円/100万トークンである。1回の呼び出しで入力が常に200000トークンのとき、モデルAとモデルBの1回料金がちょうど同じになる1回あたりの出力トークン数を求める",
+    hint:"まず1回分の入力料金の差を求めます（トークン数÷1000000×単価の差）。次に、その差を出力単価の差（1500-500）円/100万トークンで取り戻す出力トークン数を求めます。",
+    wrong:"単価の差250円を1回あたりの入力料金の差として計算した250000トークンや、モデルBの出力単価500円だけを使って計算した100000トークンになっていませんか。入力料金の差は200000トークン分で計算し、除するのは出力単価同士の差1000円/100万トークンです。",
+    explanation:"入力料金はAが200000÷1000000×100=20円、Bが200000÷1000000×350=70円で差は50円です。出力では1トークンあたり(1500-500)÷1000000円だけBが安いので、50÷1000×1000000=50000トークンで差がなくなります。50000トークンではAは20+75=95円、Bは70+25=95円で一致します。",
+    accept:["50000"], reject:["250000","100000"] },
+  { id:"selfhost-breakeven-calls", format:"decimal",
+    prompt:"架空の料金で、API方式は1回の呼び出し90円である。自前運用の方式は月額固定費90000円に加え、1回の呼び出しごとに60円の変動費がかかる。自前運用の月額合計（固定費+変動費×回数）がAPI方式とちょうど同じになる月あたりの呼び出し回数を求める",
+    hint:"1回あたりの差額は90-60=30円です。固定費90000円を、1回あたりの差額で何回分まかなえるかを求めます。変動費60円を引かずにAPI単価だけで割ってはいけません。",
+    wrong:"固定費をAPI単価90円で割った1000回や、変動費60円で割った1500回になっていませんか。除するのは差額30円（90-60）です。",
+    explanation:"自前運用は1回あたり90-60=30円安い分で固定費をまかなうので、90000÷30=3000回です。3000回ではAPIは90×3000=270000円、自前は90000+60×3000=270000円で一致します。",
+    accept:["3000"], reject:["1000","1500"] },
+  { id:"selfhost-monthly-saving-at-volume", format:"decimal",
+    prompt:"架空の料金で、API方式は1回の呼び出し90円である。自前運用の方式は月額固定費90000円に加え、1回の呼び出しごとに60円の変動費がかかる。月5000回呼ぶ用途で自前運用に切り替えるとき、API方式と比べて月額でいくら削減できるか（単位は円）",
+    hint:"両方式の月額を同じ5000回でそろえて比べ、API方式の月額から自前運用の月額を引いた差を求めます。自前運用の月額そのものではありません。",
+    wrong:"自前運用の月額合計390000円や、API方式の月額450000円になっていませんか。求めるのはその差額です。",
+    explanation:"API方式は90×5000=450000円です。自前運用は90000+60×5000=390000円です。差額は450000-390000=60000円で、自前運用が月60000円安くなります。損益分岐の3000回を超える5000回なので、自前運用の方が安くなります。",
+    accept:["60000"], reject:["390000","450000"] },
+  { id:"three-way-cheapest-monthly", format:"decimal",
+    prompt:"架空の料金で、月4000回の呼び出しがあり、1回は入力100000トークン、出力20000トークンを使う。リアルタイム方式は入力300円/100万トークン、出力1000円/100万トークン。バッチ方式は同じ単価の50%で実行できるが月額固定費30000円が別にかかる。自前運用は月額固定費180000円に、1回あたり20円の変動費がかかる。3方式のうち最も安い方式の月額料金（円）を求める",
+    hint:"方式ごとに1か月分の金額をそろえます。まずリアルタイムの1回料金（入力と出力）を求め、バッチ方式はその50%に固定費を足し、自前運用は固定費+変動費×4000回で比べます。固定費を落とさないでください。",
+    wrong:"バッチ方式の変動費だけの100000円（固定費30000円を落とした計算）や、1回あたりの変動費が最も安いという理由で選んだ自前運用の260000円になっていませんか。固定費まで含めた月額で比べます。",
+    explanation:"リアルタイム方式は1回が100000÷1000000×300+20000÷1000000×1000=30+20=50円で、月額は50×4000=200000円です。バッチ方式は1回25円の100000円に固定費30000円を足して130000円です。自前運用は180000+20×4000=260000円です。最も安いのはバッチ方式の130000円です。",
+    accept:["130000"], reject:["100000","260000"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 105、0.25）。単位やカンマや % は不要です";
+const PLACEHOLDER = "例: 105";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 105, 105.0, 0105 and 62.50, 62.5 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(2000000*300/1000000-(1600000*30/1000000+400000*300/1000000) === 432, "cache partial saving");
+console.assert(18000/(200*(400-40)) === 0.25, "cache breakeven hit rate");
+console.assert(60000/(100-60) === 1500, "batch breakeven calls");
+console.assert(10*100+6*1500 === 10000 && 10*350+6*500 === 6500, "model cheapest monthly");
+console.assert(200000*(350-100)/1000000/((1500-500)/1000000) === 50000, "model breakeven output");
+console.assert(90000/(90-60) === 3000, "selfhost breakeven calls");
+console.assert(90*5000-(90000+60*5000) === 60000, "selfhost saving at volume");
+console.assert((100000*300/1000000+20000*1000/1000000)*4000 === 200000, "realtime monthly");
+console.assert((100000*300/1000000+20000*1000/1000000)*0.5*4000+30000 === 130000, "batch monthly with fixed fee");
+console.assert(180000+20*4000 === 260000, "selfhost monthly");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

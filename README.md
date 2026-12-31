@@ -60,11 +60,14 @@ npm run check                                  # scripts/check-catalog.mjs（上
 node scripts/check-version-bump.mjs            # 版上げ検査。基準コミットは引数で指定でき、既定は origin/master
 npm run build                                  # scripts/build-dist.mjs → dist/
 npm run test:browser                           # Playwright（chromium）で tests/ のブラウザテスト
+npm run test:browser:local                     # 手元の Blood Browser（CDP）に接続して同じテストを実行（下記）
 ```
 
 - `npm run build` の公開対象はフォルダの走査ではなく `catalog.jsonl` から決まります。ルートの `index.html`・`catalog.jsonl`・`404.html`・`common-spec.yaml` と、カタログの各行の `path` + `file` と `path` + `spec.yaml` のみを `dist/` に集めます。カタログにあってファイルが無い教材があればビルドは失敗し、カタログに無いフォルダは公開されません。最後に許可リスト検査で、公開対象外のファイルが `dist/` に入っていないことも確かめます。
 - 版上げ検査（`scripts/check-version-bump.mjs`）は基準コミットと比べ、教材の `index.html` か `spec.yaml` が変わったのに `version` が上がっていなければエラー、版を上げたのにカタログの `updated` が変わっていなければエラーにします。基準コミットが無い場合（初回など）はスキップします。CI では push 前のコミット（`github.event.before`）を基準にします。
 - ブラウザテスト（`tests/browser.spec.mjs`、要 `npm run build`）は `dist/` を `file://` で開き（オフライン動作の確認）、カタログの全教材についてコンソールエラーがないことと、幅 375px で横にはみ出さないことを確かめます。`common-spec.yaml` の legacy 以外の教材は `spec.yaml` の `tasks` を読み、value 型は各 `accept` が「○ 正解」・各 `reject` が「✕ 不正解」になること、command 型は `accept` で対象タスクが「○ 達成」・`reject` で対象タスクが達成されないことを確かめます。
+- 手元の Blood Browser でテストしたい場合は `npm run test:browser:local` を使います。これは環境変数 `PW_CDP_ENDPOINT=http://127.0.0.1:9222` を付けて実行するもので、Playwright は Chromium を起動せず `chromium.connectOverCDP()` でそのブラウザに接続します（標準 fixture の差し替えで実装し、テスト本文は共通です）。テストごとに新しい context を作って閉じるため接続先の既存 context やタブには触らず、終了時は CDP 接続を切断するだけでブラウザ自体は閉じません。`workers` 数と幅 375px の viewport 設定は接続先でもそのまま効きます。接続先につながらない場合は、分かりやすいエラーでテストが失敗します。環境変数が未設定の場合は今までどおり Playwright 同梱の Chromium を起動します（CI はこちらで、ワークフローは変更ありません）。
+- Lightpanda（`http://127.0.0.1:9223`）は `file://` とレイアウト計測に対応していないため、このテストには使わないでください。
 
 トップページをローカルで確認するには、HTTP サーバーで配信してください（例: `python -m http.server 8000`）。
 

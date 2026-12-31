@@ -26,11 +26,59 @@
 // (#sql in fe-sql, else a lone textarea/text input) and run button
 // (#run, else a 実行/検索 button), and read the task mark from the
 // #tasks list item (.mark / .st / .tstate).
+//
+// Browser selection: by default Playwright launches its own Chromium
+// (what CI does). When PW_CDP_ENDPOINT is set (e.g. a locally running
+// Blood Browser at http://127.0.0.1:9222), the standard browser/context/
+// page fixtures below are replaced so tests instead connect to that
+// browser over CDP and no Chromium is launched. The test bodies are
+// unchanged. Every test still gets a fresh context (with the configured
+// viewport, 375px in playwright.config.mjs) which is closed afterwards;
+// the connected browser's own pre-existing contexts/tabs are never used
+// or closed, and closing the worker's browser only disconnects the CDP
+// session. Worker count and viewport from the config apply in both modes.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { load as parseYaml } from 'js-yaml';
-import { expect, test } from '@playwright/test';
+import { chromium, expect, test as baseTest } from '@playwright/test';
+
+const test = baseTest.extend({
+  // Worker-scoped: one browser (launched or CDP-connected) per worker.
+  browser: [async ({ launchOptions }, use) => {
+    const endpoint = process.env.PW_CDP_ENDPOINT;
+    let browser;
+    if (endpoint) {
+      try {
+        browser = await chromium.connectOverCDP(endpoint);
+      } catch (e) {
+        throw new Error(
+          `PW_CDP_ENDPOINT=${endpoint} に接続できません`
+          + '（Blood Browser などの Chromium がその CDP エンドポイントで起動しているか確認してください）: '
+          + (e?.message ?? String(e)),
+        );
+      }
+    } else {
+      browser = await chromium.launch(launchOptions);
+    }
+    await use(browser);
+    // For a launched browser this closes it; for a CDP connection it only
+    // disconnects the session -- the remote browser keeps running.
+    await browser.close();
+  }, { scope: 'worker' }],
+  // Test-scoped: a fresh context per test, closed after the test. The
+  // remote browser's pre-existing (default) context is never reused.
+  context: async ({ browser, viewport }, use) => {
+    const context = await browser.newContext({ viewport });
+    await use(context);
+    await context.close();
+  },
+  page: async ({ context }, use) => {
+    const page = await context.newPage();
+    await use(page);
+    await page.close();
+  },
+});
 
 const rootDir = path.dirname(fileURLToPath(new URL('../package.json', import.meta.url)));
 const distDir = path.join(rootDir, 'dist');

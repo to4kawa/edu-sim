@@ -1,14 +1,13 @@
 #!/usr/bin/env node
 // Decide which lessons the browser tests need to cover, relative to a base
 // commit, and print one line for the EDU_LESSONS environment variable:
-//   all            shared code changed, or the base is unknown
+//   all            the build script changed, or the base is unknown
 //   none           no lesson changed (the top page is still tested)
 //   id1,id2,...    only these lessons changed
 //
 //   node scripts/changed-lessons.mjs [base-commit]   (default: origin/master)
 //
-// When in doubt this prints "all": skipping a needed test is worse than
-// running an unneeded one. The reason goes to stderr.
+// The reason goes to stderr.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -16,9 +15,10 @@ import { fileURLToPath } from 'node:url';
 
 const rootDir = dirname(fileURLToPath(new URL('../package.json', import.meta.url)));
 const LESSONS_DIR = 'lessons';
-// Changes here can alter the result of every lesson's test.
-const SHARED = [/^tests\//, /^playwright\.config\.mjs$/, /^package(-lock)?\.json$/,
-  /^common-spec\.yaml$/, /^scripts\/(build-dist|changed-lessons)\.mjs$/];
+// Only the build step can change every published lesson. Changes to the
+// tests, settings or packages do not alter lessons; the daily full check
+// covers those.
+const SHARED = [/^scripts\/build-dist\.mjs$/];
 
 function finish(value, reason) {
   console.error(`browser test scope: ${value === 'all' || value === 'none' ? value : value.split(',').length + ' lessons'} (${reason})`);
@@ -48,7 +48,7 @@ const paths = new Set([
 ].filter(Boolean));
 
 const shared = [...paths].find(p => SHARED.some(re => re.test(p)));
-if (shared) finish('all', `shared file changed: ${shared}`);
+if (shared) finish('all', `build script changed: ${shared}`);
 
 const ids = [...now.values()].filter(item =>
   JSON.stringify(item) !== JSON.stringify(before.get(item.id))

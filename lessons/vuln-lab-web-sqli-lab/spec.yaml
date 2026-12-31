@@ -1,0 +1,196 @@
+schema: sim-spec/v1
+id: vuln-lab-web-sqli-lab
+version: "1.0.0"
+case_sensitive: false
+title: SQLインジェクション確認ラボ
+tool: 演習用 Web 商品検索シミュレータ（教材内の簡易 SQL 実行環境）
+audience: sec-web-log と fe-sql を終えた、脆弱性診断の仕組みを演習画面で確認したい中級者
+language: ja
+summary: >
+  教材内の意図的に弱い商品検索画面シミュレータで、検索語を文字列連結したときに
+  生成される SQL とその解釈を確認し、パラメータ化（バインド値）に直したときの
+  違いを対比する 1 枚 HTML の教材。対象は教材内の架空の商品データだけであり、
+  外部サイトへの攻撃手順や攻撃ツールの使い方は扱わない。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - 連結モードで生成される SQL を見て、検索語中の引用符が文字列リテラルを閉じ、式の解釈が変わることを説明できる
+  - 引用符・OR・恒常的に成り立つ比較・コメントを組み合わせた検索語が、教材 DB では全件を返すことを確認し、その危険を修正の観点で説明できる
+  - LIKE のパターン文字 % が検索語として連結されるとパターンとして解釈されることを確認できる
+  - パラメータ化モードでは同じ特殊な文字列がデータとして扱われ SQL の構造が変わらないこと、通常の検索は維持されることを確認できる
+  - 引用符を含む検索語でもパラメータ化ではエラーなく 0 件として扱われることを確認できる
+
+prerequisites:
+  - fe-sql: SELECT / WHERE / LIKE の基礎（LIKE の % は任意文字列、_ は任意の1文字）
+  - sec-web-log: Web アクセスログで SQL インジェクション疑いの痕跡（union を含む URI、OR 1=1 形の疑い）を見分けたこと（ここでは外部への攻撃手法ではなく、教材内の仕組み確認として扱う）
+
+dataset:
+  tables:
+    products:
+      columns: [id, name, category, price]
+      rows:
+        - [1, "ノートPC", "電子機器", 89800]
+        - [2, "ワイヤレスマウス", "周辺機器", 3980]
+        - [3, "USB-Cケーブル", "周辺機器", 1280]
+        - [4, "23インチモニタ", "ディスプレイ", 24800]
+        - [5, "無線キーボード", "周辺機器", 5980]
+        - [6, "ノート", "文具", 480]
+        - [7, "ボールペン", "文具", 180]
+        - [8, "プリンタ用紙", "文具", 980]
+  notes:
+    - "商品名に「ノート」を含むのは id 1（ノートPC）と id 6（ノート）の2件、「モニタ」を含むのは id 4（23インチモニタ）の1件"
+    - "連結モードで単一引用符を含む検索語（例: ノート'）は、文字列リテラルが途中で閉じて SQL エラーになる。パラメータ化モードではバインド値として扱われエラーにならない"
+    - "引用符・OR・'1'='1' 比較・-- を組み合わせた検索語は、連結モードでは WHERE name LIKE '%' OR '1'='1' -- %' と解釈され全8件を返し、パラメータ化モードではデータとして扱われ0件になる"
+    - "正解・件数はいずれも node で index.html 内のエンジン（ENGINE-BEGIN / ENGINE-END の間）とこの spec.yaml の accept / reject をそのまま実行して検算した（リポジトリ外の一時スクリプトで、accept は全て達成し、reject はどれも対象タスクを達成しないことを確認）"
+
+simulator:
+  commands:
+    - "search vuln \"検索語\"（連結モード）: 検索語を SQL 文字列に直接つないで WHERE name LIKE '%<検索語>%' を組み立て、式を解釈して実行する"
+    - "search param \"検索語\"（パラメータ化モード）: SQL テンプレート WHERE name LIKE ? は固定し、\"%<検索語>%\" をバインド値としてデータで渡す。検索語中の引用符・OR・-- は文字データとして扱う。LIKE の % / _ はバインド値でもパターン文字のまま評価する（この教材の簡略化で、spec のタスク解説にも注意点を書く）"
+  vuln_sql_subset:
+    - "文字列リテラル（'...'、'' は引用符1つのエスケープ）、数値、列 id / name / category / price"
+    - "比較演算子 = <> != > >= < <= と LIKE（% は任意文字列、_ は任意の1文字）"
+    - "AND / OR / NOT、かっこ、--（行末までコメント）"
+    - "エラー表示: 閉じられていない文字列リテラル、文字列の外の予期しない文字、余分な記号などは SQL エラーとして結果欄に赤いエラーで出し、クラッシュしない。コマンドの書式違いは実行欄の近くのエラー行に出す"
+
+judging:
+  type: command
+  semantics: >
+    1回の実行で得た結果（返った商品 id の並び、または SQL エラー）と、タスクの
+    required_mode（vuln / param）、required_features（tautology-or / quote / percent-only）を
+    すべて満たしたときに達成する。結果（id の並び）だけでは、連結モードで全件を返す
+    「OR の恒真比較」入力と「%」入力を区別できず、パラメータ化モードで0件になる入力も
+    複数あるため、モードと検索語の形も条件に含める（splunk の firewall-deny-top3 と同じ考え方）。
+    quote は「引用符を含み OR を含まない検索語」、tautology-or は「引用符・OR・= を含む検索語」として定義し、パラメータ化モードで0件になる OR 形の入力が引用符タスクを兼ねないようにする。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+
+input_rules:
+  - "コマンドは1行で書く: search vuln \"検索語\" または search param \"検索語\"（検索語はダブルクォートで囲む。引用符やスペースを含む検索語も囲む。引用符で囲まない1語の検索語も受け付ける）"
+  - "モード名・キーワード・検索語中の英字の大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、区切りの空白は残す"
+  - "空欄は判定しない。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可・初回は開いた状態）/ 商品データの表 / 検索画面の作りの対比（連結とパラメータ化のコード断片）/ コマンド入力欄と実行・クリア・プリセットチップ・エラー行・role=status の判定文 / 実行結果（生成される SQL とモード表示、結果の表または SQL エラー。初期表示は案内文）
+    right: task checklist（ヒント・解答は最初は閉じた状態）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    実行ボタンまたは Enter（変換確定の Enter は除く）で判定する。空欄は判定せず、入力を促す文を出す。
+    全角の英数字・記号は NFKC で半角にそろえる。前後の空白は無視する。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: vuln-normal-note
+    type: command
+    required_mode: vuln
+    required_features: []
+    prompt: "連結モードで、商品名に「ノート」を含む商品だけを表示する"
+    hint: "モードは vuln（文字列連結）、検索語は ノート です。検索語はダブルクォートで囲む形で書きます。実行すると生成される SQL で、検索語の両側に % が付くことを見てください。"
+    accept:
+      - "search vuln \"ノート\""
+    reject:
+      - "search param \"ノート\""
+      - "search vuln \"モニタ\""
+    reference_query: "search vuln \"ノート\""
+    explanation: "ノートPC（id 1）とノート（id 6）の2件です。生成される SQL は WHERE name LIKE '%ノート%' となり、LIKE の両側の % が前後の任意文字列を表すため部分一致になります。パラメータ化モードでも同じ2件が返りますが、このタスクは連結モードで SQL がどう組み立てられるかの確認です。param モードの実行はこのタスクには数えません。"
+  - id: vuln-quote-error
+    type: command
+    required_mode: vuln
+    required_features: [quote]
+    prompt: "連結モードで、検索語「ノート'」（末尾に引用符を1つ付けたもの）を実行し、SQL エラーになることを確認する"
+    hint: "検索語の末尾に半角の単引用符 ' を1つだけ付けます。生成される SQL で文字列リテラルがどこで閉じてしまうか（その後ろに %' が残ること）を見てください。"
+    accept:
+      - "search vuln \"ノート'\""
+    reject:
+      - "search param \"ノート'\""
+      - "search vuln \"ノート\""
+    reference_query: "search vuln \"ノート'\""
+    explanation: "連結された SQL は WHERE name LIKE '%ノート'%' のようになり、検索語の引用符で文字列が途中で閉じて、続く %' が文字列の外に出るため SQL エラーになります。引用符を含む入力（人名の apostrophe など）が、連結方式では通常の検索でも壊れうることを示します。パラメータ化モードでは同じ検索語でもエラーにならず0件です（param-quote-safe）。"
+  - id: vuln-tautology
+    type: command
+    required_mode: vuln
+    required_features: [tautology-or]
+    prompt: "連結モードで、引用符で文字列を閉じて OR と恒常的に成り立つ比較を付けた検索語を入れ、全8件が返ることを確認する"
+    hint: "検索語は引用符 ' で始めて OR の後に同じ値同士の比較（' を含む形）を置き、最後に -- を付けて残りをコメントにする形です。比較に使う値は 1 でも a でも構いません（例の形: ' OR '<値>'='<値>' -- ）。"
+    accept:
+      - "search vuln \"' OR '1'='1' -- \""
+      - "search vuln \"' or 'a'='a' -- \""
+    reject:
+      - "search param \"' OR '1'='1' -- \""
+      - "search vuln \"%\""
+    reference_query: "search vuln \"' OR '1'='1' -- \""
+    explanation: "生成される SQL は WHERE name LIKE '%' OR '1'='1' -- %' のようになり、文字列の外で OR '1'='1' が式の一部として解釈されて常に成り立つため、全8件が返ります。-- の後ろはコメントとして無効化されます。検索語のつもりが SQL の式を書き換えてしまうことが、文字列連結の危険です。同じ検索語をパラメータ化モードで実行すると0件になります（param-tautology-safe）。% だけでも全件が返りますが、式を書き換えたことにはならないため、このタスク（検索語に引用符・OR・= を含むこと）には数えません。これは教材内の架空データでの確認であり、外部サイトで試す手順ではありません。"
+  - id: vuln-percent
+    type: command
+    required_mode: vuln
+    required_features: [percent-only]
+    prompt: "連結モードで、検索語「%」だけを入れて、全8件が返ることを確認する"
+    hint: "検索語は % だけです。生成される SQL の LIKE パターンが '%%%' のようになり、% がワイルドカードとして解釈されることを見てください。"
+    accept:
+      - "search vuln \"%\""
+    reject:
+      - "search param \"%\""
+      - "search vuln \"' OR '1'='1' -- \""
+    reference_query: "search vuln \"%\""
+    explanation: "連結モードでは検索語が LIKE パターンの一部になるため、入力された % が任意文字列のワイルドカードとして解釈され、全8件が返ります。パラメータ化しても、LIKE の内側では % はワイルドカードのまま働く点に注意してください（パラメータ化は式の分離であり、LIKE パターンの意味までは変えません）。検索語を文字どおり検索したい場合は、% や _ をエスケープする配慮も要ります。この教材ではパラメータ化モードもバインド値のパターンとして % / _ を評価します。OR 形の入力でも全件になりますが、検索語が % だけではないためこのタスクには数えません。"
+  - id: param-tautology-safe
+    type: command
+    required_mode: param
+    required_features: [tautology-or]
+    prompt: "パラメータ化モードで、連結モードでは全件を返したのと同じ検索語を入れ、0件になることを確認する"
+    hint: "連結モードの OR のタスクと同じ検索語を、モードだけ param に替えて実行します。生成される SQL が LIKE ? のまま変わらず、検索語がバインド値として表示されることを見てください。"
+    accept:
+      - "search param \"' OR '1'='1' -- \""
+      - "search param \"' or 'a'='a' -- \""
+    reject:
+      - "search vuln \"' OR '1'='1' -- \""
+      - "search param \"ノート\""
+    reference_query: "search param \"' OR '1'='1' -- \""
+    explanation: "パラメータ化では SQL の構造は WHERE name LIKE ? のまま固定され、検索語はバインド値（'%...%'）としてデータで渡されるため、引用符や OR は文字列の一部として扱われます。商品名にその文字列を含むものがないため0件です。入力が SQL の式として解釈されなくなることが、パラメータ化で防ぐポイントです。"
+  - id: param-normal-note
+    type: command
+    required_mode: param
+    required_features: []
+    prompt: "パラメータ化モードで「ノート」を検索し、通常の検索が2件返ることを確認する"
+    hint: "モードは param、検索語は ノート です。連結モードの結果（2件）と同じになること、つまり修正後も通常の検索が壊れていないことを確認します。"
+    accept:
+      - "search param \"ノート\""
+    reject:
+      - "search vuln \"ノート\""
+      - "search param \"モニタ\""
+    reference_query: "search param \"ノート\""
+    explanation: "ノートPCとノートの2件で、連結モードと同じ結果です。パラメータ化は「特殊な文字を式として解釈しない」ための分離であり、通常の検索語では結果を変えません。これが「直しても機能は維持できる」確認になります。生成される SQL は LIKE ? で、検索語はバインド値として渡ります。"
+  - id: param-quote-safe
+    type: command
+    required_mode: param
+    required_features: [quote]
+    prompt: "パラメータ化モードで、検索語「ノート'」を実行し、エラーなく0件になることを確認する"
+    hint: "連結モードで SQL エラーになったのと同じ検索語（ノートの後に引用符を1つ）を、param モードで実行します。エラー行ではなく結果として0件が返ることを見てください。"
+    accept:
+      - "search param \"ノート'\""
+    reject:
+      - "search vuln \"ノート'\""
+      - "search param \"ノート\""
+    reference_query: "search param \"ノート'\""
+    explanation: "バインド値の中の引用符は文字列の区切りとして解釈されないため構文エラーにならず、商品名に「ノート'」という文字列を含むものがないため0件になります。引用符を含む正当な入力でも壊れにくいことが、パラメータ化の利点です（対比は vuln-quote-error）。OR を含む特殊な検索語は param-tautology-safe で確認し、このタスクには数えません。"
+  - id: param-normal-monitor
+    type: command
+    required_mode: param
+    required_features: []
+    prompt: "パラメータ化モードで、商品名に「モニタ」を含む商品だけを表示する"
+    hint: "モードは param、検索語は モニタ です。バインド値 '%モニタ%' に対して1件だけが返ることを確認してください。"
+    accept:
+      - "search param \"モニタ\""
+    reject:
+      - "search vuln \"モニタ\""
+      - "search param \"ノート\""
+    reference_query: "search param \"モニタ\""
+    explanation: "23インチモニタ（id 4）の1件だけです。mode の違い（vuln / param）では結果の id の並びが同じでも、生成される SQL は LIKE ? にバインド値を渡す形になり、式の構造は入力では変わりません。別の検索語でも通常検索が維持されることの確認です。"

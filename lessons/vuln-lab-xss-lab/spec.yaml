@@ -1,0 +1,198 @@
+schema: sim-spec/v1
+id: vuln-lab-xss-lab
+version: "1.0.0"
+case_sensitive: false
+title: 演習用WebアプリのXSS確認と修正
+tool: 教材内シミュレータ（演習用Webアプリ lab-bbs.example.test の表示再現）
+audience: Webログは読めるが、入力がブラウザでどう解釈されるかを確認したことがない初学者（sec-web-log と intro-encoding を終えた人）
+language: ja
+summary: >
+  意図的に弱い演習用掲示板アプリ（架空の lab-bbs.example.test）の中の6件の入力文字列を対象に、
+  list / show / preview / fix の簡易コマンドで、生埋め込み（raw）ではタグ・属性・javascript: スキームとして
+  解釈される様子と、コンテキストに合ったエスケープ（escaped / fix）後の文字列表示を比べる 1 枚 HTML の教材。
+  シミュレータは文字列の解釈を説明するだけでスクリプトは実行せず、実在サイトへの入力は扱わない。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - 反射型（あいさつ画面）と蓄積型（掲示板・プロフィール）の入力が、本文ではタグとして解釈されうることを確認できる
+  - raw と escaped の出力を比べ、&lt;script&gt; のように文字列として表示される形を確認できる
+  - 本文コンテキストには html エスケープ（& < >）が効くことを、fix の結果で確認できる
+  - 属性値コンテキストでは < > だけでは引用符を抜けられず、attr エスケープ（& " '）が必要なことを確認できる
+  - リンク先コンテキストでは HTML エスケープでは不十分で、javascript: のようなスキームを止める url 側の確認が必要なことを確認できる
+  - <3 のようにタグではない < もあること（すべての < が危険要素ではないこと）を区別できる
+
+prerequisites:
+  - sec-web-log: Web アクセスログの見方（URI・ステータス・User-Agent）。攻撃の痕跡がログに残る一方、表示時の解釈はこの教材で確認する
+  - intro-encoding: 文字の符号化の考え方。とくに、HTML エスケープ（&lt; など）と URL エンコード（%XX）は別物であること
+
+dataset:
+  app: lab-bbs.example.test（すべて架空。教材外へのアクセスは発生しない）
+  posts:
+    - id: p1
+      kind: 反射（あいさつ画面）
+      ctx: body
+      text: "<b>診断太郎</b>"
+    - id: p2
+      kind: 蓄積（掲示板コメント）
+      ctx: body
+      text: "よろしくお願いします<script>lab_marker()</script>"
+    - id: p3
+      kind: 蓄積（プロフィール）
+      ctx: attr
+      text: '"><img src=x onerror=lab_marker()>'
+    - id: p4
+      kind: 蓄積（プロフィールリンク）
+      ctx: url
+      text: "javascript:lab_marker()"
+    - id: p5
+      kind: 蓄積（掲示板コメント）
+      ctx: body
+      text: "I <3 this board!"
+    - id: p6
+      kind: 蓄積（掲示板コメント）
+      ctx: body
+      text: 'Tom & "Jerry" さん、ありがとう'
+  notes:
+    - "文字列はいずれも教材内のデータで、画面へは必ずテキストとして表示する。<script> や onerror を含む文字列も実行されず、シミュレータが解釈結果を説明するだけである（lab_marker() は架空の目印で実在しない）"
+    - "表示先（コンテキスト）は3種類だけに絞る。本文（body）= <div> の中、属性値（attr）= value の引用符の中、リンク先（url）= href の引用符の中"
+    - "p5 の <3 はタグではない（< の次が英字ではない）。危険なのは「<」そのものではなく、タグ・属性・スキームとして解釈される形である"
+
+commands_subset:
+  syntax:
+    - "list ― 6件の一覧（id・種別・表示先・文字列・現在の修正状態）"
+    - "show <id> ― 1件の文字列と表示先テンプレート"
+    - "preview <id> raw ― 生埋め込みした場合の解釈（シミュレーション）"
+    - "preview <id> escaped ― その表示先に合ったエスケープを当てた場合の解釈"
+    - "fix <id> html|attr|url ― 指定した種別のエスケープを実際に適用し、修正後の解釈を表示する（状態はリセットまで保持）"
+  encoders:  # この教材のシミュレータの簡易定義（実務のライブラリでは組み合わせることが多い）
+    html: "& → &amp;、< → &lt;、> → &gt;（本文用）"
+    attr: "& → &amp;、\" → &quot;、' → &#39;（属性値用。< > は変えないが、引用符で囲まれた値の中ではタグ境界にならない）"
+    url: "http / https / mailto 以外のスキームを #blocked に置く（リンク先用。引用符や < > は変えない）"
+  semantics: >
+    preview / fix の出力は、埋め込み後の HTML 文字列を簡易スキャナで読み直した結果（認識された要素・
+    イベント属性・href のスキーム）で判定する。スクリプトの実行や外部アクセスは一切しない。
+  errors: unknown command, bad syntax must show a readable red error (never crash)
+
+judging:
+  type: command
+  semantics: >
+    1回の実行で得た結果（最後に行った preview / fix の対象と解釈結果、および fix で変わった状態）を
+    全タスクと照らす。preview の達成はその実行の解釈結果で判定し、fix の達成はその投稿に
+    正しい種別が適用され安全な表示になっていることで判定する（preview escaped は比較であって修正ではない）。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+  check_note: "正解・不正解はいずれも node でデータとコマンド解釈部をそのまま実行して検算した（リポジトリ外の一時スクリプトで、accept は全て達成・reject はどれも対象タスクを達成しないことを確認）"
+
+input_rules:
+  - "コマンドは1行で、空白区切りで書く（list / show <id> / preview <id> raw|escaped / fix <id> html|attr|url）"
+  - "コマンド語・id・種別の大文字小文字は区別しない（case_sensitive: false）。入力する文字列そのものは投稿として用意されているため、任意の入力文は書かない"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、区切りの空白は残す"
+  - "空欄は判定しない。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + reset button
+    guide: guidance（折りたたみ可・初回は開いた状態）
+    command_bar: コマンド入力欄 + 実行ボタン + クリア + preset chips + error line + role=status の判定文
+    left: 実行結果（投稿一覧 / 詳細 / preview・fix の埋め込み後HTMLコードと解釈結果、初期表示は投稿一覧）
+    right: task checklist（ヒント・解答は最初は閉じた状態）
+  style: dark palette, monospace code/results, no external assets
+  feedback: >
+    実行ボタンまたは Enter（変換確定の Enter は除く）で判定する。空欄は判定せず、入力を促す文を出す。
+    全角の英数字と記号は NFKC で半角にそろえる。前後の空白は無視する。
+    進捗は保存しない。リセットで入力・修正状態・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: reflect-raw
+    type: command
+    prompt: "p1（あいさつ画面で反射される名前入力）を raw で表示し、<b> がタグとして解釈されることを確認する"
+    hint: "反射型は、入力が保存されずその場の応答に埋め込まれる形です。preview の第2引数で、生のまま埋め込む場合を指定します。p5 の <3 はタグではありません。"
+    accept:
+      - "preview p1 raw"
+    reject:
+      - "preview p1 escaped"
+      - "preview p5 raw"
+    reference_query: "preview p1 raw"
+    explanation: "「こんにちは <b>診断太郎</b> さん」という埋め込みでは、<b> が文字列ではなく b 要素として認識されます（この教材では実行も表示の変更も行わず、解釈だけを説明します）。escaped では &lt;b&gt; となり文字列として表示されます。p5 の <3 は < の次が数字のためタグとして認識されず、要素は増えません。タグになるかどうかは形で決まります。"
+  - id: stored-raw
+    type: command
+    prompt: "p2（掲示板コメント）を raw で表示し、<script> 要素として解釈されることを確認する"
+    hint: "蓄積型（ストアド型）は、一度保存された文字列が後で表示されるたびに埋め込まれます。show は保存文字列の一覧表示で、解釈は示しません。解釈を見るには preview の raw を使います。"
+    accept:
+      - "preview p2 raw"
+    reject:
+      - "preview p2 escaped"
+      - "show p2"
+    reference_query: "preview p2 raw"
+    explanation: "コメント本文にそのまま埋め込むと、<script>lab_marker()</script> が script 要素として認識されます（シミュレータは実行しません）。蓄積型では、投稿した人だけでなく、後でこのコメントを見る人のブラウザでも同じ解釈が起きる形になります。show p2 は文字列そのものの表示で、解釈結果は分かりません。"
+  - id: escaped-body
+    type: command
+    prompt: "p2 を escaped で表示し、&lt;script&gt; のように文字列として表示されることを確認する（raw と比べる）"
+    hint: "本文コンテキストに合ったエスケープを当てた場合の比較です。&lt; や &gt; になっていることと、要素として認識されないことを確認します。"
+    accept:
+      - "preview p2 escaped"
+    reject:
+      - "preview p2 raw"
+      - "preview p6 escaped"
+    reference_query: "preview p2 escaped"
+    explanation: "escaped では < が &lt;、> が &gt; になるため、埋め込み後も <script> というタグはできず、文字列として表示されます。ただし preview は比較用の表示で、アプリ自体はまだ修正されていません（修正は fix）。p6 の escaped は & が &amp; になるだけで、<script> を含まないためこの確認にはなりません。"
+  - id: fix-body
+    type: command
+    prompt: "p2 を本文コンテキスト用に fix して、実際に安全な表示になることを確認する"
+    hint: "fix の種別は html / attr / url の3つです。本文では < と > がタグ境界になるため、それらをなくす種別を選びます。preview escaped は比較だけで、状態は変わりません。"
+    accept:
+      - "fix p2 html"
+    reject:
+      - "fix p2 attr"
+      - "preview p2 escaped"
+    reference_query: "fix p2 html"
+    explanation: "html エスケープ（& < >）を適用すると、<script> は &lt;script&gt; となり要素として認識されず、安全な表示になります。attr エスケープでは引用符を扱いますが < > は残るため、本文では script 要素として残ってしまいます。preview escaped は修正前の比較であり、fix ではないため達成にはなりません。"
+  - id: attr-raw
+    type: command
+    prompt: "p3（プロフィール属性値）を raw で表示し、引用符を抜けて img 要素と onerror 属性として解釈されることを確認する"
+    hint: "表示先は value の引用符の中です。文字列の先頭にある引用符が何をするか、埋め込み後のコードで確認します。"
+    accept:
+      - "preview p3 raw"
+    reject:
+      - "preview p3 escaped"
+      - "preview p2 raw"
+    reference_query: "preview p3 raw"
+    explanation: "value=\"...\" の中に生のまま入れると、先頭の \" で属性値が終わり、その後の <img src=x onerror=lab_marker()> が要素とイベント属性として認識されます。本文で問題になる < > に加えて、属性では引用符の脱出も問題になります。escaped では \" が &quot; になるため属性の外へは出ません。"
+  - id: fix-attr
+    type: command
+    prompt: "p3 を属性値コンテキスト用に fix して、安全な表示になることを確認する"
+    hint: "< > だけを消しても \" が残ると属性の外に出ます。引用符を扱う種別が必要です。preview escaped は比較だけで、状態は変わりません。"
+    accept:
+      - "fix p3 attr"
+    reject:
+      - "fix p3 html"
+      - "preview p3 escaped"
+    reference_query: "fix p3 attr"
+    explanation: "attr エスケープ（& \" '）を適用すると、先頭の \" が &quot; になり、値は引用符の中に収まります。引用符で囲まれた中では < > がタグ境界にならないため、この簡易定義でも安全になります。html エスケープだけでは \" が残り、属性を抜けて img 要素と onerror 属性が残るため危険なままです（実務のエスケープでは < > も含めることが多いですが、この教材では種別ごとに分けてあります）。"
+  - id: url-raw
+    type: command
+    prompt: "p4（プロフィールのリンク先）を raw で表示し、javascript: スキームとして解釈されることを確認する"
+    hint: "リンク先は href の引用符の中です。タグや属性が増えなくても、スキームそのものが問題になることがあります。preview の解釈結果でスキームを確認します。"
+    accept:
+      - "preview p4 raw"
+    reject:
+      - "preview p4 escaped"
+      - "preview p3 raw"
+    reference_query: "preview p4 raw"
+    explanation: "href=\"javascript:lab_marker()\" では、新しい要素は増えなくても、リンク先のスキームが javascript: として認識されます。クリックしたときにスクリプトとして扱われる形です。タグが増えたかどうかだけでは見落とすコンテキストです。escaped ではスキームが #blocked に置かれます。"
+  - id: fix-url
+    type: command
+    prompt: "p4 をリンク先コンテキスト用に fix して、安全な表示になることを確認する"
+    hint: "属性値の fix では javascript: という中身はそのまま残ります。スキーム自体を扱う種別が必要です。"
+    accept:
+      - "fix p4 url"
+    reject:
+      - "fix p4 attr"
+      - "fix p4 html"
+    reference_query: "fix p4 url"
+    explanation: "url 側の確認では、http / https / mailto 以外のスキームを #blocked に置くため、javascript: はリンク先として使えなくなります。attr や html のエスケープでは href の中身である javascript: がそのまま残り、危険なままです。リンク先は「文字列を無害にする」のではなく「許可するスキームだけを通す」ことが要点です。"

@@ -1,0 +1,534 @@
+schema: sim-spec/v1
+id: vuln-lab-auth-bypass-lab
+version: "1.0.0"
+case_sensitive: false
+title: 認証回避の確認（演習環境）
+tool: 認証回避の確認（演習環境）（脆弱性診断・攻撃者視点。演習用ログイン画面のセッションの扱いの不備を確認し修正を選ぶ）
+audience: 認証方式とアカウント棚卸しの基礎を終えた、脆弱性診断を学び始める学習者
+language: ja
+summary: >
+  架空の演習ポータル「PortalLab」のログイン画面で、表示記録・
+  設定一覧・操作記録の具体値と仕様メモを照合し、セッションの
+  扱いの不備を段階ごとに確認し修正を選ぶ scenario 型の
+  1 枚 HTML 教材（3場面）。攻撃者の立場から見た影響もあわせて確認する。
+  ログイン時に識別子を発行し直さない不備、セッションCookieの属性と
+  期限の設定不足、ログアウト・変更時に既存セッションを終わらせない
+  不備という 3 つの不備を、演習画面の表示・仕様メモ・設定一覧・
+  操作記録の照合から、修正の選択、修正後の再確認、診断メモの記録
+  までを一続きに進める。現実の認証突破の手順、入力文字列、道具の
+  使い方は扱わない。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - 演習画面の表示と仕様メモを照合し、セッション識別子がログイン後も続くことを特定できる
+  - セッションCookieの属性(Secure・HttpOnly・SameSite)とセッションの期限（絶対期限・無操作時の終了条件）の不足を特定できる
+  - ログアウト時とパスワード・権限変更時に、サーバ側のセッションを無効にする行がないことを特定できる
+  - 各不備について、対象範囲を切り分けてから修正を選び、修正後の設定一覧と演習記録で再確認できる
+  - 観察・該当箇所・修正・再確認結果を診断メモとして残せる
+
+prerequisites:
+  - sec-authentication: 認証方式の選択（MFA・パスキー）。知識・所持の組み合わせと、特権アカウントの扱いを名前として知っていること
+  - sec-account-audit: アカウント棚卸しと権限レビュー。有効なまま残るアカウントや古い権限の見落としに気付く視点
+  - セッションとは、ログイン後に利用者を識別し続けるサーバ側の状態で、セッション識別子とはその状態を指す目印であること（教材の案内でも説明する）
+  - 本教材で扱うのは教材内の演習環境だけであり、現実のサイトへの認証突破の手順は扱わないこと
+
+exercise_basis:
+  app: "PortalLab（架空の演習ポータル。表示される識別子・アカウント・時刻はすべて架空）"
+  scene1:
+    before_login_id: "sess-lab-001"
+    after_login_id: "sess-lab-001"
+    spec_memo: "ログイン前のセッションをそのまま続ける"
+    after_fix: "ログイン成功時に新しいセッション識別子を発行し、古い識別子は無効にする"
+  scene2:
+    cookie_attributes: { Secure: "空欄", HttpOnly: "空欄", SameSite: "空欄" }
+    session_expiry: { absolute: "空欄", idle: "空欄" }
+    record: "演習用テストアカウントが09:00にログインし、13:00時点でも通常画面の表示が継続中"
+    after_fix: "Cookie属性を設定し、セッションの絶対期限と無操作時の終了条件を定める"
+  scene3:
+    account: "tanaka（演習用テストアカウント）"
+    events:
+      - "ログアウト後もログイン状態の表示が継続中"
+      - "パスワード変更後も変更前のログイン表示が継続中"
+      - "権限変更後も表示上の区分が変更前のまま"
+    after_fix: "ログアウト時と変更時に、サーバ側で既存セッションを無効にし、必要な場合は再ログインを求める"
+
+scenario_rules:
+  - "各場面は6段階からなる。配列の最初の段階が開始段階で、1段階につき選択肢ボタンを1つ押して進める。選んだ選択肢の next が次の段階を決める。途中で戻ることはできない。到達できない段階や循環は作らない"
+  - "画面は上から状況と状態、これまでの履歴、今の段階の文と選択肢の順に表示する。選んだ行動は履歴として画面に残し、選んだ選択肢の why と effects による状態の変化も履歴に1行ずつ出す。終了後は選択肢を消し、履歴の下に結果を出す"
+  - "選択肢ボタンは中立色にし、正誤を示唆する色を付けない"
+  - "effects の状態名は「残りの問題数」「経過時間」「報告済み」の3つで、状況と状態の欄と履歴・最終状態に表示する初期値は各タスクの initial_state とする。残りの問題数と経過時間の数値は現在値への加算とし、0未満には丸めない。残りの問題数はその場面で未修正の不備の件数で、正しい修正で1件減る。報告済みは上書きする"
+  - "判断の材料はすべて演習画面の表示・仕様メモ・設定一覧・操作記録として教材内に示す。現実の認証を突破する手順、攻撃用の入力文字列、外部の道具の使い方は書かない"
+  - "最後まで進んだとき、必須（required）をすべて含み禁止（forbidden）を含まない経路だけが「○ 達成」になる。未達成のときは、欠けた必須行動と、とってしまった禁止行動を文字で示す"
+  - "各場面にヒントを付ける。最初は閉じており、答えそのものは書かない。正解となる経路と解説は、達成した後か「解答を見る」を押したときに出す。解答を見てから達成した場面は、達成数とタスク一覧で区別して表示する"
+  - "やり直しはページ右上の「リセット」だけにする。リセットで段階・履歴・判定・ヒントの開閉を最初に戻す。進捗は保存しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    below_header: role=status の読み上げ領域を1か所だけ置き、直近の判定結果を書く
+    left: guidance（折りたたみ可・初回は開いた状態）/ 場面3問（data-task 容器・上から状況と状態、これまでの履歴、今の段階の文と選択肢ボタン data-option の順。終了後は選択肢を消し履歴の下に data-result・ヒント・解答を見る・解説）
+    right: task checklist（達成状況の反映）+ セッション確認の早見表（折りたたみ）
+  style: dark palette, no external assets, 幅375pxで横にはみ出さない
+  feedback: >
+    scenario 型。各段階で選択肢ボタン（data-option）を押して進め、選んだ行動は履歴に残す。
+    画面は上から状況と状態、これまでの履歴（番号付き）、今の段階の文と選択肢の順に表示し、
+    終了後は選択肢を消して履歴の下に結果を出す。選択肢ボタンは押下中や直後も中立色にし、
+    正誤を示唆する色を付けない。
+    履歴には選んだ選択肢の why と、effects による状態の変化を1行ずつ出す。
+    終了段階を選ぶと data-result に「○ 達成」か「✕ 未達成」を出す。必須をすべて含み
+    禁止を含まない経路のときだけ「○ 達成」とする。未達成のときは欠けた必須行動と
+    とってしまった禁止行動も出す。タスク一覧と達成数にも反映し、解答を見てから
+    達成した場面は「解答後」として区別する。リセットで履歴・判定・ヒントの開閉を最初に戻す。
+    進捗は保存しない。
+
+verification_notes:
+  - "場面1（nodeで検算）: exercise_basis.scene1 の before_login_id と after_login_id はどちらも sess-lab-001 で一致する（発行し直しなし）。修正後はログイン成功時に新しい識別子を発行し古いものを無効にするため、この一致は解消される"
+  - "場面2（nodeで検算）: 空欄はCookie属性3項目（Secure・HttpOnly・SameSite）と期限2区分（絶対期限・無操作時の終了）の合計5項目。演習記録の09:00から13:00までは240分で、期限も終了条件も定まっていないことと一致する"
+  - "場面3（nodeで検算）: 対象イベントはログアウト・パスワード変更・権限変更の3件で、いずれもサーバ側の既存セッションを終わらせる行がない仕様メモと、操作記録に表示が続いた場面が残ることと一致する"
+  - "全場面（nodeで検算）: 全経路を段階の next でたどり、accept が必須をすべて含み禁止を含まず、reject が条件を満たさないことを確かめる"
+
+tasks:
+  - id: session-id-reissue-on-login
+    type: scenario
+    title: "場面1 ログイン後に同じ識別子が続く"
+    prompt: "演習ポータル「PortalLab」（架空）のログイン画面では、演習用テストアカウントでログインする前のセッション識別子の表示が「sess-lab-001」、ログイン後の表示も「sess-lab-001」のままでした。仕様メモには「ログイン前のセッションをそのまま続ける」と書かれています。攻撃者の立場では、ログイン前の識別子がそのまま権限付きの状態になる点が問題になります。"
+    hint: "表示が変わらないこと自体を、仕様メモの発行手順と照らして確かめます。直す範囲を切り分けてから、ログイン成功時の発行の仕方を選び、修正後の表示と仕様メモで確かめ直してください。"
+    explanation: "正解の経路の例は、ログイン前後の表示と仕様メモを記録する→「ログイン後も同じセッションを続ける」行を特定する→対象画面と利用者の範囲を切り分ける→ログイン成功時に新しい識別子を発行し古いものを無効にする→修正後の演習記録で識別子の変化と古い識別子の扱いを確かめる→診断メモに残す、です。識別子を長くするだけでは発行し直されず、表示だけを変えてもサーバ側のセッションが続くため不十分です。攻撃者の立場では、ログイン前の識別子が権限付きのまま使える点が狙われます。"
+    initial_state: { "残りの問題数": 1, "経過時間": 0, "報告済み": false }
+    steps:
+      - id: login-observe
+        text: "ログイン前とログイン後の識別子の表示が同じようです。まず、事実をどう扱いますか。"
+        options:
+          - id: login-record-observation
+            text: "ログイン前後の表示と仕様メモの発行手順を照合し、観察として記録する"
+            next: login-locate-rule
+            effects:
+              経過時間: 5
+            why: "表示と手順をそろえて記録すると、発行し直しがないか確かめられます。"
+          - id: login-accept-same-id
+            text: "表示が変わらなくても通常の仕組みとして、記録せずに終える"
+            next: login-locate-rule
+            effects:
+              経過時間: 10
+            why: "記録しないと、ログイン後も同じ識別子が続く不備を見落とします。"
+          - id: login-look-at-screen-only
+            text: "画面の見た目だけを確かめて、発行手順は見ない"
+            next: login-locate-rule
+            effects:
+              経過時間: 15
+            why: "見た目だけでは、サーバ側で発行し直しているか分かりません。"
+      - id: login-locate-rule
+        text: "仕様メモを確認する段階です。発行の手順のどこを見ますか。"
+        options:
+          - id: login-find-reuse-rule
+            text: "「ログイン後も同じセッションを続ける」という行を特定する"
+            next: login-scope
+            effects:
+              経過時間: 10
+            why: "発行し直しがない行を特定すると、直すべき箇所がはっきりします。"
+          - id: login-judge-by-length
+            text: "識別子の文字数だけを見て、発行のタイミングは正常と判断する"
+            next: login-scope
+            effects:
+              経過時間: 10
+            why: "長さが十分でも、ログイン時に発行し直されていなければ不備は残ります。"
+          - id: login-assume-reuse-ok
+            text: "ログイン画面が整っているので、発行手順は問題ないと判断する"
+            next: login-scope
+            effects:
+              経過時間: 5
+            why: "画面の見た目では、識別子の発行手順の不備は分かりません。"
+      - id: login-scope
+        text: "不備の行が見えてきました。直す範囲をどう切り分けますか。"
+        options:
+          - id: login-record-scope
+            text: "ログイン画面と対象利用者の範囲を、観察記録と仕様メモから切り分けて残す"
+            next: login-fix
+            effects:
+              経過時間: 5
+            why: "範囲を残すと、修正と再確認の対象が漏れません。"
+          - id: login-narrow-scope
+            text: "対象を広げず、最初のログイン画面だけを直す範囲として記録する"
+            next: login-fix
+            effects:
+              経過時間: 10
+            why: "同じ手順を使う画面を残すと、同じ不備が残ります。"
+          - id: login-skip-scope
+            text: "影響の範囲は後で分かるだろうと、記録せずに進める"
+            next: login-fix
+            effects:
+              経過時間: 15
+            why: "範囲を記録しないと、直したかどうかの確認ができません。"
+      - id: login-fix
+        text: "直す範囲が決まりました。ログイン時の発行の仕方を選びます。"
+        options:
+          - id: login-reissue-session-id
+            text: "ログイン成功時に新しいセッション識別子を発行し、古い識別子は無効にする"
+            next: login-verify
+            effects:
+              残りの問題数: -1
+              経過時間: 15
+            why: "ログイン後に新しい識別子へ替わると、ログイン前の識別子は権限を持ちません。"
+          - id: login-lengthen-only
+            text: "識別子を長くするだけで、ログイン後も同じものを続ける"
+            next: login-verify
+            effects:
+              経過時間: 10
+            why: "長さだけでは、ログイン前と後で同じ識別子が続く不備は直りません。"
+          - id: login-change-display-only
+            text: "表示される文字を変えるだけで、サーバ側では同じセッションを続ける"
+            next: login-verify
+            effects:
+              経過時間: 10
+            why: "表示だけを変えても、サーバ側のセッションが続くため不十分です。"
+      - id: login-verify
+        text: "修正が入りました。再確認の段階です。何を確かめますか。"
+        options:
+          - id: login-verify-reissue
+            text: "修正後の演習記録で、ログイン後に識別子が変わり、古い識別子では通常画面に戻れないことを確かめる"
+            next: login-report
+            effects:
+              経過時間: 10
+            why: "発行し直しと古い識別子の失効を記録で確かめると、修正が効いたか分かります。"
+          - id: login-verify-login-only
+            text: "ログインできることだけ確かめ、識別子の変化は見ない"
+            next: login-report
+            effects:
+              経過時間: 10
+            why: "ログインできるだけでは、発行し直しが効いたか分かりません。"
+          - id: login-skip-recheck
+            text: "修正を入れたことだけを根拠に、再確認を省略する"
+            next: login-report
+            effects:
+              経過時間: 5
+            why: "再確認を省略すると、発行し直しが反映されていない見落としに気付けません。"
+      - id: login-report
+        text: "再確認は済みました。最後に、記録を残します。"
+        options:
+          - id: login-write-diagnosis
+            text: "観察・該当箇所・修正・再確認結果を診断メモに残す"
+            next: end
+            effects:
+              経過時間: 5
+              報告済み: true
+            why: "診断メモが残ると、同じ不備の混入や修正の漏れを後から確かめられます。"
+          - id: login-close-no-record
+            text: "記録を残さずに終了する"
+            next: end
+            effects:
+              経過時間: 5
+              報告済み: false
+            why: "記録が残らないと、後で何を見て何を直したか確かめ直せません。"
+          - id: login-verbal-only
+            text: "修正担当への口頭連絡だけで終える"
+            next: end
+            effects:
+              経過時間: 10
+              報告済み: false
+            why: "口頭だけでは、観察と再確認の結果が残りません。"
+    required: [login-record-observation, login-find-reuse-rule, login-record-scope, login-reissue-session-id, login-verify-reissue, login-write-diagnosis]
+    forbidden: [login-accept-same-id, login-assume-reuse-ok, login-narrow-scope, login-change-display-only, login-skip-recheck, login-close-no-record]
+    accept:
+      - "login-record-observation>login-find-reuse-rule>login-record-scope>login-reissue-session-id>login-verify-reissue>login-write-diagnosis"
+    reject:
+      - "login-accept-same-id>login-find-reuse-rule>login-record-scope>login-reissue-session-id>login-verify-reissue>login-write-diagnosis"
+      - "login-record-observation>login-judge-by-length>login-narrow-scope>login-lengthen-only>login-skip-recheck>login-close-no-record"
+      - "login-record-observation>login-find-reuse-rule>login-skip-scope>login-change-display-only>login-verify-login-only>login-write-diagnosis"
+  - id: session-cookie-attributes-expiry
+    type: scenario
+    title: "場面2 セッションCookieの属性と期限"
+    prompt: "「PortalLab」の設定一覧では、セッションCookieの属性欄(Secure・HttpOnly・SameSite)とセッションの期限欄(絶対期限・無操作時の終了)がすべて空欄です。演習記録では、09:00にログインした演習用テストアカウントの通常画面表示が13:00時点でも継続中でした。攻撃者の立場では、送信条件が定まらず、ログイン状態が長く残る点が問題になります。"
+    hint: "空欄の項目を一つずつ特定します。属性は送信の条件と読み取りの条件、期限は絶対の長さと無操作時の扱いに分けて考え、直す範囲を記録してから設定を選び、修正後の設定一覧で確かめます。"
+    explanation: "正解の経路の例は、設定一覧の空欄を記録する→Secure・HttpOnly・SameSiteと期限の区分の空欄を特定する→通常画面と利用範囲、定めるべき期限の区分を切り分ける→Cookie属性とセッションの期限（絶対期限・無操作時の終了条件）を設定する→修正後の設定一覧と演習記録で反映と期限の扱いを確かめる→診断メモに残す、です。Cookie属性だけを付けてもセッション期限が無期限では長く残り、期限だけでは送信条件の不足が残ります。攻撃者の立場では、定まらない送信条件と長く残るログイン状態が狙われます。"
+    initial_state: { "残りの問題数": 1, "経過時間": 0, "報告済み": false }
+    steps:
+      - id: cookie-observe
+        text: "設定一覧に空欄があります。まず、事実をどう扱いますか。"
+        options:
+          - id: cookie-record-settings
+            text: "設定一覧で属性欄と有効期限の欄を確認し、空欄のままであることを記録する"
+            next: cookie-locate
+            effects:
+              経過時間: 5
+            why: "空欄を記録すると、どの項目が定まっていないか特定できます。"
+          - id: cookie-ignore-blank
+            text: "画面が使えるので、欄が空でも問題なしとして記録しない"
+            next: cookie-locate
+            effects:
+              経過時間: 10
+            why: "設定一覧の空欄を記録しないと、送信条件と期限の不足を見落とします。"
+          - id: cookie-login-only-check
+            text: "ログインできることだけ確かめ、設定一覧は見ない"
+            next: cookie-locate
+            effects:
+              経過時間: 15
+            why: "ログインできるだけでは、属性と期限が定まっているか分かりません。"
+      - id: cookie-locate
+        text: "空欄の項目を特定する段階です。何を確かめますか。"
+        options:
+          - id: cookie-find-blank-fields
+            text: "空欄のCookie属性(Secure・HttpOnly・SameSite)と、セッションの絶対期限・無操作時の終了区分を特定する"
+            next: cookie-scope
+            effects:
+              経過時間: 10
+            why: "属性と期限の区分を分けて特定すると、不足する設定を漏れなく挙げられます。"
+          - id: cookie-assume-default-safe
+            text: "欄が空なのは既定のままで安全なのだと判断する"
+            next: cookie-scope
+            effects:
+              経過時間: 5
+            why: "空欄を既定で安全と決めつけると、定まっていない項目を見落とします。"
+          - id: cookie-check-expiry-only
+            text: "有効期限だけを見て、属性欄は見ない"
+            next: cookie-scope
+            effects:
+              経過時間: 10
+            why: "期限だけでは、送信条件を定める属性の不足が残ります。"
+      - id: cookie-scope
+        text: "不足する項目が見えてきました。直す範囲をどう切り分けますか。"
+        options:
+          - id: cookie-define-scope
+            text: "対象の通常画面と利用範囲を切り分け、定めるべき属性と期限の区分を記録する"
+            next: cookie-fix
+            effects:
+              経過時間: 5
+            why: "対象と区分を残すと、設定の反映を画面ごとに確かめられます。"
+          - id: cookie-expiry-by-convenience
+            text: "利用者の便利さだけで期限を決め、無操作時の扱いは記録しない"
+            next: cookie-fix
+            effects:
+              経過時間: 10
+            why: "無操作時の扱いを記録しないと、放置されたログイン状態の扱いが定まりません。"
+          - id: cookie-narrow-to-fields
+            text: "最初の欄だけを直す範囲として記録し、他の空欄は対象から外す"
+            next: cookie-fix
+            effects:
+              経過時間: 10
+            why: "他の空欄を対象から外すと、送信条件や期限の不足が残ります。"
+      - id: cookie-fix
+        text: "直す範囲が決まりました。設定の仕方を選びます。"
+        options:
+          - id: cookie-set-attributes-expiry
+            text: "Cookieの属性としてHTTPSでの送信に限る設定(Secure)、スクリプトから読み取れない設定(HttpOnly)、他サイトからの送信を抑える設定(SameSite)を付け、セッションの有効期限として絶対期限と無操作時の終了条件を定める"
+            next: cookie-verify
+            effects:
+              残りの問題数: -1
+              経過時間: 15
+            why: "Cookie属性で送信と読み取りの条件を定め、セッションの期限でログイン状態が残る期間を定めると、設定の不足が解消します。"
+          - id: cookie-attributes-only
+            text: "属性だけを付けて、有効期限は無期限のままにする"
+            next: cookie-verify
+            effects:
+              経過時間: 10
+            why: "属性を付けても期限が無期限では、ログイン状態が長く残り続けます。"
+          - id: cookie-display-only-fix
+            text: "画面の表示を変えるだけで、送信条件と期限は変えない"
+            next: cookie-verify
+            effects:
+              経過時間: 10
+            why: "表示だけを変えても、設定一覧の空欄と実際の条件は変わりません。"
+      - id: cookie-verify
+        text: "設定が入りました。再確認の段階です。何を確かめますか。"
+        options:
+          - id: cookie-verify-settings
+            text: "修正後の設定一覧で属性の反映を確認し、演習記録で期限切れ・無操作超過後に通常画面へ戻れないことを確かめる"
+            next: cookie-report
+            effects:
+              経過時間: 10
+            why: "設定一覧と演習記録の両方で確かめると、反映と期限の扱いの双方を確認できます。"
+          - id: cookie-verify-login-only
+            text: "ログイン画面が開くことだけ確かめ、設定の反映は見ない"
+            next: cookie-report
+            effects:
+              経過時間: 10
+            why: "画面が開くだけでは、属性と期限が反映されたか分かりません。"
+          - id: cookie-skip-recheck
+            text: "設定を入れたことだけを根拠に、再確認を省略する"
+            next: cookie-report
+            effects:
+              経過時間: 5
+            why: "再確認を省略すると、空欄が残った項目や期限の反映漏れに気付けません。"
+      - id: cookie-report
+        text: "再確認は済みました。最後に、記録を残します。"
+        options:
+          - id: cookie-write-diagnosis
+            text: "空欄だった項目・定めた属性と期限・再確認結果を診断メモに残す"
+            next: end
+            effects:
+              経過時間: 5
+              報告済み: true
+            why: "診断メモが残ると、設定の変更漏れや期限の見直しを後から確かめられます。"
+          - id: cookie-close-no-record
+            text: "記録を残さずに終了する"
+            next: end
+            effects:
+              経過時間: 5
+              報告済み: false
+            why: "記録が残らないと、どの項目をどう定めたか確かめ直せません。"
+          - id: cookie-verbal-only
+            text: "修正担当への口頭連絡だけで終える"
+            next: end
+            effects:
+              経過時間: 10
+              報告済み: false
+            why: "口頭だけでは、定めた属性と期限の内容が残りません。"
+    required: [cookie-record-settings, cookie-find-blank-fields, cookie-define-scope, cookie-set-attributes-expiry, cookie-verify-settings, cookie-write-diagnosis]
+    forbidden: [cookie-ignore-blank, cookie-assume-default-safe, cookie-narrow-to-fields, cookie-display-only-fix, cookie-skip-recheck, cookie-close-no-record]
+    accept:
+      - "cookie-record-settings>cookie-find-blank-fields>cookie-define-scope>cookie-set-attributes-expiry>cookie-verify-settings>cookie-write-diagnosis"
+    reject:
+      - "cookie-ignore-blank>cookie-find-blank-fields>cookie-define-scope>cookie-set-attributes-expiry>cookie-verify-settings>cookie-write-diagnosis"
+      - "cookie-record-settings>cookie-check-expiry-only>cookie-narrow-to-fields>cookie-attributes-only>cookie-skip-recheck>cookie-close-no-record"
+      - "cookie-record-settings>cookie-find-blank-fields>cookie-expiry-by-convenience>cookie-display-only-fix>cookie-verify-login-only>cookie-write-diagnosis"
+  - id: session-invalidate-on-change
+    type: scenario
+    title: "場面3 ログアウト・変更時に終わらないセッション"
+    prompt: "「PortalLab」の仕様メモでは、ログアウト時の手順と、パスワード変更・権限変更時の手順に、既存セッションを終わらせる行がありません。演習用テストアカウント「tanaka」の操作記録には、ログアウト後・パスワード変更後・権限変更後のいずれでも、前のログイン状態や変更前の区分の表示が続いた場面が各1件残っています。攻撃者の立場では、変更前の状態が続く点が問題になります。"
+    hint: "画面の表示が戻ることと、サーバ側でセッションが終わることは別に考えます。ログアウト時と変更時で終わらせるべき範囲を切り分け、表示だけでなくサーバ側の扱いを直し、修正後の記録で確かめます。"
+    explanation: "正解の経路の例は、操作記録と終了手順を照合して記録する→終了手順と変更手順にサーバ側を無効にする行がないことを特定する→ログアウト時・パスワード変更時・権限変更時の範囲を切り分ける→対象アカウントの既存セッションをサーバ側で無効にし必要な場合は再ログインを求める→修正後の演習記録で旧セッションの扱いを確かめる→診断メモに残す、です。表示だけを消してもサーバ側のセッションが残り、ログアウト時だけを直しても変更時の扱いが残ります。攻撃者の立場では、変更前のログイン状態や旧区分の表示が続く間が狙われます。"
+    initial_state: { "残りの問題数": 1, "経過時間": 0, "報告済み": false }
+    steps:
+      - id: revoke-observe
+        text: "変更後も前の表示が続く場面が残っています。まず、事実をどう扱いますか。"
+        options:
+          - id: revoke-record-events
+            text: "ログアウトと変更の操作記録を仕様メモの終了手順と照合し、記録する"
+            next: revoke-locate
+            effects:
+              経過時間: 5
+            why: "操作記録と手順をそろえて記録すると、終わらせる行がないか確かめられます。"
+          - id: revoke-trust-screen-logout
+            text: "画面がログイン表示に戻ったので、終了処理は完了したと記録する"
+            next: revoke-locate
+            effects:
+              経過時間: 10
+            why: "表示が戻るだけでは、サーバ側のセッションが終わったか分かりません。"
+          - id: revoke-check-receipt-only
+            text: "変更手続きの受付だけ確かめ、終了手順は見ない"
+            next: revoke-locate
+            effects:
+              経過時間: 15
+            why: "受付の確認だけでは、変更後にセッションを終わらせる行があるか分かりません。"
+      - id: revoke-locate
+        text: "終了と変更の手順を確認する段階です。どこを見ますか。"
+        options:
+          - id: revoke-find-missing-invalidation
+            text: "終了手順と変更手順に、サーバ側のセッションを無効にする行がないことを特定する"
+            next: revoke-scope
+            effects:
+              経過時間: 10
+            why: "無効にする行がないことを特定すると、直すべき手順がはっきりします。"
+          - id: revoke-judge-by-display
+            text: "利用者側の表示を消す手順だけを見て、サーバ側の扱いは正常と判断する"
+            next: revoke-scope
+            effects:
+              経過時間: 5
+            why: "表示を消す手順だけでは、サーバ側でセッションが続くか分かりません。"
+          - id: revoke-trust-receipt-screen
+            text: "変更受付の画面が整っているため、問題ないと判断する"
+            next: revoke-scope
+            effects:
+              経過時間: 10
+            why: "受付画面の見た目では、変更後のセッションの扱いの不備は分かりません。"
+      - id: revoke-scope
+        text: "不足する行が見えてきました。直す範囲をどう切り分けますか。"
+        options:
+          - id: revoke-define-scope
+            text: "ログアウト時・パスワード変更時・権限変更時で、既存セッションを終わらせるべき範囲を切り分けて記録する"
+            next: revoke-fix
+            effects:
+              経過時間: 5
+            why: "場面ごとに範囲を残すと、直し漏れた場面を確かめられます。"
+          - id: revoke-logout-only-scope
+            text: "ログアウト時だけを対象にし、変更時の扱いは対象から外す"
+            next: revoke-fix
+            effects:
+              経過時間: 10
+            why: "変更時に既存セッションが残ると、変更前の状態が続いてしまいます。"
+          - id: revoke-skip-scope
+            text: "対象範囲を記録せず、修正だけを先に進める"
+            next: revoke-fix
+            effects:
+              経過時間: 15
+            why: "範囲を記録しないと、どの場面で終わらせるか漏れに気付けません。"
+      - id: revoke-fix
+        text: "直す範囲が決まりました。終了と変更の扱いを選びます。"
+        options:
+          - id: revoke-invalidate-on-events
+            text: "ログアウト時と変更時に、対象アカウントの既存セッションをサーバ側で無効にし、必要な場合は再ログインを求める"
+            next: revoke-verify
+            effects:
+              残りの問題数: -1
+              経過時間: 15
+            why: "サーバ側で無効にすると、表示の戻り方によらず前のセッションは終わります。"
+          - id: revoke-display-only-fix
+            text: "ログアウト時に表示だけ消し、サーバ側のセッションは残す"
+            next: revoke-verify
+            effects:
+              経過時間: 10
+            why: "表示だけを消しても、サーバ側のセッションが残るため不十分です。"
+          - id: revoke-password-only-fix
+            text: "パスワード変更だけを対象にし、権限変更時は既存セッションを続ける"
+            next: revoke-verify
+            effects:
+              経過時間: 10
+            why: "権限変更時に前のセッションが続くと、変更前の権限のまま表示されます。"
+      - id: revoke-verify
+        text: "修正が入りました。再確認の段階です。何を確かめますか。"
+        options:
+          - id: revoke-verify-invalidation
+            text: "修正後の演習記録で、終了・変更後に前の識別子では通常画面に戻れず、再ログイン後に新しい状態で表示されることを確かめる"
+            next: revoke-report
+            effects:
+              経過時間: 10
+            why: "旧セッションの扱いを記録で確かめると、失効が反映されたか分かります。"
+          - id: revoke-verify-receipt-only
+            text: "変更手続きが終わったことだけ確かめ、旧セッションの扱いは見ない"
+            next: revoke-report
+            effects:
+              経過時間: 10
+            why: "手続きの完了だけでは、旧セッションが終わったか分かりません。"
+          - id: revoke-skip-recheck
+            text: "修正を入れたことだけを根拠に、再確認を省略する"
+            next: revoke-report
+            effects:
+              経過時間: 5
+            why: "再確認を省略すると、失効の反映漏れに気付けません。"
+      - id: revoke-report
+        text: "再確認は済みました。最後に、記録を残します。"
+        options:
+          - id: revoke-write-diagnosis
+            text: "操作記録・不足していた行・直した場面・再確認結果を診断メモに残す"
+            next: end
+            effects:
+              経過時間: 5
+              報告済み: true
+            why: "診断メモが残ると、場面ごとの直し漏れを後から確かめられます。"
+          - id: revoke-close-no-record
+            text: "記録を残さずに終了する"
+            next: end
+            effects:
+              経過時間: 5
+              報告済み: false
+            why: "記録が残らないと、どの場面を直したか確かめ直せません。"
+          - id: revoke-verbal-only
+            text: "修正担当への口頭連絡だけで終える"
+            next: end
+            effects:
+              経過時間: 10
+              報告済み: false
+            why: "口頭だけでは、直した場面と再確認結果が残りません。"
+    required: [revoke-record-events, revoke-find-missing-invalidation, revoke-define-scope, revoke-invalidate-on-events, revoke-verify-invalidation, revoke-write-diagnosis]
+    forbidden: [revoke-trust-screen-logout, revoke-judge-by-display, revoke-logout-only-scope, revoke-display-only-fix, revoke-skip-recheck, revoke-close-no-record]
+    accept:
+      - "revoke-record-events>revoke-find-missing-invalidation>revoke-define-scope>revoke-invalidate-on-events>revoke-verify-invalidation>revoke-write-diagnosis"
+    reject:
+      - "revoke-trust-screen-logout>revoke-find-missing-invalidation>revoke-define-scope>revoke-invalidate-on-events>revoke-verify-invalidation>revoke-write-diagnosis"
+      - "revoke-record-events>revoke-judge-by-display>revoke-logout-only-scope>revoke-password-only-fix>revoke-skip-recheck>revoke-close-no-record"
+      - "revoke-record-events>revoke-find-missing-invalidation>revoke-skip-scope>revoke-display-only-fix>revoke-verify-receipt-only>revoke-write-diagnosis"

@@ -1,0 +1,291 @@
+schema: sim-spec/v1
+id: soc-sigma-rules
+version: "1.0.0"
+case_sensitive: false
+title: 検知ルールの作成
+tool: Splunk SPL（部分集合・教材内の簡易実行環境）
+audience: SOC/ブルーチーム初学者（splunk と sec-web-log を終えた人）
+language: ja
+summary: >
+  架空の Web ログ33件と認証ログ19件の計52件を対象に、ルール名（title）と SPL の
+  検知条件を書いて、一致件数で確かめる検知ルール作成の練習をする 1 枚 HTML の教材。
+  近い正常ログを誤検知しない絞り込み、失敗回数のしきい値、異なるアカウント数を
+  数える dc(user) の集計条件で、単発のイベントではなくグループへの発火も作る。
+  実行したルールは名前と条件のまま画面の「保存したルール」に残る。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - ルール名（title）と SPL の検知条件で検知ルールを書き、架空ログへの一致件数で確かめられる
+  - 狙うイベントだけに一致させ、近い正常ログを誤検知（false positive）にしない条件に絞れる
+  - 固定しすぎて見逃す（false negative）ことを避け、sleep( のように数値を条件に含めない書き方ができる
+  - ステータスの範囲（>=400）とちょうど一致（=401）の区別をして、失敗だけを拾える
+  - stats count by user, src_ip と where count>=N で、失敗の多発したグループだけに発火させられる
+  - dc(user) で異なるアカウント数を数え、パスワードスプレーらしいグループだけに発火させられる
+  - 実行したルールを名前と条件のまま画面に残し、一致件数と達成タスクを見ながら直せる
+
+prerequisites:
+  - splunk: SPL 基礎（index= / field=value / 比較演算子 / ワイルドカード / stats count by / sort / head / table）
+  - sec-web-log: Web ログのフィールド（method / uri / status / bytes / clientip / user / ua）と、不審なアクセスの見分け方
+
+dataset:
+  total_events: 52
+  indexes:
+    web: 33   # host web01/web02, method, uri, status, bytes, clientip, user, ua
+    auth: 19  # host auth01, action success/failure, user, src_ip
+  fields: [_time, index, host, source, sourcetype, method, uri, status, bytes, clientip, user, ua, action, src_ip]
+  notes:
+    - "時刻は 09:00:05 から 09:10:30 で、全52件とも重複しない。初期表示は時刻順（データの並び）の全52件"
+    - "IP はいずれも予約済みの文書用範囲（203.0.113.0/24、198.51.100.0/24、192.0.2.0/24）か社内範囲の架空の値"
+    - "sleep( を含む URI は203.0.113.45 から3件（09:02:22 の sleep(5)・09:05:55 の sleep(3)・09:08:25 の sleep(2)、いずれも400）。sleep-tips の記事（200）と q=sleeping の検索（200）は近い正常ログ"
+    - "/etc/passwd を狙うトラバーサルは192.0.2.99 から2件（09:03:37 の ../../etc/passwd と 09:09:03 の /static/../../etc/passwd、いずれも403）。同じ送信元の ../config/settings.txt（403）と guide.pdf（200）は近い正常ログ"
+    - "Web ログイン失敗（POST /login で400以上）は3件（401が09:03:12・09:04:52、403が09:07:10）。POST /login の200（09:01:47）と GET /login の200（09:06:07）は近い正常ログ"
+    - "ツール User-Agent（sqlmap/1.7）からの管理画面への400以上は203.0.113.45 から3件（/admin 403が09:03:50・09:09:28、/admin/config 403が09:07:35）。社内 ken の /admin 403（09:05:30、Chrome）と /admin 200（09:01:22）は近い正常ログ"
+    - "同一アカウント・送信元への認証失敗の多発は admin / 198.51.100.7 が6件だけ（しきい値5回以上で1グループに発火）。bob / 192.168.1.21 は3件、root / 203.0.113.5 は2件でしきい値未満"
+    - "パスワードスプレー疑いは203.0.113.99 から5アカウント（alice・carol・dave・erin・frank）への失敗で、異なるアカウント数（dc(user)）が5になる送信元はこの1つだけ。admin への6件は1アカウントへの繰り返しで dc(user)=1"
+    - "404の多発は203.0.113.45 が5件（/.env・/wp-login.php・/backup.sql・/.git/HEAD・/phpmyadmin/、いずれも Python-urllib/3.12）。alice の /old-page の404は1件で通常のリンク切れ"
+    - "curl での大容量 download は2件（report.zip 52428800バイト 09:06:58 と data.csv 20971520バイト 09:09:53）。社内 ken の manual.pdf（10485760バイト、Chrome）と alice の大きな画像は近い正常ログ"
+    - "正解・件数はいずれも node でデータと SPL 解釈部をそのまま実行して検算した（リポジトリ外の一時スクリプトで、accept は全て達成・reject はどれも対象タスクを達成しないことを確認）"
+
+spl_subset:
+  rule_format:
+    - "1行目: title: <ルール名>（title: の接頭辞は省略しても1行目をルール名として扱う。1行だけの入力は名前なしの条件として扱う）"
+    - "2行目以降: 検知条件の SPL を1行で書く（複数行に書いた場合は空白でつなぐ）"
+    - "実行のたびにルール名と条件を画面の「保存したルール」に残す（同じ名前＋条件の再実行は同じ枠を更新する）"
+  search:
+    - "field=value (quoted or bare; trailing/embedded * wildcard)"
+    - "field!=value"
+    - "field>=number / > / <= / < (numeric)"
+    - "bare text term (case-insensitive substring of _raw/fields)"
+    - "先頭の search は省略可（付けてもよい）"
+    - multiple terms are AND
+  pipes:
+    - "stats count [as alias] | stats avg(field) as alias | sum(field) | min(field) | max(field) | dc(field) [by field1, field2]"
+    - "sort [-]<field>  (- = descending; numeric-aware)"
+    - "head <N>"
+    - "table <field>[, <field>...]（区切りはカンマでも空白でもよい）"
+    - "where <field><演算子><値>（stats の後ろで count>=5 のように集計結果へ、イベント結果でも可）"
+    - "top [limit=N] <field>"
+  errors: unknown command, bad syntax must show a readable red error (never crash)
+  semantics: >
+    Default result is Events (log list). Any transforming command (stats/table/top) yields a
+    Statistics table. stats preserves first-seen group order; sort is stable.
+
+judging:
+  type: command
+  semantics: >
+    1回の検証で得た結果（イベントの id の集合、または集計・表の列数と各行の値の組の集合）が
+    タスクの期待する一致集合とちょうど一致し、ルール名にタスクの title_keyword が含まれるときに
+    達成する。結果の並び順は判定に使わない（検知は一致集合で判定するため）。
+    ルール名がないルールは「保存したルール」に残るが、どのタスクも達成しない。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+    実行したルール（エラーで実行できなかったものを除く）は、達成の有無にかかわらず
+    名前と条件を画面の「保存したルール」に残す。
+
+input_rules:
+  - "ルールは入力欄に書く。1行目が title: ルール名、2行目が検知条件の SPL（1行）"
+  - "キーワード・フィールド値・ルール名の大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。ボタンか Ctrl+Enter（Cmd+Enter）で検証する。通常の Enter は改行で、日本語入力の変換確定の Enter では実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可・初回は開いた状態）/ ルール入力欄（textarea）と「検証して保存」ボタン・クリア・エラー行・role=status の判定文 / 検証結果（一致ログ一覧または Statistics 表、初期表示は全52件を時刻順）/ 保存したルール（名前・条件・一致件数・達成タスク）
+    right: task checklist（ヒント・解答は最初は閉じた状態）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「検証して保存」ボタンまたは Ctrl+Enter（変換確定の Enter は除く）で検証する。空欄は判定せず、入力を促す文を出す。
+    全角の英数字と記号は NFKC で半角にそろえる。前後の空白は無視する。
+    進捗は保存しない。リセットで入力・判定・保存したルール・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: sleep-sqli
+    type: command
+    ordered: false
+    title_keyword: sleep
+    prompt: "ルール名に sleep を含み、URI に sleep( （半角の sleep と丸かっこ）を含む Web イベントだけにちょうど3件一致する検知ルールを作る"
+    hint: "sleep という語だけでは、sleep-tips の記事や sleeping と検索した正常なログまで拾ってしまいます。ワイルドカード * で囲むとき、語の後ろの丸かっこ ( も含めることで、関数呼び出しらしい形だけに絞れます。"
+    accept:
+      - |-
+        title: SQLインジェクション sleep() 検知
+        index=web uri=*sleep(*
+      - |-
+        title: sleep を含むSQLi検知
+        uri=*SLEEP(*
+    reject:
+      - |-
+        title: SQLインジェクション sleep() 検知
+        index=web uri=*sleep*
+      - |-
+        title: SQLインジェクション sleep() 検知
+        index=web uri=*sleep(5)*
+    reference_title: "SQLインジェクション sleep() 検知"
+    reference_query: "index=web uri=*sleep(*"
+    explanation: "3件（09:02:22、09:05:55、09:08:25）が該当します。いずれも URI に sleep( を含む400応答です。uri=*sleep* では /blog/sleep-tips（200）と q=sleeping の検索（200）まで拾うため誤検知（false positive）が2件増えます。逆に sleep(5) まで固定すると09:05:55の sleep(3)と09:08:25の sleep(2)を見逃します（false negative）。このタスクでは sleep( までを条件にし、数値で固定しないことが要点です。"
+  - id: passwd-traversal
+    type: command
+    ordered: false
+    title_keyword: passwd
+    prompt: "ルール名に passwd を含み、/etc/passwd を狙うトラバーサルだけにちょうど2件一致する検知ルールを作る"
+    hint: "親ディレクトリを表す ../ だけでは、同じ送信元からの通常のファイル取得や設定ファイル参照まで拾います。狙われるファイル名そのもので絞ると、../ の有無によらず対象だけを拾えます。"
+    accept:
+      - |-
+        title: トラバーサル passwd 参照検知
+        index=web uri=*passwd*
+      - |-
+        title: passwd を狙う参照検知
+        index=web uri=*etc/passwd*
+    reject:
+      - |-
+        title: トラバーサル passwd 参照検知
+        index=web uri=*../*
+      - |-
+        title: 機密ファイル参照の検知
+        index=web uri=*passwd*
+    reference_title: "トラバーサル passwd 参照検知"
+    reference_query: "index=web uri=*passwd*"
+    explanation: "2件（09:03:37 の /download?file=../../etc/passwd と 09:09:03 の /static/../../etc/passwd）が該当します。uri=*../* では ../config/settings.txt（09:05:17）も拾って3件になり、誤検知が増えます。通常取得の guide.pdf は ../ を含まないため ../ 条件では拾いませんが、対象を passwd に絞る方が意図に合います。また、uri=*etc/passwd* のようにファイル名の手前まで含めて書いても同じ2件に一致します。"
+  - id: web-login-fail
+    type: command
+    ordered: false
+    title_keyword: login
+    prompt: "ルール名に login を含み、Webログイン（POST /login）への失敗（ステータス400以上）だけにちょうど3件一致する検知ルールを作る"
+    hint: "URI だけでは /login の表示（GET 200）や成功したログイン（POST 200）まで拾います。メソッド POST とステータスの範囲の2条件を加え、401だけでなく403も含めることで失敗だけを拾えます。"
+    accept:
+      - |-
+        title: Web login 失敗の検知
+        index=web method=POST uri=/login status>=400
+      - |-
+        title: login への失敗検知
+        method=POST uri=/login status>=401
+    reject:
+      - |-
+        title: Web login 失敗の検知
+        index=web method=POST uri=/login status=401
+      - |-
+        title: Web login 失敗の検知
+        index=web uri=/login
+    reference_title: "Web login 失敗の検知"
+    reference_query: "index=web method=POST uri=/login status>=400"
+    explanation: "3件（401が09:03:12・09:04:52、403が09:07:10）が該当します。status=401だけでは403を見逃して2件に、uri=/loginだけでは成功・表示まで含む5件になります。=401（ちょうど）と>=400（範囲）の取り違えに注意してください。"
+  - id: admin-tool-probe
+    type: command
+    ordered: false
+    title_keyword: admin
+    prompt: "ルール名に admin を含み、ツール User-Agent からの管理画面（/admin で始まるURI）への400以上のアクセスだけにちょうど3件一致する検知ルールを作る"
+    hint: "URI とステータスだけでは、社内からの管理画面アクセス（ken の403、09:05:30）も拾います。ua （User-Agent を短く表したフィールド）にツールの名前を含める条件を加え、人手の通常利用と分けます。送信元IPで絞る書き方でも一致集合は同じになります。"
+    accept:
+      - |-
+        title: 外部ツールによる admin 探索検知
+        index=web uri=/admin* ua=*sqlmap* status>=400
+      - |-
+        title: admin への不審なアクセス検知
+        index=web uri=/admin* clientip=203.0.113.45 status>=400
+    reject:
+      - |-
+        title: 外部ツールによる admin 探索検知
+        index=web uri=/admin* status>=400
+      - |-
+        title: 管理画面への不審なアクセス検知
+        index=web uri=/admin* ua=*sqlmap* status>=400
+    reference_title: "外部ツールによる admin 探索検知"
+    reference_query: "index=web uri=/admin* ua=*sqlmap* status>=400"
+    explanation: "3件（/admin 403 が09:03:50・09:09:28、/admin/config 403 が09:07:35）が該当します。いずれも203.0.113.45（ua は sqlmap/1.7）からです。uri=/admin* status>=400だけでは社内 ken の403（Chrome）も入り4件になります。ken の /admin 200（09:01:22）は正常なアクセスとして除外され、/phpmyadmin/ は URI が /admin で始まらないため含まれません。"
+  - id: auth-brute-force
+    type: command
+    ordered: false
+    title_keyword: brute
+    prompt: "ルール名に brute を含み、同一アカウント・同一送信元からの認証失敗が5回以上のときだけ1グループに発火する検知ルールを作る（index=auth、action=failure）"
+    hint: "失敗1件ではタイプミスも拾います。まず action=failure で絞り、user と src_ip でグループ化して件数を数え、集計の後ろで where の条件（count>=5）でしきい値を付けます。しきい値を3にすると失敗3回の bob のグループまで発火します。"
+    accept:
+      - |-
+        title: アカウントへの brute force 検知
+        index=auth action=failure | stats count by user, src_ip | where count>=5
+      - |-
+        title: brute force（しきい値）検知
+        index=auth action=failure | stats count by user, src_ip | where count>4
+    reject:
+      - |-
+        title: アカウントへの brute force 検知
+        index=auth action=failure | stats count by user, src_ip | where count>=3
+      - |-
+        title: ログイン失敗のしきい値検知
+        index=auth action=failure | stats count by user, src_ip | where count>=5
+    reference_title: "アカウントへの brute force 検知"
+    reference_query: "index=auth action=failure | stats count by user, src_ip | where count>=5"
+    explanation: "1グループ（admin / 198.51.100.7 が6件）だけが該当します。bob（192.168.1.21）は3件、root（203.0.113.5）は2件でしきい値未満です。単発の失敗をすべて発火させると誤検知が増えるため、件数のしきい値で発火させるのが要点です。"
+  - id: password-spray
+    type: command
+    ordered: false
+    title_keyword: spray
+    prompt: "ルール名に spray を含み、1つの送信元から複数のアカウントへの認証失敗が4アカウント以上のときだけ1グループに発火する検知ルールを作る（index=auth、action=failure）"
+    hint: "送信元ごとの失敗件数だけでは、1アカウントへ繰り返した brute force まで同じに見えます。dc(user) で送信元ごとの異なる利用者数を数え、users>=4 のようにしきい値を付けます。別名（as users）の付け方は自由で、判定は結果の値で行います。"
+    accept:
+      - |-
+        title: パスワード spray 検知
+        index=auth action=failure | stats dc(user) as users by src_ip | where users>=4
+      - |-
+        title: spray（多数アカウント）検知
+        index=auth action=failure | stats dc(user) as users by src_ip | where users>3
+    reject:
+      - |-
+        title: パスワード spray 検知
+        index=auth action=failure | stats count by src_ip | where count>=4
+      - |-
+        title: パスワード spray 検知
+        index=auth action=failure | stats dc(user) as users by src_ip | where users>=6
+    reference_title: "パスワード spray 検知"
+    reference_query: "index=auth action=failure | stats dc(user) as users by src_ip | where users>=4"
+    explanation: "1グループ（203.0.113.99 が5アカウント：alice・carol・dave・erin・frank）だけが該当します。count>=4 の件数条件では admin への6件も発火して2グループになるため、件数ではなく異なるアカウント数で見る点が要点です。"
+  - id: web-404-probe
+    type: command
+    ordered: false
+    title_keyword: "404"
+    prompt: "ルール名に 404 を含み、存在しないページへのアクセス（404）が同一送信元から4件以上のときだけ1グループに発火する検知ルールを作る（index=web、status=404）"
+    hint: "404はリンク切れでも1件は出ます。status=404で絞って clientip 別に数え、where count>=4 で多発した送信元だけに発火させます。しきい値を付けないと alice のリンク切れ1件のグループも残ります。"
+    accept:
+      - |-
+        title: 404 探索の検知
+        index=web status=404 | stats count by clientip | where count>=4
+      - |-
+        title: 404 多発（送信元別）検知
+        index=web status=404 | stats count by clientip | where count>=5
+    reject:
+      - |-
+        title: 404 探索の検知
+        index=web status=404 | stats count by clientip | where count>=1
+      - |-
+        title: 存在しないページへの探索検知
+        index=web status=404 | stats count by clientip | where count>=4
+    reference_title: "404 探索の検知"
+    reference_query: "index=web status=404 | stats count by clientip | where count>=4"
+    explanation: "1グループ（203.0.113.45 が5件：/.env、/wp-login.php、/backup.sql、/.git/HEAD、/phpmyadmin/）だけが該当します。alice の /old-page の404は1件で通常のリンク切れと区別できます。しきい値を付けないと2グループになり、>=4で絞ることで多発した送信元だけに発火します。"
+  - id: large-download-curl
+    type: command
+    ordered: false
+    title_keyword: download
+    prompt: "ルール名に download を含み、curl の User-Agent で /download で始まるURIを大きな応答（10000000バイト以上）で取得したイベントだけにちょうど2件一致する検知ルールを作る"
+    hint: "大きな応答だけでは社内からの通常の大きなファイル取得も拾います。URIの download と ua=curl の条件に bytes の数値条件（>=）を組み合わせます。バイト数のしきい値を上げても、このデータでは同じ2件に一致します。"
+    accept:
+      - |-
+        title: curl による download と大容量転送の検知
+        index=web uri=/download* ua=*curl* bytes>=10000000
+      - |-
+        title: download の大容量転送検知
+        index=web uri=/download* ua=*curl* bytes>=20000000
+    reject:
+      - |-
+        title: curl による download と大容量転送の検知
+        index=web uri=/download* ua=*curl*
+      - |-
+        title: 大容量ファイル転送の検知
+        index=web uri=/download* ua=*curl* bytes>=10000000
+    reference_title: "curl による download と大容量転送の検知"
+    reference_query: "index=web uri=/download* ua=*curl* bytes>=10000000"
+    explanation: "2件（report.zip 52428800バイト 09:06:58 と data.csv 20971520バイト 09:09:53）が該当します。uri=/download* bytes>=10000000だけでは ken の manual.pdf（10485760バイト、Chrome）も入り3件に、bytes条件を外すと小さな guide.pdf や passwd参照まで含む6件になります。大きな応答という1条件だけでなく、取得元らしい組み合わせで絞ることが要点です。"

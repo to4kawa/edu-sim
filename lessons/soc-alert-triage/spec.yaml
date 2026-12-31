@@ -1,0 +1,738 @@
+schema: sim-spec/v1
+id: soc-alert-triage
+version: "1.0.0"
+case_sensitive: false
+title: アラートの仕分け（SOC/ブルーチーム）
+tool: 架空のSOCアラートキュー（深刻度・独立ソース・相関・台帳照合・重複）による仕分け判断
+audience: Splunk の基礎とログの相関分析を終えた学習者
+language: ja
+summary: >
+  架空の組織「あおぞら製作所」のSOCキュー（スナップショット2026年12月15日09:00、
+  アラート30件）を対象に、検知器が付けた深刻度ラベルだけで決めず、独立ソースの数、
+  同一ユーザー/ホストでの相関、悪性側の成功記録、進行中かどうか、特権アカウントや
+  基幹資産かどうか、業務理由の台帳照合、親アラートへの重複で仕分ける choice 型の教材。
+  全8問（すべて複数選択）。今すぐ見るもの、閉じずに追加確認が必要なもの、
+  自動で閉じてよいものを区別し、自動クローズの基準（台帳一致・他根拠/成功なし）を
+  選択肢の理由（why）に示す。
+  sec-log-correlation はログを SPL で横断検索して流れを特定する実行側であり、
+  本教材は検知済みのアラートキューに対する優先順位とクローズ可否の判断で対象が別である。
+  splunk は SPL の基礎であり、本教材では SPL は書かない。
+  組織名・ホスト・ユーザー・アラート番号・チケット番号はすべて架空である。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - 深刻度ラベル（Critical/High/Medium/Low）だけでは優先順位を決めず、独立ソースの相関と悪性側の成功記録・進行中かどうかで今すぐ見るものを選べる
+  - Medium/Low でも特権アカウントや基幹資産が対象で成功記録と相関があるものを、今すぐ見る対象として選べる
+  - 同一検知の反復は1ソースとして数え、同一ユーザー/ホストで10分以内に相関した記録だけを相関ありとして数えられる
+  - 自動で閉じる基準（業務理由の台帳一致、単独ソースで他根拠なし、悪性側成功なし）を3つすべて満たすものだけを選べる
+  - 業務理由の主張やチケットがあっても、台帳と不一致か他の根拠・成功記録が残るものを自動で閉じない判断ができる
+  - 親アラートに紐づけられ新しい根拠がない重複と、新しい根拠を持ち別に対応すべき重複・親アラート自体を見分けられる
+  - 単独ソースで業務理由の台帳一致がなく重複でもないものを、閉じずに追加確認が必要なものとして選べる
+  - 深刻度・相関・成功記録・資産重要度・台帳照合・重複をすべて使う総合判断で、今すぐ見るものを選べる
+
+prerequisites:
+  - splunk（SPL 基礎。web / firewall / auth のログを検索・集計する教材。本教材はそのログの見方を前提に、検知後のキュー判断を扱う）
+  - sec-log-correlation（ログの相関分析。時刻と送信元で firewall / Web / 認証ログをつなぐ教材。本教材の「相関」の見方はその延長であり、こちらではキュー判断に使う）
+  - 根拠は教材内のアラート資料と仕分け基準だけにすること（一般知識で補わない）
+
+triage_queue:
+  snapshot: "2026-12-15 09:00（教材内の架空スナップショット）"
+  organization: "架空の組織「あおぞら製作所」のSOCキュー"
+  definitions:
+    - "深刻度（severity）: 検知器が付けた Critical / High / Medium / Low のラベル。優先順位を単独で決めるものではない"
+    - "独立ソース（sources）: 検知根拠の出典。EDR、IdP（認証基盤）、Proxy（プロキシ）、MailGW（メールゲートウェイ）などを数える。同一検知の反復は1ソース"
+    - "相関（correlated）: 同一ユーザーまたは同一ホストで10分以内に複数ソースの記録がそろうこと。時刻が大きく離れるかユーザーが違うものは相関として数えない"
+    - "成功記録（success）: 悪性側とみなす成功（成功ログオン、外部送信の完了など）が記録されていること。失敗のみは成功に含めない。承認済み作業の実行自体は含めない"
+    - "進行中（ongoing）: スナップショット時刻でも検知対象の動きが続いていること"
+    - "資産重要度（criticality）: high は特権アカウントまたは基幹資産（ドメインコントローラ、基幹DB、基幹ファイル・決済サーバなど）、medium は一般端末・一般サーバ、low は検証環境・スキャン対象群など。本教材の定義として資料に示す"
+    - "業務理由（benign）: match は承認済み変更・定期スキャン・登録済みテストが台帳と送信元・時刻・対象で一致、mismatch は主張やチケットはあるが不一致、unverified は台帳記録がない主張、null は業務理由の記録なし"
+    - "自動で閉じる基準（auto_close_eligible）: benign が match、かつ sources が単独（1ソース）、かつ success が false、かつ重複でないことのすべてを満たすときだけ自動で閉じる。深刻度が低いだけでは閉じない"
+    - "重複（duplicate_of / new_evidence）: 親アラートが示され同一ホスト/ユーザー・近い時刻のもので、新しいソースや悪性側成功記録が増えた場合は new_evidence を true とする"
+  alerts:
+    - id: AL-01
+      severity: Critical
+      title: "特権アカウントの不慣れな場所からのログオンと端末異常"
+      asset: "dc01 / 特権アカウント admin-a"
+      criticality: high
+      sources: [IdP, EDR]
+      correlated: true
+      success: true
+      ongoing: true
+      benign: null
+      duplicate_of: null
+      new_evidence: false
+    - id: AL-02
+      severity: High
+      title: "基幹DBサーバから外部への大量送信"
+      asset: "db01（基幹DB）/ 業務アカウント svc-report"
+      criticality: high
+      sources: [EDR, Proxy]
+      correlated: true
+      success: true
+      ongoing: true
+      benign: null
+      duplicate_of: null
+      new_evidence: false
+    - id: AL-03
+      severity: High
+      title: "特権アカウントのログオン成功と端末異常"
+      asset: "fs01 / 特権アカウント admin-b"
+      criticality: high
+      sources: [IdP, EDR]
+      correlated: true
+      success: true
+      ongoing: false
+      benign: null
+      duplicate_of: null
+      new_evidence: false
+    - id: AL-04
+      severity: Medium
+      title: "特権アカウントの成功ログオンと端末異常"
+      asset: "fs02 / 特権アカウント admin-c"
+      criticality: high
+      sources: [IdP, EDR]
+      correlated: true
+      success: true
+      ongoing: true
+      benign: null
+      duplicate_of: null
+      new_evidence: false
+    - id: AL-05
+      severity: Medium
+      title: "基幹ファイルサーバからの外部送信"
+      asset: "fs01 / 業務アカウント kana.a"
+      criticality: high
+      sources: [EDR, Proxy]
+      correlated: true
+      success: true
+      ongoing: false
+      benign: null
+      duplicate_of: null
+      new_evidence: false
+    - id: AL-06
+      severity: Low
+      title: "特権アカウントの不慣れな場所からの成功ログオン"
+      asset: "ws-kanri01 / 特権アカウント admin-a"
+      criticality: high
+      sources: [IdP, EDR]
+      correlated: true
+      success: true
+      ongoing: true
+      benign: null
+      duplicate_of: null
+      new_evidence: false
+    - id: AL-07
+      severity: Critical
+      title: "端末での不審なプロセス検知"
+      asset: "ws-118 / 一般ユーザー"
+      criticality: medium
+      sources: [EDR]
+      correlated: false
+      success: false
+      ongoing: false
+      benign: null
+      duplicate_of: null
+      new_evidence: false
+    - id: AL-08
+      severity: High
+      title: "プロキシ経由の不慣れな宛先への接続"
+      asset: "ws-204 / 一般ユーザー"
+      criticality: medium
+      sources: [Proxy]
+      correlated: false
+      success: false
+      ongoing: false
+      benign: unverified
+      benign_note: "担当者から業務の可能性と聞くが、台帳の記録はない"
+      duplicate_of: null
+      new_evidence: false
+    - id: AL-09
+      severity: Medium
+      title: "特権アカウントへのログオン失敗の多発"
+      asset: "dc01 / 特権アカウント admin-d"
+      criticality: high
+      sources: [IdP]
+      correlated: false
+      success: false
+      ongoing: false
+      benign: null
+      duplicate_of: null
+      new_evidence: false
+      note: "失敗のみで成功記録はない"
+    - id: AL-10
+      severity: High
+      title: "メールゲートウェイでのなりすまし疑いメール"
+      asset: "メールゲートウェイ / 一般ユーザーの受信"
+      criticality: medium
+      sources: [MailGW]
+      correlated: false
+      success: false
+      ongoing: false
+      benign: null
+      duplicate_of: null
+      new_evidence: false
+      note: "メールゲートウェイ単独で、業務理由の記録はない"
+    - id: AL-11
+      severity: High
+      title: "端末へのソフトウェア配布の検知"
+      asset: "ws-077 / 一般ユーザー"
+      criticality: medium
+      sources: [EDR]
+      correlated: false
+      success: false
+      ongoing: false
+      benign: match
+      benign_note: "承認済み変更 CHG-2026-201 と配布先・時刻が一致"
+      duplicate_of: null
+      new_evidence: false
+    - id: AL-12
+      severity: Medium
+      title: "定期脆弱性スキャンへの接続"
+      asset: "scanner01 / スキャン対象端末群"
+      criticality: low
+      sources: [Proxy]
+      correlated: false
+      success: false
+      ongoing: false
+      benign: match
+      benign_note: "スキャナ台帳の送信元・予定窓と一致"
+      duplicate_of: null
+      new_evidence: false
+    - id: AL-13
+      severity: Low
+      title: "検証環境テストアカウントのログオン"
+      asset: "lab01（検証端末）/ テストアカウント test-ken"
+      criticality: low
+      sources: [IdP]
+      correlated: false
+      success: false
+      ongoing: false
+      benign: match
+      benign_note: "テスト台帳に登録され、検証環境内のみのログオン"
+      duplicate_of: null
+      new_evidence: false
+    - id: AL-14
+      severity: High
+      title: "保守作業中の特権ログオンと範囲外の外部送信"
+      asset: "dc02 / 特権アカウント admin-e"
+      criticality: high
+      sources: [IdP, EDR, Proxy]
+      correlated: true
+      success: true
+      ongoing: true
+      benign: match
+      benign_note: "保守チケット CHG-2026-207 はホスト・時刻と一致するが、チケット範囲外の外部送信成功も記録されている"
+      duplicate_of: null
+      new_evidence: false
+    - id: AL-15
+      severity: Medium
+      title: "業務アプリ更新の検知"
+      asset: "ws-331 / 一般ユーザー"
+      criticality: medium
+      sources: [EDR]
+      correlated: false
+      success: false
+      ongoing: false
+      benign: mismatch
+      benign_note: "アプリ更新チケットはあるが、対象ホストと時刻がチケットと不一致"
+      duplicate_of: null
+      new_evidence: false
+    - id: AL-16
+      severity: Low
+      title: "スキャナを名乗る接続"
+      asset: "送信元不明端末 / スキャン対象と申告"
+      criticality: medium
+      sources: [Proxy]
+      correlated: false
+      success: false
+      ongoing: false
+      benign: mismatch
+      benign_note: "台帳スキャナの送信元アドレス・予定時刻と不一致"
+      duplicate_of: null
+      new_evidence: false
+    - id: AL-17
+      severity: High
+      title: "親AL-01と同じ端末・ユーザーへのEDR検知（3分後）"
+      asset: "dc01 / 特権アカウント admin-a"
+      criticality: high
+      sources: [EDR]
+      correlated: false
+      success: false
+      ongoing: false
+      benign: null
+      duplicate_of: AL-01
+      new_evidence: false
+      note: "親AL-01の3分後、同一ホスト・ユーザーで新しい根拠はない"
+    - id: AL-18
+      severity: Medium
+      title: "親AL-02と同じDBサーバへのプロキシ検知（5分後）"
+      asset: "db01 / 業務アカウント svc-report"
+      criticality: high
+      sources: [Proxy]
+      correlated: false
+      success: false
+      ongoing: false
+      benign: null
+      duplicate_of: AL-02
+      new_evidence: false
+      note: "親AL-02の5分後、同一ホストで新しい根拠はない"
+    - id: AL-19
+      severity: Low
+      title: "親AL-04と同じユーザーへのIdP検知（4分後）"
+      asset: "fs02 / 特権アカウント admin-c"
+      criticality: high
+      sources: [IdP]
+      correlated: false
+      success: false
+      ongoing: false
+      benign: null
+      duplicate_of: AL-04
+      new_evidence: false
+      note: "親AL-04の4分後、同一ホスト・ユーザーで新しい根拠はない"
+    - id: AL-20
+      severity: High
+      title: "親AL-01と同じ端末への外部接続の新規記録"
+      asset: "dc01 / 特権アカウント admin-a"
+      criticality: high
+      sources: [Proxy]
+      correlated: false
+      success: true
+      ongoing: false
+      benign: null
+      duplicate_of: AL-01
+      new_evidence: true
+      note: "親AL-01に加えて、外部接続の成功を新しく記録している"
+    - id: AL-21
+      severity: High
+      title: "端末異常の検知（親候補とは別ホスト）"
+      asset: "ws-902 / 別の一般ユーザー"
+      criticality: medium
+      sources: [EDR]
+      correlated: false
+      success: false
+      ongoing: false
+      benign: null
+      duplicate_of: null
+      new_evidence: false
+      note: "タイトルは似るが、ホストもユーザーも親候補とは別"
+    - id: AL-22
+      severity: High
+      title: "IdPとEDRの検知（時間差あり）"
+      asset: "dc01 / 別タイミングの2ユーザー"
+      criticality: high
+      sources: [IdP, EDR]
+      correlated: false
+      success: false
+      ongoing: false
+      benign: null
+      duplicate_of: null
+      new_evidence: false
+      note: "2ソースあるが3時間差で別ユーザーのため、相関しない"
+    - id: AL-23
+      severity: Medium
+      title: "端末での不審なプロセス検知（同一検知の反復）"
+      asset: "ws-455 / 一般ユーザー"
+      criticality: medium
+      sources: [EDR]
+      correlated: false
+      success: false
+      ongoing: false
+      benign: null
+      duplicate_of: null
+      new_evidence: false
+      note: "同一EDR検知の反復6件で、独立ソースは1"
+    - id: AL-24
+      severity: Low
+      title: "不審メール受信とログオン失敗多発"
+      asset: "ws-310 / 一般ユーザー"
+      criticality: medium
+      sources: [MailGW, IdP]
+      correlated: true
+      success: false
+      ongoing: false
+      benign: null
+      duplicate_of: null
+      new_evidence: false
+      note: "同一ユーザーで4分以内にメール受信とログオン失敗多発がそろう。クリック・成功の記録はない"
+    - id: AL-25
+      severity: Critical
+      title: "基幹決済サーバの端末異常と外部送信"
+      asset: "pay01（基幹決済サーバ）/ 業務アカウント"
+      criticality: high
+      sources: [EDR, Proxy]
+      correlated: true
+      success: true
+      ongoing: true
+      benign: null
+      duplicate_of: null
+      new_evidence: false
+    - id: AL-26
+      severity: Medium
+      title: "特権アカウントの成功ログオンと端末異常"
+      asset: "fs03 / 特権アカウント admin-f"
+      criticality: high
+      sources: [IdP, EDR]
+      correlated: true
+      success: true
+      ongoing: false
+      benign: null
+      duplicate_of: null
+      new_evidence: false
+    - id: AL-27
+      severity: Low
+      title: "特権アカウントの不慣れな場所からの成功ログオンと外部接続"
+      asset: "ws-kanri02 / 特権アカウント admin-g"
+      criticality: high
+      sources: [IdP, Proxy]
+      correlated: true
+      success: true
+      ongoing: true
+      benign: null
+      duplicate_of: null
+      new_evidence: false
+    - id: AL-28
+      severity: Critical
+      title: "端末での不審なプロセス検知"
+      asset: "ws-611 / 一般ユーザー"
+      criticality: medium
+      sources: [EDR]
+      correlated: false
+      success: false
+      ongoing: false
+      benign: null
+      duplicate_of: null
+      new_evidence: false
+    - id: AL-29
+      severity: High
+      title: "定期脆弱性スキャンへの接続"
+      asset: "scanner01 / スキャン対象端末群"
+      criticality: low
+      sources: [Proxy]
+      correlated: false
+      success: false
+      ongoing: false
+      benign: match
+      benign_note: "定期スキャンの送信元・予定窓が台帳と一致"
+      duplicate_of: null
+      new_evidence: false
+    - id: AL-30
+      severity: Medium
+      title: "親AL-25と同じ決済サーバへのEDR検知（4分後）"
+      asset: "pay01 / 業務アカウント"
+      criticality: high
+      sources: [EDR]
+      correlated: false
+      success: false
+      ongoing: false
+      benign: null
+      duplicate_of: AL-25
+      new_evidence: false
+      note: "親AL-25の4分後、同一ホストで新しい根拠はない"
+
+input_rules:
+  - "choice 型。すべての問で複数選択（multiple: true）であり、当てはまるものをすべて選んで「回答」ボタンを押す"
+  - "同じアラートが別の問に出ることがあるが、問ごとの条件が違うため選ぶかどうかが変わる"
+  - "未選択のときは判定しない。選択を書き直したら、その問題の判定は消える"
+  - "複数選択の accept は key をカンマで区切った文字列（例: \"a,c\"）で、順不同で比べる"
+  - "選択中の表示は正誤を示唆しない中立の色にする"
+  - "根拠は教材内のアラート資料と仕分け基準だけにする。一般知識や経験で内容を補わない"
+  - "教材に出てくる組織・ホスト・ユーザー・アラート番号・チケット番号はすべて架空である"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    below_header: role=status の読み上げ領域を1か所だけ置き、直近の判定結果を書く
+    left: guidance（折りたたみ可・初回は開いた状態）/ キューのスナップショットと仕分け基準 / 問題8問（アラート資料・選択肢・回答ボタン・判定・選んだ選択肢の理由・ヒント・解答を見る・解説）
+    right: task checklist（達成状況の反映）+ 仕分けの見方の早見表（折りたたみ）
+  style: dark palette, no external assets
+  feedback: >
+    choice 型。各問の容器に data-task、選べる要素に data-choice（複数選択はチェックボックス）、
+    判定結果の要素に data-result を付け、「回答」ボタンで判定し「○ 正解」/「✕ 不正解」を文字でも出す。
+    選択中の表示は正誤を示唆しない中立色にする。不正解のときは選んだ選択肢ごとに
+    choices[].why を1行ずつ出す。未選択では判定せず、選択を書き直すと判定は消える。
+    正解と解説は、正解したあとか「解答を見る」を押したときに出す。解答を見てから達成した問題は
+    「解答後」として達成数とタスク一覧で区別する。リセットで選択・判定・ヒントの開閉を最初に戻す。
+    進捗は保存しない。
+
+verification_notes:
+  - "検算方法（node）: spec.yaml の triage_queue.alerts を読み、各問の条件式（深刻度ランク・ソース数・correlated・success・ongoing・criticality・benign・duplicate_of・new_evidence）を適用して正解集合を計算し、accept と一致すること、reject がどれも正解集合と異なることを確認する。HTML 内の TASKS が spec.yaml の tasks と一致することも併せて確認する"
+  - "第1問（nodeで検算）: 深刻度 High 以上、かつ相関する独立根拠2ソース以上、かつ進行中または成功記録あり、かつ自動クローズ不可を満たすのは AL-01、AL-02、AL-14"
+  - "第2問（nodeで検算）: criticality が high、かつ成功記録あり、かつ相関する独立根拠2ソース以上、かつ自動クローズ不可を満たすのは AL-04、AL-06"
+  - "第3問（nodeで検算）: sources が2以上、かつ correlated が true を満たすのは AL-01、AL-03、AL-05、AL-24。AL-22 は2ソースだが correlated が false、AL-23 は同一EDR反復で sources が1"
+  - "第4問（nodeで検算）: benign が match、かつ sources が1、かつ success が false、かつ duplicate でない（自動クローズ基準のすべて）を満たすのは AL-11、AL-12、AL-13"
+  - "第5問（nodeで検算）: benign の主張・記録があり（match / mismatch / unverified のいずれか）、かつ自動クローズ基準を満たさないのは AL-14、AL-15、AL-16"
+  - "第6問（nodeで検算）: duplicate_of があり、かつ new_evidence が false ののは AL-17、AL-18、AL-19。AL-20 は new_evidence が true"
+  - "第7問（nodeで検算）: sources が1、かつ success が false、かつ benign が match でなく、かつ duplicate でないのは AL-07、AL-08、AL-09、AL-23"
+  - "第8問（nodeで検算）: criticality が high、かつ成功記録あり、かつ相関する独立根拠2ソース以上、かつ自動クローズ不可、かつ duplicate でないのは AL-25、AL-26、AL-27"
+
+tasks:
+  - id: immediate-high-correlated
+    type: choice
+    multiple: true
+    prompt: "High以上の深刻度で、今すぐ見るべきアラートをすべて選ぶ"
+    material:
+      - "スナップショットは2026年12月15日09:00の架空のSOCキューです。この問の「今すぐ見る」は、深刻度High以上、かつ同一ユーザー/ホストで相関する独立した根拠が2ソース以上、かつ進行中または悪性側の成功記録があり、自動で閉じる基準を満たさないこととします。"
+      - "業務理由の主張だけでは判断しません。台帳との一致の有無と、他のソースの根拠の有無を見ます。"
+    hint: "深刻度、相関する独立根拠が2ソース以上あるか、進行中か悪性側の成功記録があるか、自動で閉じる基準を満たすかを順に確かめます。深刻度が高いだけの単独ソースはこの条件に入りません。"
+    explanation: "正解は b・d・f です。b は Critical で IdP・EDR が相関し成功ログオンと進行があり、d は High で EDR・プロキシが相関し外部送信成功と進行があります。f は保守チケットと一致しても範囲外の外部送信成功が他ソースに残るため自動クローズできず、今すぐ見る対象です。a は Critical でも EDR 単独で成功・進行がありません。c は承認済み変更と一致し単独ソース・成功なしのため自動で閉じる側です。e は相関と成功はありますが Medium のため、この問の High 以上には当てはまりません。"
+    choices:
+      - key: "a"
+        text: "AL-07（Critical）: ws-118 / 一般ユーザー。EDR単独の検知で、相関する他ソース・成功記録・進行はなく、業務理由の記録もない"
+        why: "深刻度は Critical でも根拠は EDR 単独で、相関・成功記録・進行がないため、今すぐ見る条件を満たしません。"
+      - key: "b"
+        text: "AL-01（Critical）: dc01 / 特権アカウント admin-a。IdPとEDRが同一ユーザーで5分以内に相関し、成功ログオンを記録。進行中、業務理由の台帳記録なし"
+        why: "Critical で IdP・EDR が相関し、成功ログオン記録と進行があるため、今すぐ見る対象です。"
+      - key: "c"
+        text: "AL-11（High）: ws-077 / 一般ユーザー。ソフトウェア配布の検知はEDR単独で成功記録はない。承認済み変更 CHG-2026-201 と配布先・時刻が一致"
+        why: "台帳と一致し EDR 単独・成功記録なしのため自動で閉じる側であり、今すぐ見る対象ではありません。"
+      - key: "d"
+        text: "AL-02（High）: db01（基幹DB）/ 業務アカウント svc-report。EDRとプロキシが同一ホストで相関し、外部送信の完了を記録。進行中、業務理由の台帳記録なし"
+        why: "High で EDR・プロキシが相関し、外部送信成功と進行があるため、今すぐ見る対象です。"
+      - key: "e"
+        text: "AL-04（Medium）: fs02 / 特権アカウント admin-c。IdPとEDRが同一ユーザーで相関し、成功ログオンを記録。進行中、業務理由の台帳記録なし"
+        why: "相関と成功記録はありますが深刻度は Medium のため、この問の High 以上には当てはまりません。"
+      - key: "f"
+        text: "AL-14（High）: dc02 / 特権アカウント admin-e。保守チケット CHG-2026-207 とホスト・時刻は一致するが、範囲外の外部送信成功が記録され、IdP・EDR・プロキシで相関。進行中"
+        why: "チケットと一致しても範囲外の外部送信成功が他ソースに残るため自動クローズできず、今すぐ見る対象です。"
+    accept:
+      - "b,d,f"
+    reject:
+      - "b,d"
+      - "a,b,d,f"
+  - id: sensitive-success-despite-label
+    type: choice
+    multiple: true
+    prompt: "深刻度ラベルにかかわらず、特権・基幹資産での成功と相関があり今すぐ見るものをすべて選ぶ"
+    material:
+      - "この問では深刻度ラベルは条件にしません。特権アカウントまたは基幹資産であり、悪性側の成功記録があり、同一ユーザー/ホストで相関する独立した根拠が2ソース以上あり、業務理由の台帳一致がないものを選びます。"
+      - "失敗のみのもの、単独ソースのもの、台帳一致の登録済みテストは除きます。深刻度が高いだけではこの条件にはなりません。"
+    hint: "深刻度ラベルを一度置いて、資産（特権/基幹か）、成功記録の有無、相関するソースの数、台帳一致の有無の4つを見ます。失敗の多発は成功には含めません。"
+    explanation: "正解は a と d です。a は Medium ですが特権アカウントへの成功ログオンと IdP・EDR 相関があり、d は Low ですが特権アカウントへの成功ログオンと IdP・EDR 相関があり進行中です。b は特権アカウントでも失敗のみで単独ソースです。c は検証環境の登録済みテストで台帳が一致し悪性側の成功記録がありません。e は同一 EDR 検知の反復で独立ソースは1です。f は Critical でも一般端末の EDR 単独で成功記録がありません。"
+    choices:
+      - key: "a"
+        text: "AL-04（Medium）: fs02 / 特権アカウント admin-c。IdPとEDRが同一ユーザーで相関し、成功ログオンを記録。進行中、業務理由の台帳記録なし"
+        why: "Medium でも特権アカウントへの成功ログオンと IdP・EDR の相関があり、今すぐ見る対象です。"
+      - key: "b"
+        text: "AL-09（Medium）: dc01 / 特権アカウント admin-d。IdP単独でログオン失敗が多発しているが、成功記録はない。業務理由の記録なし"
+        why: "特権アカウントでも失敗のみで単独ソースであり、成功記録と相関がないため、この条件には入りません。"
+      - key: "c"
+        text: "AL-13（Low）: lab01（検証端末）/ テストアカウント test-ken。IdP単独のログオンで、テスト台帳に登録され検証環境内のみ。悪性側の成功記録はない"
+        why: "登録済みテストで台帳が一致し、悪性側の成功記録も相関もないため、今すぐ見る対象ではありません。"
+      - key: "d"
+        text: "AL-06（Low）: ws-kanri01 / 特権アカウント admin-a。IdPとEDRが同一ユーザーで相関し、成功ログオンを記録。進行中、業務理由の台帳記録なし"
+        why: "Low でも特権アカウントへの成功ログオンと IdP・EDR の相関があり進行中のため、今すぐ見る対象です。"
+      - key: "e"
+        text: "AL-23（Medium）: ws-455 / 一般ユーザー。同一EDR検知の反復6件で、独立ソースは1。成功記録・進行なし、業務理由の記録なし"
+        why: "件数が反復しても独立ソースは1で、成功記録も相関もないため、この条件には入りません。"
+      - key: "f"
+        text: "AL-07（Critical）: ws-118 / 一般ユーザー。EDR単独の検知で、相関・成功記録・進行はなく、業務理由の記録もない"
+        why: "深刻度は Critical でも一般端末の単独ソースで成功記録がないため、この条件には入りません。"
+    accept:
+      - "a,d"
+    reject:
+      - "a"
+      - "a,b,d"
+  - id: correlated-independent-sources
+    type: choice
+    multiple: true
+    prompt: "深刻度にかかわらず、同一ユーザーまたは同一ホストで相関した独立の根拠を持つものをすべて選ぶ"
+    material:
+      - "根拠の数え方は次のとおりです。独立ソースを数え、同一検知の反復は1ソースとします。2ソース以上でも、同一ユーザーまたは同一ホストで10分以内に相関した記録があるものだけを「相関あり」とします。"
+      - "時刻が大きく離れるものや、ユーザーが違うものは相関として数えません。深刻度のラベルはこの問の条件には使いません。"
+    hint: "まずソースを数えます（反復は1つ）。次に2ソース以上のものについて、同一ユーザー/ホストで10分以内の記録かを見ます。ソース数が2でも相関していなければ入りません。"
+    explanation: "正解は b・d・e・f です。b はメールゲートウェイと IdP が同一ユーザーで4分以内にそろい、d は EDR・プロキシが同一ホストで相関し、e と f も IdP・EDR が同一ユーザー/ホストで相関しています。a は IdP・EDR の2ソースですが3時間差で別ユーザーのため相関しません。c は同一 EDR 検知の反復6件ですが独立ソースは1です。"
+    choices:
+      - key: "a"
+        text: "AL-22（High）: dc01 / 別タイミングの2ユーザー。IdPとEDRの2ソースだが、記録は3時間差でユーザーも違う"
+        why: "2ソースはありますが、3時間差で別ユーザーのため同一ユーザー/ホストの相関とは数えません。"
+      - key: "b"
+        text: "AL-24（Low）: ws-310 / 一般ユーザー。メールゲートウェイとIdPが同一ユーザーで4分以内にそろう（不審メール受信とログオン失敗多発）。クリック・成功の記録はない"
+        why: "深刻度は Low でも、メールゲートウェイと IdP が同一ユーザーで4分以内に相関しているため、相関ありです。"
+      - key: "c"
+        text: "AL-23（Medium）: ws-455 / 一般ユーザー。同一EDR検知の反復6件で、独立ソースは1"
+        why: "反復6件でも出典は EDR の1つであり、独立ソースは1のため相関ありにはなりません。"
+      - key: "d"
+        text: "AL-05（Medium）: fs01 / 業務アカウント kana.a。EDRとプロキシが同一ホストで相関し、外部送信の完了を記録"
+        why: "EDR とプロキシが同一ホストで相関しているため、相関ありです。"
+      - key: "e"
+        text: "AL-01（Critical）: dc01 / 特権アカウント admin-a。IdPとEDRが同一ユーザーで5分以内に相関し、成功ログオンを記録。進行中"
+        why: "IdP と EDR が同一ユーザーで5分以内に相関しているため、相関ありです。"
+      - key: "f"
+        text: "AL-03（High）: fs01 / 特権アカウント admin-b。IdPとEDRが同一ユーザーで相関し、成功ログオンを記録"
+        why: "IdP と EDR が同一ユーザーで相関しているため、相関ありです。"
+    accept:
+      - "b,d,e,f"
+    reject:
+      - "b,d,e"
+      - "a,b,d,e,f"
+  - id: auto-close-eligible
+    type: choice
+    multiple: true
+    prompt: "自動で閉じてよいアラートをすべて選ぶ"
+    material:
+      - "教材内の自動クローズ基準は次の3つです。①業務理由（承認済み変更・定期スキャン・登録済みテスト）が台帳と送信元・時刻・対象で一致する ②検知は単独ソースで、他のソースからの悪性側の根拠がない ③悪性側の成功記録（成功ログオン・外部送信の完了など）がない。"
+      - "3つすべてを満たすものだけ自動で閉じます。深刻度が低いだけでは閉じません。業務理由の主張があるだけでは、①の一致にはなりません。"
+    hint: "①台帳との一致、②単独ソースで他の根拠がないこと、③悪性側の成功記録がないこと、の3点を1件ずつ確かめます。どれか1つでも欠ければ自動では閉じません。"
+    explanation: "正解は b・d・f です。b は承認済み変更と配布先・時刻が一致し EDR 単独で成功記録がなく、d はスキャナ台帳と予定窓が一致しプロキシ単独で成功記録がなく、f はテスト台帳に登録された検証環境内のみで IdP 単独・成功記録がありません。a はチケットはあるがホスト・時刻が不一致で①を満たしません。e はチケットと一致しても範囲外の送信成功と他ソースの根拠があり②③を満たしません。c は単独ソースでも業務理由の台帳一致がなく①を満たしません。"
+    choices:
+      - key: "a"
+        text: "AL-15（Medium）: ws-331 / 一般ユーザー。アプリ更新の検知はEDR単独で成功記録はない。更新チケットはあるが対象ホストと時刻がチケットと不一致"
+        why: "自動で閉じる基準①の台帳一致を満たしません。チケットはあるがホスト・時刻が不一致です。"
+      - key: "b"
+        text: "AL-11（High）: ws-077 / 一般ユーザー。ソフトウェア配布の検知はEDR単独で成功記録はない。承認済み変更 CHG-2026-201 と配布先・時刻が一致"
+        why: "自動で閉じてよい基準をすべて満たします。①承認済み変更と配布先・時刻が一致、②EDR単独で他の悪性根拠なし、③成功記録なしです。"
+      - key: "c"
+        text: "AL-10（High）: メールゲートウェイ / 一般ユーザーの受信。なりすまし疑いメールの検知はメールゲートウェイ単独で、業務理由の台帳記録はない"
+        why: "自動で閉じる基準①を満たしません。単独ソースでも業務理由の台帳一致がないため閉じません。"
+      - key: "d"
+        text: "AL-12（Medium）: scanner01 / スキャン対象端末群。定期スキャンへの接続はプロキシ単独で成功記録はない。スキャナ台帳の送信元・予定窓と一致"
+        why: "自動で閉じてよい基準をすべて満たします。①スキャナ台帳の送信元・予定窓と一致、②プロキシ単独で他の悪性根拠なし、③成功記録なしです。"
+      - key: "e"
+        text: "AL-14（High）: dc02 / 特権アカウント admin-e。保守チケット CHG-2026-207 とホスト・時刻は一致するが、範囲外の外部送信成功があり、IdP・EDR・プロキシで相関"
+        why: "自動で閉じる基準②③を満たしません。台帳一致でも他ソースの根拠と成功記録が残っています。"
+      - key: "f"
+        text: "AL-13（Low）: lab01（検証端末）/ テストアカウント test-ken。IdP単独のログオンで悪性側の成功記録はない。テスト台帳に登録され検証環境内のみ"
+        why: "自動で閉じてよい基準をすべて満たします。①テスト台帳に登録され検証環境内のみ、②IdP単独で他の悪性根拠なし、③悪性側の成功記録なしです。"
+    accept:
+      - "b,d,f"
+    reject:
+      - "b,d"
+      - "a,b,d,f"
+  - id: benign-claim-not-auto-close
+    type: choice
+    multiple: true
+    prompt: "業務理由の主張やチケットはあるが、自動で閉じる基準を満たさないものをすべて選ぶ"
+    material:
+      - "基準は前問と同一です。①業務理由が台帳と送信元・時刻・対象で一致する ②単独ソースで他の悪性側根拠がない ③悪性側の成功記録がない、の3つすべてを満たすときだけ自動で閉じます。"
+      - "業務理由の主張やチケットがあること自体では閉じません。主張・記録がまったくないものは、この問の対象にはしません。"
+    hint: "主張やチケットの有無で選ばず、基準の3点を確かめます。台帳と一致しないものと、一致しても他の根拠・成功記録が残るものがこの問に入ります。"
+    explanation: "正解は b・d・f です。b はチケットはあるがホスト・時刻が不一致で基準①を満たしません。d はスキャナを名乗るが台帳の送信元・予定時刻と不一致で基準①を満たしません。f はチケットと一致しても範囲外の外部送信成功と他ソース根拠があり基準②③を満たしません。a と e は基準の3つすべてを満たすため自動で閉じる側です。c は業務理由の主張・記録自体がないため、この問（主張はあるが基準を満たさないもの）の対象ではありません。"
+    choices:
+      - key: "a"
+        text: "AL-11（High）: ws-077 / 一般ユーザー。承認済み変更 CHG-2026-201 と配布先・時刻が一致し、EDR単独で悪性側の成功記録はない"
+        why: "自動で閉じる基準の3つすべてを満たすため、自動で閉じる側です。この問には入りません。"
+      - key: "b"
+        text: "AL-15（Medium）: ws-331 / 一般ユーザー。アプリ更新チケットはあるが対象ホスト・時刻がチケットと不一致。EDR単独で成功記録はない"
+        why: "チケットはありますが台帳一致（基準①）を満たさないため、自動では閉じません。"
+      - key: "c"
+        text: "AL-07（Critical）: ws-118 / 一般ユーザー。EDR単独の検知で、業務理由の主張・チケットの記録はない"
+        why: "業務理由の主張自体がないため、この問（主張はあるが基準を満たさないもの）の対象ではありません。閉じてはいけない点は同じですが、理由の区分が違います。"
+      - key: "d"
+        text: "AL-16（Low）: 送信元不明端末 / スキャン対象と申告。台帳スキャナの送信元アドレス・予定時刻と不一致。プロキシ単独で成功記録はない"
+        why: "スキャナの主張はありますが台帳一致（基準①）を満たさないため、自動では閉じません。"
+      - key: "e"
+        text: "AL-13（Low）: lab01（検証端末）/ テストアカウント test-ken。テスト台帳に登録され検証環境内のみで、IdP単独・悪性側の成功記録はない"
+        why: "自動で閉じる基準の3つすべてを満たすため、自動で閉じる側です。この問には入りません。"
+      - key: "f"
+        text: "AL-14（High）: dc02 / 特権アカウント admin-e。保守チケット CHG-2026-207 とホスト・時刻は一致するが、範囲外の外部送信成功があり、IdP・EDR・プロキシで相関"
+        why: "台帳とは一致しても、他の根拠と成功記録が残るため基準②③を満たさず、自動では閉じません。"
+    accept:
+      - "b,d,f"
+    reject:
+      - "b,d"
+      - "a,b,d,f"
+  - id: duplicate-link-parent
+    type: choice
+    multiple: true
+    prompt: "親アラートに紐づけて、個別対応を閉じてよい重複をすべて選ぶ"
+    material:
+      - "重複として閉じる基準は次のとおりです。親アラートが示され、同一ホスト/ユーザー・近い時刻であり、新しい根拠（新しいソースや悪性側の成功記録）が増えていないことです。"
+      - "タイトルが似るだけでは重複にしません。親アラート自体は重複として閉じず、新しい根拠を持つものは親に紐づけるだけでは閉じません。"
+    hint: "親の番号があるか、同一ホスト/ユーザーか、新しいソースや成功記録が増えていないかを見ます。親アラート自体と、新規根拠を持つものは除きます。"
+    explanation: "正解は b・d・f です。b は親 AL-01 の3分後・同一ホスト/ユーザーで新しい根拠がなく、d は親 AL-04 の4分後・同一ユーザーで新しい根拠がなく、f は親 AL-02 の5分後・同一ホストで新しい根拠がありません。a は親 AL-01 と同じでも外部接続成功を新しく記録しているため、新規根拠として個別に対応すべきです。c はタイトルが似てもホストもユーザーも別で親がありません。e は親アラート自体です。"
+    choices:
+      - key: "a"
+        text: "AL-20（High）: dc01 / 特権アカウント admin-a。親AL-01と同じだが、プロキシで外部接続の成功を新しく記録している"
+        why: "親はありますが新しい根拠（外部接続成功）があるため、親に紐づけて閉じず個別に対応します。"
+      - key: "b"
+        text: "AL-17（High）: dc01 / 特権アカウント admin-a。親AL-01の3分後のEDR検知で、同一ホスト・ユーザー、新しい根拠はない"
+        why: "親 AL-01 に紐づけられ、新しい根拠がないため、個別対応を閉じてよい重複です。"
+      - key: "c"
+        text: "AL-21（High）: ws-902 / 別の一般ユーザー。端末異常のタイトルは似るが、ホストもユーザーも親候補とは別で、親アラートの指定はない"
+        why: "タイトルが似るだけであり同一ホスト/ユーザーでも親の指定もないため、重複とはしません。"
+      - key: "d"
+        text: "AL-19（Low）: fs02 / 特権アカウント admin-c。親AL-04の4分後のIdP検知で、同一ホスト・ユーザー、新しい根拠はない"
+        why: "親 AL-04 に紐づけられ、新しい根拠がないため、個別対応を閉じてよい重複です。"
+      - key: "e"
+        text: "AL-01（Critical）: dc01 / 特権アカウント admin-a。親アラート自体で、IdP・EDR相関と成功ログオン記録があり進行中"
+        why: "親アラート自体であるため、重複として閉じずに対応します。"
+      - key: "f"
+        text: "AL-18（Medium）: db01 / 業務アカウント svc-report。親AL-02の5分後のプロキシ検知で、同一ホスト、新しい根拠はない"
+        why: "親 AL-02 に紐づけられ、新しい根拠がないため、個別対応を閉じてよい重複です。"
+    accept:
+      - "b,d,f"
+    reject:
+      - "b,d"
+      - "a,b,d,f"
+  - id: hold-for-more-evidence
+    type: choice
+    multiple: true
+    prompt: "閉じずに追加確認が必要なアラートをすべて選ぶ"
+    material:
+      - "この問では、単独ソースで悪性側の成功記録がなく、業務理由の台帳一致がなく、重複として紐づけもできないものを選びます。"
+      - "単独ソースや深刻度の高さだけでは、自動で閉じることも今すぐ確定させることもできません。発生源や業務理由の確認が必要です。台帳一致のものと重複は除きます。"
+    hint: "単独ソースか、成功記録がないか、台帳一致がないか（主張だけ・記録なしも含みます）、重複でないかを見ます。台帳一致のものは自動で閉じる側、重複は親に紐づける側です。"
+    explanation: "正解は a・c・e・f です。a は EDR 単独で業務理由の記録がなく、c は特権アカウントへの失敗多発ですが IdP 単独で業務理由の記録がなく、e は業務の可能性と聞くだけで台帳記録がなく、f は同一 EDR 反復の単独ソースで業務理由の記録がありません。いずれも閉じずに確認が必要です。b は台帳一致・単独・成功なしで自動で閉じる側です。d は新しい根拠のない重複で親に紐づける側です。"
+    choices:
+      - key: "a"
+        text: "AL-07（Critical）: ws-118 / 一般ユーザー。EDR単独の検知で、成功記録・進行はなく業務理由の記録もない。重複の指定もない"
+        why: "単独ソースで台帳一致がなく重複でもないため、閉じずに追加確認が必要です。深刻度が高くても確定も自動クローズもできません。"
+      - key: "b"
+        text: "AL-11（High）: ws-077 / 一般ユーザー。承認済み変更 CHG-2026-201 と配布先・時刻が一致し、EDR単独で成功記録はない"
+        why: "台帳一致・単独・成功なしで自動で閉じる基準を満たすため、追加確認の対象ではありません。"
+      - key: "c"
+        text: "AL-09（Medium）: dc01 / 特権アカウント admin-d。IdP単独でログオン失敗が多発しているが成功記録はない。業務理由の記録も重複の指定もない"
+        why: "失敗のみですが特権アカウントへの多発であり、単独ソースで台帳一致もないため、閉じずに発生源などの確認が必要です。"
+      - key: "d"
+        text: "AL-17（High）: dc01 / 特権アカウント admin-a。親AL-01の3分後のEDR検知で、新しい根拠はない"
+        why: "新しい根拠のない重複であり親に紐づける側のため、追加確認の対象ではありません。"
+      - key: "e"
+        text: "AL-08（High）: ws-204 / 一般ユーザー。プロキシ単独の接続検知で成功記録はない。担当者から業務の可能性と聞くが台帳の記録はない。重複の指定もない"
+        why: "台帳一致がなく単独ソースであるため、閉じずに追加確認が必要です。口頭の可能性だけでは自動で閉じません。"
+      - key: "f"
+        text: "AL-23（Medium）: ws-455 / 一般ユーザー。同一EDR検知の反復6件で独立ソースは1、成功記録はない。業務理由の記録も重複の指定もない"
+        why: "独立ソースは1で台帳一致がなく重複でもないため、閉じずに追加確認が必要です。"
+    accept:
+      - "a,c,e,f"
+    reject:
+      - "a,c,e"
+      - "a,b,c,e,f"
+  - id: final-triage-now
+    type: choice
+    multiple: true
+    prompt: "総合判断で、今すぐ見るべきものをすべて選ぶ"
+    material:
+      - "これまでの基準をすべて使います。今すぐ見るのは、相関する独立した根拠が2ソース以上あり、悪性側の成功記録があり、特権アカウントまたは基幹資産が対象で、台帳一致の自動クローズ対象でなく、重複として紐づけもできないものです。"
+      - "深刻度ラベルだけでは決めません。Critical でも単独ソースのもの、台帳一致のもの、新しい根拠のない重複は除きます。"
+    hint: "各アラートについて、相関する2ソース以上、成功記録、特権/基幹資産、台帳一致でないこと、重複でないことを確かめます。深刻度の文字に引きずられないようにします。"
+    explanation: "正解は b・d・f です。b は Critical で基幹決済サーバを対象に EDR・プロキシ相関と外部送信成功があり進行中です。d は Low でも特権アカウントへの成功ログオンと IdP・プロキシ相関があり進行中です。f は Medium でも特権アカウントへの成功ログオンと IdP・EDR 相関があります。a は Critical でも EDR 単独で成功記録がありません。c は定期スキャンの台帳一致で単独ソースです。e は親 AL-25 の重複で新しい根拠がありません。"
+    choices:
+      - key: "a"
+        text: "AL-28（Critical）: ws-611 / 一般ユーザー。EDR単独の検知で、相関・成功記録・進行はなく業務理由の記録もない"
+        why: "Critical でも単独ソースで成功記録がないため、今すぐ見るものには入りません。閉じずに追加確認が必要です。"
+      - key: "b"
+        text: "AL-25（Critical）: pay01（基幹決済サーバ）/ 業務アカウント。EDRとプロキシが同一ホストで相関し、外部送信の完了を記録。進行中、業務理由の台帳記録なし"
+        why: "基幹資産で EDR・プロキシ相関と外部送信成功があり進行中のため、今すぐ見る対象です。"
+      - key: "c"
+        text: "AL-29（High）: scanner01 / スキャン対象端末群。定期スキャンへの接続はプロキシ単独で、定期スキャンの送信元・予定窓が台帳と一致。成功記録はない"
+        why: "台帳一致・単独ソース・成功記録なしで自動で閉じる側であり、今すぐ見る対象ではありません。"
+      - key: "d"
+        text: "AL-27（Low）: ws-kanri02 / 特権アカウント admin-g。IdPとプロキシが同一ユーザーで相関し、成功ログオンと外部接続の完了を記録。進行中、業務理由の台帳記録なし"
+        why: "Low でも特権アカウントでの成功記録と IdP・プロキシ相関があり進行中のため、今すぐ見る対象です。"
+      - key: "e"
+        text: "AL-30（Medium）: pay01 / 業務アカウント。親AL-25の4分後のEDR検知で、同一ホスト、新しい根拠はない"
+        why: "新しい根拠のない重複であるため、親に紐づけ、今すぐ個別に見る対象ではありません。"
+      - key: "f"
+        text: "AL-26（Medium）: fs03 / 特権アカウント admin-f。IdPとEDRが同一ユーザーで相関し、成功ログオンを記録。業務理由の台帳記録なし"
+        why: "Medium でも特権アカウントへの成功ログオンと IdP・EDR 相関があるため、今すぐ見る対象です。"
+    accept:
+      - "b,d,f"
+    reject:
+      - "b,d"
+      - "a,b,d,f"

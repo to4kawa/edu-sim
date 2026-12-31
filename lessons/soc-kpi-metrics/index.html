@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>検知運用の指標計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  textarea{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;width:100%;resize:vertical}
+  .calc-label{display:block;font-size:12px;color:var(--dim);margin-bottom:4px}
+  #calcOut{white-space:pre-line;margin-top:8px;background:#0b0f16;border:1px solid var(--line);border-radius:5px;padding:8px 10px;font-size:12.5px;overflow-wrap:anywhere}
+  .note{font-size:12px;color:var(--dim);margin:6px 0 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>検知運用の指標計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空のSOCの時刻記録（発生・検知・対応開始・封じ込め完了）から、検知までの時間、検知から対応開始まで・封じ込め完了までの時間を分で計算できるようになります。複数件の検知までの時間から平均と中央値を求め、アラート件数から誤検知率と検知精度、目標時間内に検知できた割合を%で計算できます。</p>
+      <p><strong>前提知識:</strong> 前提教材「SLOとエラーバジェットの計算」では、良いイベントの割合（SLI）からサービスのSLOとエラーバジェットの残量を計算しました。本教材はそれとは別に、検知側の指標だけ扱います。「ログの相関分析」ではログを時刻と送信元でつないで流れを追いました。本教材では、与えられた時刻の記録を時間と割合に集計します。ここで使う時刻は、発生（最初の不審なイベント）、検知（アラート発火）、対応開始（仕分けの開始）、封じ込め完了です。「対応までの時間」は組織によって終点が違うため、各問では「検知から対応開始まで」のように始点と終点の時刻名で指定します。時刻はすべて同日で、日付をまたぐ計算は扱いません。数値はすべて架空です。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示され、タスク一覧と達成数にも反映されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。上の「時刻で確かめる」欄は任意で、「開始時刻 終了時刻」（例: 09:12 09:47）をスペース区切りで入れると経過時間（分）を表示します。問題の判定には使われません。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位（分・%）は書かないでください（数値だけ）。同じ値は同じ扱いです（例: 35と35.0は同じ値として判定します）。「整数で答えなさい」と書かれた問題では、その形で答えてください。問題ごとに、分で答えるか%で答えるかが指定されています。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし第1〜3問は同じインシデントAの記録を使います。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉と「時刻で確かめる」欄を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>時刻で確かめる（任意。判定には使われません）</h2>
+      <label class="calc-label" for="calcIn">開始時刻 終了時刻（HH:MM、スペース区切り、同日）</label>
+      <textarea id="calcIn" rows="2" spellcheck="false" aria-label="開始時刻 終了時刻">09:12 09:47</textarea>
+      <div id="calcOut" class="mono"></div>
+      <p class="note">終了時刻が開始時刻より前の場合や、日付をまたぐ場合は計算しません。</p>
+    </section>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>指標の早見表</summary>
+      <p class="mono">検知までの時間（分）= 検知時刻 − 発生時刻</p>
+      <p class="mono">検知から対応開始までの時間（分）= 対応開始時刻 − 検知時刻</p>
+      <p class="mono">検知から封じ込め完了までの時間（分）= 封じ込め完了時刻 − 検知時刻</p>
+      <p class="mono">平均 = 合計 ÷ 件数</p>
+      <p class="mono">中央値 = 小さい順に並べたときの真ん中の値</p>
+      <p class="mono">誤検知率（%）= 誤検知件数 ÷ 全アラート件数 × 100</p>
+      <p class="mono">検知精度（真検知率、%）= 真検知件数 ÷ 全アラート件数 × 100</p>
+      <p class="mono">目標時間内検知率（%）= 目標時間内に検知できた件数 ÷ 検知できた全件数 × 100</p>
+      <p class="mono">時刻の差: 10:17 − 09:47 = 30分（09:47→10:00 が13分、さらに17分）</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"detection-time-minutes", format:"decimal",
+    prompt:"架空のSOCの記録で、インシデントAの最初の不審なイベント（発生時刻）は09:12、対応するアラートの発火（検知時刻）は09:47だった。検知までの時間を求める。検知までの時間 = 検知時刻 − 発生時刻 である。単位は分とし、整数で答えなさい（単位は書かないこと）。時刻はすべて同日とする。",
+    hint:"09:12から09:47まで進めます。47から12を引くと35分です。",
+    wrong:"検知時刻の「47」や発生時刻の「12」をそのまま書いていませんか。求めるのは2つの時刻の差です。",
+    explanation:"09:47 − 09:12 = 35分です。",
+    accept:["35"], reject:["47","12"] },
+  { id:"response-start-minutes", format:"decimal",
+    prompt:"同じインシデントAでは、発生時刻は09:12、検知時刻は09:47、アナリストが仕分け（対応開始）を始めた時刻は10:17だった。検知から対応開始までの時間を求める。検知から対応開始までの時間 = 対応開始時刻 − 検知時刻 である。単位は分とし、整数で答えなさい（単位は書かないこと）。",
+    hint:"使う時刻は検知09:47と対応開始10:17です。10時をまたぐので、09:47から10:00まで13分、さらに10:17まで17分で合計30分です。",
+    wrong:"発生09:12から数えた65分や、発生から検知までの35分になっていませんか。この問で数えるのは検知から対応開始までです。",
+    explanation:"10:17 − 09:47 = 30分です。発生から対応開始までは65分ですが、それは「検知から対応開始まで」ではありません。",
+    accept:["30"], reject:["65","35"] },
+  { id:"containment-minutes", format:"decimal",
+    prompt:"インシデントAでは、発生09:12、検知09:47、対応開始10:17、封じ込め完了11:02だった。検知から封じ込め完了までの時間を求める。単位は分とし、整数で答えなさい（単位は書かないこと）。",
+    hint:"使う時刻は検知09:47と封じ込め完了11:02です。09:47から11:02まで進めます。",
+    wrong:"対応開始10:17から封じ込め完了までの45分や、発生09:12から封じ込め完了までの110分になっていませんか。始点は検知時刻です。",
+    explanation:"11:02 − 09:47 = 75分です。対応開始から封じ込め完了までは45分、発生から封じ込め完了までは110分です。",
+    accept:["75"], reject:["45","110"] },
+  { id:"mean-detection-minutes", format:"decimal",
+    prompt:"ある日の架空のSOC記録に、検知できたインシデントが3件あり、発生→検知の時刻は次のとおりだった。イ: 08:00→08:18、ロ: 09:30→10:12、ハ: 11:00→12:00。検知までの時間の平均を求める。平均 = 合計 ÷ 件数 である。単位は分とし、整数で答えなさい（単位は書かないこと）。",
+    hint:"まず各件の検知までの時間を出します（18分・42分・60分）。次に合計を3件で割ります。",
+    wrong:"合計120分や、最も大きい60分になっていませんか。求めるのは合計を件数で割った平均です。",
+    explanation:"各件は18分・42分・60分です。合計は120分で、平均は120÷3=40分です。",
+    accept:["40"], reject:["120","60"] },
+  { id:"median-detection-minutes", format:"decimal",
+    prompt:"別の期間の架空のSOC記録で、検知できたインシデント5件の発生→検知の時刻は次のとおりだった。イ: 08:00→08:12、ロ: 08:30→08:48、ハ: 09:00→09:25、ニ: 09:40→10:20、ホ: 10:00→11:30。各件の検知までの時間を分で出し、小さい順に並べたときの中央値を求める。単位は分とし、整数で答えなさい（単位は書かないこと）。",
+    hint:"各件の検知までの時間（分）を出してから小さい順に並べます。中央値は並べたあとの真ん中の値です。",
+    wrong:"平均37分や、最も大きい90分になっていませんか。中央値は並べ替えたあとの真ん中の値です。",
+    explanation:"各件は12分・18分・25分・40分・90分です。小さい順はそのままで、真ん中の3番目が中央値25分です。平均は185÷5=37分で、長い90分に引っ張られて中央値より大きくなります。",
+    accept:["25"], reject:["37","90"] },
+  { id:"false-positive-rate", format:"decimal",
+    prompt:"架空のSOCで1週間に発火したアラートは240件あり、調査の結果そのうち72件は問題のない誤検知だった。誤検知率を%で求める。誤検知率 = 誤検知件数 ÷ 全アラート件数 × 100 である。単位は%とし、整数で答えなさい（%記号は書かないこと）。",
+    hint:"分子は誤検知72件、分母は全アラート240件です。100を掛けると%になります。",
+    wrong:"真検知側の70%や、誤検知件数72そのものになっていませんか。求めるのは誤検知率です。",
+    explanation:"72÷240×100=30%です。残りの168件は本物の脅威として確認された真検知で、その割合は70%ですが、誤検知率ではありません。",
+    accept:["30"], reject:["70","72"] },
+  { id:"true-alert-rate", format:"decimal",
+    prompt:"別の月に、架空のSOCで発火したアラートは250件あり、調査の結果200件は本物の脅威として確認された真検知だった（残りは誤検知）。検知精度（真検知率）を%で求める。検知精度 = 真検知件数 ÷ 全アラート件数 × 100 である。単位は%とし、整数で答えなさい（%記号は書かないこと）。",
+    hint:"分子は真検知200件、分母は全アラート250件です。",
+    wrong:"誤検知側の割合20%や、真検知件数200そのものになっていませんか。求めるのは検知精度です。",
+    explanation:"200÷250×100=80%です。誤検知は50件で、その割合は20%です。本教材の記録では全件をどちらかに分類しているため、検知精度と誤検知率は合計100%になります。",
+    accept:["80"], reject:["20","200"] },
+  { id:"within-target-detection-rate", format:"decimal",
+    prompt:"架空のSOCでは目標を「発生から30分以内に検知すること」としている。ある月に検知できたインシデントは全20件で、そのうち14件を目標時間内に検知できた。目標時間内に検知できた割合を%で求める。割合 = 目標時間内に検知できた件数 ÷ 検知できたインシデント全件数 × 100 である。単位は%とし、整数で答えなさい（%記号は書かないこと）。",
+    hint:"分子は目標内に検知できた14件、分母は検知できた全20件です。",
+    wrong:"目標を超えた側の割合30%や、件数14そのものになっていませんか。求めるのは目標内に検知できた割合です。",
+    explanation:"14÷20×100=70%です。目標を超えて検知した6件の割合は30%ですが、それは「目標時間内に検知できた割合」ではありません。なおこの問の分母は見逃した件数を含まない、検知できた20件です。",
+    accept:["70"], reject:["30","14"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 35）。単位（分・%）は不要です";
+const PLACEHOLDER = "例: 35";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 35, 35.0, 035 and 30.00, 30 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+function approx(a, b){ return Math.abs(a - b) < 1e-9; }
+
+// Pure clock core (also used by the self-checks below). Same-day times only.
+function parseClock(s){
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(s));
+  if (!m) return null;
+  const h = Number(m[1]), min = Number(m[2]);
+  if (h > 23 || min > 59) return null;
+  return h * 60 + min;
+}
+function diffMinutes(start, end){
+  const a = parseClock(start), b = parseClock(end);
+  if (a === null || b === null || b < a) return null;
+  return b - a;
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(diffMinutes("09:12", "09:47") === 35, "detection time");
+console.assert(diffMinutes("09:47", "10:17") === 30 && diffMinutes("09:12", "10:17") === 65, "response start time");
+console.assert(diffMinutes("09:47", "11:02") === 75 && diffMinutes("10:17", "11:02") === 45 && diffMinutes("09:12", "11:02") === 110, "containment time");
+console.assert(diffMinutes("08:00", "08:18") === 18 && diffMinutes("09:30", "10:12") === 42 && diffMinutes("11:00", "12:00") === 60, "mean inputs");
+console.assert(approx((18 + 42 + 60) / 3, 40), "mean detection time");
+console.assert(diffMinutes("08:00", "08:12") === 12 && diffMinutes("08:30", "08:48") === 18 && diffMinutes("09:00", "09:25") === 25 && diffMinutes("09:40", "10:20") === 40 && diffMinutes("10:00", "11:30") === 90, "median inputs");
+console.assert(approx((12 + 18 + 25 + 40 + 90) / 5, 37) && [12, 18, 25, 40, 90].sort((a, b) => a - b)[2] === 25, "median detection time");
+console.assert(approx(72 / 240 * 100, 30), "false positive rate");
+console.assert(approx(200 / 250 * 100, 80), "true alert rate");
+console.assert(approx(14 / 20 * 100, 70), "within target rate");
+console.assert(diffMinutes("10:17", "09:47") === null && diffMinutes("25:00", "26:00") === null && diffMinutes("9:60", "10:00") === null, "diffMinutes invalid inputs");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+function updateCalc(){
+  const parts = String($("calcIn").value).normalize("NFKC").split(/\s+/).filter(Boolean);
+  const d = parts.length === 2 ? diffMinutes(parts[0], parts[1]) : null;
+  if (d === null){
+    $("calcOut").textContent = "開始時刻・終了時刻を HH:MM の形で入れてください（終了時刻は開始時刻以降、同日）";
+    return;
+  }
+  const extra = d >= 60 ? "（" + Math.floor(d / 60) + "時間" + (d % 60) + "分）" : "";
+  $("calcOut").textContent = "経過時間: " + d + "分" + extra + "（" + parts[0] + " → " + parts[1] + "）";
+}
+$("calcIn").addEventListener("input", updateCalc);
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("calcIn").value = "09:12 09:47";
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+  updateCalc();
+});
+
+updateAll();
+updateCalc();
+</script>
+</body>
+</html>

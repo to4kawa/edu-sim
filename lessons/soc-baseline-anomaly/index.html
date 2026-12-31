@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>通常時ベースラインからの異常検出</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>通常時ベースラインからの異常検出 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空の Web サイト example.test の時間帯別件数について、各問で与えられた通常時ベースライン（平均と標準偏差）から作る通常範囲（平均±2標準偏差）の外にある時間帯をすべて選べます。境界ちょうどの値と1つ外れた値の区別、ばらつきの大きい集計と小さい集計の違い、時間帯ごとに違う通常範囲、固定しきい値との取り違え、欠測の扱いも判断できます。</p>
+      <p><strong>前提知識:</strong> 前提教材 sec-web-log（Web アクセスログの調査。時間帯や送信元ごとに数える操作）と stats-summary（代表値とばらつき。平均と標準偏差の意味）を確認しておくと読み進めやすくなります。この教材では平均や標準偏差をデータから計算するのではなく、与えられた通常範囲と実測値を比べる検出判断に絞ります。根拠は教材内のベースラインと定義だけにし、一般知識で補わないでください。</p>
+      <p><strong>進め方:</strong> 各問では対象の件数と通常範囲が示されます。通常範囲の外にある時間帯をすべて選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。ホスト名・件数・時刻はすべて架空です（example.test 系）。</p>
+    </details>
+    <section>
+      <h2>通常範囲の基準（架空の Web サイト example.test）</h2>
+      <div class="docsec">
+        <h3>§1 通常範囲は平均±2標準偏差（境界を含む）</h3>
+        <p>この教材では、通常時ベースラインの平均と標準偏差から <strong>通常範囲 = 平均±2標準偏差</strong> を作ります。たとえば平均120件・標準偏差20件なら通常範囲は <strong>80〜160件</strong> です。</p>
+        <p>実測値が上限160件を超えれば上への範囲外、下限80件を下回れば下への範囲外です。<strong>境界ちょうどの値（80件・160件）は範囲内</strong>で、1件でも外れた値だけが範囲外です。件数が多い方向だけでなく、少ない方向も範囲外として選んでください。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 ばらつき（標準偏差）の大きさで範囲は変わる</h3>
+        <p>平均からのずれが同じ大きさでも、<strong>ばらつきが大きい集計では範囲内、ばらつきが小さい集計では範囲外</strong>になります。たとえば /login（平均200件・標準偏差50件、通常範囲100〜300件）の290件は範囲内ですが、/search（平均500件・標準偏差20件、通常範囲460〜540件）の560件は範囲外です。</p>
+        <p>絶対的なずれの大きさだけで判断せず、その集計の通常範囲と実測値を比べます。</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 時間帯ごとに違うベースラインを使う</h3>
+        <p>Web リクエスト件数には時間帯ごとの通常範囲があります。03時台は20〜40件、12時台は240〜360件、19時台は180〜260件のように、<strong>その時間帯の通常範囲</strong>と実測値を比べます。</p>
+        <p>昼間の340件は12時台の範囲内ですが、深夜03時台の55件は上限40件を超えて範囲外です。昼間の範囲を深夜に当てはめないでください。</p>
+      </div>
+      <div class="docsec">
+        <h3>§4 固定しきい値・欠測・原因の扱い</h3>
+        <p>「300件を超えたら見る」のような<strong>固定しきい値</strong>は、この教材の各問の判定基準ではありません。各問では、その集計の通常範囲と比べてください。固定しきい値未満でも通常範囲の外なら範囲外です。</p>
+        <p>収集停止などで値がない<strong>欠測は0件ではありません</strong>。欠測の時間帯は範囲外とは数えず、収集側の確認として別に扱います。また、範囲外であることだけでは、その原因は決めません。原因の確認は別の手順で行います。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>検出判断の早見表</summary>
+      <p><strong>通常範囲:</strong> 平均±2標準偏差（境界を含む）で作ります。たとえば平均120件・標準偏差20件なら80〜160件です。境界ちょうどは範囲内、1件でも外れた値が範囲外です。</p>
+      <p><strong>下への範囲外:</strong> 件数が通常範囲より少ない時間帯も範囲外として選んでください。多い方向だけではありません。</p>
+      <p><strong>ばらつきの違い:</strong> 同じずれでも標準偏差の大きさで範囲内・外が変わります。ずれの大きさだけで決めず、通常範囲と比べます。</p>
+      <p><strong>時間帯別:</strong> その時間帯の通常範囲を使います。昼間の範囲を深夜に当てはめません。</p>
+      <p><strong>固定しきい値:</strong> 300件のような固定値はこの教材の判定基準ではありません。通常範囲で判断します。</p>
+      <p><strong>欠測:</strong> 値がない時間帯は0件として扱わず、範囲外には数えません。収集側の確認として別に扱います。</p>
+      <p><strong>原因:</strong> 範囲外であることだけでは原因を決めません。検出対象として選んだあと、別の手順で確認します。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {"id":"night-web-traffic","multiple":true,"accept":["b","d","f"],"reject":["b,d","b,c,d,f"],"prompt":"深夜の Web リクエスト件数で、通常範囲の外にある時間帯をすべて選ぶ","material":["対象は架空の Web サイト example.test への Web リクエスト件数（1時間あたり）です。深夜0時台〜5時台の通常時ベースラインは、平均120件、標準偏差20件です。","この問題の通常範囲は平均±2標準偏差で 80〜160件 です。範囲の境界ちょうどの値は範囲内に含めます。範囲より小さい時間帯も範囲外として扱います。","平均や標準偏差を計算する必要はありません。与えられた通常範囲と実測値を比べ、範囲外の時間帯をすべて選んでください。"],"hint":"上限160件と下限80件を比べます。上限ちょうどの160件は範囲内です。下限より小さい値も範囲外になります。","explanation":"正解は b、d、f です。b の01時台162件は上限160件を超え、d の03時台78件は下限80件を下回り、f の05時台175件は上限を超えています。c の02時台160件は上限ちょうどのため範囲内です。a の00時台95件と e の04時台130件も範囲内です。","choices":[{"key":"a","text":"00時台　95件","why":"95件は通常範囲80〜160件の中です。範囲内です。"},{"key":"b","text":"01時台　162件","why":"162件は上限160件を超えています。範囲外です。"},{"key":"c","text":"02時台　160件","why":"160件は上限ちょうどです。境界は範囲内に含めるため範囲内です。"},{"key":"d","text":"03時台　78件","why":"78件は下限80件を下回っています。下への範囲外です。"},{"key":"e","text":"04時台　130件","why":"130件は通常範囲80〜160件の中です。範囲内です。"},{"key":"f","text":"05時台　175件","why":"175件は上限160件を超えています。範囲外です。"}]},
+  {"id":"not-found-per-hour","multiple":true,"accept":["a","c","e"],"reject":["a,c","a,b,c,e"],"prompt":"404件数で、通常範囲の外にある時間帯をすべて選ぶ","material":["対象は架空の Web サイト example.test の404件数（1時間あたり）です。通常時ベースラインは、平均10件、標準偏差3件です。","この問題の通常範囲は平均±2標準偏差で 4〜16件 です。境界ちょうどの値は範囲内に含めます。","件数の多い時間帯だけでなく、通常範囲より下に外れた時間帯も範囲外として選んでください。平均や標準偏差の計算は不要です。"],"hint":"上限16件と下限4件を比べます。下限ちょうどの4件は範囲内です。多い方向だけでなく、少ない方向も確認してください。","explanation":"正解は a、c、e です。a の09時台28件は上限16件を超え、c の11時台3件は下限4件を下回り、e の13時台17件は上限を超えています。d の12時台4件は下限ちょうどのため範囲内です。b の10時台15件と f の14時台12件も範囲内です。","choices":[{"key":"a","text":"09時台　28件","why":"28件は上限16件を超えています。範囲外です。"},{"key":"b","text":"10時台　15件","why":"15件は通常範囲4〜16件の中です。上限に近いですが範囲内です。"},{"key":"c","text":"11時台　3件","why":"3件は下限4件を下回っています。下への範囲外です。"},{"key":"d","text":"12時台　4件","why":"4件は下限ちょうどです。境界は範囲内に含めるため範囲内です。"},{"key":"e","text":"13時台　17件","why":"17件は上限16件を1件超えています。範囲外です。"},{"key":"f","text":"14時台　12件","why":"12件は通常範囲4〜16件の中です。範囲内です。"}]},
+  {"id":"endpoint-spread","multiple":true,"accept":["b","c","f"],"reject":["b,c","a,b,c,f"],"prompt":"エンドポイント別に、通常範囲の外にある時間帯をすべて選ぶ","material":["対象は Web リクエスト件数（1時間あたり）です。エンドポイントごとに通常範囲が違い、/login は平均200件・標準偏差50件で通常範囲100〜300件、/search は平均500件・標準偏差20件で通常範囲460〜540件です。","各選択肢は、そのエンドポイントの通常範囲と実測値を比べます。平均からのずれの大きさだけで比べず、ばらつき（標準偏差）の違いも含めた通常範囲で判断してください。","平均や標準偏差を計算する必要はありません。境界ちょうどの値は範囲内に含めます。"],"hint":"同じずれでも、ばらつきが大きい /login では範囲内、ばらつきが小さい /search では範囲外になることがあります。エンドポイントごとに上限と下限を見てください。","explanation":"正解は b、c、f です。b は /login 310件で上限300件を超え、c は /search 560件で上限540件を超え、f は /search 455件で下限460件を下回っています。a の /login 290件は平均から90件ずれていますが、ばらつきの大きい /login の範囲100〜300件の中です。d の /search 530件と e の /login 110件も範囲内です。","choices":[{"key":"a","text":"/login 10時台　290件（通常範囲100〜300件）","why":"平均200件から90件ずれていますが、ばらつきの大きい /login の通常範囲100〜300件の中です。範囲内です。"},{"key":"b","text":"/login 11時台　310件（通常範囲100〜300件）","why":"310件は /login の上限300件を超えています。範囲外です。"},{"key":"c","text":"/search 10時台　560件（通常範囲460〜540件）","why":"560件は /search の上限540件を超えています。ずれは60件ですが、ばらつきが小さいため範囲外です。"},{"key":"d","text":"/search 11時台　530件（通常範囲460〜540件）","why":"530件は /search の通常範囲460〜540件の中です。範囲内です。"},{"key":"e","text":"/login 12時台　110件（通常範囲100〜300件）","why":"110件は /login の下限100件以上です。通常範囲の中です。"},{"key":"f","text":"/search 12時台　455件（通常範囲460〜540件）","why":"455件は /search の下限460件を下回っています。下への範囲外です。"}]},
+  {"id":"time-of-day-baseline","multiple":true,"accept":["a","c","e"],"reject":["a,c","a,b,c,e"],"prompt":"時間帯別の通常範囲と比べて、範囲の外にある時間帯をすべて選ぶ","material":["Web リクエスト件数（1時間あたり）には時間帯ごとの通常範囲があります。03時台は20〜40件、12時台は240〜360件、19時台は180〜260件です。","各選択肢は、その時間帯の通常範囲と実測値を比べます。昼間の時間帯の範囲を深夜に当てはめたり、その逆をしたりしないでください。","通常範囲は平均±2標準偏差として与えられています。平均や標準偏差の計算は不要です。"],"hint":"選択肢ごとに時間帯の範囲を切り替えます。絶対値が大きくても、その時間帯に通常なら範囲内です。絶対値が小さくても、深夜の範囲からは外れることがあります。","explanation":"正解は a、c、e です。a の03時台55件は03時台の上限40件を超え、c の12時台380件は12時台の上限360件を超え、e の19時台165件は19時台の下限180件を下回っています。b の12時台340件は絶対値が大きいですが昼間の範囲内です。d の19時台200件と f の03時台25件も範囲内です。","choices":[{"key":"a","text":"03時台　55件（03時台の通常範囲20〜40件）","why":"55件は03時台の上限40件を超えています。深夜では範囲外です。"},{"key":"b","text":"12時台　340件（12時台の通常範囲240〜360件）","why":"340件は12時台の通常範囲240〜360件の中です。絶対値が大きくても範囲内です。"},{"key":"c","text":"12時台　380件（12時台の通常範囲240〜360件）","why":"380件は12時台の上限360件を超えています。範囲外です。"},{"key":"d","text":"19時台　200件（19時台の通常範囲180〜260件）","why":"200件は19時台の通常範囲180〜260件の中です。範囲内です。"},{"key":"e","text":"19時台　165件（19時台の通常範囲180〜260件）","why":"165件は19時台の下限180件を下回っています。下への範囲外です。"},{"key":"f","text":"03時台　25件（03時台の通常範囲20〜40件）","why":"25件は03時台の通常範囲20〜40件の中です。範囲内です。"}]},
+  {"id":"boundary-inclusive","multiple":true,"accept":["a","c","f"],"reject":["a,c","a,b,c,f"],"prompt":"ログイン成功件数で、通常範囲の外にある時間帯をすべて選ぶ","material":["対象は架空の Web サイト example.test のログイン成功件数（1時間あたり）です。通常時ベースラインは、平均80件、標準偏差10件です。","この問題の通常範囲は平均±2標準偏差で 60〜100件 です。境界ちょうどの値は範囲内に含めます。つまり、100件と60件は範囲内です。","上限ちょうど・下限ちょうどと、1件外れた値を区別してください。平均や標準偏差の計算は不要です。"],"hint":"各値を上限100件・下限60件と比べます。ちょうどの値は範囲内、1件でも外れた値が範囲外です。","explanation":"正解は a、c、f です。a の09時台115件は上限を超え、c の11時台59件は下限60件を1件下回り、f の14時台101件は上限100件を1件超えています。b の10時台100件と e の13時台60件は境界ちょうどで範囲内です。d の12時台90件も範囲内です。","choices":[{"key":"a","text":"09時台　115件","why":"115件は上限100件を超えています。範囲外です。"},{"key":"b","text":"10時台　100件","why":"100件は上限ちょうどです。境界は範囲内に含めるため範囲内です。"},{"key":"c","text":"11時台　59件","why":"59件は下限60件を1件下回っています。範囲外です。"},{"key":"d","text":"12時台　90件","why":"90件は通常範囲60〜100件の中です。範囲内です。"},{"key":"e","text":"13時台　60件","why":"60件は下限ちょうどです。境界は範囲内に含めるため範囲内です。"},{"key":"f","text":"14時台　101件","why":"101件は上限100件を1件超えています。範囲外です。"}]},
+  {"id":"log-reception-drop-surge","multiple":true,"accept":["b","c","f"],"reject":["b,c","a,b,c,f"],"prompt":"受信ログ件数で、通常範囲の外にある時間帯をすべて選ぶ","material":["対象は SOC が受信したログ件数（10分あたり）です。通常時ベースラインは、平均50件、標準偏差5件です。","この問題の通常範囲は平均±2標準偏差で 40〜60件 です。境界ちょうどの値は範囲内に含めます。","件数が急に下がった時間帯も、通常範囲の下限より外れれば検出対象として選んでください。ただし、範囲外であることだけでは、その原因は決めません。平均や標準偏差の計算は不要です。"],"hint":"上限60件と下限40件を比べます。多い方向だけでなく、少ない方向も範囲外になります。上限ちょうどの60件は範囲内です。","explanation":"正解は b、c、f です。b の09:10〜09:19は39件で下限40件を下回り、c の09:20〜09:29は61件で上限60件を超え、f の09:50〜09:59は25件で下限を大きく下回っています。d の09:30〜09:39は60件で上限ちょうどのため範囲内です。a の09:00〜09:09は52件、e の09:40〜09:49は48件で範囲内です。低下の原因（収集側か送信側かなど）は別の確認が必要です。","choices":[{"key":"a","text":"09:00〜09:09　52件","why":"52件は通常範囲40〜60件の中です。範囲内です。"},{"key":"b","text":"09:10〜09:19　39件","why":"39件は下限40件を下回っています。下への範囲外です。原因はこれだけでは決めません。"},{"key":"c","text":"09:20〜09:29　61件","why":"61件は上限60件を1件超えています。範囲外です。"},{"key":"d","text":"09:30〜09:39　60件","why":"60件は上限ちょうどです。境界は範囲内に含めるため範囲内です。"},{"key":"e","text":"09:40〜09:49　48件","why":"48件は通常範囲40〜60件の中です。範囲内です。"},{"key":"f","text":"09:50〜09:59　25件","why":"25件は下限40件を大きく下回っています。下への範囲外です。"}]},
+  {"id":"fixed-threshold-trap","multiple":true,"accept":["b","c","e"],"reject":["b,c","a,b,c,e"],"prompt":"固定しきい値ではなく通常範囲と比べて、範囲の外にある時間帯をすべて選ぶ","material":["対象は Web リクエスト件数（1時間あたり）です。通常時ベースラインは、平均180件、標準偏差15件で、通常範囲は150〜210件です。","運用メモには「1時間あたり300件を超えたら見る」という固定しきい値も書かれていますが、この問題ではその固定値ではなく、通常範囲150〜210件と比べて判断してください。","固定しきい値未満でも通常範囲の外なら範囲外であり、固定しきい値に近い値でも通常範囲の中なら範囲内です。平均や標準偏差の計算は不要です。"],"hint":"300件ではなく、210件と150件を比べます。215件は300件未満ですが通常範囲の外です。205件は通常範囲の中です。","explanation":"正解は b、c、e です。b の10時台215件は固定しきい値300件未満ですが上限210件を超え、c の11時台290件も上限を超え、e の13時台145件は下限150件を下回っています。a の09時台205件は絶対値が大きいですが通常範囲の中です。d の12時台180件と f の14時台160件も範囲内です。","choices":[{"key":"a","text":"09時台　205件","why":"205件は通常範囲150〜210件の中です。固定しきい値300件未満でも範囲外ではありません。"},{"key":"b","text":"10時台　215件","why":"215件は固定しきい値300件未満ですが、上限210件を超えています。範囲外です。"},{"key":"c","text":"11時台　290件","why":"290件は上限210件を超えています。固定しきい値未満でも範囲外です。"},{"key":"d","text":"12時台　180件","why":"180件は平均と同じで、通常範囲150〜210件の中です。範囲内です。"},{"key":"e","text":"13時台　145件","why":"145件は下限150件を下回っています。下への範囲外です。"},{"key":"f","text":"14時台　160件","why":"160件は通常範囲150〜210件の中です。範囲内です。"}]},
+  {"id":"missing-data-slot","multiple":true,"accept":["a","e","f"],"reject":["a,e","a,b,e,f"],"prompt":"欠測を除いて、通常範囲の外にある時間帯をすべて選ぶ","material":["対象は Web リクエスト件数（1時間あたり）です。通常時ベースラインは、平均60件、標準偏差10件で、通常範囲は40〜80件です。境界ちょうどの値は範囲内に含めます。","10時台は収集停止のため値がなく、欠測です。欠測は0件として扱わず、通常範囲の外とは数えません。欠測は収集側の確認対象として別に扱います。","実測値がある時間帯だけを通常範囲40〜80件と比べ、範囲外の時間帯をすべて選んでください。"],"hint":"欠測の時間帯は選ばずに、残りの実測値を上限80件・下限40件と比べます。下限ちょうどの40件は範囲内です。","explanation":"正解は a、e、f です。a の09時台81件は上限80件を超え、e の13時台18件は下限40件を下回り、f の14時台95件は上限を超えています。b の10時台は欠測のため0件とは扱わず、範囲外には数えません。c の11時台79件と d の12時台40件（下限ちょうど）も範囲内です。","choices":[{"key":"a","text":"09時台　81件","why":"81件は上限80件を1件超えています。範囲外です。"},{"key":"b","text":"10時台　欠測（収集停止のため値なし）","why":"欠測は0件ではなく、通常範囲の外とは数えません。収集側の確認として別に扱います。"},{"key":"c","text":"11時台　79件","why":"79件は通常範囲40〜80件の中です。範囲内です。"},{"key":"d","text":"12時台　40件","why":"40件は下限ちょうどです。境界は範囲内に含めるため範囲内です。"},{"key":"e","text":"13時台　18件","why":"18件は下限40件を下回っています。下への範囲外です。"},{"key":"f","text":"14時台　95件","why":"95件は上限80件を超えています。範囲外です。"}]}
+];
+
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "通常範囲の外にある時間帯をすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "対象と根拠: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

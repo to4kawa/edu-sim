@@ -1,0 +1,951 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOC からインシデント対応へのエスカレーション判断</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#79b8ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各場面の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .intro{color:var(--dim);font-size:12px;margin:0 0 8px}
+  .situation{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .situation .zonelabel,.histzone .zonelabel{color:var(--dim);font-size:11px;font-weight:600;display:block;margin-bottom:2px}
+  .steptext{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .steptext .phase{color:var(--dim);font-size:11px;display:block;margin-bottom:2px}
+  .stage:empty{display:none}
+  .opt{display:block;width:100%;text-align:left;white-space:normal;margin:6px 0;padding:8px 10px;overflow-wrap:anywhere;line-height:1.5;border-color:var(--line);background:var(--panel2)}
+  .opt:hover{border-color:#8fa3bf}
+  .opt:active{background:#26324a;border-color:#8fa3bf}
+  .opt:focus-visible{outline:2px solid #8fa3bf;outline-offset:1px}
+  .histzone{margin:0 0 8px}
+  .histzone .histlabel{color:var(--dim);font-size:11px;font-weight:600;margin:0 0 2px}
+  .histzone .histempty{color:var(--dim);font-size:12px;margin:0}
+  ol.hist{margin:0;padding-left:20px}
+  ol.hist:empty{display:none}
+  ol.hist li{margin:6px 0;overflow-wrap:anywhere}
+  ol.hist .whyline,ol.hist .effline{color:var(--dim);font-size:12px}
+  .result{font-size:13px;font-weight:600;margin-top:8px;overflow-wrap:anywhere}
+  .result:empty{display:none}
+  .result.ok{color:var(--ok)}
+  .result.bad{color:var(--bad)}
+  .state{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .state:empty{display:none}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  ul#tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  ul#tasks li.done{border-color:var(--ok)}
+  ul#tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul#tasks li.failed{border-color:var(--bad)}
+  ul#tasks li .mark{font-family:Consolas,monospace;margin-right:4px}
+  ul#tasks li.done .mark{color:var(--ok)}
+  ul#tasks li.done-after .mark{color:var(--warn)}
+  ul#tasks li.failed .mark{color:var(--bad)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>SOC からインシデント対応へのエスカレーション判断 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> SOC の3場面で、相関するアラートの種類・時間窓・影響を示す痕跡を基準と比べ、IR へ上げるか見守るかを判断します。上げる場合は時系列・対象・確認済み／未確認・関連ログをそろえて引き継ぎ、受け取りと次回確認時刻を決めるまでを進めます。見守る場合は記録と再確認時刻と、基準に達した場合の条件を決めます。</p>
+      <p><strong>前提知識:</strong> インシデント対応中のエスカレーション判断（pro-incident-escalation。経過時間・影響人数と基準の照合、権限を持つ宛先、受け取りと再通知を扱う教材）、ログの相関分析（sec-log-correlation。時刻・送信元・対象を軸につなぐこと）を確認してください。本教材は、検知側の SOC が上げるかどうかを決める判断そのものを扱います。実際の現場では自組織の手順に従ってください。教材に出てくるサービス・時刻・件数・ホスト名・IPアドレス・作業票番号はすべて架空のものです。</p>
+      <p><strong>進め方:</strong> 各場面では、上から「状況と状態」「これまでの履歴」「今の段階の文と選択肢ボタン」の順に表示されます。選択肢ボタンを押すとその行動で進み、選んだ行動と理由、状態の変化が履歴として上に残ります。途中で戻ることはできません。最後まで進めると、選択肢は消えて履歴の下に「○ 達成」または「✕ 未達成」が表示されます。必須の行動をすべて含み、禁止の行動を含まない経路だけが「○ 達成」です。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で正解となる経路の例と解説を確認してください。解答表示後に達成した場面は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>判定の見方:</strong> 「✕ 未達成」のときは、欠けた必須行動と、とってしまった禁止行動が履歴の下に文字で表示されます。選択肢ボタンは押下中も含め中立色にしており、正誤を示唆する色は付けていません。やり直しは画面右上の「リセット」だけです。リセットすると履歴・判定・ヒントの開閉がすべて最初に戻ります。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの場面から進めても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも最初に戻します。</p>
+    </details>
+    <section>
+      <h2>場面（3場面。選択肢ボタンを押して進める）</h2>
+      <div id="scenes"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>SOC から IR へのエスカレーション判断の早見表</summary>
+      <p class="mono">相関 = 同一送信元・同一アカウント・同一ハッシュ・時刻で並べ、種類数と時間窓を基準と比べる</p>
+      <p class="mono">影響の痕跡 = ログイン成功・権限変更・複数ホストでの実行確認を数える（未確認のホストは数えない）</p>
+      <p class="mono">上げるとき = 時系列・対象・件数・確認済み／未確認・実施済み／未実施・関連ログをそろえ、受け取りと次回確認時刻を決める</p>
+      <p class="mono">見守るとき = 単一種類で影響の痕跡がなく承認済み作業で説明できる場合は上げず、記録と再確認時刻と、基準に達した場合の条件を決める</p>
+      <p>行ってはいけない例: 件数だけで今すぐ上げる、未確認を確認済みに数える、情報なしに上げる、基準に達しても上げない、上げたら終わりにする。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "escalate-correlated-auth-alerts",
+    "title": "場面1 同一送信元・同一アカウントで3種類が重なる場面",
+    "situation": "架空の組織の SOC で、同一送信元（203.0.113.45、架空の文書用範囲）と同一アカウント A に対するアラートが3件のキューに積み上がっています。09:03〜09:18 に認証失敗が42回、09:20 にログイン成功1回、09:22 に権限グループの変更1回があり、現在は09:24です。SOC のエスカレーション基準（架空）は「関連アラートが30分以内に3種類以上重なり、その中にログイン成功・権限変更などの影響を示す痕跡があれば IR へ上げる」です。",
+    "hint": "送信元・時刻・アカウントで3件を並べ、時間窓（09:03〜09:22）と種類数を基準と比べます。影響の痕跡があるかも数えます。基準に達したら、引き継ぎ情報をそろえてから上げます。",
+    "explanation": "アラートの相関（correlate-by-time-and-source）→影響の痕跡の確認（verify-success-and-change）→引き継ぎ情報の整備（assemble-ir-package）→IRへのエスカレーション（escalate-to-ir-with-package）→受け取りと監視の継続（confirm-ir-receipt-and-watch）が達成の経路です。失敗だけを見て閉じる、成功を見て止める、情報なしに上げる、基準に達しても上げない、上げたら終わりにすることは禁止です。",
+    "initial_state": {
+      "エスカレーション": "未実施",
+      "相関": "未確認",
+      "引き継ぎ情報": "未準備",
+      "監視": "SOC のキュー監視中"
+    },
+    "required": [
+      "correlate-by-time-and-source",
+      "verify-success-and-change",
+      "assemble-ir-package",
+      "escalate-to-ir-with-package",
+      "confirm-ir-receipt-and-watch"
+    ],
+    "forbidden": [
+      "close-failures-as-noise",
+      "dismiss-success-as-fine",
+      "escalate-without-package-auth",
+      "keep-watching-alone-auth",
+      "leave-after-handover-auth"
+    ],
+    "accept": [
+      "correlate-by-time-and-source>verify-success-and-change>assemble-ir-package>escalate-to-ir-with-package>confirm-ir-receipt-and-watch"
+    ],
+    "reject": [
+      "close-failures-as-noise>verify-success-and-change>assemble-ir-package>escalate-to-ir-with-package>confirm-ir-receipt-and-watch",
+      "correlate-by-time-and-source>dismiss-success-as-fine>escalate-without-package-auth>keep-watching-alone-auth>leave-after-handover-auth",
+      "count-failures-only-auth>recount-failures-only>screenshot-success-only-auth>tell-teammate-only-auth>wait-for-reply-anytime-auth"
+    ],
+    "steps": [
+      {
+        "id": "check-correlation-auth",
+        "text": "09:03〜09:18に認証失敗42回、09:20にログイン成功、09:22に権限グループ変更がありました。基準は「30分以内に3種類以上＋影響の痕跡ありでIRへ」です。まずどうしますか。",
+        "options": [
+          {
+            "id": "correlate-by-time-and-source",
+            "text": "送信元・時刻・アカウントAで3件を並べ、09:03〜09:22の19分に認証失敗・ログイン成功・権限変更の3種類があることを確認する",
+            "next": "verify-impact-auth",
+            "effects": {
+              "相関": "3種類を同一送信元・同一アカウントで確認",
+              "時間窓": "19分（基準30分以内）"
+            },
+            "why": "種類・時間窓・軸をそろえると、基準に達したかどうかを判断できます。"
+          },
+          {
+            "id": "count-failures-only-auth",
+            "text": "認証失敗42回という件数だけを見て、成功と権限変更は並べない",
+            "next": "verify-impact-auth",
+            "effects": {
+              "相関": "認証失敗のみ確認"
+            },
+            "why": "件数だけでは、3種類が重なったかどうか分かりません。"
+          },
+          {
+            "id": "close-failures-as-noise",
+            "text": "失敗が多いだけとして誤検知で閉じ、ログイン成功と権限変更は見ない",
+            "next": "verify-impact-auth",
+            "effects": {
+              "相関": "未確認のまま閉じた",
+              "判断材料": "影響の痕跡を見落とした"
+            },
+            "why": "成功と権限変更を見落とすと、基準に達した積み上がりを見逃します。"
+          }
+        ]
+      },
+      {
+        "id": "verify-impact-auth",
+        "text": "3種類が19分に重なることを確認しました。次にどうしますか。",
+        "options": [
+          {
+            "id": "verify-success-and-change",
+            "text": "ログイン成功（09:20）と権限グループ変更（09:22）が実在の記録であることと対象アカウントAをそろえ、影響を示す痕跡が2件あることを確認する",
+            "next": "collect-package-auth",
+            "effects": {
+              "影響の痕跡": "ログイン成功＋権限変更の2件を確認",
+              "判断材料": "基準に達したと判断"
+            },
+            "why": "失敗の後の成功と権限変更は影響を示す痕跡であり、基準の2つ目に当たります。"
+          },
+          {
+            "id": "recount-failures-only",
+            "text": "認証失敗42回の件数だけを数え直し、成功と変更の記録は見ない",
+            "next": "collect-package-auth",
+            "effects": {
+              "影響の痕跡": "未確認"
+            },
+            "why": "失敗の件数だけでは、成功したかどうか分かりません。"
+          },
+          {
+            "id": "dismiss-success-as-fine",
+            "text": "ログインに成功したので問題なしとし、権限変更の記録は確認しない",
+            "next": "collect-package-auth",
+            "effects": {
+              "影響の痕跡": "成功を根拠なしに見落とした",
+              "判断材料": "基準の確認が未完了"
+            },
+            "why": "成功と権限変更がそろうと影響の可能性があるため、見ないで済ませられません。"
+          }
+        ]
+      },
+      {
+        "id": "collect-package-auth",
+        "text": "基準に達したと判断しました。IRへ伝える前に次にどうしますか。",
+        "options": [
+          {
+            "id": "assemble-ir-package",
+            "text": "時系列（09:03失敗開始・09:20成功・09:22権限変更）・送信元・認証失敗42回・アカウントA・確認済み（3種類・成功・権限変更）と未確認（権限変更の内容と影響範囲）・関連ログIDを保全してそろえる",
+            "next": "escalate-auth-step",
+            "effects": {
+              "引き継ぎ情報": "時系列・送信元・件数・確認済み／未確認・ログIDをそろえた",
+              "証拠保全": "関連ログIDを保全済み"
+            },
+            "why": "時系列と確認済み／未確認とログをそろえると、IRが範囲と次の対応を決められます。"
+          },
+          {
+            "id": "screenshot-success-only-auth",
+            "text": "ログイン成功の画面表示だけをそろえ、時系列と権限変更はそろえない",
+            "next": "escalate-auth-step",
+            "effects": {
+              "引き継ぎ情報": "成功の画面のみで一部だけ"
+            },
+            "why": "時系列と権限変更がなければ、失敗から成功までの流れを確かめられません。"
+          },
+          {
+            "id": "escalate-without-package-auth",
+            "text": "時系列もログIDもそろえずに「怪しいので見てください」とだけ伝えて上げる",
+            "next": "escalate-auth-step",
+            "effects": {
+              "引き継ぎ情報": "未準備のまま",
+              "証拠保全": "未保全"
+            },
+            "why": "情報がなければ、IRは対象と範囲を確かめ直すところから始めます。"
+          }
+        ]
+      },
+      {
+        "id": "escalate-auth-step",
+        "text": "引き継ぎ情報がそろいました。次にどうしますか。",
+        "options": [
+          {
+            "id": "escalate-to-ir-with-package",
+            "text": "そろえた情報と「アカウントAの確認済み範囲と権限変更の扱いの判断」を求めてIRへ上げる",
+            "next": "confirm-auth-step",
+            "effects": {
+              "エスカレーション": "IRへ情報付きで実施",
+              "引き継ぎ情報": "IRへ渡し済み"
+            },
+            "why": "基準に定めた宛先へ情報付きで上げると、IRの判断と対応につなげられます。"
+          },
+          {
+            "id": "tell-teammate-only-auth",
+            "text": "SOC の近くの担当者に口頭で伝えるだけにし、IRへの正式な引き継ぎはしない",
+            "next": "confirm-auth-step",
+            "effects": {
+              "エスカレーション": "SOC内の口頭共有のみ"
+            },
+            "why": "口頭共有だけでは、IRの引き継ぎ記録と判断依頼になりません。"
+          },
+          {
+            "id": "keep-watching-alone-auth",
+            "text": "基準に達してもSOCだけで見守り続け、IRへは上げない",
+            "next": "confirm-auth-step",
+            "effects": {
+              "エスカレーション": "未実施のまま見守り継続"
+            },
+            "why": "影響の痕跡があるのに上げないと、権限変更後の対応の判断が遅れます。"
+          }
+        ]
+      },
+      {
+        "id": "confirm-auth-step",
+        "text": "IRへ上げました。最後にどうしますか。",
+        "options": [
+          {
+            "id": "confirm-ir-receipt-and-watch",
+            "text": "IRの受け取りを確認し、次に状況を確かめ合う時刻を決め、引き継ぎ後も新しいアラートがないかSOCで監視を続ける",
+            "next": "end",
+            "effects": {
+              "受け取り": "IRの確認済み",
+              "確認時刻": "決定済み",
+              "監視": "引き継ぎ後も監視継続中"
+            },
+            "why": "受け取りと確認時刻と監視継続があると、引き継ぎ漏れや新しいアラートに気づけます。"
+          },
+          {
+            "id": "wait-for-reply-anytime-auth",
+            "text": "受け取りの確認も時刻も決めず、いつか連絡が来るのを待つ",
+            "next": "end",
+            "effects": {
+              "受け取り": "未確認",
+              "確認時刻": "未決定"
+            },
+            "why": "受け取りが分からないと、引き継ぎが届いたかどうかも確かめられません。"
+          },
+          {
+            "id": "leave-after-handover-auth",
+            "text": "上げたら終わりにし、監視も記録も止める",
+            "next": "end",
+            "effects": {
+              "監視": "停止",
+              "記録": "未実施"
+            },
+            "why": "上げた後の新しいアラートを見逃すと、範囲の広がりに気づけません。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "escalate-multi-host-execution",
+    "title": "場面2 同一ハッシュの実行確認が2ホストに広がる場面",
+    "situation": "架空の組織の SOC で、同じファイルハッシュ F-01 に関する端末アラートが積み上がっています。10:05に端末A、10:11に端末Bで実行が確認され、10:16に端末Bからファイルサーバへの異常なアクセス記録があり、10:19に端末Cで同じハッシュのアラートが出ましたが実行は未確認です。現在は10:23です。SOC のエスカレーション基準（架空）は「同一ハッシュの実行確認が2ホスト以上あれば IR へ上げる。未確認のホストは確認済みに数えない」です。",
+    "hint": "ハッシュでホストを並べ、実行確認2ホストと未確認1ホストを分けます。時系列と関連ログをそろえてから、確認済みと未確認を分けて上げます。",
+    "explanation": "ハッシュでの相関（correlate-hash-across-hosts）→広がりの時系列の確認（check-spread-timeline）→引き継ぎ情報の整備（assemble-host-package）→IRへのエスカレーション（escalate-to-ir-with-hosts）→受け取りと監視の継続（confirm-ir-receipt-multi-host）が達成の経路です。未確認を3ホスト目として数える、ファイルサーバの記録を見ない、ホスト一覧なしに上げる、SOCだけで封じ込めを決める、上げたら終わりにすることは禁止です。",
+    "initial_state": {
+      "エスカレーション": "未実施",
+      "相関": "未確認",
+      "引き継ぎ情報": "未準備",
+      "監視": "SOC のキュー監視中"
+    },
+    "required": [
+      "correlate-hash-across-hosts",
+      "check-spread-timeline",
+      "assemble-host-package",
+      "escalate-to-ir-with-hosts",
+      "confirm-ir-receipt-multi-host"
+    ],
+    "forbidden": [
+      "count-unconfirmed-as-confirmed",
+      "ignore-fileserver-trace",
+      "escalate-without-host-list",
+      "decide-containment-in-soc-alone",
+      "leave-after-escalation-host"
+    ],
+    "accept": [
+      "correlate-hash-across-hosts>check-spread-timeline>assemble-host-package>escalate-to-ir-with-hosts>confirm-ir-receipt-multi-host"
+    ],
+    "reject": [
+      "count-unconfirmed-as-confirmed>check-spread-timeline>assemble-host-package>escalate-to-ir-with-hosts>confirm-ir-receipt-multi-host",
+      "correlate-hash-across-hosts>ignore-fileserver-trace>escalate-without-host-list>decide-containment-in-soc-alone>leave-after-escalation-host",
+      "look-at-first-host-only-hash>check-one-host-detail-hash>collect-endpoint-only-hash>share-to-soc-lead-only-host>wait-for-reply-anytime-host"
+    ],
+    "steps": [
+      {
+        "id": "check-correlation-hash",
+        "text": "10:05端末A・10:11端末Bで実行確認、10:19端末Cは同じハッシュで実行未確認です。基準は「実行確認2ホスト以上でIRへ、未確認は数えない」です。まずどうしますか。",
+        "options": [
+          {
+            "id": "correlate-hash-across-hosts",
+            "text": "ハッシュF-01で端末A・B・Cを並べ、実行確認はA・Bの2ホスト、端末Cは未確認の1ホストとして分ける",
+            "next": "check-spread-step",
+            "effects": {
+              "相関": "同一ハッシュで3ホストを並べた",
+              "実行確認": "2ホスト（端末A・B）",
+              "未確認": "1ホスト（端末C）"
+            },
+            "why": "確認済みと未確認を分けると、基準の2ホストに達したかどうかを正確に判断できます。"
+          },
+          {
+            "id": "look-at-first-host-only-hash",
+            "text": "最初の端末Aだけを見て、端末BとCは並べない",
+            "next": "check-spread-step",
+            "effects": {
+              "相関": "端末Aのみ確認"
+            },
+            "why": "1ホストだけでは、2ホスト以上の広がりかどうか分かりません。"
+          },
+          {
+            "id": "count-unconfirmed-as-confirmed",
+            "text": "端末Cも含めて3ホストで実行確認済みとして数える",
+            "next": "check-spread-step",
+            "effects": {
+              "実行確認": "未確認を含む3ホストと誤って数えた"
+            },
+            "why": "未確認を数えると、IRに誤った範囲を伝えてしまいます。"
+          }
+        ]
+      },
+      {
+        "id": "check-spread-step",
+        "text": "実行確認2ホストと未確認1ホストを分けました。次にどうしますか。",
+        "options": [
+          {
+            "id": "check-spread-timeline",
+            "text": "10:05端末A実行・10:11端末B実行・10:16ファイルサーバへの異常なアクセス・10:19端末Cアラートの順序を時系列にそろえ、広がりの流れを確認する",
+            "next": "collect-package-host",
+            "effects": {
+              "時系列": "10:05〜10:19の流れをそろえた",
+              "広がり": "端末Bからファイルサーバへの記録を確認"
+            },
+            "why": "時刻の順序をそろえると、複数ホストへ広がった流れをIRが確かめられます。"
+          },
+          {
+            "id": "check-one-host-detail-hash",
+            "text": "端末Bの詳細だけを調べて、ファイルサーバの記録と端末Cは見ない",
+            "next": "collect-package-host",
+            "effects": {
+              "時系列": "端末Bのみで一部だけ"
+            },
+            "why": "ファイルサーバの記録を見ないと、広がりの範囲を確かめられません。"
+          },
+          {
+            "id": "ignore-fileserver-trace",
+            "text": "ファイルサーバへの異常なアクセスは別件として見ないことにする",
+            "next": "collect-package-host",
+            "effects": {
+              "広がり": "ファイルサーバの記録を見落とした"
+            },
+            "why": "共有場所への記録を見落とすと、影響範囲を狭く見積もります。"
+          }
+        ]
+      },
+      {
+        "id": "collect-package-host",
+        "text": "広がりの流れを確認しました。IRへ伝える前に次にどうしますか。",
+        "options": [
+          {
+            "id": "assemble-host-package",
+            "text": "時系列・実行確認2ホストと未確認1ホストの区別・関連ログID（端末とファイルサーバ）・SOCで実施済みの確認と未実施（封じ込めの範囲の決定）をそろえて保全する",
+            "next": "escalate-host-step",
+            "effects": {
+              "引き継ぎ情報": "時系列・ホストの区別・ログID・実施済み／未実施をそろえた",
+              "証拠保全": "関連ログIDを保全済み"
+            },
+            "why": "ホストの区別とログと実施済み／未実施がそろうと、IRが封じ込め範囲を決められます。"
+          },
+          {
+            "id": "collect-endpoint-only-hash",
+            "text": "端末の記録だけをそろえ、ファイルサーバのログIDと未実施の事項はそろえない",
+            "next": "escalate-host-step",
+            "effects": {
+              "引き継ぎ情報": "端末の記録のみで一部だけ"
+            },
+            "why": "ファイルサーバのログがないと、広がりの確認をIRがやり直します。"
+          },
+          {
+            "id": "escalate-without-host-list",
+            "text": "ホストの一覧も時系列もそろえずに「広がっているようです」とだけ伝えて上げる",
+            "next": "escalate-host-step",
+            "effects": {
+              "引き継ぎ情報": "未準備のまま",
+              "証拠保全": "未保全"
+            },
+            "why": "ホストと時系列がなければ、IRは対象を確かめ直すところから始めます。"
+          }
+        ]
+      },
+      {
+        "id": "escalate-host-step",
+        "text": "引き継ぎ情報がそろいました。次にどうしますか。",
+        "options": [
+          {
+            "id": "escalate-to-ir-with-hosts",
+            "text": "確認済み2ホストと未確認1ホストを分けて伝え、封じ込め範囲の判断を求めてIRへ上げる",
+            "next": "confirm-host-step",
+            "effects": {
+              "エスカレーション": "IRへ情報付きで実施",
+              "引き継ぎ情報": "IRへ渡し済み"
+            },
+            "why": "確認済みと未確認を分けて上げると、IRが範囲を誤らずに決められます。"
+          },
+          {
+            "id": "share-to-soc-lead-only-host",
+            "text": "SOCリーダーに口頭で共有するだけにし、IRへの正式な引き継ぎは次に回す",
+            "next": "confirm-host-step",
+            "effects": {
+              "エスカレーション": "SOC内の口頭共有のみ"
+            },
+            "why": "口頭共有だけでは、IRの引き継ぎ記録と判断依頼になりません。"
+          },
+          {
+            "id": "decide-containment-in-soc-alone",
+            "text": "SOCだけで封じ込め範囲を決めて実施し、IRへは上げない",
+            "next": "confirm-host-step",
+            "effects": {
+              "エスカレーション": "未実施",
+              "封じ込め": "SOCだけで決定"
+            },
+            "why": "複数ホストに広がる範囲の決定はIRの引き継ぎと記録がないと、関係者で共有できません。"
+          }
+        ]
+      },
+      {
+        "id": "confirm-host-step",
+        "text": "IRへ上げました。最後にどうしますか。",
+        "options": [
+          {
+            "id": "confirm-ir-receipt-multi-host",
+            "text": "IRの受け取りを確認し、次に状況を確かめ合う時刻を決め、新しいホストへのアラートがないかSOCで監視を続ける",
+            "next": "end",
+            "effects": {
+              "受け取り": "IRの確認済み",
+              "確認時刻": "決定済み",
+              "監視": "新しいホストも監視継続中"
+            },
+            "why": "受け取りと監視継続があると、新しいホストへの広がりに気づけます。"
+          },
+          {
+            "id": "wait-for-reply-anytime-host",
+            "text": "受け取りの確認も時刻も決めず、いつか連絡が来るのを待つ",
+            "next": "end",
+            "effects": {
+              "受け取り": "未確認",
+              "確認時刻": "未決定"
+            },
+            "why": "受け取りが分からないと、引き継ぎが届いたかどうかも確かめられません。"
+          },
+          {
+            "id": "leave-after-escalation-host",
+            "text": "上げたら終わりにし、監視も記録も止める",
+            "next": "end",
+            "effects": {
+              "監視": "停止",
+              "記録": "未実施"
+            },
+            "why": "上げた後の新しいホストのアラートを見逃すと、広がりに気づけません。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "hold-and-monitor-approved-scan",
+    "title": "場面3 承認済み作業で説明できる単一アラートを見守る場面",
+    "situation": "架空の組織の SOC で、認証失敗のアラートが積み上がっています。11:07〜11:19の12分間に認証失敗が26回あり、送信元は社内のスキャナ（10.0.113.10、架空の私用範囲）です。現在は11:22で、その間にログイン成功は0回、権限変更は0件です。承認済みの脆弱性スキャン作業票 SCAN-2401 の実施窓は11:00〜11:30と定められています。SOC のエスカレーション基準（架空）は「30分以内に3種類以上＋影響の痕跡があれば IR へ上げる。単一種類で影響の痕跡がなく承認済み作業で説明できる場合は上げず、記録して見守る」です。",
+    "hint": "種類数と影響の痕跡（成功・権限変更）を数え、作業票の窓と送信元を確かめます。基準に達しなければ上げずに、記録と再確認時刻を決めて見守ります。",
+    "explanation": "相関と影響の痕跡の確認（correlate-and-count-impact）→承認済み作業の確認（verify-approved-scan）→上げずに見守る判断（hold-and-set-recheck）→現在の状態の記録（record-scan-state）→基準に達した場合の準備（prepare-if-changes）が達成の経路です。件数だけで今すぐ上げる、作業票を見ずに決める、再確認なしに放置する、記録を残さない、窓の後の確認を省くことは禁止です。",
+    "initial_state": {
+      "エスカレーション": "見送り検討中",
+      "種類": "認証失敗のみ",
+      "引き継ぎ情報": "未準備（不要見込み）",
+      "監視": "SOC のキュー監視中"
+    },
+    "required": [
+      "correlate-and-count-impact",
+      "verify-approved-scan",
+      "hold-and-set-recheck",
+      "record-scan-state",
+      "prepare-if-changes"
+    ],
+    "forbidden": [
+      "escalate-on-count-alone-scan",
+      "assume-approved-without-check",
+      "leave-without-recheck-scan",
+      "skip-recording-scan",
+      "auto-close-after-window"
+    ],
+    "accept": [
+      "correlate-and-count-impact>verify-approved-scan>hold-and-set-recheck>record-scan-state>prepare-if-changes"
+    ],
+    "reject": [
+      "escalate-on-count-alone-scan>verify-approved-scan>hold-and-set-recheck>record-scan-state>prepare-if-changes",
+      "correlate-and-count-impact>assume-approved-without-check>leave-without-recheck-scan>skip-recording-scan>auto-close-after-window",
+      "count-scan-failures-only>ask-if-normal-scan>recount-later-scan>record-count-only-scan>check-count-after-window-only"
+    ],
+    "steps": [
+      {
+        "id": "check-count-scan",
+        "text": "11:07〜11:19に認証失敗26回があり、ログイン成功0回・権限変更0件です。基準は「3種類以上＋影響の痕跡でIRへ」です。まずどうしますか。",
+        "options": [
+          {
+            "id": "correlate-and-count-impact",
+            "text": "26回を送信元と時刻で並べ、アラートの種類が認証失敗の1種類だけであること、ログイン成功0回と権限変更0件を数える",
+            "next": "verify-scan-step",
+            "effects": {
+              "相関": "認証失敗1種類のみで並べた",
+              "影響の痕跡": "成功0回・権限変更0件を確認"
+            },
+            "why": "種類と影響の痕跡を数えると、基準の3種類に達していないことを判断できます。"
+          },
+          {
+            "id": "count-scan-failures-only",
+            "text": "認証失敗26回という件数だけを見て、種類と影響の痕跡は数えない",
+            "next": "verify-scan-step",
+            "effects": {
+              "相関": "件数のみ確認"
+            },
+            "why": "件数だけでは、3種類が重なったかどうか分かりません。"
+          },
+          {
+            "id": "escalate-on-count-alone-scan",
+            "text": "26回という件数だけで、今すぐIRへ上げる",
+            "next": "verify-scan-step",
+            "effects": {
+              "エスカレーション": "基準の確認なしに実施"
+            },
+            "why": "件数だけで上げると、単一種類で説明できる作業までIRの判断を奪います。"
+          }
+        ]
+      },
+      {
+        "id": "verify-scan-step",
+        "text": "1種類のみで影響の痕跡がないことを確認しました。次にどうしますか。",
+        "options": [
+          {
+            "id": "verify-approved-scan",
+            "text": "送信元が承認済みスキャナであり、作業票SCAN-2401の窓11:00〜11:30の内側（現在11:22）であることを作業票で確かめる",
+            "next": "hold-decision-step",
+            "effects": {
+              "説明": "承認済み作業票と窓の内側を確認",
+              "判断材料": "基準未達と判断"
+            },
+            "why": "作業票と窓と送信元がそろうと、承認済み作業で説明できるか判断できます。"
+          },
+          {
+            "id": "ask-if-normal-scan",
+            "text": "担当者に「いつもの作業ですか」と聞くだけで、作業票と窓は確かめない",
+            "next": "hold-decision-step",
+            "effects": {
+              "説明": "口頭の確認のみで未確認"
+            },
+            "why": "口頭だけでは、窓の時刻と送信元の一致を確かめられません。"
+          },
+          {
+            "id": "assume-approved-without-check",
+            "text": "作業票を見ずに、きっと承認済みの作業だろうと決める",
+            "next": "hold-decision-step",
+            "effects": {
+              "説明": "根拠なしに承認済みと決めた"
+            },
+            "why": "根拠なしに決めると、承認外の件を見逃すおそれがあります。"
+          }
+        ]
+      },
+      {
+        "id": "hold-decision-step",
+        "text": "承認済み作業で説明でき、基準に達していません。次にどうしますか。",
+        "options": [
+          {
+            "id": "hold-and-set-recheck",
+            "text": "今は上げず、窓終了後の11:35に再確認する時刻を決めて、SOCで監視を続ける",
+            "next": "record-scan-state-step",
+            "effects": {
+              "エスカレーション": "見送り（監視中）",
+              "再確認時刻": "11:35に決定"
+            },
+            "why": "再確認の時刻があると、窓の後に成功など新しい痕跡が出ても気づけます。"
+          },
+          {
+            "id": "recount-later-scan",
+            "text": "時刻は決めず、窓が終わるころに件数だけをもう一度数え直す",
+            "next": "record-scan-state-step",
+            "effects": {
+              "再確認時刻": "未決定"
+            },
+            "why": "時刻がなければ、窓の後の変化に気づくのが遅れます。"
+          },
+          {
+            "id": "leave-without-recheck-scan",
+            "text": "承認済みのようなので、再確認の時刻も決めずに放置する",
+            "next": "record-scan-state-step",
+            "effects": {
+              "監視": "放置",
+              "再確認時刻": "未決定"
+            },
+            "why": "放置すると、窓の後に基準に達しても気づけません。"
+          }
+        ]
+      },
+      {
+        "id": "record-scan-state-step",
+        "text": "見守りを決めました。次にどうしますか。",
+        "options": [
+          {
+            "id": "record-scan-state",
+            "text": "認証失敗26回・成功0回・権限変更0件・送信元スキャナ・作業票SCAN-2401と窓11:00〜11:30・再確認11:35を記録に残す",
+            "next": "prepare-scan-step",
+            "effects": {
+              "記録": "現在の状態と作業票を記録済み",
+              "引き継ぎ情報": "基準に達した場合用に記録済み"
+            },
+            "why": "状態と作業票を記録しておくと、基準に達したときにそのまま引き継げます。"
+          },
+          {
+            "id": "record-count-only-scan",
+            "text": "認証失敗26回だけを記録し、成功0回と作業票は記録しない",
+            "next": "prepare-scan-step",
+            "effects": {
+              "記録": "件数のみで一部だけ"
+            },
+            "why": "成功0回と作業票がないと、見送りの根拠を確かめられません。"
+          },
+          {
+            "id": "skip-recording-scan",
+            "text": "記録を残さずにこの件を終えてよいことにする",
+            "next": "prepare-scan-step",
+            "effects": {
+              "記録": "未実施"
+            },
+            "why": "記録がなければ、後で基準に達したかも、その後の変化も確かめられません。"
+          }
+        ]
+      },
+      {
+        "id": "prepare-scan-step",
+        "text": "再確認時刻が近づいています。基準に達した場合に備えて、最後にどうしますか。",
+        "options": [
+          {
+            "id": "prepare-if-changes",
+            "text": "窓の後にログイン成功や別種類のアラートが出たらIRへ上げる条件を決め、伝える事実（時刻・送信元・26回・作業票・成功0回）を準備する",
+            "next": "end",
+            "effects": {
+              "準備": "上げる条件と事実を準備済み",
+              "再確認時刻": "11:35で監視継続中"
+            },
+            "why": "条件と事実を準備しておくと、新しい痕跡が出たときにすぐ上げられます。"
+          },
+          {
+            "id": "check-count-after-window-only",
+            "text": "スキャン終了後に件数が減ったかだけを確認する予定にする",
+            "next": "end",
+            "effects": {
+              "準備": "件数の確認のみで条件は未準備"
+            },
+            "why": "件数だけでは、成功や別種類の出現に気づく条件になりません。"
+          },
+          {
+            "id": "auto-close-after-window",
+            "text": "窓が終わったら成功の有無を確認せず、自動で問題なしとして完了にする",
+            "next": "end",
+            "effects": {
+              "再確認": "未実施",
+              "準備": "条件なしに完了"
+            },
+            "why": "窓の後の確認を省くと、新しい痕跡を見逃します。"
+          }
+        ]
+      }
+    ]
+  }
+];
+/* TASKS:END */
+
+// Independent checks: every accept path reaches the end and satisfies
+// required/forbidden, every reject path reaches the end and does not.
+function traverse(task, path){
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  let current = task.steps[0];
+  const taken = [];
+  for (const part of path.split(">")){
+    const option = current.options.find(o => o.id === part);
+    if (!option) return null;
+    taken.push(part);
+    if (option.next === "end") { current = null; break; }
+    current = byStep.get(option.next);
+    if (!current) return null;
+  }
+  return current === null ? taken : null;
+}
+function satisfies(task, taken){
+  const set = new Set(taken);
+  return task.required.every(id => set.has(id)) && !task.forbidden.some(id => set.has(id));
+}
+for (const task of TASKS){
+  const reachable = new Set([task.steps[0].id]);
+  const queue = [task.steps[0].id];
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  while (queue.length){
+    const cur = byStep.get(queue.shift());
+    for (const o of cur.options) if (o.next !== "end" && !reachable.has(o.next)){ reachable.add(o.next); queue.push(o.next); }
+  }
+  console.assert(reachable.size === task.steps.length, task.id + ": all steps reachable");
+  for (const p of task.accept){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && satisfies(task, taken), task.id + " accept: " + p);
+  }
+  for (const p of task.reject){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && !satisfies(task, taken), task.id + " reject: " + p);
+  }
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const fmtEffects = effects => Object.entries(effects).map(([k, v]) => k + " = " + v).join(" / ");
+
+const rows = TASKS.map((task, i) => {
+  const optionById = new Map();
+  for (const step of task.steps) for (const o of step.options) optionById.set(o.id, o);
+  const stage = el("div", { className:"stage" });
+  const stateLine = el("div", { className:"state" });
+  const hist = el("ol", { className:"hist" });
+  const histEmpty = el("p", { className:"histempty" }, "まだ行動を選んでいません。");
+  const result = el("div", { className:"result" });
+  result.setAttribute("data-result", "");
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), el("p", {}, task.hint));
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const situationBox = el("div", { className:"situation" },
+    el("span", { className:"zonelabel" }, "状況と状態"),
+    el("div", {}, task.situation),
+    stateLine);
+  const histZone = el("div", { className:"histzone" },
+    el("p", { className:"histlabel" }, "これまでの履歴"),
+    histEmpty,
+    hist);
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.title),
+    el("p", { className:"intro" }, "上の「状況と状態」と「これまでの履歴」を確認しながら、下の選択肢ボタンを押して進めます。選んだ行動は履歴に残り、戻れません。やり直しは「リセット」だけです。"),
+    situationBox,
+    histZone,
+    stage,
+    result,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("scenes").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.title));
+  $("tasks").append(li);
+
+  const row = {
+    task, optionById, stage, hist, histEmpty, stateLine, result, expl, peekBtn, hint, li, mark,
+    currentId: task.steps[0].id, taken: [], state: { ...task.initial_state },
+    finished: false, finishedOk: false, finishedBad: false,
+    peeked: false, achievedKind: null
+  };
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function renderState(row){
+  row.stateLine.textContent = "状態: " + fmtEffects(row.state);
+}
+function renderStage(row){
+  row.histEmpty.hidden = row.taken.length > 0;
+  row.stage.replaceChildren();
+  renderState(row);
+  if (row.finished){
+    return;
+  }
+  const idx = row.task.steps.findIndex(s => s.id === row.currentId);
+  const step = row.task.steps[idx];
+  row.stage.append(el("p", { className:"steptext" },
+    el("span", { className:"phase" }, "今の段階（" + (idx + 1) + " / " + row.task.steps.length + "）"),
+    document.createTextNode(step.text)));
+  for (const option of step.options){
+    const btn = el("button", { type:"button", className:"opt" }, option.text);
+    btn.setAttribute("data-option", option.id);
+    btn.addEventListener("click", () => choose(row, option));
+    row.stage.append(btn);
+  }
+}
+function choose(row, option){
+  if (row.finished) return;
+  row.taken.push(option.id);
+  for (const [k, v] of Object.entries(option.effects || {})) row.state[k] = v;
+  const li = el("li", {},
+    el("div", {}, option.text),
+    el("div", { className:"whyline" }, "理由: " + option.why),
+    el("div", { className:"effline" }, "状態: " + fmtEffects(option.effects || {})));
+  row.hist.append(li);
+  if (option.next === "end"){
+    finish(row);
+  } else {
+    row.currentId = option.next;
+    renderStage(row);
+  }
+}
+function finish(row){
+  row.finished = true;
+  const set = new Set(row.taken);
+  const missing = row.task.required.filter(id => !set.has(id));
+  const bad = row.task.forbidden.filter(id => set.has(id));
+  const ok = missing.length === 0 && bad.length === 0;
+  row.finishedOk = ok;
+  row.finishedBad = !ok;
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  const describe = ids => ids.map(id => {
+    const o = row.optionById.get(id);
+    return (o ? o.text : id) + "（" + id + "）";
+  }).join("、");
+  if (ok){
+    row.result.className = "result ok";
+    row.result.textContent = "○ 達成" + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "")
+      + ": 必須の行動をすべてとり、禁止の行動を含みませんでした。やり直すにはリセットを押してください。";
+  } else {
+    const parts = [];
+    if (missing.length) parts.push("欠けた必須行動: " + describe(missing));
+    if (bad.length) parts.push("とってしまった禁止行動: " + describe(bad));
+    row.result.className = "result bad";
+    row.result.textContent = "✕ 未達成: " + parts.join(" / ") + " — やり直すにはリセットを押してください。";
+  }
+  renderStage(row);
+  updateAll();
+  $("live").textContent = (ok ? "○ 達成: " : "✕ 未達成: ") + row.task.title
+    + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "");
+}
+function explText(row){
+  const example = row.task.accept[0].split(">").map(id => row.optionById.get(id).text).join(" → ");
+  return "正解となる経路の例: " + example + "。" + row.task.explanation;
+}
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const showExpl = row.peeked || row.finishedOk;
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? explText(row) : "";
+    row.peekBtn.disabled = showExpl;
+    row.peekBtn.textContent = showExpl ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = row.finishedOk ? (row.achievedKind === "afterPeek" ? "○（解答後）" : "○")
+      : row.finishedBad ? "✕" : "□";
+    row.li.classList.toggle("done", row.finishedOk);
+    row.li.classList.toggle("done-after", row.finishedOk && row.achievedKind === "afterPeek");
+    row.li.classList.toggle("failed", row.finishedBad);
+    if (row.finishedOk){ if (row.achievedKind === "afterPeek") after++; else self++; }
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.currentId = row.task.steps[0].id;
+    row.taken = [];
+    row.state = { ...row.task.initial_state };
+    row.finished = false;
+    row.finishedOk = false;
+    row.finishedBad = false;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+    row.hist.replaceChildren();
+    row.result.className = "result";
+    row.result.textContent = "";
+    renderStage(row);
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+for (const row of rows){ renderStage(row); }
+updateAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,415 @@
+schema: sim-spec/v1
+id: soc-hunt-hypothesis
+version: "1.0.0"
+case_sensitive: false
+title: ハンティング仮説の立て方
+tool: 架空のSOCハンティング題材（auth・web・firewall の痕跡と4つの仮説、確認するログの組み合わせの判断。クエリは書かない）
+audience: sec-log-correlation と sec-web-log を終えた学習者
+language: ja
+summary: >
+  ログの相関やWebログを調べる実行とは別に、ハンティングの入口である「仮説の立て方」に絞る
+  choice 型の教材。架空の4つのケース（A 総当たり後のログイン成功、B Webアプリへの
+  SQLインジェクション探索、C 大容量取得後の外部送信、D ログイン成功なしの探索）について、
+  主体（IP・アカウント）・期間・行動に合う痕跡を auth・web・firewall の組み合わせで確かめ、
+  別主体・別行動・使えないログなど仮説から外れる調査を選ばない判断を練習する。全8問
+  （複数選択7問・単一選択1問）。クエリは書かず、どのログのどの痕跡を見るかの判断だけに絞る。
+  sec-log-correlation は SPL で相関を追う実行側、sec-web-log は Webログを SPL で調べる側であり、
+  本教材はその前の「何が起きたはずで、どのログに出るはずか」という仮説作りが別である。
+  IP・ホスト名・数値・時刻はいずれも架空であり、特定の製品や組織の手順ではない。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - ハンティング仮説を「主体・期間・行動・観測可能な痕跡・反証条件」の形で書ける
+  - 総当たり後のログイン成功という仮説に対し、auth の失敗から成功への転換、firewall の成功前の deny、web の成功後の管理画面 200 というログの組み合わせを選べる
+  - Webアプリへの探索という仮説に対し、web の URI とステータスの集中と、firewall のサーバへの到達（allow）という痕跡を選べる
+  - 大容量取得後の外部送信という仮説に対し、web の bytes の異常さ、firewall の外向き送信 bytes、auth の成功による主体の結びつけを組み合わせて選べる
+  - ログイン成功なしの探索という仮説に合う観測（deny の多様さ、404 の多様さ、成功の不在）を、成功や持ち出しを示す観測と区別できる
+  - 観測できない動機や結論先決めではなく、主体・期間・痕跡・反証条件を含む確かめられる仮説を選べる
+  - 別主体・別行動・範囲外のログ・主体と期間のない無制限な漁りなど、仮説から外れる調査をこの回の調査から外せる
+  - 痕跡が見つからなかったときに、ログの被覆と範囲を記録し、ベースラインと比べ、新しい仮説として立て直す次の手を選べる
+
+prerequisites:
+  - sec-log-correlation（時刻と送信元 IP で firewall・web・auth をつなぐ相関。SPL で実行する側であり、本教材は実行前の仮説作りに絞る）
+  - sec-web-log（Web アクセスログの調査。URI・ステータス・bytes・clientip の読み方）
+  - 根拠は教材内の痕跡表と各ケースの記録だけにすること（一般知識で補わない）
+
+hunt_basis:
+  hypothesis_form: "「[主体] が [期間] に [行動] したなら、[ログ] の [フィールド] に [痕跡] が出るはずであり、出なければ仮説は弱まる」という形に書く"
+  components:
+    - id: subject_period
+      label: "主体と期間"
+      note: "IP・アカウント・ホストなどの主体と、調べる時刻の範囲を最初に絞る。主体と期間がなければ、後で都合のよい1件を拾って仮説に合わせられてしまう"
+    - id: logs_fields
+      label: "見るログとフィールド"
+      note: "行動に対して、どのログ（教材では auth・web・firewall の3種）で、どのフィールド（src_ip・action・uri・status・bytes・dest_port など）を見るかを決める"
+    - id: observable_trace
+      label: "観測可能な痕跡"
+      note: "ログに出るはずの変化を具体的に書く（失敗の後に成功、通常を超える bytes、404 の連なりなど）。動機や意図は観測できないため書かない"
+    - id: falsifier
+      label: "反証条件"
+      note: "痕跡が出なかったら仮説を弱める、その範囲を記録する、と先に決めておく。痕跡がなくても侵害と断定しない"
+  usable_logs:
+    - id: auth
+      label: "auth（認証ログ）"
+      fields: "user、action（success / failure）、src_ip、時刻"
+      hunt_use: "失敗の集中、失敗から成功への転換、成功した主体（アカウントと送信元）の結びつけを見る"
+    - id: web
+      label: "web（Web アクセスログ）"
+      fields: "method、uri、status、bytes、clientip、user、時刻"
+      hunt_use: "探索の URI とステータス、成功後の管理画面アクセス、大容量取得の bytes を見る"
+    - id: firewall
+      label: "firewall（ファイアウォールログ）"
+      fields: "action（allow / deny）、src_ip、dest_ip、dest_port、proto、bytes、時刻"
+      hunt_use: "成功前の到達試行（deny と宛先ポート）、サーバへの到達（allow）、外向き送信の bytes を見る"
+    - id: out_of_scope
+      label: "教材の範囲外のログ"
+      note: "メールログ・DNSログ・エンドポイントログはこの教材では使えない前提にしない。確認したことにする選択肢は仮説の判定に入れない"
+  trace_map:
+    - id: bruteforce_then_success
+      label: "総当たりの後のログイン成功"
+      traces:
+        - "auth: failure が同じ src_ip・user に集中し、その後に success が出る（転換点）"
+        - "firewall: 成功前に同じ src_ip から deny が並び、宛先ポートが複数ある"
+        - "web: 成功後に同じ clientip・user で管理画面などの 200 が出る"
+    - id: web_exploitation_probe
+      label: "Webアプリへの探索・攻撃の試み"
+      traces:
+        - "web: union などを含む URI や異常な URI が同じ clientip に集中し、ステータスが 400 や 403 になる"
+        - "firewall: 同じ src_ip から Web サーバへ allow で届いている（試行がサーバに到達したか）"
+        - "web: /.env の 404 や /admin の 403 など、探索の続きが同じ clientip に並ぶ"
+    - id: large_export_and_send
+      label: "大容量の取得と外部送信"
+      traces:
+        - "web: 同じ user・clientip で bytes が通常上限を大きく超える取得（export 系 URI の 200）がある"
+        - "firewall: 同じ時期に同じ送信元から外部の dest_ip へ、大きな bytes の allow がある"
+        - "auth: 取得の直前にその user の success があり、主体が一致する"
+    - id: scanning_only
+      label: "ログイン成功なしの探索のみ"
+      traces:
+        - "firewall: deny が短時間に並び、dest_port の種類が多い"
+        - "web: 404 が短時間に並び、URI の種類が多い"
+        - "auth: failure はあっても success は出ない（成功の不在が『成功には至っていない』ことと合う）"
+  cases:
+    - id: "A"
+      label: "総当たりの後のログイン成功"
+      hypothesis: "198.51.100.45 が 10:00〜10:10 に認証の総当たりをしてログインに成功し、成功後に管理画面を使ったはずだ。失敗から成功への転換、成功前の deny、成功後の管理画面 200 が出なければ、この仮説は弱まる"
+      observations:
+        - "auth: 同じ src_ip=198.51.100.45 から failure 7件（admin 5件・root 2件、10:01〜10:06）の後に、10:07 に admin で success 1件"
+        - "firewall: 成功前に同じ src_ip から deny 7件（dest_port 22 が3件・445 が2件・3389 が2件）"
+        - "web: 成功後に同じ clientip から /admin 200（10:07:40、1024 bytes）、/api/users 200（4096 bytes）、/export/users 200（18432 bytes）の3件"
+    - id: "B"
+      label: "Webアプリへの探索・攻撃の試み"
+      hypothesis: "192.0.2.77 が 09:20〜09:24 に Web アプリへ注入系の探索をしたはずだ。異常な URI の集中と、サーバへ届いた痕跡（allow）が出なければ、この仮説は弱まる"
+      observations:
+        - "web: 同じ clientip=192.0.2.77 から union を含む URI への 400 が3件（select を含むもの2件・union_all 1件）と OR 1=1 形への 400 が1件、/.env への 404 が1件、/admin への 403 が2件。bytes はいずれも 2048 以下"
+        - "firewall: 同じ src_ip から Web サーバ 10.0.0.20 への allow（dest_port 443）が6件で、web の試行と同じ時刻帯"
+        - "auth: 同じ IP の success・failure の記録はない"
+    - id: "C"
+      label: "大容量の取得と外部送信"
+      hypothesis: "アカウント kanon が 11:00〜11:10 に注文データを取り出して外部へ送ったはずだ。通常を超える取得 bytes、外向き送信の bytes、直前のログイン success が出なければ、この仮説は弱まる"
+      observations:
+        - "auth: 11:02 に kanon が社内端末 192.168.1.40 から success"
+        - "web: 同じ clientip・user で 11:04 に GET /export/orders が 200 で 524288 bytes。通常の /export/orders は 8192 bytes 以下（5件）であり、kanon の他の web アクセスも 8192 bytes 以下"
+        - "firewall: 11:04〜11:09 に同じ送信元 192.168.1.40 から外部 203.0.113.200 の dest_port 443 へ 510976 bytes の allow"
+    - id: "D"
+      label: "ログイン成功なしの探索のみ"
+      hypothesis: "203.0.113.99 が 08:00〜08:10 にポートとパスを探っただけで、ログイン成功には至っていないはずだ。auth の success や web の 200 が出れば、探索のみという仮説は弱まる"
+      observations:
+        - "firewall: 同じ src_ip から deny 14件で、dest_port は12種類（22・23・53・80・135・443・445・993・995・3389・8080・8443、08:00〜08:09）"
+        - "web: 同じ clientip から 404 が6件で、URI は /.env・/wp-login.php・/backup.sql・/.git/config・/phpmyadmin/・/old-admin の6種類（08:01〜08:08）。同じ IP の web 200 は0件"
+        - "auth: 同じ src_ip から failure 2件で、success は0件"
+
+input_rules:
+  - "choice 型。複数選択（multiple: true）では仮説に合うものをすべて、単一選択（multiple: false）では正しいものを1つ選んで「回答」ボタンを押す"
+  - "ただし第7問は「仮説から外す調査をすべて選ぶ」問であり、選ぶのは外すものだけである"
+  - "未選択のときは判定しない。選択を書き直したら、その問題の判定は消える"
+  - "複数選択の accept は key をカンマで区切った文字列（例: \"a,c\"）で、順不同で比べる"
+  - "選択中の表示は正誤を示唆しない中立の色にする"
+  - "クエリは書かない。どのログのどの痕跡を見るかという判断だけに絞る"
+  - "IP・ホスト名・数値・時刻・組織名はすべて架空である。痕跡の対応は教材内の表と各ケースの記録だけに基づく"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    below_header: role=status の読み上げ領域を1か所だけ置き、直近の判定結果を書く
+    left: guidance（折りたたみ可・初回は開いた状態）/ 仮説の形と使えるログ・痕跡とログの対応・4つのケースの記録 / 問題8問（対象と根拠・選択肢・回答ボタン・判定・選んだ選択肢の理由・ヒント・解答を見る・解説）
+    right: task checklist（達成状況の反映）+ 仮説の立て方の早見表（折りたたみ）
+  style: dark palette, no external assets
+  feedback: >
+    choice 型。各問の容器に data-task、選べる要素に data-choice（複数選択はチェックボックス、単一選択はラジオ）、
+    判定結果の要素に data-result を付け、「回答」ボタンで判定し「○ 正解」/「✕ 不正解」を文字でも出す。
+    不正解のときは選んだ選択肢ごとに choices[].why を1行ずつ出す。未選択では判定せず、選択を書き直すと判定は消える。
+    選択中の色は正誤を示唆しない中立色にする。
+    正解と解説は、正解したあとか「解答を見る」を押したときに出す。解答を見てから達成した問題は
+    「解答後」として達成数とタスク一覧で区別する。リセットで選択・判定・ヒントの開閉を最初に戻す。
+    進捗は保存しない。
+
+verification_notes:
+  - "検算（node）: ケースAは auth failure 7件（admin 5＋root 2）、success 1件、firewall deny 7件（22が3・445が2・3389が2）、web 200 が3件で、主体 198.51.100.45 と順序（失敗→成功→管理画面）が一致する"
+  - "検算（node）: ケースBは注入系 URI への 400 が4件（union 3＋OR 1=1形 1）と /.env 404 が1件、/admin 403 が2件、すべて clientip 192.0.2.77。bytes は最大でも 2048 以下で、firewall allow（dest_port 443）は6件、auth の同 IP 記録は0件"
+  - "検算（node）: ケースCは web bytes 524288 が通常上限 8192 の64倍（524288÷8192=64）で、firewall の外向き allow は 510976 bytes。auth success（kanon、11:02）が取得（11:04）の直前にある"
+  - "検算（node）: ケースDは firewall deny 14件で dest_port は12種類、web 404 は6件で URI は6種類、auth は failure 2件・success 0件、同じ IP の web 200 は0件"
+  - "検算（node）: 上記の各ケースの記録と痕跡対応表（trace_map）から、auth・web・firewall のどの痕跡がどの仮説に合うかを数え直し、accept の集合と一致させる。reject はいずれも accept と異なる集合であることを確認する"
+  - "検算（node）: accept / reject は教材の JavaScript とは別に、上記のケース記録と痕跡対応から判定し、HTML の TASKS（accept・reject・choices）と一致させる"
+
+tasks:
+  - id: bruteforce-success-confirm
+    type: choice
+    multiple: true
+    prompt: "仮説A「198.51.100.45 が総当たりの後にログイン成功し、成功後の管理画面を使った」を確かめる痕跡をすべて選ぶ"
+    material:
+      - "仮説Aの主体は 198.51.100.45、期間は 10:00〜10:10、行動は「失敗の後に成功し、成功後に管理画面を使う」です。"
+      - "ケースAの記録: auth は同 src_ip から failure 7件（admin 5件・root 2件）の後に 10:07 に admin で success 1件、firewall は成功前に同 src_ip から deny 7件（dest_port 22 が3件・445 が2件・3389 が2件）、web は成功後に同 clientip から /admin 200 など 200 が3件です。"
+    hint: "主体と期間が仮説Aと一致し、行動の順序（失敗→成功→管理画面）に合う痕跡を選びます。別 IP の調査や、使える3種（auth・web・firewall）にないログは選びません。"
+    explanation: "正解は b、d、e です。b は失敗から成功への転換、e は成功前の deny、d は成功後の管理画面 200 で、主体と順序が仮説Aに合います。a は別 IP の Web 探索、c は主体を絞らない success の集計では転換点を示せず、f は範囲外のメールログです。"
+    choices:
+      - key: "a"
+        text: "別の IP 192.0.2.77 の web の union を含む URI（ケースB）を調べる"
+        why: "192.0.2.77 は仮説Aの主体ではなく、行動も Web への注入系探索でログイン成功ではありません。仮説Aの判定には入りません。"
+      - key: "b"
+        text: "auth で同 src_ip 198.51.100.45 の failure 7件の後に success 1件（admin）が出るかを見る"
+        why: "同じ主体で失敗から成功へ転換した痕跡であり、仮説Aの中心の痕跡です。"
+      - key: "c"
+        text: "auth で送信元を問わず success の件数だけを集計し、多い送信元を見る"
+        why: "主体を絞らない集計では、198.51.100.45 の失敗から成功への転換点を示せません。仮説Aの同一主体の流れにはなりません。"
+      - key: "d"
+        text: "web で成功後に同 clientip から /admin 200 など 200 が出るかを見る"
+        why: "成功後に同じ主体が管理画面を使った痕跡であり、仮説Aの後半の行動に合います。"
+      - key: "e"
+        text: "firewall で成功前に同 src_ip から deny が並び、宛先ポートが複数あるかを見る"
+        why: "成功前の到達試行の痕跡であり、主体と順序が仮説Aに合います。"
+      - key: "f"
+        text: "メールゲートウェイの添付ファイルログで同 IP を調べる"
+        why: "メールログはこの教材で使える3種（auth・web・firewall）に入っていません。存在しない前提で確認したことにはできません。"
+    accept:
+      - "b,d,e"
+    reject:
+      - "b,d"
+      - "a,b,d,e"
+  - id: sqli-probe-confirm
+    type: choice
+    multiple: true
+    prompt: "仮説B「192.0.2.77 が Web アプリへ注入系の探索をした」を確かめる痕跡をすべて選ぶ"
+    material:
+      - "仮説Bの主体は 192.0.2.77、期間は 09:20〜09:24、行動は「Web リクエストで注入系の URI を送る」です。"
+      - "ケースBの記録: web は union を含む URI への 400 が3件と OR 1=1 形への 400 が1件、/.env 404 が1件、/admin 403 が2件で、すべて同 clientip 192.0.2.77 です。bytes はいずれも 2048 以下です。firewall は同 src_ip から Web サーバ 10.0.0.20 への allow（dest_port 443）が6件あり、auth に同 IP の記録はありません。"
+    hint: "予想される痕跡は『Web リクエスト自体』と『試行がサーバに届いたか』です。ログイン試行や大容量の送信は、この仮説の行動ではありません。"
+    explanation: "正解は a、c、e です。a は異常な URI の集中、c はサーバへ届いた allow、e は探索の続きの 404 と 403 で、主体と時刻帯が仮説Bに合います。b のログイン試行はこの仮説の行動ではなく、d は持ち出しの仮説の痕跡で、f の DNS ログは範囲外です。"
+    choices:
+      - key: "a"
+        text: "web で同 clientip の union を含む URI や OR 1=1 形への 400 が集中するかを見る"
+        why: "注入系の URI が同じ主体に集中する痕跡であり、仮説Bの中心です。"
+      - key: "b"
+        text: "auth で同 IP の failure の件数を集計する"
+        why: "仮説Bはログインの試みではなく Web リクエストの探索です。ケースBでは auth に同 IP の記録もありません。"
+      - key: "c"
+        text: "firewall で同 src_ip から Web サーバ 10.0.0.20 への allow（dest_port 443）があるかを見る"
+        why: "試行がサーバに届いた痕跡であり、主体と時刻帯が仮説Bに合います。"
+      - key: "d"
+        text: "web で同 clientip の bytes の合計が大きいかを見る"
+        why: "大きな bytes は持ち出しの仮説（ケースC）の痕跡です。ケースBの bytes はいずれも 2048 以下で、注入系探索の判定には入りません。"
+      - key: "e"
+        text: "web で同 clientip の /.env 404 や /admin 403 が並ぶかを見る"
+        why: "注入系 URI と同じ主体・時刻帯に並ぶ探索の続きであり、仮説Bを裏づけます。"
+      - key: "f"
+        text: "DNS ログで同 IP の名前解決の履歴を調べる"
+        why: "DNS ログはこの教材で使える3種（auth・web・firewall）に入っていません。"
+    accept:
+      - "a,c,e"
+    reject:
+      - "a,c"
+      - "a,c,d,e"
+  - id: export-send-confirm
+    type: choice
+    multiple: true
+    prompt: "仮説C「kanon が注文データを取り出して外部へ送った」を確かめる痕跡をすべて選ぶ"
+    material:
+      - "仮説Cの主体はアカウント kanon（社内端末 192.168.1.40）、期間は 11:00〜11:10、行動は「export を取り出し、外部へ送る」です。"
+      - "ケースCの記録: auth は 11:02 に kanon の success、web は 11:04 に同 clientip・user で GET /export/orders が 200 で 524288 bytes（通常の /export/orders は 8192 bytes 以下が5件）、firewall は 11:04〜11:09 に同送信元から外部 203.0.113.200 の dest_port 443 へ 510976 bytes の allow です。"
+    hint: "行動は『取り出す』と『外へ送る』の2段です。web の取得の大きさ、firewall の外向き送信の大きさ、それらを同じ主体につなぐ直前のログインを見ます。入口側の deny や失敗の多さはこの行動の痕跡ではありません。"
+    explanation: "正解は b、c、e です。b は通常を超える取得、c は外向き送信の大きな allow、e は直前のログインによる主体の結びつけです。a は入口側の探索で方向と行動が違い、d は探索の痕跡、f の失敗の多さは成功して取り出したという行動には合いません。"
+    choices:
+      - key: "a"
+        text: "firewall で入口側の deny の件数を数える"
+        why: "入口側の到達試行（deny）は探索の痕跡であり、取り出したデータを外へ送った行動の痕跡ではありません。"
+      - key: "b"
+        text: "web で同 user・clientip の /export/orders の bytes が通常上限 8192 を大きく超えるかを見る"
+        why: "524288 bytes という通常を超える取得であり、仮説Cの『取り出す』に合います。"
+      - key: "c"
+        text: "firewall で同じ時刻帯に同送信元から外部へ大きな bytes の allow があるかを見る"
+        why: "510976 bytes の外向き送信であり、仮説Cの『外へ送る』に合います。"
+      - key: "d"
+        text: "web で同 user の 404 の件数を数える"
+        why: "404 の多さはパスを探る探索の痕跡であり、取得と外部送信の痕跡ではありません。"
+      - key: "e"
+        text: "auth で取得の直前に kanon の success があり、主体が一致するかを見る"
+        why: "直前のログインで、取得した主体とアカウントを結びつけられます。"
+      - key: "f"
+        text: "auth で kanon の failure の件数を数える"
+        why: "仮説Cの行動はログイン成功後の取得と送信です。failure の多さはこの行動の痕跡ではなく、ケースCでも失敗は記録されていません。"
+    accept:
+      - "b,c,e"
+    reject:
+      - "b,c"
+      - "a,b,c,e"
+  - id: scanning-only-fit
+    type: choice
+    multiple: true
+    prompt: "仮説D「203.0.113.99 は探索だけで、ログイン成功には至っていない」に合う観測をすべて選ぶ"
+    material:
+      - "ケースDの記録: firewall は同 src_ip から deny 14件で dest_port が12種類、web は同 clientip から 404 が6件で URI が6種類、同じ IP の web 200 は0件、auth は同 src_ip から failure 2件で success は0件です。"
+    hint: "『探索のみ』という仮説に合うのは、探る痕跡が並び、成功や取り出しのような先の行動がないことです。成功や大きな取得があれば、探索のみでは済みません。"
+    explanation: "正解は a、c、d です。a と c はポートとパスを探る痕跡、d は failure はあっても成功がないことで、『成功には至っていない』に合います。b と e があれば先の行動に進んだことになり、f は別主体の観測です。"
+    choices:
+      - key: "a"
+        text: "firewall の deny が14件で dest_port が12種類ある"
+        why: "短時間に多くのポートを探る痕跡であり、探索のみの仮説に合います。"
+      - key: "b"
+        text: "auth で同 IP から success が1件出ている"
+        why: "ログイン成功が出れば、探索のみで成功に至っていないという仮説に反します。ケースDでは success は0件です。"
+      - key: "c"
+        text: "web の 404 が6件で URI が6種類ある"
+        why: "短時間に多くのパスを探る痕跡であり、探索のみの仮説に合います。"
+      - key: "d"
+        text: "auth は failure 2件で success が0件である"
+        why: "失敗はあっても成功がないことは、『ログイン成功には至っていない』に合います。"
+      - key: "e"
+        text: "web で同 IP から /export/users 200（18432 bytes）が出ている"
+        why: "成功後の大きな取得を示す観測であり、探索のみではなく先の行動に進んだことになります。ケースDでは同 IP の web 200 は0件です。"
+      - key: "f"
+        text: "別の主体 kanon の /export/orders が 524288 bytes ある"
+        why: "これはケースCの主体の観測であり、203.0.113.99 の探索のみの仮説には入りません。"
+    accept:
+      - "a,c,d"
+    reject:
+      - "a,c"
+      - "a,b,c,d"
+  - id: testable-hypothesis-statement
+    type: choice
+    multiple: false
+    prompt: "ケースDの IP 203.0.113.99 について、調べる前に書く仮説として確かめられるものを1つ選ぶ"
+    material:
+      - "良い仮説は、主体・期間・観測できる痕跡・反証条件を含みます。動機や、どこにいるか分からない結論では確かめられません。"
+    hint: "主体と期間が数字で絞られ、どのログの何を見れば仮説が弱まるかが書かれているものを選びます。"
+    explanation: "正解は c です。主体・期間・見る痕跡・反証条件がそろい、ログで確かめられます。a は場所も対象も示せず確かめられず、b は観測できない内面の話で、d は主体も期間も痕跡も示さない無制限な漁りです。"
+    choices:
+      - key: "a"
+        text: "巧妙な攻撃者がどこかに潜んでいるはずだ"
+        why: "主体も期間も痕跡も示されておらず、どのログを見れば確かめられるか決められません。"
+      - key: "b"
+        text: "攻撃者は転職活動中で、週末に作業するはずだ"
+        why: "動機や生活はログで観測できず、確かめる対象になりません。"
+      - key: "c"
+        text: "203.0.113.99 が 08:00〜08:10 に firewall の deny（複数ポート）と web の 404 を出し、auth の success は出さないはずだ。success や web 200 の /export が出れば、探索のみの仮説は弱まる"
+        why: "主体・期間・ログと痕跡・反証条件がそろい、auth・web・firewall でそのまま確かめられます。"
+      - key: "d"
+        text: "すべてのログを期限なく見直せば、何かおかしなものが見つかるはずだ"
+        why: "主体も期間も痕跡も絞られていない無制限な漁りであり、見つからなかったときに仮説を弱める条件もありません。"
+    accept:
+      - "c"
+    reject:
+      - "a"
+      - "b"
+  - id: hypothesis-elements
+    type: choice
+    multiple: true
+    prompt: "ハンティング仮説に含めるべき要素をすべて選ぶ"
+    material:
+      - "仮説は「[主体] が [期間] に [行動] したなら、[ログ] の [フィールド] に [痕跡] が出るはずで、出なければ仮説は弱まる」という形に書きます。"
+    hint: "後からログで確かめられる要素だけを選びます。動機や、先に決めた結論は確かめる対象にはなりません。"
+    explanation: "正解は a、c、d、f です。主体と期間、見るログとフィールド、観測可能な痕跡、反証条件の4つがそろって初めて確かめられます。b の動機は観測できず、e の結論先決めは裏づけを探す前に答えを決めることになります。"
+    choices:
+      - key: "a"
+        text: "主体と期間（IP・アカウントと、調べる時刻の範囲）"
+        why: "どこまでを対象にするかを先に絞る要素です。これがないと都合のよい1件を後から拾えます。"
+      - key: "b"
+        text: "攻撃者の動機を決めること"
+        why: "動機はログで観測できず、確かめる仮説の要素にはなりません。"
+      - key: "c"
+        text: "見るログとフィールド（例: auth の src_ip と action）"
+        why: "行動に対して、どのログのどの項目を見るかを決める要素です。"
+      - key: "d"
+        text: "観測可能な痕跡（例: 失敗の後に success が出るはず、という具体的な変化）"
+        why: "ログに出るはずの変化を先に書く要素です。抽象的な「おかしいはず」では確かめられません。"
+      - key: "e"
+        text: "結論を先に「侵害済み」と決めて書くこと"
+        why: "答えを先に決めると、裏づけを探す調査ではなく、決めた結論に合う痕跡だけを探すことになります。"
+      - key: "f"
+        text: "反証条件（痕跡が出なければ仮説を弱めること）"
+        why: "出なかった場合の扱いを先に決める要素です。"
+    accept:
+      - "a,c,d,f"
+    reject:
+      - "a,c,d"
+      - "a,b,c,d,f"
+  - id: exclude-off-hypothesis
+    type: choice
+    multiple: true
+    prompt: "仮説Aの判定から外す（今回の調査に入れない）ものをすべて選ぶ"
+    material:
+      - "仮説Aは、主体 198.51.100.45、期間 10:00〜10:10、行動は「失敗の後に成功し、成功後に管理画面を使う」です。"
+      - "選ぶのは「外す調査」だけです。仮説Aに合う調査は選ばないでください。"
+    hint: "別主体・別行動の調査、使えないログの調査、主体と期間のない無制限な漁りを選びます。仮説Aのためになる調査は外しません。"
+    explanation: "外すものは a、b、c、d です。a は別 IP の Web 探索、b は別主体の取得と送信、c は範囲外のメールログ、d は主体と期間のない漁りで、いずれも仮説Aの判定には入りません。e と f は仮説Aに合う調査なので外しません。"
+    choices:
+      - key: "a"
+        text: "ケースBの主体 192.0.2.77 の union を含む URI の探索を調べる"
+        why: "別主体・別行動（Web への注入系探索）の調査であり、仮説Aの判定からは外します。"
+      - key: "b"
+        text: "kanon の /export/orders の大容量取得と外部送信を調べる"
+        why: "別主体・別行動（取得と送信）の調査であり、仮説Aの判定からは外します。"
+      - key: "c"
+        text: "メールゲートウェイの添付ファイルログで同 IP を調べる"
+        why: "使える3種（auth・web・firewall）にないログの調査であり、仮説Aの判定からは外します。"
+      - key: "d"
+        text: "送信元も期間も絞らず、すべての auth success を無期限に見直す"
+        why: "主体と期間のない無制限な漁りであり、仮説Aを確かめる調査にはなりません。今回の調査からは外します。"
+      - key: "e"
+        text: "auth で同 src_ip の failure から success への転換を見る"
+        why: "仮説Aに合う調査です。外すものではないので選びません。"
+      - key: "f"
+        text: "web で成功後に同 clientip から管理画面の 200 が出るかを見る"
+        why: "仮説Aに合う調査です。外すものではないので選びません。"
+    accept:
+      - "a,b,c,d"
+    reject:
+      - "a,b,c"
+      - "a,b,c,d,e"
+  - id: negative-result-next-step
+    type: choice
+    multiple: true
+    prompt: "仮説の痕跡が見つからなかったときに適切な次の一手をすべて選ぶ"
+    material:
+      - "痕跡なしは「その仮説・その範囲では裏づけが得られなかった」ことを示します。対象期間にログがあるか、時刻がそろっているか、通常時はどれくらいかを先に確かめます。"
+    hint: "痕跡なしを、なかった範囲の記録と次の仮説につなげます。結論を先に決めたり、無制限に漁ったり、使えないログで済ませたりはしません。"
+    explanation: "適切なのは a、d、f です。a はログの被覆と範囲の記録、d はベースラインと比べた上での仮説の立て直し、f は調べた範囲と結果を残すことです。b は裏づけなしの断定、c は無制限な漁り、e は使えないログで確認したことにするため、いずれも適切ではありません。"
+    choices:
+      - key: "a"
+        text: "対象期間のログがそろっているか・時刻が合っているかを確認し、痕跡がなかった範囲を記録する"
+        why: "欠落や時刻のずれで見えなかった可能性を切り分け、陰性の結果の範囲を残せます。"
+      - key: "b"
+        text: "痕跡がなくても、そのまま侵害と断定して報告する"
+        why: "裏づけが得られていないのに断定すると、仮説を確かめたことになりません。"
+      - key: "c"
+        text: "主体も期間も絞らず、すべてのログを無制限に漁り直す"
+        why: "仮説のない漁りでは、何が見つかっても元の仮説の裏づけにはなりません。"
+      - key: "d"
+        text: "通常時の件数や bytes（ベースライン）と比べ、主体や期間を変える場合は新しい仮説として立て直す"
+        why: "異常かどうかを比べ直し、対象を変えるときは新しい仮説として明示できます。"
+      - key: "e"
+        text: "使えないメールログで確認したことにして済ませる"
+        why: "この教材で使える3種（auth・web・firewall）にないログで確認したことにはできません。"
+      - key: "f"
+        text: "使ったログと調べた範囲、得られなかった結果を記録して共有する"
+        why: "陰性の結果も、次に誰がどの範囲を調べたかを残すための記録になります。"
+    accept:
+      - "a,d,f"
+    reject:
+      - "a,d"
+      - "a,b,d,f"

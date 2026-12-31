@@ -1,0 +1,214 @@
+schema: sim-spec/v1
+id: soc-hunting-query
+version: "1.0.0"
+case_sensitive: false
+title: 仮説に基づくログ調査
+tool: Splunk SPL（部分集合・教材内の簡易実行環境）
+audience: SOC/ブルーチームのログ調査を学ぶ中級者（splunk、sec-log-correlation、sec-mail-log を終えた人）
+language: ja
+summary: >
+  架空の組織の web / auth / firewall / mail の82ログを対象に、与えた仮説に沿って
+  SPL で絞り込み、痕跡の件数・集計・時系列で仮説を裏付けるか判断する
+  1 枚 HTML の教材。検知ルールを作る soc-sigma-rules とは別に、既存の SPL 部分集合で
+  ハンティング検索を書く練習をする。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - 仮説を「どの index のどのフィールドの痕跡か」に落とし、SPL の検索条件と集計に変換できる
+  - 外部IPからの firewall deny を宛先ポート別に集計し、複数ポートを探るスキャンの痕跡を件数で確かめられる
+  - 認証失敗を user 別に集計して偏りを見て、対照の別IP（失敗3件・成功0件）と比べられる
+  - 認証成功が1件だけ出ていることを転換点として、その後の Web 200 のアクセス（table で表示）とつなげられる
+  - 件名のワイルドカードと auth=fail の組み合わせで、パスワードを装う隔離メールの痕跡だけを切り分けられる
+  - 同じ件名・添付・サイズのメールを時刻順に追い、社内から外部個人アドレスへの転送の連鎖を確かめられる
+  - 配達メールを送信元別に集計し、where で件数のしきい値以上の送信元だけを切り分けられる
+  - index を指定せずIPそのものを検索語にして、firewall / auth / web を横断する1本の時系列を表示できる
+
+prerequisites:
+  - splunk: SPL 基礎（index= / field=value / 比較演算子 / ワイルドカード / stats count by / sort / head / table）
+  - sec-log-correlation: ログを時刻と送信元でつなぐ考え方、送信元のフィールド名が index によって違うこと（firewall/auth は src_ip、web は clientip）、index を指定しない横断検索
+  - sec-mail-log: メールログの from / to / subject / attach / ext / size / action / auth / clientip の読み方
+
+dataset:
+  index: web / auth / firewall / mail
+  total_events: 82
+  indexes:
+    web: 17         # host web01/web02, method, uri, status, bytes, clientip, user
+    auth: 19        # host auth01, user, action success/failure, src_ip（失敗13件・成功6件）
+    firewall: 18    # host fw01, action allow/deny, src_ip, dest_ip, dest_port, proto, bytes（deny11件・allow7件）
+    mail: 28        # host mail01/mail02, from, to, subject, attach, ext, size, action, auth, clientip
+  fields: [_time, index, host, source, sourcetype, method, uri, status, bytes, clientip, user, action, src_ip, dest_ip, dest_port, proto, from, to, subject, attach, ext, size, auth]
+  notes:
+    - "時刻は 11:00:09 から 11:55:30 で、全82件とも重複しない。初期表示は時刻順（データの並び）"
+    - "注目IP 203.0.113.91 は firewall 7件（deny 6＋allow 1）、auth 8件（失敗7＋成功1）、web 6件の計21件。アドレスとIPはいずれも予約名（example.test 系）や文書用の予約範囲の架空の値"
+    - "203.0.113.91 の firewall deny は dest_port 22 が3件、445 が2件、3389 が1件。auth 失敗は admin 4件、root 2件、test 1件で、11:35:00 に admin でログイン成功する。直後に firewall の allow（443）が1件、Web の200が /admin・/api/users・/export/users の順に続く"
+    - "対照の 198.51.100.44 は auth 失敗3件（admin 2・root 1）と firewall deny 3件、Web の403・404各1件で、成功はしない"
+    - "パスワードを装う不審なメールは alert@account-check.example.test（接続元 192.0.2.91）から、件名にパスワードを含み auth=fail で隔離が4件。同じ送信元の「アカウント停止のお知らせ」（11:39:47、reject）も auth=fail で、件名にパスワードを含まない。社内の it@example.test からの正規の「パスワードの変更完了」（11:54:08、auth=pass）が対照として1件ある"
+    - "転送の連鎖は件名「顧客名簿の送付」3件（11:10:24 info@vendor.example.test → ken@example.test、11:17:55 ken@example.test → hana@example.test、11:34:19 ken@example.test → ken-private@personal.example.test、いずれも顧客名簿.pdf 687400 バイトで配達）。「顧客名簿の更新のお知らせ」（11:28:10、添付なし）が言い回しの違う対照"
+    - "配達されたメールを送信元別に集計すると news@bulk.example.test が5件、orders@shop.example.test が4件、support@partner.example.test が3件の順"
+    - "正解・件数はいずれも node でデータと SPL 解釈部をそのまま実行して検算した（リポジトリ外の一時スクリプトで、accept は全て達成し、reject はどれも対象タスクを達成せず、どの accept / reject のクエリも意図しないタスクを達成しないことを確認）"
+
+spl_subset:
+  search:
+    - "field=value (quoted or bare; trailing/embedded * wildcard)"
+    - "field!=value"
+    - "field>=number / > / <= / < (numeric)"
+    - "bare text term (case-insensitive substring of _raw/fields)"
+    - "先頭の search は省略可（付けてもよい）"
+    - multiple terms are AND
+  pipes:
+    - "stats count [as alias] | stats avg(field) as alias | sum(field) | min(field) | max(field) | dc(field) [by field1, field2]"
+    - "sort [-]<field>  (- = descending; numeric-aware)"
+    - "head <N>"
+    - "table <field>[, <field>...]（区切りはカンマでも空白でもよい）"
+    - "where <field><演算子><値>（stats の後ろで count>=4 のように集計結果へ、イベント結果でも可）"
+    - "top [limit=N] <field>"
+  errors: unknown command, bad syntax must show a readable red error (never crash)
+  semantics: >
+    Default result is Events (log list). Any transforming command (stats/table/top) yields a
+    Statistics table. stats preserves first-seen group order; sort is stable.
+
+judging:
+  type: command
+  semantics: >
+    1回の検索で得た結果（イベントの id の並び、または集計・表の列数と各行の値の組）を
+    タスクの期待結果と比較する。順序を指定したタスク（tasks[].ordered が true）だけは行の
+    順序も含めて比較し、それ以外は行の順序を問わない。tasks[].required_pipes が指定された
+    タスクは、そのパイプ（where / table）を実際に使っていることも達成条件にする
+    （例: table を使わずイベント一覧のまま出しても、table のタスクは達成にならない）。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+
+input_rules:
+  - "SPL は1行で書く。キーワード・フィールド値の大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可・初回は開いた状態）/ SPL 入力欄と検索ボタン・クリア・エラー行・role=status の判定文 / 結果（イベント一覧または Statistics 表、初期表示は全82件を時刻順）
+    right: task checklist（ヒント・解答は最初は閉じた状態）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    検索ボタンまたは Enter（変換確定の Enter は除く）で判定する。空欄は判定せず、入力を促す文を出す。
+    全角の英数字と記号は NFKC で半角にそろえる。前後の空白は無視する。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: hunt-fw-scan-ports
+    type: command
+    ordered: true
+    required_pipes: []
+    prompt: "仮説: 外部IP 203.0.113.91 は複数の宛先ポートをスキャンした。これを確かめるため、このIPからの firewall の deny を dest_port 別に集計して多い順に表示する"
+    hint: "firewall で action=deny と src_ip=203.0.113.91 を両方指定し、dest_port 別に数えて count の降順にします。許可（allow）まで入れると、このIPへの1件の許可（443）が混ざって別物になります。"
+    accept:
+      - "index=firewall action=deny src_ip=203.0.113.91 | stats count by dest_port | sort - count"
+      - "index=firewall action=deny src_ip=203.0.113.91 | top limit=10 dest_port"
+    reject:
+      - "index=firewall action=allow src_ip=203.0.113.91 | stats count by dest_port | sort - count"
+      - "index=firewall action=deny src_ip=203.0.113.91 | stats count by src_ip | sort - count"
+    reference_query: "index=firewall action=deny src_ip=203.0.113.91 | stats count by dest_port | sort - count"
+    explanation: "deny は6件で、22番が3件、445番が2件、3389番が1件です。SSH・SMB・RDPと複数の宛先ポートを順に探る痕跡があり、仮説に沿う件数です。allow だけでは11:35:41 の443への許可1件になり別物です（このIPは後半に1件だけ許可されています）。"
+  - id: hunt-auth-failure-users
+    type: command
+    ordered: true
+    required_pipes: []
+    prompt: "仮説: 203.0.113.91 は特定のアカウント名を狙って認証失敗を繰り返した。これを確かめるため、このIPからの認証失敗（action=failure）を user 別に集計して多い順に表示する"
+    hint: "auth ログで action=failure と src_ip=203.0.113.91 を指定し、user 別に count を集めて降順にします。成功も入れると合計が変わります。"
+    accept:
+      - "index=auth action=failure src_ip=203.0.113.91 | stats count by user | sort - count"
+      - "index=auth action=failure src_ip=203.0.113.91 | top limit=10 user"
+    reject:
+      - "index=auth action=success src_ip=203.0.113.91 | stats count by user | sort - count"
+      - "index=auth action=failure src_ip=203.0.113.91 | stats count by src_ip | sort - count"
+    reference_query: "index=auth action=failure src_ip=203.0.113.91 | stats count by user | sort - count"
+    explanation: "失敗は7件で admin が4件、root が2件、test が1件です。管理者系アカウントへの試行が中心で、仮説を裏付ける偏りです。対照として198.51.100.44 は admin 2件・root 1件の計3件で成功はなく、このIPほど多くも偏ってはいません。"
+  - id: hunt-auth-success-turning
+    type: command
+    ordered: true
+    required_pipes: []
+    prompt: "仮説: 失敗を繰り返した203.0.113.91から、ついに認証成功が出ている。これを確かめるため、このIPからの認証成功（action=success）だけを時刻順に表示する"
+    hint: "失敗の条件ではなく action=success と src_ip を組み合わせます。成功が0件か1件かという件数が、転換点があったかどうかの判定になります。"
+    accept:
+      - "index=auth action=success src_ip=203.0.113.91 | sort _time"
+      - "index=auth src_ip=203.0.113.91 action=success | sort _time"
+    reject:
+      - "index=auth action=failure src_ip=203.0.113.91 | sort _time"
+      - "index=auth action=success src_ip=198.51.100.44 | sort _time"
+    reference_query: "index=auth action=success src_ip=203.0.113.91 | sort _time"
+    explanation: "成功は1件だけ、11:35:00 の admin です。直前まで7件の失敗を繰り返していた同じIPからの成功で、仮説の転換点に当たります。198.51.100.44 からは失敗3件に対して成功0件で、この対照では転換は起きていません。"
+  - id: hunt-web-after-success
+    type: command
+    ordered: true
+    required_pipes: [table]
+    prompt: "仮説: 認証成功の後、203.0.113.91 は管理画面やデータ取得のページを開いた。これを確かめるため、このIP（clientip）の Web イベントのうち status=200 のものを、時刻順に _time、uri、status、bytes の列で表示する（table を使う）"
+    hint: "Web ログで送信元のフィールド名は clientip です。status=200 で成功後のアクセスだけに絞り、時刻順に並べてから table で列を選びます。"
+    accept:
+      - "index=web clientip=203.0.113.91 status=200 | sort _time | table _time, uri, status, bytes"
+      - "index=web clientip=203.0.113.91 status=200 | sort _time | table _time uri status bytes"
+    reject:
+      - "index=web clientip=203.0.113.91 status=403 | sort _time | table _time, uri, status, bytes"
+      - "index=web clientip=203.0.113.91 status=200 | sort _time"
+    reference_query: "index=web clientip=203.0.113.91 status=200 | sort _time | table _time, uri, status, bytes"
+    explanation: "3行で、11:36:22 /admin（1024）、11:38:25 /api/users（4096）、11:43:53 /export/users（18432）です。すべて11:35:00の認証成功の後で、特に /export/users は bytes が大きくデータ取得を疑う痕跡です。status=403 の /admin は成功前の11:02:53 の1件で時期が違います。"
+  - id: hunt-mail-phish-fail
+    type: command
+    ordered: false
+    required_pipes: []
+    prompt: "仮説: パスワードを装う不審なメールが、送信元ドメイン認証に失敗して隔離されている。これを確かめるため、件名に「パスワード」を含み auth=fail のメールだけを表示する"
+    hint: "件名フィールド subject へのワイルドカードと、認証結果 auth の条件を組み合わせます。件名だけで絞ると社内からの正規のパスワード変更通知まで入ってしまいます。"
+    accept:
+      - "index=mail subject=*パスワード* auth=fail"
+      - "auth=fail subject=*パスワード* index=mail"
+    reject:
+      - "index=mail subject=*パスワード*"
+      - "index=mail auth=fail"
+    reference_query: "index=mail subject=*パスワード* auth=fail"
+    explanation: "4件が該当し、いずれも alert@account-check.example.test（接続元192.0.2.91）からで quarantine（隔離）されています。件名だけで絞ると it@example.test の正規の「パスワードの変更完了」（11:54:08、auth=pass）まで入って5件になります。auth=fail だけに絞ると、請求を装う送信元からのメール2件とこの送信元の「アカウント停止のお知らせ」（reject）まで入って7件です。"
+  - id: hunt-mail-forward-chain
+    type: command
+    ordered: true
+    required_pipes: [table]
+    prompt: "仮説: 社内に届いた添付メールが、社内利用者から外部の個人アドレスへ転送された。これを確かめるため、件名に「顧客名簿の送付」を含むメールを、時刻順に _time、from、to、size の列で表示する（table を使う）"
+    hint: "件名へのワイルドカードでその文字列を含め、時刻順に並べて最後に table で列を選びます。「顧客名簿」という語だけに広げると、別の言い回しの件名まで入る点に注意してください。"
+    accept:
+      - "index=mail subject=*顧客名簿の送付* | sort _time | table _time, from, to, size"
+      - "index=mail subject=*顧客名簿の送付* | sort _time | table _time from to size"
+    reject:
+      - "index=mail subject=*顧客名簿* | sort _time | table _time, from, to, size"
+      - "index=mail subject=*顧客名簿の送付* | sort _time"
+    reference_query: "index=mail subject=*顧客名簿の送付* | sort _time | table _time, from, to, size"
+    explanation: "3行が時刻順に並びます。11:10:24 に info@vendor.example.test から ken@example.test へ届いた顧客名簿.pdf（687400 バイト）が、11:17:55 に ken から hana@example.test へ社内で転送され、11:34:19 に ken から ken-private@personal.example.test へ外部にも転送されています。同じ件名・添付・サイズの連鎖が外部転送の痕跡です。「顧客名簿の更新のお知らせ」（11:28:10、添付なし）は言い回しが違うため含まれません。"
+  - id: hunt-mail-bulk-where
+    type: command
+    ordered: false
+    required_pipes: [where]
+    prompt: "仮説: 配達されたメールの中にも、繰り返し送る一括送信元がある。これを確かめるため、配達（action=delivered）されたメールを送信元アドレス（from）別に集計し、件数が4件以上の送信元だけを表示する（where を使う）"
+    hint: "集計した後に結果の count 列へ条件を付けます。where は stats の後ろのパイプとして書きます。集計前の検索条件に件数の条件は書けず、4件ちょうどの送信元も含む場合は >= です。"
+    accept:
+      - "index=mail action=delivered | stats count by from | where count>=4"
+      - "index=mail action=delivered | stats count by from | where count >= 4"
+    reject:
+      - "index=mail action=delivered | stats count by from | where count>=5"
+      - "index=mail action=delivered | stats count by from"
+    reference_query: "index=mail action=delivered | stats count by from | where count>=4"
+    explanation: "news@bulk.example.test が5件、orders@shop.example.test が4件の2送信元です。where count>=4 は4件ちょうどの orders を含みます。support@partner.example.test は3件で落ちます。>=5 にすると orders が落ちて1送信元になります。隔離や拒否されたメールは action=delivered の段階で除外されるため、パスワードを装う送信元はここには現れません。"
+  - id: hunt-cross-index-timeline
+    type: command
+    ordered: true
+    required_pipes: []
+    prompt: "仮説: 203.0.113.91 の痕跡は1種類のログだけではなく、複数indexにまたがっている。これを確かめるため、このIPを含むすべてのログを index を問わず時刻順に表示する"
+    hint: "index= を付けず、IP そのものを検索語にすると全indexの _raw から横断検索できます。src_ip= だけでは Web ログの clientip を取りこぼす点に注意してください。"
+    accept:
+      - "203.0.113.91 | sort _time"
+      - "\"203.0.113.91\" | sort _time"
+    reject:
+      - "src_ip=203.0.113.91 | sort _time"
+      - "clientip=203.0.113.91 | sort _time"
+    reference_query: "203.0.113.91 | sort _time"
+    explanation: "21件が時刻順になります。内訳は firewall 7件（deny 6＋allow 1）、auth 8件（失敗7＋成功1）、web 6件です。11:35:00 の認証成功を境に Web の200が続く流れが1本につながります。src_ip=203.0.113.91 では15件（firewallとauth）で Web を取りこぼし、clientip=203.0.113.91 では6件の Web だけです。"

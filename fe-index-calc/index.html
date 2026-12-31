@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>索引の探索段数と容量の計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  input,textarea{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere;white-space:pre-wrap}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .calcgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+  .calcgrid label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dim)}
+  .calcgrid textarea{flex:none;resize:vertical}
+  #calcOut{white-space:pre-wrap;margin:10px 0 0;font-family:Consolas,monospace;font-size:12.5px;overflow-wrap:anywhere}
+  .note{color:var(--dim);font-size:12px;margin:8px 0 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>索引の探索段数と容量の計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> B+木の索引の容量と探索の段数を計算できるようになります。葉ページに入る件数、必要な葉ページ数、内部ページの区切りキーと子ページの関係、段ごとに切り上げた内部ページ数と木の段数、段数から収容できる最大件数、索引全体の大きさ（バイト数）、キー探索で読むページ数、充填率を考えたページ数を求めます。</p>
+      <p><strong>前提知識:</strong> 前提教材は fe-datastruct（木構造で根から葉へ辿る探索）と fe-sql（表に対する索引の役割）です。用語は次のとおりです。B+木では、ルートの内部ページから子ページをたどり、最後に葉ページへ着きます。葉ページにはキーとレコードへのポインタが入ります。内部ページには子ページの間にある区切りキーと、子ページへのポインタが入ります。段数はルートを1段目として数え、葉の段も含みます。ページに収まる件数は切り捨て、必要なページ数は段ごとに切り上げます（上の段を計算するときも、前の段のページ数を割り切ってから切り上げます）。「ファンアウト」とは、1枚の内部ページがつなぐ子ページの最大数です。区切りキーの最大数が分かっている場合は、子ページの数 = 区切りキーの数 + 1 として換算します。一方、問題文で「子ページへの接続数（最大）」と書かれている場合は、その数値をファンアウトとしてそのまま使います。</p>
+      <p><strong>段数・ページ数の計算機:</strong> 下の計算機にレコード件数、葉1ページに入る件数、ファンアウト（子への接続数）、ページサイズを入れると、葉ページ数から段ごとに割り上げて、段ごとのページ数・段数・総ページ数・総バイト数が表示されます。問題の数値を入れ替えて確かめる練習にも使えますが、答えは各問題の入力欄に入れてください。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示され、タスク一覧と達成数にも反映されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。答えはすべて半角の整数で書き、単位やカンマは付けないでください（例: 823296 のように数字だけを書きます）。空欄では判定しません。各問題は、その問題文に書かれた数値だけで解けます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉と計算機を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>B+木の段数・ページ数計算機（レコード件数・葉1ページの件数・ファンアウト・ページサイズを入れる）</h2>
+      <div class="calcgrid">
+        <label>レコード件数<textarea id="calc-records" rows="1" spellcheck="false">250000</textarea></label>
+        <label>葉1ページに入る件数<textarea id="calc-perleaf" rows="1" spellcheck="false">250</textarea></label>
+        <label>ファンアウト（子への接続数）<textarea id="calc-fanout" rows="1" spellcheck="false">100</textarea></label>
+        <label>ページサイズ（バイト）<textarea id="calc-pagesize" rows="1" spellcheck="false">4096</textarea></label>
+      </div>
+      <div id="calcOut"></div>
+      <p class="note">葉ページ数をファンアウトで割り上げながら上へ辿り、1枚（ルート）になった段が最上段です。段数には葉の段を含みます。</p>
+    </section>
+    <section>
+      <h2>問題（10問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>早見表（公式の確認用）</summary>
+      <p class="mono">1ページの件数 = ページの使用可能バイト数 ÷ 1件のバイト数を切り捨て</p>
+      <p class="mono">必要なページ数 = 件数 ÷ 1ページの件数を切り上げ（段ごと）</p>
+      <p class="mono">子ページの数 = 区切りキーの数 + 1</p>
+      <p class="mono">上の段のページ数 = 下の段のページ数 ÷ ファンアウトを切り上げ</p>
+      <p class="mono">段数 = ルートから葉まで（葉ページの段を含む）</p>
+      <p class="mono">収容できる最大件数 = ファンアウト^(段数−1) × 葉1ページの件数</p>
+      <p class="mono">索引の総容量 =（葉ページ数 + 内部ページ数）× ページサイズ</p>
+      <p class="mono">充填率での実効件数 = 葉1ページの満杯の件数 × 充填率</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"leaf-entries-per-page", format:"int", label:"葉1ページに入る件数",
+    prompt:"B+木の索引で、葉ページの使用可能領域は4096バイトである。葉の1件は、キー8バイトとレコードへのポインタ8バイトの合計16バイトで、1件はページをまたがって置かれない。1枚の葉ページに最大何件入るか。答えは整数で",
+    hint:"1件の大きさは 8 + 8 = 16バイトです。4096 ÷ 16 で、1ページに入る件数が分かります。",
+    wrong:"キーだけの大きさで割った件数や、ポインタ分を分け過ぎた件数と取り違えていませんか。1件はキーとポインタの合計で引いた大きさです。",
+    explanation:"1件は 8 + 8 = 16バイトなので、4096 ÷ 16 = 256件が1枚の葉ページに入ります。",
+    accept:["256"], reject:["512","128"] },
+  { id:"leaf-pages-for-records", format:"int", label:"必要な葉ページ数",
+    prompt:"レコードが100000件あるB+木の索引で、葉1ページには最大256件入る。必要な葉ページの数を求める。最後の葉ページにもデータが入る限り1ページ使うとする。答えは整数で",
+    hint:"100000 ÷ 256 を計算します。割り切れないときは、最後のページも1枚使うので切り上げます。",
+    wrong:"割り捨てた値と取り違えていませんか。残りのレコードを入れる最後のページも必要なので、ページ数は切り上げます。",
+    explanation:"100000 ÷ 256 = 390.625 なので、390ページでは 99840件しか入りません。切り上げて391ページ必要です。",
+    accept:["391"], reject:["390","400"] },
+  { id:"fanout-from-separators", format:"int", label:"区切りキー100個からつながる子ページ数",
+    prompt:"B+木の内部ページでは、区切りキーがとなり合う子ページの間にある。1枚の内部ページに入る区切りキーの最大数が100個のとき、その内部ページがつなぐ子ページの最大数を求める。答えは整数で",
+    hint:"区切りキーは子ページと子ページの間に挟まります。子が100個なら、間は99個しかありません。",
+    wrong:"区切りキーの数そのものと取り違えていませんか。子ページの数の方が、区切りキーの数より1つ多くなります。",
+    explanation:"子ページが n 個なら区切りキーはその間の n − 1 個です。区切りキーが最大100個なら、子ページは 100 + 1 = 101個つなげます。",
+    accept:["101"], reject:["100","99"] },
+  { id:"internal-pages-next-level", format:"int", label:"葉の上の段の内部ページ数",
+    prompt:"B+木の葉ページが625枚ある。1枚の内部ページは最大101枚の子ページをつなぐとき、葉ページの1つ上の段に必要な内部ページの数を求める。最後の内部ページにも子ページがつながる限り1ページ使うとする。答えは整数で",
+    hint:"625 ÷ 101 を計算します。割り切れないときは1ページ増えるので切り上げます。",
+    wrong:"割り捨てた値や、葉ページの数そのものと取り違えていませんか。上の段のページ数は、子ページの数を親1ページの接続数で割って切り上げます。",
+    explanation:"625 ÷ 101 = 6.18... で、101 × 6 = 606 では19枚の葉ページが残ります。切り上げて7ページ必要です。",
+    accept:["7"], reject:["6","625"] },
+  { id:"height-for-records", format:"int", label:"250000件に必要な段数",
+    prompt:"レコードが250000件あるB+木の索引で、葉1ページには最大250件入る。1枚の内部ページは最大100枚の子ページをつなぐ。段数はルートを1段目として数え、葉ページの段も含めるものとして、必要な段数を求める。答えは整数で",
+    hint:"まず葉ページ数を求め、それを100で割り上げて上の段のページ数にし、1枚（ルート）になるまで繰り返します。止まった段数が答えです。",
+    wrong:"葉ページの段を数え漏れたり、内部ページの段だけを数えたりしていませんか。ルートから葉まで、ページがある段をすべて数えます。",
+    explanation:"葉ページは 250000 ÷ 250 = 1000枚です。1つ上は 1000 ÷ 100 = 10ページ、その上は 10 ÷ 100 の切り上げで1ページ（ルート）になります。ルート・内部・葉の3段です。",
+    accept:["3"], reject:["2","4"] },
+  { id:"max-records-for-height", format:"int", label:"高さ4段で収容できる最大件数",
+    prompt:"高さが4段のB+木がある（ルートから葉まで4ページ分）。1枚の内部ページは最大20枚の子ページをつなぎ、葉1ページには最大100件のレコードが入る。この索引に収容できるレコード件数の最大値を求める。答えは整数で",
+    hint:"内部ページの段は3段分（ルートを含め葉の上）です。葉ページの数は 20 × 20 × 20 で数え、最後に葉1ページの100件を掛けます。",
+    wrong:"段の数4をそのまま指数にした値や、内部の段を1つ数え漏れた値と取り違えていませんか。ファンアウトを掛けるのは、葉の上にある内部の段の分だけです。",
+    explanation:"葉ページは最大 20 × 20 × 20 = 8000枚で、1枚に100件入るので、収容できるレコードは最大 8000 × 100 = 800000件です。",
+    accept:["800000"], reject:["16000000","40000"] },
+  { id:"total-index-bytes", format:"int", label:"索引全体の大きさ（バイト数）",
+    prompt:"レコードが51200件あるB+木の索引で、葉1ページには最大256件入る。1枚の内部ページは最大256枚の子ページをつなぐ。ページサイズは葉・内部とも4096バイトである。索引全体の大きさ（葉ページと内部ページの合計）をバイト数で求める。答えは整数で（単位は書かない）",
+    hint:"まず葉ページ数を求め、その上に必要な内部ページ（ルート）を加えて総ページ数を出し、最後に4096を掛けます。",
+    wrong:"葉ページだけの大きさと取り違えていませんか。内部ページ（ルート）も索引の一部として数えます。",
+    explanation:"葉ページは 51200 ÷ 256 = 200枚で、その上の内部ページは 200 ÷ 256 の切り上げで1ページ（ルート）です。総ページ数は 200 + 1 = 201枚で、201 × 4096 = 823296バイトです。",
+    accept:["823296"], reject:["819200","827392"] },
+  { id:"min-height-for-records", format:"int", label:"2000000件に必要な最小の段数",
+    prompt:"レコードが2000000件あるB+木の索引で、葉1ページには最大500件入る。1枚の内部ページは最大50枚の子ページをつなぐ。段数はルートを1段目として数え、葉ページの段も含めるものとして、必要な最小の段数を求める。答えは整数で",
+    hint:"葉ページ数を求めてから、50で割り上げて上へ辿ります。1枚（ルート）になるまでの段数が答えです。",
+    wrong:"段数を1つ少なく数えた値と取り違えていませんか。3段では最大 50 × 50 × 500 = 1250000件しか入らず、2000000件には足りません。",
+    explanation:"葉ページは 2000000 ÷ 500 = 4000枚です。上へ辿ると 4000 → 80 → 2 → 1 と4段必要なります（3段では1250000件までしか入らないため不十分です）。",
+    accept:["4"], reject:["3","5"] },
+  { id:"search-pages-read", format:"int", label:"キー探索で読む索引ページ数（最大）",
+    prompt:"高さが5段のB+木で、1件のキーを索引から探す（合否は問わない）。索引ページはキャッシュされておらず、ルートから葉まで1段につき1ページを読む。見つかったレコード本体のページは数えないものとして、読み込む索引ページの数の最大値を求める。答えは整数で",
+    hint:"探索はルートの内部ページから始まり、段を下るたびに1ページずつ読みます。葉ページまでが索引です。",
+    wrong:"葉の1つ上の内部ページまでで止めた数や、レコード本体のページまで数えた値と取り違えていませんか。数えるのは索引ページだけです。",
+    explanation:"ルートから葉まで5段を1ページずつ読むので、読み込む索引ページは最大5ページです。レコード本体のページは含みません。",
+    accept:["5"], reject:["4","6"] },
+  { id:"leaf-pages-with-fill-factor", format:"int", label:"充填率70%で必要な葉ページ数",
+    prompt:"レコードが10000件あるB+木の索引で、満杯の葉1ページには最大200件入る。ただし将来の挿入に備え、運用上は葉ページの平均を70%までしか使わない（充填率70%）。必要な葉ページの数を求める。最後の葉ページにもデータが入る限り1ページ使うとする。答えは整数で",
+    hint:"1ページに実効で入る件数は 200 × 0.7 = 140件です。10000 ÷ 140 を切り上げます。",
+    wrong:"満杯で計算したページ数や、割り捨てた値と取り違えていませんか。空きを残す分、1ページ当たりの実効件数を先に小さくします。",
+    explanation:"充填率70%では1ページに実効で 200 × 0.7 = 140件入ります。10000 ÷ 140 = 71.4... なので、切り上げて72ページ必要です。",
+    accept:["72"], reject:["50","71"] }
+];
+
+const FORMAT_RE = {
+  int: /^\d+$/
+};
+const FORMAT_EXAMPLE = {
+  int: "半角の数字だけで書いてください（例: 823296）。単位やカンマは付けないでください"
+};
+const PLACEHOLDER = {
+  int: "整数を入力（単位なし）"
+};
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/\s+/g, "");
+}
+function normalizeAnswer(raw, format){
+  let s = stripCommon(raw);
+  if (format === "int") s = s.replace(/^0+(?=\d)/, "");
+  return s;
+}
+function formatOk(raw, format){
+  return FORMAT_RE[format].test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks: recompute every answer from its formula.
+const ceilDiv = (a, b) => Math.floor((a + b - 1) / b);
+function heightFor(records, perLeaf, fanout){
+  let pages = ceilDiv(records, perLeaf), height = 1;
+  while (pages > 1){ pages = ceilDiv(pages, fanout); height++; }
+  return height;
+}
+const COMPUTED = [
+  Math.floor(4096 / (8 + 8)),
+  ceilDiv(100000, 256),
+  100 + 1,
+  ceilDiv(625, 101),
+  heightFor(250000, 250, 100),
+  Math.pow(20, 3) * 100,
+  (ceilDiv(51200, 256) + ceilDiv(ceilDiv(51200, 256), 256)) * 4096,
+  heightFor(2000000, 500, 50),
+  5,
+  ceilDiv(10000, Math.floor(200 * 70 / 100))
+];
+TASKS.forEach((task, i) => {
+  console.assert(COMPUTED[i] === Number(task.accept[0]), task.id + " computed accept");
+  console.assert(task.reject.every(r => Number(r) !== COMPUTED[i]), task.id + " computed reject");
+});
+
+// B+ tree summarizer used by the calculator (not judged).
+function summarize(records, perLeaf, fanout, pageSize){
+  if (![records, perLeaf, fanout, pageSize].every(v => Number.isInteger(v) && v > 0) || fanout < 2) return null;
+  let pages = ceilDiv(records, perLeaf);
+  const leafPages = pages;
+  const levels = [];
+  let height = 1, total = leafPages;
+  while (pages > 1){
+    pages = ceilDiv(pages, fanout);
+    levels.push(pages);
+    total += pages;
+    height++;
+  }
+  return { leafPages, levels, height, total, bytes: total * pageSize };
+}
+const SUMMARY_EXAMPLE = summarize(250000, 250, 100, 4096);
+console.assert(SUMMARY_EXAMPLE.leafPages === 1000 && SUMMARY_EXAMPLE.height === 3 && SUMMARY_EXAMPLE.total === 1011 && SUMMARY_EXAMPLE.bytes === 4141056, "calculator example");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+function showCalc(){
+  const out = $("calcOut");
+  const records = Number($("calc-records").value);
+  const perLeaf = Number($("calc-perleaf").value);
+  const fanout = Number($("calc-fanout").value);
+  const pageSize = Number($("calc-pagesize").value);
+  const s = summarize(records, perLeaf, fanout, pageSize);
+  if (!s){ out.textContent = "レコード件数・葉1ページの件数・ページサイズは1以上の整数、ファンアウトは2以上の整数で入れてください"; return; }
+  const lines = ["葉ページ: " + s.leafPages + "ページ"];
+  s.levels.forEach((n, i) => lines.push("上の段" + (i + 1) + ": " + n + "ページ" + (n === 1 ? "（ルート）" : "")));
+  lines.push("段数: " + s.height + "段（葉の段を含む）");
+  lines.push("総ページ数: " + s.total + "ページ");
+  lines.push("索引の総容量: " + s.bytes + "バイト");
+  out.textContent = lines.join("\n");
+}
+["calc-records","calc-perleaf","calc-fanout","calc-pagesize"].forEach(id => $(id).addEventListener("input", showCalc));
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER[task.format] });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.label));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a, task.format)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw, row.task.format))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw, row.task.format) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned, row.task.format));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  ["calc-records","calc-perleaf","calc-fanout","calc-pagesize"].forEach(id => { $(id).value = $(id).defaultValue; });
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+  showCalc();
+});
+
+updateAll();
+showCalc();
+</script>
+</body>
+</html>

@@ -1,0 +1,414 @@
+schema: sim-spec/v1
+id: fe-data-constraints
+version: "1.0.0"
+case_sensitive: false
+title: データモデルの制約チェック
+tool: NULL・一意・外部キーの制約定義と行データの違反判定（教材内の定義と既存行だけを根拠にする）
+audience: 基本情報技術者試験（科目 A・データベース）の受験者で、正規化と SQL 基礎を終えた学習者
+language: ja
+summary: >
+  部署・社員・商品・受注明細の小さな表について、NOT NULL 制約、一意（UNIQUE）制約、
+  主キー、外部キー（外部キー制約）を見分け、候補行が各制約に反するか／登録できるかを
+  選ぶ choice 型の教材。全8問（単一選択6問・複数選択2問）。
+  fe-normalize は正規形の判定まで、fe-sql は SELECT・JOIN などの検索までであり、
+  本教材は行データが制約に反するかの選別を扱う点で対象が別である。
+  表名・人名・商品名はいずれも架空であり、定義は教材内の早見表と各問の定義だけに拠る。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - NOT NULL 制約に違反する行（必須列が NULL の行）を見分けられる
+  - 空文字や 0 と NULL を取り違えず、NOT NULL 制約は空文字を禁止しないことを説明できる
+  - UNIQUE 制約に違反する行（既存行と一意列の値が重なる行）を見分けられる
+  - 主キーは「列が NULL でないこと」と「値が一意であること」の両方を満たすことを説明できる
+  - 複合主キーでは、列の一部だけが重なっても組み合わせ全体が異なれば登録できることを説明できる
+  - 外部キー列の非 NULL 値は参照先に存在しなければならず、NULL 可の列では NULL も登録できることを説明できる
+  - 子行から参照されている親行は削除できず、参照されていない親行や子行の削除は外部キー制約に触れないことを説明できる
+  - NULL が許される UNIQUE 列では NULL 同士が重複とみなされず、複数行に NULL を入れられることを説明できる
+  - NULL 可かどうかと、一意かどうかを取り違えない
+
+prerequisites:
+  - fe-normalize（正規化と関数従属。主キー・候補キーの考え方に触れていると、複合主キーの問を読みやすい。ただし本教材の解答に正規形の判定は使わない）
+  - fe-sql（SQL 基礎。表と列、主キー・外部キーの列の読み方に慣れていると候補行を読みやすい。ただし本教材の解答に SQL の実行は使わない）
+  - 各制約の定義は教材内の早見表に示すため、事前に知らなくても早見表と各問の既存行だけで解ける
+  - 根拠は教材内の早見表と各問の定義だけにすること（一般知識で補わない）
+
+database_schema:
+  tables:
+    - name: 部署
+      columns:
+        - {name: 部署番号, type: 整数, constraints: ["主キー（NOT NULL＋一意）"]}
+        - {name: 部署名, type: 文字列, constraints: ["NOT NULL"]}
+      existing_rows:
+        - [1, "営業部"]
+        - [2, "開発部"]
+        - [3, "管理部（社員から参照されていない）"]
+    - name: 社員
+      columns:
+        - {name: 社員番号, type: 整数, constraints: ["主キー（NOT NULL＋一意）"]}
+        - {name: 氏名, type: 文字列, constraints: ["NOT NULL"]}
+        - {name: 部署番号, type: 整数, constraints: ["外部キー → 部署（部署番号）", "NULL 可"]}
+        - {name: メールアドレス, type: 文字列, constraints: ["UNIQUE（一意）", "NULL 可"]}
+      existing_rows:
+        - [101, "田中一郎", 1, "tanaka@sample.jp"]
+        - [102, "佐藤花", 1, "sato@sample.jp"]
+        - [103, "伊藤健", "NULL", "NULL"]
+        - [104, "高橋次郎", 2, "takahashi@sample.jp"]
+    - name: 商品
+      columns:
+        - {name: 商品番号, type: 整数, constraints: ["主キー（NOT NULL＋一意）"]}
+        - {name: 商品名, type: 文字列, constraints: ["NOT NULL"]}
+        - {name: 商品コード, type: 文字列, constraints: ["UNIQUE（一意）", "NOT NULL"]}
+      existing_rows:
+        - [501, "ノート", "NB-001"]
+        - [502, "鉛筆", "EN-002"]
+        - [599, "三角定規", "RG-599（受注明細から参照されていない）"]
+    - name: 受注明細
+      columns:
+        - {name: 受注番号, type: 整数, constraints: ["複合主キーの一部（NOT NULL）"]}
+        - {name: 明細番号, type: 整数, constraints: ["複合主キーの一部（NOT NULL）"]}
+        - {name: 商品番号, type: 整数, constraints: ["外部キー → 商品（商品番号）", "NOT NULL"]}
+        - {name: 数量, type: 整数, constraints: ["NOT NULL"]}
+      primary_key: ["受注番号", "明細番号"]
+      existing_rows:
+        - [9001, 1, 501, 2]
+        - [9002, 1, 501, 5]
+        - [9001, 2, 502, 1]
+
+constraint_rules:
+  - id: not-null
+    name: "NOT NULL 制約"
+    rule: "その列に NULL を入れることを禁止する。空文字や 0 は NULL ではないため、NOT NULL の列にも入れることができる"
+    violation: "NOT NULL の列が NULL の行は登録できない"
+  - id: unique
+    name: "UNIQUE 制約（一意制約）"
+    rule: "その列の非 NULL 値は、既存行と重なってはならない。NULL が許される列では、NULL 同士は重複とみなされないため、複数行に NULL を入れられる"
+    violation: "一意列の値が既存行と重なる行は登録できない"
+  - id: primary-key
+    name: "主キー"
+    rule: "NOT NULL と一意の両方を満たす列（の組み合わせ）。複合主キーでは、組み合わせ全体で一意であればよい"
+    violation: "主キー列が NULL の行や、主キーの値（複合なら組み合わせ）が既存行と重なる行は登録できない"
+  - id: foreign-key
+    name: "外部キー（外部キー制約）"
+    rule: "非 NULL 値は参照先の表に存在するキーと一致しなければならない。列が NULL 可なら NULL も登録できる（参照先がないことを許す）。子行の登録時に検査され、子行から参照されている親行を削除するときにも検査される"
+    violation: "参照先に存在しない非 NULL 値を持つ行は登録できず、参照中の親行は削除できない"
+
+row_basis:
+  # 各候補は既存行に対して 1 行ずつ独立に登録（または操作）を試すものとする。候補同士は影響し合わない
+  - task_id: not-null-name-row
+    candidates:
+      - {key: "a", verdict: "ok", kind: "空文字は NULL ではない"}
+      - {key: "b", verdict: "ng", kind: "NOT NULL（氏名が NULL）"}
+      - {key: "c", verdict: "ok", kind: "部署番号は NULL 可の外部キー"}
+      - {key: "d", verdict: "ok", kind: "メールアドレスは NULL 可の UNIQUE 列"}
+  - task_id: unique-product-code-row
+    candidates:
+      - {key: "a", verdict: "ok", kind: "商品コードが既存と重ならない"}
+      - {key: "b", verdict: "ok", kind: "商品コードが既存と重ならない"}
+      - {key: "c", verdict: "ng", kind: "UNIQUE（商品コード NB-001 が既存行と重なる）"}
+      - {key: "d", verdict: "ok", kind: "商品コードが既存と重ならない"}
+  - task_id: fk-department-row
+    candidates:
+      - {key: "a", verdict: "ng", kind: "外部キー（部署の 9 が部署表にない）"}
+      - {key: "b", verdict: "ok", kind: "部署の 2 が存在する"}
+      - {key: "c", verdict: "ok", kind: "部署番号の NULL は NULL 可列では許される"}
+      - {key: "d", verdict: "ok", kind: "部署の 3 が存在する"}
+  - task_id: composite-pk-order-row
+    candidates:
+      - {key: "a", verdict: "ok", kind: "組み合わせ (9001,3) は新規"}
+      - {key: "b", verdict: "ok", kind: "組み合わせ (9002,2) は新規"}
+      - {key: "c", verdict: "ok", kind: "組み合わせ (9003,1) は新規"}
+      - {key: "d", verdict: "ng", kind: "主キー（組み合わせ (9001,1) が既存行と重なる）"}
+  - task_id: nullable-columns-row
+    candidates:
+      - {key: "a", verdict: "ng", kind: "NOT NULL（氏名が NULL）"}
+      - {key: "b", verdict: "ok", kind: "部署番号とメールアドレスはともに NULL 可"}
+      - {key: "c", verdict: "ng", kind: "主キー（社員番号が NULL）"}
+      - {key: "d", verdict: "ng", kind: "UNIQUE（メールアドレスが既存行と重なる）"}
+  - task_id: fk-parent-delete
+    candidates:
+      - {key: "a", verdict: "ok", kind: "部署の 3 は社員から参照されていない"}
+      - {key: "b", verdict: "ok", kind: "子行（社員）の削除は外部キー制約に触れない"}
+      - {key: "c", verdict: "ng", kind: "外部キー（部署の 1 は社員 101・102 から参照されている）"}
+      - {key: "d", verdict: "ok", kind: "商品の 599 は受注明細から参照されていない"}
+  - task_id: batch-violating-rows
+    candidates:
+      - {key: "a", verdict: "ok", kind: "すべての制約を満たす"}
+      - {key: "b", verdict: "ng", kind: "NOT NULL（氏名が NULL）"}
+      - {key: "c", verdict: "ng", kind: "外部キー（部署の 99 が部署表にない）"}
+      - {key: "d", verdict: "ng", kind: "UNIQUE（メールアドレスが既存行と重なる）"}
+      - {key: "e", verdict: "ok", kind: "NULL 可列が 2 つとも NULL でも許される"}
+
+feature_basis:
+  constraint-properties:
+    correct_statements:
+      - "主キー列の値は NULL であってはならない"
+      - "NULL を許す外部キー列には、親行がなくても NULL を入れることができる"
+      - "複合主キーでは、列の一部だけが既存行と一致しても、組み合わせ全体が異なれば登録できる"
+    incorrect_statements:
+      - "外部キー列に値が入っていれば、参照先にそのキーがなくても登録できる"
+      - "NOT NULL 制約のある列には、空文字を入れることができない"
+      - "NULL を許す UNIQUE 列には、同じ NULL 値を 2 行に入れることはできない"
+
+input_rules:
+  - "choice 型。単一選択（multiple: false）では選択肢を1つ、複数選択（multiple: true）では必要なものをすべて選んで「回答」ボタンを押す"
+  - "未選択のときは判定しない。選択を書き直したら、その問題の判定は消える"
+  - "複数選択の accept は key をカンマで区切った文字列（例: \"b,c,d\"）で、順不同で比べる"
+  - "各候補行は既存行に対して1行ずつ独立に登録を試すものとする（候補同士は影響し合わない）"
+  - "根拠は教材内の早見表と各問の既存行・定義だけにする。一般知識や経験で内容を補わない"
+  - "NULL と空文字、NULL と 0 は別のものである。NULL 可かどうかと、一意かどうかは別の性質である"
+  - "教材に出てくる表名・人名・商品名・メールアドレスはいずれも架空である"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    below_header: role=status の読み上げ領域を1か所だけ置き、直近の判定結果を書く
+    left: guidance（折りたたみ可・初回は開いた状態）/ 制約の見分け方（早見表）/ 問題8問（表と候補行・選択肢・回答ボタン・判定・選んだ選択肢の理由・ヒント・解答を見る・解説）
+    right: task checklist（達成状況の反映）+ 早見表（折りたたみ）
+  style: dark palette, no external assets
+  feedback: >
+    choice 型。各問の容器に data-task、選べる要素に data-choice（単一選択はラジオ、複数選択はチェックボックス）、
+    判定結果の要素に data-result を付け、「回答」ボタンで判定し「○ 正解」/「✕ 不正解」を文字でも出す。
+    不正解のときは選んだ選択肢ごとに choices[].why を1行ずつ出す。未選択では判定せず、選択を書き直すと判定は消える。
+    選択中の色は正誤を示唆しない中立色にする。
+    正解と解説は、正解したあとか「解答を見る」を押したときに出す。解答を見てから達成した問題は
+    「解答後」として達成数とタスク一覧で区別する。リセットで選択・判定・ヒントの開閉を最初に戻す。
+    進捗は保存しない。
+
+verification_notes:
+  - "正解の検算（SQLite 実ツール）: database_schema の制約（主キー＝NOT NULL＋一意、外部キー、NULL 可の UNIQUE）をそのまま CREATE TABLE に落とし、PRAGMA foreign_keys=ON のうえで既存行を入れた。row_basis の各候補行と fk-parent-delete の各削除操作を SAVEPOINT で独立に試し、成功／失敗と制約の種類（NOT NULL／UNIQUE・主キー／外部キー）が accept・reject と一致することを確かめた（35試行すべて一致）"
+  - "正解の検算（SQLite 実ツール）: feature_basis の正しい文と誤った文を、主キー列への NULL 登録、空文字の登録、NULL 可の外部キー列への NULL 登録、複合主キーの部分一致行の登録、NULL 可の UNIQUE 列への 2 行目の NULL 登録でそれぞれ確かめ、constraint-properties の accept（正しい文の集合）と一致させた"
+  - "正解の検算（node）: 各タスクの key の重複がなく、accept と reject の key が choices にあり、multiple が false のタスクは accept が1要素で key が1つであることを確かめる"
+  - "accept / reject は教材の JavaScript とは別に、database_schema と row_basis / feature_basis から判定し、HTML の判定と一致させる"
+
+tasks:
+  - id: not-null-name-row
+    type: choice
+    multiple: false
+    prompt: "社員表で、氏名の NOT NULL 制約に違反して登録できない行を選ぶ"
+    material:
+      - "社員表 社員(社員番号 主キー, 氏名 NOT NULL, 部署番号 外部キー→部署・NULL可, メールアドレス UNIQUE・NULL可) の既存行は次のとおりです。(101, 田中一郎, 1, tanaka@sample.jp)、(102, 佐藤花, 1, sato@sample.jp)、(103, 伊藤健, NULL, NULL)、(104, 高橋次郎, 2, takahashi@sample.jp)。部署表には部署番号 1・2・3 があります。"
+      - "下の候補行は既存行に対して1行ずつ独立に登録を試すものとします。登録できないものを1つ選びます。"
+    hint: "氏名の列に NOT NULL 制約が付いているかを確認し、各候補の氏名が NULL かどうかを見ます。空文字は NULL ではありません。部署番号やメールアドレスの NULL の扱いは氏名とは別です。"
+    explanation: "正解は b です。氏名が NULL のため NOT NULL 制約に違反し、登録できません。a は氏名が空文字ですが、空文字は NULL とは別の値なので NOT NULL 制約には違反せず登録できます（NULL と空文字の取り違えに注意します）。c の部署番号の NULL は NULL 可の外部キー列なので許され、d のメールアドレスの NULL は NULL 可の UNIQUE 列なので許されます。"
+    choices:
+      - key: "a"
+        text: "(105, 空文字, 1, ueda@sample.jp) を登録する"
+        why: "氏名は空文字であり NULL ではありません。NOT NULL 制約に違反しないため登録でき、違反行ではありません。"
+      - key: "b"
+        text: "(105, NULL, 1, ueda@sample.jp) を登録する"
+        why: "氏名が NULL のため NOT NULL 制約に違反し、登録できません。対象です。"
+      - key: "c"
+        text: "(105, 上田真理子, NULL, ueda@sample.jp) を登録する"
+        why: "部署番号は NULL 可の外部キー列です。NULL でも登録でき、違反行ではありません。"
+      - key: "d"
+        text: "(105, 上田真理子, 1, NULL) を登録する"
+        why: "メールアドレスは NULL 可の UNIQUE 列です。NULL でも登録でき、違反行ではありません。"
+    accept:
+      - "b"
+    reject:
+      - "a"
+      - "c"
+  - id: unique-product-code-row
+    type: choice
+    multiple: false
+    prompt: "商品表で、商品コードの UNIQUE 制約に違反して登録できない行を選ぶ"
+    material:
+      - "商品表 商品(商品番号 主キー, 商品名 NOT NULL, 商品コード UNIQUE・NOT NULL) の既存行は次のとおりです。(501, ノート, NB-001)、(502, 鉛筆, EN-002)、(599, 三角定規, RG-599)。"
+      - "下の候補行は既存行に対して1行ずつ独立に登録を試すものとします。登録できないものを1つ選びます。"
+    hint: "商品番号や商品名が既存行と違っていても、商品コードが既存行と重なれば違反になります。各候補の商品コードを既存行と比べます。"
+    explanation: "正解は c です。商品コードが NB-001 で既存行 (501, ノート, NB-001) と重なるため、UNIQUE 制約に違反し登録できません。商品番号や商品名が違っても、一意制約は列ごとの値の重なりを禁止します。a・b・d は商品コードが既存行と重ならないため、いずれも登録できます。"
+    choices:
+      - key: "a"
+        text: "(601, 万年筆, MN-601) を登録する"
+        why: "商品コード MN-601 は既存行と重なりません。登録でき、違反行ではありません。"
+      - key: "b"
+        text: "(602, ボールペン, BP-602) を登録する"
+        why: "商品コード BP-602 は既存行と重なりません。登録でき、違反行ではありません。"
+      - key: "c"
+        text: "(603, 蛍光ペン, NB-001) を登録する"
+        why: "商品コード NB-001 が既存行と重なるため UNIQUE 制約に違反し、登録できません。対象です。"
+      - key: "d"
+        text: "(604, シャープペンシル, SP-604) を登録する"
+        why: "商品コード SP-604 は既存行と重なりません。登録でき、違反行ではありません。"
+    accept:
+      - "c"
+    reject:
+      - "a"
+      - "b"
+  - id: fk-department-row
+    type: choice
+    multiple: false
+    prompt: "社員表で、外部キー制約に違反して登録できない行を選ぶ"
+    material:
+      - "社員表 社員(社員番号 主キー, 氏名 NOT NULL, 部署番号 外部キー→部署・NULL可, メールアドレス UNIQUE・NULL可) へ新しい社員を登録します。部署表 部署(部署番号 主キー, 部署名 NOT NULL) の既存行は (1, 営業部)、(2, 開発部)、(3, 管理部) です。"
+      - "下の候補行は既存行に対して1行ずつ独立に登録を試すものとします。登録できないものを1つ選びます。"
+    hint: "部署番号が NULL でない行は、部署表にその番号があるかを確認します。NULL の行は、列が NULL 可かどうかで扱いが決まります。"
+    explanation: "正解は a です。部署番号の 9 は部署表に存在しないため、外部キー制約に違反し登録できません。b の 2 と d の 3 は部署表に存在するため登録できます。c の NULL は、部署番号の列が NULL 可であるため許されます（外部キーと NOT NULL の取り違えに注意します。外部キー制約は非 NULL 値について親行の存在を要求します）。"
+    choices:
+      - key: "a"
+        text: "(110, 百田三郎, 9, hyakuda@sample.jp) を登録する"
+        why: "部署番号 9 は部署表に存在しないため外部キー制約に違反し、登録できません。対象です。"
+      - key: "b"
+        text: "(110, 百田三郎, 2, hyakuda@sample.jp) を登録する"
+        why: "部署番号 2 は部署表に存在します。登録でき、違反行ではありません。"
+      - key: "c"
+        text: "(110, 百田三郎, NULL, hyakuda@sample.jp) を登録する"
+        why: "部署番号の列は NULL 可です。NULL でも登録でき、違反行ではありません。"
+      - key: "d"
+        text: "(110, 百田三郎, 3, hyakuda@sample.jp) を登録する"
+        why: "部署番号 3 は部署表に存在します。登録でき、違反行ではありません。"
+    accept:
+      - "a"
+    reject:
+      - "b"
+      - "c"
+  - id: composite-pk-order-row
+    type: choice
+    multiple: false
+    prompt: "受注明細表で、主キーに違反して登録できない行を選ぶ"
+    material:
+      - "受注明細表 受注明細(受注番号, 明細番号, 商品番号 外部キー→商品・NOT NULL, 数量 NOT NULL) で、主キーは複合主キー (受注番号, 明細番号) です。既存行は次のとおりです。(9001, 1, 501, 2)、(9001, 2, 502, 1)、(9002, 1, 501, 5)。商品表には商品番号 501・502 があります。"
+      - "下の候補行は既存行に対して1行ずつ独立に登録を試すものとします。登録できないものを1つ選びます。"
+    hint: "複合主キーでは、1つの列だけを見ず、受注番号と明細番号の組み合わせ全体が既存行と重なるかを確認します。"
+    explanation: "正解は d です。組み合わせ (9001, 1) は既存行 (9001, 1, 501, 2) と重なるため、複合主キーに違反し登録できません。a は受注番号だけが重なっても明細番号が異なるため登録でき、b・c も組み合わせが既存行と異なります（複合主キーと単一列の UNIQUE の取り違えに注意します）。"
+    choices:
+      - key: "a"
+        text: "(9001, 3, 502, 1) を登録する"
+        why: "組み合わせ (9001, 3) は既存行と重なりません。登録でき、違反行ではありません。"
+      - key: "b"
+        text: "(9002, 2, 501, 3) を登録する"
+        why: "組み合わせ (9002, 2) は既存行と重なりません。登録でき、違反行ではありません。"
+      - key: "c"
+        text: "(9003, 1, 502, 2) を登録する"
+        why: "組み合わせ (9003, 1) は既存行と重なりません。登録でき、違反行ではありません。"
+      - key: "d"
+        text: "(9001, 1, 501, 1) を登録する"
+        why: "組み合わせ (9001, 1) が既存行と重なるため主キーに違反し、登録できません。対象です。"
+    accept:
+      - "d"
+    reject:
+      - "a"
+      - "b"
+  - id: nullable-columns-row
+    type: choice
+    multiple: false
+    prompt: "NULL を含むが登録できる社員行を選ぶ"
+    material:
+      - "社員表 社員(社員番号 主キー, 氏名 NOT NULL, 部署番号 外部キー→部署・NULL可, メールアドレス UNIQUE・NULL可) の既存行は次のとおりです。(101, 田中一郎, 1, tanaka@sample.jp)、(102, 佐藤花, 1, sato@sample.jp)、(103, 伊藤健, NULL, NULL)、(104, 高橋次郎, 2, takahashi@sample.jp)。部署表には部署番号 1・2・3 があります。"
+      - "下の候補行は既存行に対して1行ずつ独立に登録を試すものとします。NULL を含むのに登録できるものを1つ選びます。"
+    hint: "NULL が入っている列が、NOT NULL の列か NULL 可の列かを見分けます。主キー列は NOT NULL と一意の両方を満たす点にも注目します。"
+    explanation: "正解は b です。部署番号とメールアドレスはどちらも NULL 可の列であり、両方とも NULL でも登録できます。a は氏名が NULL のため NOT NULL 制約に違反し、c は社員番号が NULL のため主キー（NOT NULL＋一意）に違反します。d は NULL を含みませんが、メールアドレスが既存行 (101) と重なるため UNIQUE 制約に違反します（NULL 可かどうかと、一意かどうかの取り違えに注意します）。"
+    choices:
+      - key: "a"
+        text: "(111, NULL, 1, new111@sample.jp) を登録する"
+        why: "氏名が NULL のため NOT NULL 制約に違反し、登録できません。"
+      - key: "b"
+        text: "(111, 新井美咲, NULL, NULL) を登録する"
+        why: "部署番号とメールアドレスはいずれも NULL 可の列です。NULL を含みますが登録できます。対象です。"
+      - key: "c"
+        text: "(NULL, 新井美咲, 1, new111@sample.jp) を登録する"
+        why: "社員番号は主キーであり、NULL は許されません。登録できません。"
+      - key: "d"
+        text: "(112, 新井美咲, 1, tanaka@sample.jp) を登録する"
+        why: "メールアドレスが既存行と重なるため UNIQUE 制約に違反し、登録できません。"
+    accept:
+      - "b"
+    reject:
+      - "a"
+      - "d"
+  - id: fk-parent-delete
+    type: choice
+    multiple: false
+    prompt: "外部キー制約のため実行できない操作を選ぶ"
+    material:
+      - "部署表 部署(部署番号 主キー, 部署名 NOT NULL) の既存行は (1, 営業部)、(2, 開発部)、(3, 管理部) です。社員表では社員 101・102 が部署 1 を、社員 104 が部署 2 を参照し、社員 103 の部署番号は NULL です。商品表の商品 599 は、受注明細表から参照されていません。"
+      - "下の4つの操作はそれぞれ独立に実行するものとします。実行できないものを1つ選びます。"
+    hint: "削除しようとしている行が、他の表の子行から参照されているかを確認します。参照されていない親行の削除や、子行そのものの削除は外部キー制約に触れません。"
+    explanation: "正解は c です。部署 1 は社員 101・102 から参照されているため、削除すると外部キー制約に違反し実行できません。a の部署 3 は参照する社員がいないため削除でき、d の商品 599 も参照する受注明細がないため削除できます。b の社員 103 の削除は子行の削除であり、親行が参照中かどうかには触れないため実行できます（削除の方向の取り違えに注意します）。"
+    choices:
+      - key: "a"
+        text: "部署番号 3（管理部）の行を削除する"
+        why: "部署 3 を参照する社員がいません。削除でき、実行できない操作ではありません。"
+      - key: "b"
+        text: "社員番号 103 の行を削除する"
+        why: "子行である社員の削除は外部キー制約に触れません。削除でき、実行できない操作ではありません。"
+      - key: "c"
+        text: "部署番号 1（営業部）の行を削除する"
+        why: "部署 1 は社員 101・102 から参照されています。外部キー制約のため削除できません。対象です。"
+      - key: "d"
+        text: "商品番号 599 の行を削除する"
+        why: "商品 599 を参照する受注明細がありません。削除でき、実行できない操作ではありません。"
+    accept:
+      - "c"
+    reject:
+      - "a"
+      - "b"
+  - id: batch-violating-rows
+    type: choice
+    multiple: true
+    prompt: "次の各行を既存行に対して独立に登録を試みたとき、制約違反で拒否される行をすべて選ぶ"
+    material:
+      - "社員表 社員(社員番号 主キー, 氏名 NOT NULL, 部署番号 外部キー→部署・NULL可, メールアドレス UNIQUE・NULL可) の既存行は次のとおりです。(101, 田中一郎, 1, tanaka@sample.jp)、(102, 佐藤花, 1, sato@sample.jp)、(103, 伊藤健, NULL, NULL)、(104, 高橋次郎, 2, takahashi@sample.jp)。部署表には部署番号 1・2・3 があります。"
+      - "各候補行は既存行に対して1行ずつ独立に登録を試すものとします。制約違反で拒否される行をすべて選びます。"
+    hint: "各行について、NULL の入っている列の制約、部署番号の存在、メールアドレスの重なりを順に確かめます。違反の種類が何であれ、拒否される行はすべて対象です。"
+    explanation: "正解は b、c、d です。b は氏名が NULL のため NOT NULL 制約に違反し、c は部署番号の 99 が部署表にないため外部キー制約に違反し、d はメールアドレスが既存行 (101) と重なるため UNIQUE 制約に違反します。a はすべての制約を満たし、e は部署番号とメールアドレスの両方が NULL 可の列であるため登録できます。"
+    choices:
+      - key: "a"
+        text: "(201, 青木翔, 1, aoki@sample.jp) を登録する"
+        why: "氏名があり、部署 1 が存在し、メールアドレスも重なりません。登録できるため対象ではありません。"
+      - key: "b"
+        text: "(202, NULL, 1, b202@sample.jp) を登録する"
+        why: "氏名が NULL のため NOT NULL 制約に違反し、登録できません。対象です。"
+      - key: "c"
+        text: "(203, 千葉亮, 99, chiba@sample.jp) を登録する"
+        why: "部署番号 99 は部署表に存在しないため外部キー制約に違反し、登録できません。対象です。"
+      - key: "d"
+        text: "(204, 大野恵, 2, tanaka@sample.jp) を登録する"
+        why: "メールアドレスが既存行 (101) と重なるため UNIQUE 制約に違反し、登録できません。対象です。"
+      - key: "e"
+        text: "(205, 江田直樹, NULL, NULL) を登録する"
+        why: "部署番号とメールアドレスはいずれも NULL 可の列です。登録できるため対象ではありません。"
+    accept:
+      - "b,c,d"
+    reject:
+      - "b,c"
+      - "a,b,c,d"
+  - id: constraint-properties
+    type: choice
+    multiple: true
+    prompt: "制約の性質として正しいものをすべて選ぶ"
+    material:
+      - "上の早見表の4制約（NOT NULL・UNIQUE・主キー・外部キー）の定義と照らして判定します。"
+      - "各文について、定義どおりか、取り違えた説明になっていないかを確認します。"
+    hint: "主キーは NOT NULL と一意の両方であること、空文字と NULL は別であること、NULL 可の列では NULL が許されることを各文で確認します。"
+    explanation: "正解は b、d、e です。主キー列の値は NULL であってはならないこと（b）、NULL を許す外部キー列には親行がなくても NULL を入れられること（d）、複合主キーでは組み合わせ全体が異なれば登録できること（e）が正しいです。a は、外部キーの非 NULL 値は参照先に存在しなければならないため誤りです。c は空文字を NULL と取り違えたもので、NOT NULL 制約は空文字を禁止しません。f は、NULL を許す UNIQUE 列では NULL 同士が重複とみなされないため複数行に入れられ、誤りです。"
+    choices:
+      - key: "a"
+        text: "外部キー列に値が入っていれば、参照先にそのキーがなくても登録できる"
+        why: "外部キーの非 NULL 値は参照先に存在しなければなりません。存在しなければ登録できません。"
+      - key: "b"
+        text: "主キー列の値は NULL であってはならない"
+        why: "主キーは NOT NULL と一意の両方を満たします。NULL は許されません。対象です。"
+      - key: "c"
+        text: "NOT NULL 制約のある列には、空文字を入れることができない"
+        why: "空文字は NULL ではありません。NOT NULL 制約は空文字の登録を禁止しません。"
+      - key: "d"
+        text: "NULL を許す外部キー列には、親行がなくても NULL を入れることができる"
+        why: "列が NULL 可であれば、参照先がないことを表す NULL を入れることができます。対象です。"
+      - key: "e"
+        text: "複合主キーでは、列の一部だけが既存行と一致しても、組み合わせ全体が異なれば登録できる"
+        why: "複合主キーの一意性は組み合わせ全体で判断されます。対象です。"
+      - key: "f"
+        text: "NULL を許す UNIQUE 列には、同じ NULL 値を 2 行に入れることはできない"
+        why: "NULL 同士は重複とみなされません。NULL 可の UNIQUE 列には複数行に NULL を入れられます。"
+    accept:
+      - "b,d,e"
+    reject:
+      - "b,d"
+      - "b,c,d,e"

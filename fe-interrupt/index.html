@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>割り込みと処理時間の計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#db6d28;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>割り込みと処理時間の計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 割り込み周期から1秒あたりの発生回数を求め、回数×ハンドラ1回の実行時間で1秒あたりの負担（ms）と負荷率（%）を計算し、完了時刻や、許容できる回数・周期を逆算できるようになります。複数種別の割り込みの合計、高優先割り込みによる中断、DMA転送の割り込み回数、負荷を考慮した実際の完了時間も計算します。</p>
+      <p><strong>前提知識:</strong> プロセスがCPUで実行され、割り込みハンドラは割り込みで起動する処理であること（fe-os-scheduling）、および割合（%）の考え方（fe-availability）を確認してください。割り込みが発生すると、CPUは実行中の処理を一時的に止めてハンドラを実行し、終わると元の処理に戻ります。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>計算のモデル（この教材での定義）:</strong> 割り込み回数は周期から求め（1秒=1000msとして、回数=1000÷周期ms）、割り込み同士やハンドラ同士は重ならないものとして処理時間を見積もります。ハンドラの実行中は元の処理は進みません。1秒あたりのハンドラ時間の合計は「回数×ハンドラ1回の実行時間」で、負荷率は「合計ms÷1000×100%」、すなわち「ハンドラ1回の時間÷周期×100%」です。高優先度の割り込みは低優先度のハンドラを中断して先に実行され、終わると残りが再開します。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください（数値だけ。各問題で求める単位は問題文に書いています）。同じ値は同じ扱いです（例: 30と30.0は同じ値として判定します）。すべての答えは整数で正確に表せます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（10問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>用語と公式の早見表</summary>
+      <p class="mono">割り込み: 実行を一時中断し、ハンドラを実行して元の処理へ戻る</p>
+      <p class="mono">発生回数 = 1000 ÷ 周期(ms)（1秒あたり）</p>
+      <p class="mono">ハンドラ時間の合計 = 回数 × ハンドラ1回の実行時間</p>
+      <p class="mono">負荷率 = 合計ms ÷ 1000 × 100(%)</p>
+      <p class="mono">負荷率 = ハンドラ1回の時間 ÷ 周期 × 100(%)</p>
+      <p class="mono">完了時刻 = 本来の処理時間 + ハンドラ時間の合計</p>
+      <p class="mono">許容回数 = 使える時間(ms) ÷ ハンドラ1回の時間</p>
+      <p class="mono">負荷20%での実効時間 = 本来の時間 ÷ (1 − 0.20)</p>
+      <p class="mono">DMA: 1回の転送完了割り込みで運ぶバイト数から回数を求める</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"timer-frequency-10ms", format:"decimal",
+    prompt:"タイマ割り込みの周期は10msです(10msごとに1回、規則正しく発生します)。この割り込みは1秒間に何回発生しますか。1秒は1000msとして、発生回数を求めます",
+    hint:"1秒が何msかを確認し、それを周期で割ります。1000÷10です。",
+    wrong:"周期そのもの(10回)や、1秒のミリ秒数そのもの(1000回)と取り違えていませんか。発生回数は1000ms÷周期10msです。",
+    explanation:"1秒は1000msなので、発生回数は1000÷10=100回です。",
+    accept:["100"], reject:["10","1000"] },
+  { id:"timer-handler-total-1s", format:"decimal",
+    prompt:"タイマ割り込みは周期10msで発生し(1秒に100回)、割り込みハンドラ1回の実行時間は0.3msです。割り込みが重なることはありません。1秒あたりのハンドラ実行時間の合計を求めます(単位はms、数値だけ)",
+    hint:"1秒あたりの発生回数に、ハンドラ1回の実行時間を掛けます。100×0.3です。",
+    wrong:"ハンドラ1回分(0.3ms)や、発生回数そのもの(100)と取り違えていませんか。合計は回数100回×1回0.3msです。",
+    explanation:"1秒に100回発生し、1回0.3msなので、合計は100×0.3=30msです。",
+    accept:["30"], reject:["0.3","100"] },
+  { id:"interrupt-load-percent", format:"decimal",
+    prompt:"周期5msの割り込みが発生し、割り込みハンドラ1回の実行時間は0.5msです。割り込みが重なることはありません。1秒あたりでCPU時間のうちハンドラが占める割合を%で求めます(例: 1000msのうち100msなら10%)",
+    hint:"まず1秒間の発生回数(1000÷5)を求め、ハンドラ1回の時間0.5msを掛けて1秒あたりの合計msを求めます。最後に1000msに対する%に換算します。",
+    wrong:"1秒あたりの合計ms(100ms)をそのまま%の答えにしたり、割合0.1と取り違えていませんか。100msは1秒(1000ms)の10%です。",
+    explanation:"発生回数は1000÷5=200回/秒です。ハンドラ時間は200×0.5=100ms/秒で、負荷率は100÷1000×100=10%です。",
+    accept:["10"], reject:["100","0.1"] },
+  { id:"completion-time-with-interrupts", format:"decimal",
+    prompt:"本来は200msで終わる処理を時刻0から実行します。実行中にタイマ割り込みがちょうど20回発生し、ハンドラ1回は2msで、その間は元の処理は進みません。割り込みが重なることはありません。処理が終わる時刻を求めます(単位はms、数値だけ)",
+    hint:"本来の処理時間200msに、割り込み20回分のハンドラ時間(20×2ms)を足します。ハンドラの間、元の処理は進みません。",
+    wrong:"本来の処理時間(200ms)のままで終わると思っていませんか。ハンドラの間は元の処理が止まるので、40msぶん後ろにずれます。",
+    explanation:"ハンドラ時間は20×2=40msで、その間は元の処理が進みません。したがって終了時刻は200+40=240msです。",
+    accept:["240"], reject:["200","20"] },
+  { id:"allowed-count-from-budget", format:"decimal",
+    prompt:"1秒あたりに割り込みハンドラへ使える時間は最大80msです。ハンドラ1回の実行時間は4msです。1秒あたりに発生してよい割り込みの最大回数を求めます",
+    hint:"使える合計時間80msを、ハンドラ1回の時間4msで割ります。80÷4です。",
+    wrong:"80×4=320回と掛け算してしまったり、ハンドラ1回分(4回)と取り違えていませんか。使える合計時間を1回分で割って回数を求めます。",
+    explanation:"最大回数は80÷4=20回です。",
+    accept:["20"], reject:["320","4"] },
+  { id:"minimum-period-for-load", format:"decimal",
+    prompt:"ハンドラ1回の実行時間は2msです。割り込み負荷(1秒あたりのハンドラ実行時間の割合)を8%以下にしたいとき、周期は何ms以上にする必要がありますか。負荷率は(1回のハンドラ時間÷周期)×100%で求めます",
+    hint:"2÷周期×100が8以下になる周期を求めます。等号で考えると2÷周期=0.08です。",
+    wrong:"周期を短くするほど負荷は上がるので、小さい周期を指定してしまっていませんか。また、2÷0.08の小数点の位置(250)にも注意してください。ちょうど8%になる周期が最小値です。",
+    explanation:"2÷周期×100=8となる周期は2÷0.08=25msです。周期25msで負荷はちょうど8%になり、これより短いと8%を超えます。",
+    accept:["25"], reject:["16","250"] },
+  { id:"two-sources-handler-total", format:"decimal",
+    prompt:"1秒間に、タイマ割り込みが100回(ハンドラ1回0.2ms)と、ネットワーク割り込みが20回(ハンドラ1回1ms)発生します。割り込みが重なることはありません。1秒あたりのハンドラ実行時間の合計を求めます(単位はms、数値だけ)",
+    hint:"種別ごとに回数×1回の時間を計算し、それらを足します。タイマ分とネットワーク分を別々に求めてください。",
+    wrong:"発生回数の合計(120回)を答えにしたり、どちらか一方の種別だけ(20ms)を計算していませんか。両方の種別とも20msずつで、合計は40msです。",
+    explanation:"タイマ分は100×0.2=20ms、ネットワーク分は20×1=20msです。合計は20+20=40msです。",
+    accept:["40"], reject:["120","20"] },
+  { id:"high-priority-preemption-delay", format:"decimal",
+    prompt:"低優先度の割り込みハンドラは実行に12msかかります。その実行開始から3ms経った時点で高優先度の割り込みが発生し、高優先度のハンドラ(4ms)が低優先度のハンドラを中断して先に実行されます。高優先度のハンドラが終わると、低優先度のハンドラの残りが再開します。低優先度のハンドラが開始から終了するまでの時間を求めます(単位はms、数値だけ)",
+    hint:"低優先度の実行済み3ms、高優先度の4ms、低優先度の残り(12-3=9ms)を順に足します。",
+    wrong:"割り込みを無視して12msのままにしたり、経過した3msを二重に足していませんか。残りは9msで、合計は3+4+9です。",
+    explanation:"低優先度は3ms実行されてから中断され、残りは12-3=9msです。高優先度の4msをはさんで再開するので、開始から終了までは3+4+9=16msです。",
+    accept:["16"], reject:["12","19"] },
+  { id:"dma-interrupt-count", format:"decimal",
+    prompt:"DMA転送では、1回の転送完了割り込みで1024バイト転送されます。合計8192バイトを転送するには、転送完了割り込みが何回必要ですか",
+    hint:"合計バイト数8192を、1回の転送量1024バイトで割ります。",
+    wrong:"バイト数そのもの(8192回や1024回)と取り違えていませんか。回数は8192÷1024です。",
+    explanation:"8192÷1024=8回です。したがって転送完了割り込みは8回必要です。",
+    accept:["8"], reject:["1024","8192"] },
+  { id:"effective-completion-load20", format:"decimal",
+    prompt:"本来の処理だけなら1000msで終わる処理を実行します。実行中、割り込みハンドラが経過時間の20%を占め(割り込み負荷20%)、その間は本来の処理は進みません。処理が実際に終わるまでの時間を求めます(単位はms、数値だけ)。ハンドラに使われる時間を除いた残り80%の時間が、本来の処理に使われます",
+    hint:"経過時間Tのうち80%が本来の処理に使われ、それが1000msに等しくなります。T×0.8=1000です。",
+    wrong:"1000msに20%の200msを足して1200msにしたり、残り80%の800msを答えにしていませんか。ハンドラ時間も経過時間に含まれるので、1000÷0.8で求めます。",
+    explanation:"本来の処理に使えるのは経過時間の80%です。経過時間をTとするとT×0.8=1000となり、T=1000÷0.8=1250msです。",
+    accept:["1250"], reject:["1200","800"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 4.5）";
+const PLACEHOLDER = "例: 4.5";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 5, 5.0, 05 and 4.50, 4.5 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above (scaled integers avoid float noise).
+const freqPerSec = periodMs => 1000 / periodMs;
+console.assert(freqPerSec(10) === 100, "q1 frequency");
+console.assert(freqPerSec(10) * 3 / 10 === 30, "q2 handler total ms (0.3ms x 100)");
+console.assert(freqPerSec(5) * 5 / 10 === 100 && 100 * 100 / 1000 === 10, "q3 load percent");
+console.assert(200 + 20 * 2 === 240, "q4 completion with interrupts");
+console.assert(80 / 4 === 20, "q5 allowed count");
+console.assert(2 * 100 / 25 === 8 && 2 * 100 / 16 > 8, "q6 minimum period for 8 percent");
+console.assert(100 * 2 / 10 + 20 * 1 === 40, "q7 two sources total");
+console.assert(3 + 4 + (12 - 3) === 16, "q8 high priority preemption");
+console.assert(8192 / 1024 === 8, "q9 dma interrupt count");
+console.assert(1000 * 100 / (100 - 20) === 1250 && 1250 * 80 / 100 === 1000, "q10 effective completion");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

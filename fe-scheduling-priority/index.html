@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>優先度付きスケジューリングの追跡</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#db6d28;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  .gwrap{margin-top:8px;min-width:0;overflow:hidden}
+  .gtitle{font-size:11px;color:var(--dim);margin-bottom:4px}
+  .gantt{display:flex;width:100%;border:1px solid var(--line);border-radius:5px;overflow:hidden;background:#0b0f16}
+  .gseg{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;font-family:Consolas,monospace;font-size:12px;font-weight:600;color:#10131a;padding:5px 1px;border-right:1px solid #0f1218}
+  .gseg:last-child{border-right:none}
+  .gseg.idle{background:#454f63;color:#aeb9cb}
+  .gtimes{display:flex;justify-content:space-between;font-family:Consolas,monospace;font-size:11px;color:var(--dim);margin-top:2px}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>優先度付きスケジューリングの追跡 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 優先度で実行順を決めるスケジューリング（止めない方式と、途中で止める方式）、到着時刻の違いやCPUがアイドルになる場面の追跡、そして待ち時間で優先度を上げて選ばれやすくするエージングを、数値とプロセス名で確かめて解けるようになります。</p>
+      <p><strong>前提知識:</strong> 既存教材 fe-os-scheduling のFCFS・SJF・ラウンドロビン（平均待ち時間の求め方とガントチャートの読み方）が分かることを確認してください。この教材では実行順の決め方が「バーストの短さ」や「到着順」ではなく「優先度」になる点が新しいところです。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを書いて「回答」ボタン（またはEnter）を押してください。答えが数値の問題は数値だけ、プロセス名の問題は名前だけ（例: P3）を書きます。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。場面を追う問題では、正解したあと（または解答を見たあと）に、その実行順を示すガントチャート（横バー）が解説の下に表示されます。</p>
+      <p><strong>用語の決め方（この教材での定義）:</strong> 優先度の数値が小さいほど優先されます。同じ優先度なら到着時刻が早い方を先にし、到着も同じなら示された順（番号順）にします。非プリエンプティブでは、実行を始めたら終わるまで止めません。プリエンプティブでは、実行中のプロセスより優先度の数値が小さいプロセスが到着したときに、実行中のプロセスを止めてそちらを実行し、止めたプロセスは残り時間を持ったままあとで再開します。待ち時間は、止めない場合は「実行開始時刻−到着時刻」、途中で止まる場合は「終了時刻−到着時刻−CPUバースト」です。エージングでは、実効優先度 = 基本の優先度 −（待ち時間÷間隔の切り捨て）とします。待ち時間は「現在時刻−到着時刻」で、まだ実行されていないプロセスについて、次に実行するプロセスを選ぶ時刻ごとに計算します（問題ごとに間隔の数値は示します）。選べるプロセスがないときはCPUがアイドルになり、時刻は次の到着時刻まで進みます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。数値の問題は単位を書かないでください（数値だけ）。同じ数値は同じ扱いです（例: 5と5.0、4.75と4.750は同じ値として判定します）。プロセス名の問題は名前だけを書いてください（例: P3）。大文字小文字は区別しません（p3も同じ扱いです）。すべての答えは整数か小数で正確に表せます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし、同じ場面の2問（例: 実行順の追跡と平均待ち時間）は、場面のデータを共通で使います。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（10問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>用語と公式の早見表</summary>
+      <p class="mono">優先度: 数値が小さいほど優先 / 同値は到着順（次に番号順）</p>
+      <p class="mono">非プリエンプティブ: 始めたら終わるまで止めない</p>
+      <p class="mono">プリエンプティブ: 数値が小さい到着で止めて入れ替える</p>
+      <p class="mono">待ち時間（止めない場合）= 実行開始時刻 − 到着時刻</p>
+      <p class="mono">待ち時間（止まる場合）= 終了時刻 − 到着時刻 − バースト</p>
+      <p class="mono">平均待ち時間 = 待ち時間の合計 ÷ プロセス数</p>
+      <p class="mono">実効優先度 = 基本の優先度 −（待ち時間 ÷ 間隔）の切り捨て</p>
+      <p class="mono">選べるプロセスなし = CPUアイドル（次の到着まで進む）</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"np-priority-average-wait", format:"decimal",
+    prompt:"プロセスP1、P2、P3、P4はすべて時刻0に到着します。CPUバーストと優先度は、P1=バースト6・優先度3、P2=バースト3・優先度1、P3=バースト4・優先度2、P4=バースト2・優先度2です。優先度の数値が小さいほど優先され、同じ優先度なら示された順に実行します（非プリエンプティブ：実行を始めたら終わるまで止めません）。平均待ち時間を求めます。待ち時間は実行開始時刻−到着時刻です",
+    hint:"まず優先度の小さい順に実行順を並べます（同じ優先度2のP3とP4は示された順）。次に開始時刻を累計して、4つの待ち時間を平均します。",
+    wrong:"到着順（P1、P2、P3、P4）の平均や、SJF（バーストの短い順）の平均になっていませんか。まず優先度順に並べ替えてください。",
+    explanation:"実行順はP2(優先度1)、P3(優先度2)、P4(優先度2)、P1(優先度3)です。実行区間はP2が0〜3、P3が3〜7、P4が7〜9、P1が9〜15で、待ち時間は0、3、7、9です。平均は(0+3+7+9)÷4=4.75です。",
+    gantt:[{label:"P2",from:0,to:3},{label:"P3",from:3,to:7},{label:"P4",from:7,to:9},{label:"P1",from:9,to:15}],
+    accept:["4.75"], reject:["7","4"] },
+  { id:"np-priority-second-process", format:"label",
+    prompt:"プロセスP1、P2、P3、P4はすべて時刻0に到着します。CPUバーストと優先度は、P1=バースト6・優先度3、P2=バースト3・優先度1、P3=バースト4・優先度2、P4=バースト2・優先度2です。優先度の数値が小さいほど優先され、同じ優先度なら示された順に実行します（非プリエンプティブ：実行を始めたら終わるまで止めません）。このとき、2番目に実行されるプロセスの名前を求めます",
+    hint:"優先度1のプロセスが最初に実行されます。次は優先度2の2つのうち、示された順で先の方です。",
+    wrong:"最初に実行されるプロセスや、示された順（P1から順）で2番目のプロセスになっていませんか。優先度順に並べ替えてから2番目を確かめてください。",
+    explanation:"実行順はP2(優先度1)、P3(優先度2)、P4(優先度2)、P1(優先度3)です。実行区間はP2が0〜3、P3が3〜7、P4が7〜9、P1が9〜15なので、2番目はP3です。",
+    gantt:[{label:"P2",from:0,to:3},{label:"P3",from:3,to:7},{label:"P4",from:7,to:9},{label:"P1",from:9,to:15}],
+    accept:["P3"], reject:["P2","P1"] },
+  { id:"preemptive-priority-p1-completion", format:"decimal",
+    prompt:"P1は時刻0・バースト8・優先度3、P2は時刻2・バースト3・優先度1、P3は時刻4・バースト4・優先度2、P4は時刻9・バースト2・優先度1に到着します。プリエンプティブ優先度スケジューリング（優先度の数値が小さいほど優先され、同じ優先度なら到着が早い方を先にします。実行中のプロセスより優先度の数値が小さいプロセスが到着すると、実行中のプロセスを止めてそちらを実行し、止めたプロセスはあとで再開します）で実行したとき、P1の終了時刻を求めます",
+    hint:"時刻2に優先度1のP2が来るので、P1は途中で止まります。止まったP1は、他のプロセスがすべて終わったあとに再開します。再開した区間の終わりがP1の終了時刻です。",
+    wrong:"P1を止めずに実行し終わる時刻や、P1が再開する時刻になっていませんか。P1は割込みを受けて最後に再開します。",
+    explanation:"実行区間はP1(0〜2で割込み)、P2(2〜5で終了。時刻4に来たP3は優先度2でP2より優先されません)、P3(5〜9で終了)、P4(9〜11で終了)、P1(11〜17で終了)です。P1の残り6が時刻11から実行されるので、終了時刻は17です。",
+    gantt:[{label:"P1",from:0,to:2},{label:"P2",from:2,to:5},{label:"P3",from:5,to:9},{label:"P4",from:9,to:11},{label:"P1",from:11,to:17}],
+    accept:["17"], reject:["8","11"] },
+  { id:"preemptive-priority-average-wait", format:"decimal",
+    prompt:"P1は時刻0・バースト8・優先度3、P2は時刻2・バースト3・優先度1、P3は時刻4・バースト4・優先度2、P4は時刻9・バースト2・優先度1に到着します。プリエンプティブ優先度スケジューリング（優先度の数値が小さいほど優先され、同じ優先度なら到着が早い方を先にします。実行中のプロセスより優先度の数値が小さいプロセスが到着すると、実行中のプロセスを止めてそちらを実行し、止めたプロセスはあとで再開します）で実行したときの平均待ち時間を求めます。途中で止まるプロセスがあるので、待ち時間は終了時刻−到着時刻−CPUバーストで求めます",
+    hint:"まず各プロセスの終了時刻を求めます。待ち時間は「終了時刻−到着時刻−バースト」です（止められた時間も待ち時間に入ります）。",
+    wrong:"到着順に止めず実行したとき（FCFS）の平均や、最も長く待つプロセスの待ち時間になっていませんか。割込みも含めた終了時刻から、各プロセスの待ち時間を求めてください。",
+    explanation:"終了時刻はP2=5、P3=9、P4=11、P1=17です。待ち時間は終了−到着−バーストで、P1=17−0−8=9、P2=5−2−3=0、P3=9−4−4=1、P4=11−9−2=0です。平均は(9+0+1+0)÷4=2.5です。",
+    gantt:[{label:"P1",from:0,to:2},{label:"P2",from:2,to:5},{label:"P3",from:5,to:9},{label:"P4",from:9,to:11},{label:"P1",from:11,to:17}],
+    accept:["2.5"], reject:["4.75","9"] },
+  { id:"aging-dispatch-process-at-12", format:"label",
+    prompt:"P1は時刻0・バースト6・優先度1、P2は時刻0・バースト3・優先度4、P3は時刻1・バースト3・優先度2、P4は時刻3・バースト3・優先度2、P5は時刻5・バースト2・優先度3に到着します。非プリエンプティブの優先度スケジューリングにエージングを組み合わせます（実効優先度 = 基本の優先度 −（待ち時間÷4の切り捨て）。待ち時間は現在時刻−到着時刻で、まだ実行されていないプロセスについて、次に実行するプロセスを選ぶ時刻ごとに計算します。実効優先度が小さい方を先にし、同値なら到着が早い方を先にします）。時刻12に次に実行を始めるプロセスの名前を求めます",
+    hint:"時刻6、9、12の各選択時点で、待っているプロセスの実効優先度を計算します。長く待つほど実効優先度が良くなり（小さくなり）、基本の優先度が大きいプロセスでも前に出られます。",
+    wrong:"エージングなしの基本の優先度で選んだプロセスや、直前に終わったプロセスになっていませんか。時刻12時点の実効優先度で比べてください。",
+    explanation:"時刻6ではP3の実効優先度が1で選ばれ（P2=3、P4=2、P5=3）、時刻9ではP4が1で選ばれます（P2=2、P5=2）。時刻12ではP2=4−(12÷4の切り捨て3)=1、P5=3−(7÷4の切り捨て1)=2なので、P2が選ばれます。実行区間はP1(0〜6)、P3(6〜9)、P4(9〜12)、P2(12〜15)、P5(15〜17)です。",
+    gantt:[{label:"P1",from:0,to:6},{label:"P3",from:6,to:9},{label:"P4",from:9,to:12},{label:"P2",from:12,to:15},{label:"P5",from:15,to:17}],
+    accept:["P2"], reject:["P5","P4"] },
+  { id:"aging-p2-effective-priority-at-12", format:"decimal",
+    prompt:"P2は時刻0に到着し、基本の優先度は4です。エージングの決まりは、実効優先度 = 基本の優先度 −（待ち時間÷4の切り捨て）で、待ち時間は現在時刻−到着時刻です。P2がまだ実行されていない時刻12時点での、P2の実効優先度を求めます",
+    hint:"待ち時間は12−0=12です。12÷4を切り捨てて（ちょうど3）、基本の優先度4から引く計算です。",
+    wrong:"基本の優先度そのままか、改善の回数を1つ少なく数えた値になっていませんか。12÷4=3回改善されます。",
+    explanation:"待ち時間は12です。改善は12÷4の切り捨てで3回なので、実効優先度は4−3=1です。",
+    accept:["1"], reject:["4","2"] },
+  { id:"np-priority-arrivals-p4-completion", format:"decimal",
+    prompt:"P1は時刻0・バースト4・優先度2、P2は時刻1・バースト6・優先度1、P3は時刻2・バースト2・優先度3、P4は時刻14・バースト3・優先度2に到着します。非プリエンプティブ優先度スケジューリング（CPUが空いたとき、すでに到着しているプロセスの中から優先度の数値が最も小さいものを選びます。同値なら到着が早い方を先にします。到着しているプロセスがないときは、CPUをアイドルにして次の到着時刻まで進みます）で実行したとき、P4の終了時刻を求めます",
+    hint:"P3が終わる時刻を確認してください。その時点ではP4はまだ到着していないので、CPUはアイドルになります。時刻は次の到着まで進んでからP4が始まります。",
+    wrong:"アイドル時間を飛ばしてP4を始めた時刻になっていませんか。P4は到着するまで実行できません。",
+    explanation:"実行区間はP1(0〜4)、P2(4〜10。優先度1ですがP1の実行中は止めません)、P3(10〜12)です。時刻12では到着済みのプロセスがなくなるのでCPUはアイドルになり、P4の到着する時刻14まで進みます。P4は14〜17に実行されるので、終了時刻は17です。",
+    gantt:[{label:"P1",from:0,to:4},{label:"P2",from:4,to:10},{label:"P3",from:10,to:12},{label:"idle",from:12,to:14},{label:"P4",from:14,to:17}],
+    accept:["17"], reject:["15","12"] },
+  { id:"np-priority-arrivals-average-wait", format:"decimal",
+    prompt:"P1は時刻0・バースト4・優先度2、P2は時刻1・バースト6・優先度1、P3は時刻2・バースト2・優先度3、P4は時刻14・バースト3・優先度2に到着します。非プリエンプティブ優先度スケジューリング（CPUが空いたとき、すでに到着しているプロセスの中から優先度の数値が最も小さいものを選びます。同値なら到着が早い方を先にします。到着しているプロセスがないときは、CPUをアイドルにして次の到着時刻まで進みます）で実行したときの平均待ち時間を求めます。待ち時間は実行開始時刻−到着時刻です",
+    hint:"各プロセスの実行開始時刻と到着時刻の差が待ち時間です。優先度1のP2でも、P1の実行中は止められないので待つことになります。最後に4つの待ち時間を平均します。",
+    wrong:"待ち時間の合計（平均する前の値）や、最も長く待つプロセスの待ち時間になっていませんか。4つの待ち時間を足して4で割ってください。",
+    explanation:"実行区間はP1(0〜4)、P2(4〜10)、P3(10〜12)、アイドル(12〜14)、P4(14〜17)です。待ち時間はP1=0、P2=4−1=3、P3=10−2=8、P4=14−14=0で、平均は(0+3+8+0)÷4=2.75です。",
+    gantt:[{label:"P1",from:0,to:4},{label:"P2",from:4,to:10},{label:"P3",from:10,to:12},{label:"idle",from:12,to:14},{label:"P4",from:14,to:17}],
+    accept:["2.75"], reject:["11","8"] },
+  { id:"aging-wait-until-effective-2", format:"decimal",
+    prompt:"プロセスP1は時刻0に到着して待っています。基本の優先度は5で、エージングの決まりは「待ち時間が3たまるごとに実効優先度が1ずつ良くなる（小さくなる）」です（実効優先度 = 5 −（待ち時間÷3の切り捨て））。比べる相手のプロセスの優先度は2で、相手の優先度はエージングで変わりません。P1の実効優先度が初めて2になるのは、到着から少なくともどれだけ待ったときかを求めます",
+    hint:"優先度5を2にするには3回良くなる必要があります。1回の改善に待ち時間3が必要なので、3回分の待ち時間を求めます。",
+    wrong:"改善の回数が足りない待ち時間や、行き過ぎた待ち時間になっていませんか。5から2へは3回改善されればちょうど2になります。",
+    explanation:"5を2にするには3回の改善が必要です。1回の改善に待ち時間3がいるので、待ち時間9で初めて実効優先度は5−3=2になります（待ち時間8では5−2=3です）。",
+    accept:["9"], reject:["6","15"] },
+  { id:"aging-wait-until-below-priority-2", format:"decimal",
+    prompt:"プロセスP1は時刻0に到着して待っています。基本の優先度は5で、エージングの決まりは「待ち時間が3たまるごとに実効優先度が1ずつ良くなる（小さくなる）」です（実効優先度 = 5 −（待ち時間÷3の切り捨て））。比べる相手のプロセスの優先度は2で、相手の優先度はエージングで変わりません。P1の実効優先度が初めて2より小さくなる（相手より優先される値になる）のは、到着から少なくともどれだけ待ったときかを求めます",
+    hint:"2と同値になるだけでは「より小さい」にはなりません。あと1回改善が必要です。必要な改善の回数を数えて、待ち時間に換算します。",
+    wrong:"同値（2）で並ぶだけの待ち時間になっていませんか。「2より小さい」にはもう1段階の改善が要ります。",
+    explanation:"実効優先度が2より小さくなるのは1以下になるときで、5から4回の改善が必要です。1回の改善に待ち時間3がいるので、待ち時間12で初めて実効優先度は5−4=1になります（待ち時間9〜11では2で同値です）。",
+    accept:["12"], reject:["9","6"] }
+];
+
+const FORMAT_EXAMPLE = {
+  decimal:"数値だけを書いてください（例: 4.5）",
+  label:"プロセス名だけを書いてください（例: P3）"
+};
+const PLACEHOLDER = { decimal:"例: 4.5", label:"例: P3" };
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 5, 5.0, 05 and 4.50, 4.5 are the same value.
+function normalizeDecimal(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function normalizeAnswer(task, raw){
+  if (task.format === "label") return stripCommon(raw).toLowerCase();
+  return normalizeDecimal(raw);
+}
+function formatOk(task, raw){
+  const s = stripCommon(raw);
+  if (task.format === "label") return /^[A-Za-z]\d+$/.test(s);
+  return DECIMAL_RE.test(s);
+}
+
+// Independent simulators used as arithmetic self-checks for the answers above.
+// procs: { id, arr, burst, pri } ; smaller pri value = higher priority.
+// Tie-break: earlier arrival, then listed order.
+function simulateNP(procs){
+  const segs = [], wait = {}, completion = {};
+  let t = 0;
+  const done = new Set();
+  while (done.size < procs.length){
+    const ready = procs.filter(p => !done.has(p.id) && p.arr <= t)
+      .sort((a, b) => a.pri - b.pri || a.arr - b.arr || procs.indexOf(a) - procs.indexOf(b));
+    if (!ready.length){
+      const next = Math.min(...procs.filter(p => !done.has(p.id)).map(p => p.arr));
+      segs.push({ label:"idle", from:t, to:next });
+      t = next;
+      continue;
+    }
+    const p = ready[0];
+    segs.push({ label:p.id, from:t, to:t + p.burst });
+    wait[p.id] = t - p.arr;
+    completion[p.id] = t + p.burst;
+    t += p.burst;
+    done.add(p.id);
+  }
+  const avgWait = Object.values(wait).reduce((a, b) => a + b, 0) / procs.length;
+  return { segs, wait, avgWait, completion };
+}
+function simulatePreemptive(procs){
+  const raw = [], completion = {};
+  const remain = new Map(procs.map(p => [p.id, p.burst]));
+  let t = 0;
+  while ([...remain.values()].some(r => r > 0)){
+    const ready = procs.filter(p => remain.get(p.id) > 0 && p.arr <= t)
+      .sort((a, b) => a.pri - b.pri || a.arr - b.arr || procs.indexOf(a) - procs.indexOf(b));
+    if (!ready.length){
+      const next = Math.min(...procs.filter(p => remain.get(p.id) > 0).map(p => p.arr));
+      raw.push({ label:"idle", from:t, to:next });
+      t = next;
+      continue;
+    }
+    const p = ready[0];
+    const future = procs.filter(q => remain.get(q.id) > 0 && q.arr > t).map(q => q.arr);
+    const until = future.length ? Math.min(...future) : Infinity;
+    const runTo = Math.min(t + remain.get(p.id), until);
+    raw.push({ label:p.id, from:t, to:runTo });
+    remain.set(p.id, remain.get(p.id) - (runTo - t));
+    t = runTo;
+    if (remain.get(p.id) === 0) completion[p.id] = t;
+  }
+  const segs = [];
+  for (const s of raw){
+    const last = segs[segs.length - 1];
+    if (last && last.label === s.label && last.to === s.from) last.to = s.to;
+    else segs.push({ ...s });
+  }
+  const wait = {};
+  for (const p of procs) wait[p.id] = completion[p.id] - p.arr - p.burst;
+  const avgWait = Object.values(wait).reduce((a, b) => a + b, 0) / procs.length;
+  return { segs, wait, avgWait, completion };
+}
+function simulateAgingNP(procs, interval){
+  const segs = [], wait = {}, completion = {}, effAtDispatch = {};
+  let t = 0;
+  const done = new Set();
+  const eff = (p, now) => p.pri - Math.floor((now - p.arr) / interval);
+  while (done.size < procs.length){
+    const ready = procs.filter(p => !done.has(p.id) && p.arr <= t);
+    if (!ready.length){
+      t = Math.min(...procs.filter(p => !done.has(p.id)).map(p => p.arr));
+      continue;
+    }
+    ready.sort((a, b) => eff(a, t) - eff(b, t) || a.arr - b.arr || procs.indexOf(a) - procs.indexOf(b));
+    const p = ready[0];
+    effAtDispatch[p.id] = eff(p, t);
+    segs.push({ label:p.id, from:t, to:t + p.burst });
+    wait[p.id] = t - p.arr;
+    completion[p.id] = t + p.burst;
+    t += p.burst;
+    done.add(p.id);
+  }
+  return { segs, wait, completion, effAtDispatch };
+}
+const effThreshold = w => 5 - Math.floor(w / 3);
+const sameSeg = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+const procsA = [
+  { id:"P1", arr:0, burst:6, pri:3 }, { id:"P2", arr:0, burst:3, pri:1 },
+  { id:"P3", arr:0, burst:4, pri:2 }, { id:"P4", arr:0, burst:2, pri:2 }];
+const simA = simulateNP(procsA);
+console.assert(simA.avgWait === 4.75 && simA.segs[1].label === "P3" && sameSeg(simA.segs, TASKS[0].gantt), "np priority scenario A");
+
+const procsB = [
+  { id:"P1", arr:0, burst:8, pri:3 }, { id:"P2", arr:2, burst:3, pri:1 },
+  { id:"P3", arr:4, burst:4, pri:2 }, { id:"P4", arr:9, burst:2, pri:1 }];
+const simB = simulatePreemptive(procsB);
+console.assert(simB.completion.P1 === 17 && simB.avgWait === 2.5 && sameSeg(simB.segs, TASKS[2].gantt), "preemptive priority scenario B");
+
+const procsC = [
+  { id:"P1", arr:0, burst:6, pri:1 }, { id:"P2", arr:0, burst:3, pri:4 },
+  { id:"P3", arr:1, burst:3, pri:2 }, { id:"P4", arr:3, burst:3, pri:2 },
+  { id:"P5", arr:5, burst:2, pri:3 }];
+const simC = simulateAgingNP(procsC, 4);
+console.assert(simC.segs.find(s => s.from === 12).label === "P2" && simC.effAtDispatch.P2 === 1 && sameSeg(simC.segs, TASKS[4].gantt), "aging scenario C");
+
+const procsD = [
+  { id:"P1", arr:0, burst:4, pri:2 }, { id:"P2", arr:1, burst:6, pri:1 },
+  { id:"P3", arr:2, burst:2, pri:3 }, { id:"P4", arr:14, burst:3, pri:2 }];
+const simD = simulateNP(procsD);
+console.assert(simD.completion.P4 === 17 && simD.avgWait === 2.75 && sameSeg(simD.segs, TASKS[6].gantt), "arrivals and idle scenario D");
+
+console.assert(effThreshold(9) === 2 && effThreshold(8) === 3, "aging threshold equals 2");
+console.assert(effThreshold(12) === 1 && effThreshold(11) === 2, "aging threshold below 2");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const PROC_COLORS = ["#f0883e", "#58a6ff", "#4cc38a", "#e3b341", "#db61a2"];
+
+// Gantt bar shown in the explanation after a correct answer (or after peeking).
+function ganttEl(segs){
+  const bar = el("div", { className:"gantt" });
+  for (const s of segs){
+    const cell = el("div", { className:"gseg" + (s.label === "idle" ? " idle" : ""), title: s.label + " " + s.from + "-" + s.to }, s.label);
+    if (s.label !== "idle"){
+      const n = Number(s.label.replace(/\D/g, "")) || 1;
+      cell.style.background = PROC_COLORS[(n - 1) % PROC_COLORS.length];
+    }
+    cell.style.flexGrow = String(s.to - s.from);
+    cell.style.flexBasis = "0";
+    bar.append(cell);
+  }
+  const times = el("div", { className:"gtimes" }, el("span", {}, "0"), el("span", {}, String(segs[segs.length - 1].to)));
+  return el("div", { className:"gwrap" },
+    el("div", { className:"gtitle" }, "ガントチャート（横バーは実行区間、数字は時刻）"), bar, times);
+}
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER[task.format] });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(task, a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(row.task, raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(row.task, raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.replaceChildren();
+    if (showExpl){
+      row.expl.append(document.createTextNode(row.task.explanation));
+      if (row.task.gantt) row.expl.append(ganttEl(row.task.gantt));
+    }
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(row.task, cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>プロセスの状態遷移の追跡</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#db6d28;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere;white-space:pre-wrap}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  .gwrap{margin-top:8px;min-width:0;overflow:hidden}
+  .gtitle{font-size:11px;color:var(--dim);margin-bottom:4px}
+  .gantt{display:flex;width:100%;border:1px solid var(--line);border-radius:5px;overflow:hidden;background:#0b0f16}
+  .gseg{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;font-family:Consolas,monospace;font-size:11px;font-weight:600;color:#10131a;padding:5px 1px;border-right:1px solid #0f1218}
+  .gseg:last-child{border-right:none}
+  .gtimes{display:flex;justify-content:space-between;font-family:Consolas,monospace;font-size:11px;color:var(--dim);margin-top:2px}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>プロセスの状態遷移の追跡 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> プロセスの記録（生成の完了、CPUの割当て、I/Oの要求と完了、タイムクオンタムの切れ、処理の完了）から、時刻ごとにそのプロセスがどの状態にあるかを追跡し、状態名、状態ごとの合計時間、状態遷移の回数を答えられるようになります。</p>
+      <p><strong>前提知識:</strong> CPUバーストとCPUの割当て、待ち行列の基本（fe-os-scheduling）を確認してください。CPUはこの教材では1台とし、RUNNINGになるプロセスは同時に1つだけです。I/Oを要求したらCPUを離れて完了を待ち、タイムクオンタムが切れたらCPUを離れてREADYに戻ります。</p>
+      <p><strong>状態と遷移の決まり（この教材での定義）:</strong> NEW（生成中）→ READY（実行可能。生成完了後、またはI/O完了後・クオンタム切れ後にCPUの割当てを待つ状態）、READY → RUNNING（CPUの割当てを受けた）、RUNNING → READY（タイムクオンタム切れ）、RUNNING → WAITING（待機。I/Oの要求から完了まで）、WAITING → READY（I/O完了）、RUNNING → TERMINATED（終了。処理完了）。WAITINGからRUNNINGへは直接移りません。READYからWAITINGへも移りません。TERMINATEDからは移りません。各問題文の記録どおりに、開始時刻を含み終了時刻を含まない区間で状態を分けます。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示され、タスク一覧と達成数にも反映されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。正解したあと（または解答を見たあと）には、そのプロセスの状態の時間軸（横バー、色と状態名付き）が解説の下に表示されます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。状態名は半角の英字で、NEW・READY・RUNNING・WAITING・TERMINATEDのいずれかを書いてください（小文字でも同じ扱いです）。時間と回数の答えは半角の整数だけで書き、単位は付けないでください（例: 5）。空欄では判定しません。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。同じ記録を使う問題が続いています。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（10問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>状態遷移の早見表</summary>
+      <p class="mono">NEW（生成）→ READY（生成完了）</p>
+      <p class="mono">READY（実行可能）→ RUNNING（CPU割当て）</p>
+      <p class="mono">RUNNING（実行中）→ READY（クオンタム切れ）</p>
+      <p class="mono">RUNNING → WAITING（待機。I/O要求）</p>
+      <p class="mono">WAITING → READY（I/O完了）</p>
+      <p class="mono">RUNNING → TERMINATED（終了。処理完了）</p>
+      <p class="mono">WAITING → RUNNING の直接遷移なし / READY → WAITING なし</p>
+      <p class="mono">状態の合計時間 = 同じ状態の区間の長さの合計</p>
+      <p class="mono">遷移の回数 = 状態の区間の数 − 1</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const A_EVENT = "P1の記録は次のとおりです。時刻0に生成を開始し、時刻1に生成が完了してREADYになった。時刻3にCPUの割当てを受けてRUNNINGとなり、時刻5にI/Oを要求してWAITINGとなった。時刻8にI/Oが完了してREADYに戻り、時刻9にCPUの割当てを受けてRUNNINGとなった。時刻11にタイムクオンタムが切れてREADYに戻り、時刻13にCPUの割当てを受けてRUNNINGとなり、時刻15に処理を完了してTERMINATEDとなった。生成中はNEW、区間は開始時刻を含み終了時刻を含みません（時刻9はRUNNING、時刻11はREADYです）。";
+const B_EVENT = "P1とP2の記録は次のとおりです。時刻0にP1とP2が生成を開始した。時刻1にP1の生成が完了してREADYとなり、時刻2にP2の生成が完了してREADYとなると同時に、P1にCPUが割当てられた。時刻5にP1がI/Oを要求してWAITINGとなり、P2にCPUが割当てられた。時刻7にP2のタイムクオンタムが切れてREADYに戻り（CPUは時刻8までアイドル）、時刻8にP1のI/Oが完了してREADYとなったが、CPUはP2に割当てられた。時刻10にP2がI/Oを要求してWAITINGとなり、P1にCPUが割当てられた。時刻12にP1が処理を完了してTERMINATEDとなり、時刻13にP2のI/Oが完了してCPUが割当てられ、時刻15にP2が処理を完了してTERMINATEDとなった。生成中はNEW、区間は開始時刻を含み終了時刻を含みません（時刻2はP1がRUNNINGでP2がREADY、時刻8はP1がREADYでP2がRUNNINGです）。";
+const STATE_TAIL = "NEW・READY・RUNNING・WAITING・TERMINATEDのいずれかで答えます";
+const INT_TAIL = "答えは整数で（単位は書かない）";
+const TL_A = [{state:"NEW",from:0,to:1},{state:"READY",from:1,to:3},{state:"RUNNING",from:3,to:5},{state:"WAITING",from:5,to:8},{state:"READY",from:8,to:9},{state:"RUNNING",from:9,to:11},{state:"READY",from:11,to:13},{state:"RUNNING",from:13,to:15},{state:"TERMINATED",from:15,to:16}];
+const TL_B1 = [{state:"NEW",from:0,to:1},{state:"READY",from:1,to:2},{state:"RUNNING",from:2,to:5},{state:"WAITING",from:5,to:8},{state:"READY",from:8,to:10},{state:"RUNNING",from:10,to:12},{state:"TERMINATED",from:12,to:13}];
+const TL_B2 = [{state:"NEW",from:0,to:2},{state:"READY",from:2,to:5},{state:"RUNNING",from:5,to:7},{state:"READY",from:7,to:8},{state:"RUNNING",from:8,to:10},{state:"WAITING",from:10,to:13},{state:"RUNNING",from:13,to:15},{state:"TERMINATED",from:15,to:16}];
+const TASKS = [
+  { id:"p1-state-at-4", format:"state", label:"P1・時刻4の状態",
+    prompt: A_EVENT + "時刻4のP1の状態を、" + STATE_TAIL,
+    hint:"時刻3にCPUの割当てを受けてから、次に状態が変わるのは時刻5のI/O要求です。時刻4はその区間の中です。",
+    wrong:"READY（実行可能）と取り違えていませんか。CPUの割当てを受けている間はRUNNINGで、READYはCPUを待っている状態です。",
+    explanation:"P1は時刻3〜5の間RUNNINGなので、時刻4もRUNNINGです。区間はNEWが0〜1、READYが1〜3、RUNNINGが3〜5です。",
+    timeline: TL_A,
+    accept:["RUNNING","running"], reject:["READY","WAITING"] },
+  { id:"p1-state-at-6", format:"state", label:"P1・時刻6の状態（I/O中）",
+    prompt: A_EVENT + "時刻6のP1の状態を、" + STATE_TAIL,
+    hint:"I/Oを要求した時刻5からI/Oが完了する時刻8まで、P1はCPUを使わずに待っています。",
+    wrong:"READY（CPUを待つ）と取り違えていませんか。I/Oの完了を待っている間はWAITINGで、CPUの割当てを待てるのはI/O完了後です。",
+    explanation:"P1がWAITINGなのは時刻5〜8なので、時刻6もWAITINGです。",
+    timeline: TL_A,
+    accept:["WAITING","waiting"], reject:["READY","RUNNING"] },
+  { id:"p1-state-after-io-complete", format:"state", label:"P1・I/O完了直後の状態",
+    prompt: A_EVENT + "時刻8のP1の状態を、" + STATE_TAIL,
+    hint:"I/Oが完了したあと、CPUが割り当てられるまではREADYとして待つ決まりです。",
+    wrong:"RUNNINGと取り違えていませんか。WAITINGからRUNNINGへ直接は移らず、一度READYを経てCPUの割当てを受けます。",
+    explanation:"時刻8にI/Oが完了してREADYになり、時刻9にCPUの割当てを受けるので、時刻8はREADYです。WAITINGからRUNNINGへの直接遷移はありません。",
+    timeline: TL_A,
+    accept:["READY","ready"], reject:["RUNNING","WAITING"] },
+  { id:"p1-waiting-total-time", format:"int", label:"P1・WAITINGの合計時間",
+    prompt: A_EVENT + "時刻0から15までの間に、P1がWAITINGだった時間の合計を求めます。" + INT_TAIL,
+    hint:"WAITINGの区間は1つだけです。開始と終了の時刻を引いてください。",
+    wrong:"時刻8（I/Oの完了時刻）そのものや、RUNNINGの区間と取り違えていませんか。WAITINGは5〜8の長さです。",
+    explanation:"WAITINGは時刻5〜8の1区間だけなので、8−5=3です。",
+    timeline: TL_A,
+    accept:["3"], reject:["8","2"] },
+  { id:"p1-ready-total-time", format:"int", label:"P1・READYの合計時間",
+    prompt: A_EVENT + "時刻0から15までの間に、P1がREADYだった時間の合計を求めます。" + INT_TAIL,
+    hint:"READYの区間は3つあります（1〜3、8〜9、11〜13）。各区間の長さを足してください。",
+    wrong:"RUNNINGだった時間の合計（6）や、最初のREADY区間だけの長さ（2）と取り違えていませんか。READYの3区間をすべて足します。",
+    explanation:"READYは1〜3の2、8〜9の1、11〜13の2で、合計は2+1+2=5です。",
+    timeline: TL_A,
+    accept:["5"], reject:["6","2"] },
+  { id:"p1-transition-count", format:"int", label:"P1・状態遷移の回数",
+    prompt: A_EVENT + "時刻0のNEWから時刻15のTERMINATEDになるまでに、P1の状態が変わった回数を求めます。" + INT_TAIL,
+    hint:"状態が変わる時刻を順に数えます。時刻1、3、5、8、9、11、13、15で変わります。",
+    wrong:"状態の区間の数（9）と取り違えていませんか。遷移の回数は区間の数から1を引いた値で、最初の区間から変わるたびに1回数えます。",
+    explanation:"遷移はNEWからREADYへ（1）、READYからRUNNINGへ（3）、RUNNINGからWAITINGへ（5）、WAITINGからREADYへ（8）、READYからRUNNINGへ（9）、RUNNINGからREADYへ（11）、READYからRUNNINGへ（13）、RUNNINGからTERMINATEDへ（15）で、合計8回です。",
+    timeline: TL_A,
+    accept:["8"], reject:["9","7"] },
+  { id:"p2-state-at-1", format:"state", label:"P2・時刻1の状態",
+    prompt: B_EVENT + "時刻1のP2の状態を、" + STATE_TAIL,
+    hint:"P2の生成が完了するのは時刻2です。時刻1はまだ生成中の区間です。",
+    wrong:"P1の状態（時刻1はREADY）と取り違えていませんか。P2は時刻2までNEWです。プロセスごとに状態を分けます。",
+    explanation:"P2は時刻0〜2がNEWなので、時刻1もNEWです。P1は時刻1に生成が完了してREADYになりますが、P2はまだNEWです。",
+    timeline: TL_B2,
+    accept:["NEW","new"], reject:["READY","RUNNING"] },
+  { id:"p2-state-at-6", format:"state", label:"P2・時刻6の状態",
+    prompt: B_EVENT + "時刻6のP2の状態を、" + STATE_TAIL,
+    hint:"時刻5にP1がI/Oを要求してCPUを離れたので、CPUはP2に割当てられました。P2は時刻7までRUNNINGです。",
+    wrong:"READYと取り違えていませんか。CPUは1台だけなので、P1がWAITINGの間はP2がRUNNINGです。",
+    explanation:"時刻6はP2がRUNNING（5〜7）の区間です。同じ時刻にP1はWAITING（5〜8）で、RUNNINGはP2だけです。",
+    timeline: TL_B2,
+    accept:["RUNNING","running"], reject:["READY","WAITING"] },
+  { id:"p1-state-at-14", format:"state", label:"P1・時刻14の状態",
+    prompt: B_EVENT + "時刻14のP1の状態を、" + STATE_TAIL,
+    hint:"P1が終了したのは時刻12です。そのあとの状態は変わりません。",
+    wrong:"P2の状態（時刻14はRUNNING）と取り違えていませんか。P1は時刻12にTERMINATEDとなり、そこから移りません。",
+    explanation:"P1は時刻12にTERMINATEDとなり、時刻14もTERMINATEDです。この間にRUNNINGなのはP2（13〜15）だけです。",
+    timeline: TL_B1,
+    accept:["TERMINATED","terminated"], reject:["RUNNING","READY"] },
+  { id:"p2-ready-total-time", format:"int", label:"P2・READYの合計時間",
+    prompt: B_EVENT + "時刻0から15までの間に、P2がREADYだった時間の合計を求めます。" + INT_TAIL,
+    hint:"P2のREADY区間は2〜5と7〜8です。時刻13はI/O完了と同時にRUNNINGになるので、READYの長さは0です。",
+    wrong:"RUNNINGだった時間の合計（6）や、最初のREADY区間だけの3と取り違えていませんか。READYの区間をすべて足します。",
+    explanation:"P2のREADYは2〜5の3と7〜8の1（時刻13は完了と同時にRUNNINGで0）で、合計は3+1=4です。",
+    timeline: TL_B2,
+    accept:["4"], reject:["6","3"] }
+];
+
+const FORMAT_RE = {
+  int: /^\d+$/,
+  state: /^[A-Za-z]+$/
+};
+const FORMAT_EXAMPLE = {
+  int: "半角の数字だけで書いてください（例: 5）。単位は付けないでください",
+  state: "半角の英字で書いてください（例: RUNNING）。NEW・READY・RUNNING・WAITING・TERMINATEDのいずれかです"
+};
+const PLACEHOLDER = {
+  int: "整数を入力（単位なし）",
+  state: "例: RUNNING"
+};
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/\s+/g, "");
+}
+function normalizeAnswer(raw, format){
+  let s = stripCommon(raw);
+  if (format === "int") s = s.replace(/^0+(?=\d)/, "");
+  if (format === "state") s = s.toLowerCase();
+  return s;
+}
+function formatOk(raw, format){
+  return FORMAT_RE[format].test(stripCommon(raw));
+}
+
+// Independent simulators: derive every answer from the event records above.
+function segsFromEvents(events){
+  const segs = [];
+  for (let i = 0; i < events.length; i++){
+    const to = i + 1 < events.length ? events[i + 1][0] : null;
+    segs.push({ state: events[i][1], from: events[i][0], to });
+  }
+  return segs;
+}
+function stateAt(segs, t){
+  const s = segs.find(s => s.from <= t && (s.to === null || t < s.to));
+  return s ? s.state : null;
+}
+function totalIn(segs, state, upTo){
+  let total = 0;
+  for (const s of segs){
+    if (s.state !== state || s.from >= upTo) continue;
+    const end = s.to === null ? upTo : Math.min(s.to, upTo);
+    total += Math.max(0, end - s.from);
+  }
+  return total;
+}
+function transitionCount(segs){
+  let n = 0;
+  for (let i = 1; i < segs.length; i++) if (segs[i].state !== segs[i - 1].state) n++;
+  return n;
+}
+function displaySegs(segs){
+  return segs.filter(s => s.to === null || s.to > s.from).map(s => ({
+    state: s.state, from: s.from, to: s.to === null ? s.from + 1 : s.to
+  }));
+}
+const A_SEGS = segsFromEvents([[0,"NEW"],[1,"READY"],[3,"RUNNING"],[5,"WAITING"],[8,"READY"],[9,"RUNNING"],[11,"READY"],[13,"RUNNING"],[15,"TERMINATED"]]);
+const B1_SEGS = segsFromEvents([[0,"NEW"],[1,"READY"],[2,"RUNNING"],[5,"WAITING"],[8,"READY"],[10,"RUNNING"],[12,"TERMINATED"]]);
+const B2_SEGS = segsFromEvents([[0,"NEW"],[2,"READY"],[5,"RUNNING"],[7,"READY"],[8,"RUNNING"],[10,"WAITING"],[13,"READY"],[13,"RUNNING"],[15,"TERMINATED"]]);
+const COMPUTED = [
+  stateAt(A_SEGS, 4),
+  stateAt(A_SEGS, 6),
+  stateAt(A_SEGS, 8),
+  String(totalIn(A_SEGS, "WAITING", 15)),
+  String(totalIn(A_SEGS, "READY", 15)),
+  String(transitionCount(A_SEGS)),
+  stateAt(B2_SEGS, 1),
+  stateAt(B2_SEGS, 6),
+  stateAt(B1_SEGS, 14),
+  String(totalIn(B2_SEGS, "READY", 15))
+];
+const EXPECTED_TIMELINES = [TL_A, TL_A, TL_A, TL_A, TL_A, TL_A, TL_B2, TL_B2, TL_B1, TL_B2];
+const COMPUTED_TIMELINES = [A_SEGS, A_SEGS, A_SEGS, A_SEGS, A_SEGS, A_SEGS, B2_SEGS, B2_SEGS, B1_SEGS, B2_SEGS].map(displaySegs);
+TASKS.forEach((task, i) => {
+  console.assert(normalizeAnswer(task.accept[0], task.format) === normalizeAnswer(COMPUTED[i], task.format), task.id + " computed accept");
+  console.assert(task.reject.every(r => normalizeAnswer(r, task.format) !== normalizeAnswer(COMPUTED[i], task.format)), task.id + " computed reject");
+  console.assert(JSON.stringify(task.timeline) === JSON.stringify(EXPECTED_TIMELINES[i]), task.id + " timeline");
+  console.assert(JSON.stringify(task.timeline) === JSON.stringify(COMPUTED_TIMELINES[i]), task.id + " computed timeline");
+});
+// At any moment in 0..15 at most one of P1/P2 is RUNNING (single CPU).
+for (let t = 0; t < 15; t++){
+  const runningCount = [stateAt(B1_SEGS, t), stateAt(B2_SEGS, t)].filter(s => s === "RUNNING").length;
+  console.assert(runningCount <= 1, "single CPU at t=" + t);
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const STATE_COLORS = { NEW:"#a371f7", READY:"#e3b341", RUNNING:"#4cc38a", WAITING:"#58a6ff", TERMINATED:"#8b949e" };
+
+// State timeline bar shown in the explanation after a correct answer (or after peeking).
+function timelineEl(segs){
+  const bar = el("div", { className:"gantt" });
+  for (const s of segs){
+    const cell = el("div", { className:"gseg", title: s.state + " " + s.from + "-" + (s.to - s.from === 1 && s.state === "TERMINATED" ? "" : s.to) }, s.state);
+    cell.style.background = STATE_COLORS[s.state] || "#8b949e";
+    cell.style.flexGrow = String(s.to - s.from);
+    cell.style.flexBasis = "0";
+    bar.append(cell);
+  }
+  const times = el("div", { className:"gtimes" }, el("span", {}, "0"), el("span", {}, String(segs[segs.length - 1].to - (segs[segs.length - 1].state === "TERMINATED" ? 1 : 0))));
+  return el("div", { className:"gwrap" },
+    el("div", { className:"gtitle" }, "状態の時間軸（横バーは状態の区間、色と状態名で表示。TERMINATEDのバーは終了時点の印として1単位で表示）"), bar, times);
+}
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER[task.format] });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.label));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a, task.format)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw, row.task.format))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw, row.task.format) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.replaceChildren();
+    if (showExpl){
+      row.expl.append(document.createTextNode(row.task.explanation));
+      if (row.task.timeline) row.expl.append(timelineEl(row.task.timeline));
+    }
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned, row.task.format));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

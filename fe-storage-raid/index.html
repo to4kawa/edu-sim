@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAIDの容量と耐障害性</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#db6d28;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere;white-space:pre-wrap}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>RAIDの容量と耐障害性 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> RAID 0・1・5・6・10 の使用可能容量を計算し、同時に故障してもデータが失われない台数（故障許容台数）を求め、目標容量を満たす最小のディスク台数を逆算し、パリティに使われる容量を計算できるようになります。</p>
+      <p><strong>前提知識:</strong> 整数の乗除算と切り上げを確かめてください。本教材ではディスクはすべて同じ容量とし、容量は GB でそろえて計算します。用語は、使用可能容量が実際にデータを置ける容量、パリティが故障時の復元に使う付加情報、ミラーが同じ内容の複製、ストライピングがデータを複数ディスクに分散させる方式です。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示され、タスク一覧と達成数にも反映されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。答えはすべて半角の整数で書き、単位やカンマは付けないでください（例: 3000 のように数字だけを書きます）。空欄では判定しません。RAID 10 の故障許容台数は、どの組合せでも保証される台数として数えます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（10問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>早見表（公式の確認用）</summary>
+      <p class="mono">RAID 0: 使用可能容量 = 台数 × 1台分の容量、故障許容台数 0（最低2台）</p>
+      <p class="mono">RAID 1（2台ミラー）: 使用可能容量 = 1台分、故障許容台数 1</p>
+      <p class="mono">RAID 5: 使用可能容量 =（台数 − 1）× 1台分、故障許容台数 1（最低3台）</p>
+      <p class="mono">RAID 6: 使用可能容量 =（台数 − 2）× 1台分、故障許容台数 2（最低4台）</p>
+      <p class="mono">RAID 10: 使用可能容量 = 台数 ÷ 2 × 1台分、保証される故障許容台数 1（最低4台）</p>
+      <p class="mono">パリティ分の容量 = 全体の容量 − 使用可能容量</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"raid0-usable-capacity", format:"int", label:"RAID 0 の使用可能容量（750GB×4台）",
+    prompt:"容量750GBのディスク4台を RAID 0（ストライピング）で構成する。ディスクの容量はすべて同じとする。使用可能容量をGBで求める。答えは整数で（単位は書かない）",
+    hint:"RAID 0 ではパリティや複製に容量を使わないので、使用可能容量は全台分の合計です。750 × 4 を計算します。",
+    wrong:"RAID 5 の計算（台数 − 1）× 1台分と取り違えていませんか。RAID 0 は全台分が使用可能で、故障したディスクが1台でもデータが失われます。",
+    explanation:"RAID 0 では 4 台分すべてが使用可能なので、750 × 4 = 3000GBです。",
+    accept:["3000"], reject:["750","2250"] },
+  { id:"raid1-usable-capacity", format:"int", label:"RAID 1 の使用可能容量（1200GB×2台）",
+    prompt:"容量1200GBのディスク2台を RAID 1（ミラーリング）で構成する。2台は同じ内容の複製同士である。使用可能容量をGBで求める。答えは整数で（単位は書かない）",
+    hint:"ミラーでは同じデータが2台に複製されるので、使える容量は1台分だけです。",
+    wrong:"物理的な合計（2台分）と取り違えていませんか。RAID 1 では複製の分は使用可能容量に数えません。",
+    explanation:"RAID 1 では 2 台に同じデータが入るので、使用可能容量は 1200GB（1台分）です。",
+    accept:["1200"], reject:["2400","600"] },
+  { id:"raid5-usable-capacity", format:"int", label:"RAID 5 の使用可能容量（600GB×5台）",
+    prompt:"容量600GBのディスク5台を RAID 5（パリティ分散）で構成する。ディスクの容量はすべて同じとする。使用可能容量をGBで求める。答えは整数で（単位は書かない）",
+    hint:"RAID 5 では 5 台のうち 1 台分に相当する容量がパリティに使われます。残りは何台分になるでしょう。",
+    wrong:"全台分の合計や、RAID 6 の計算（台数 − 2）× 1台分と取り違えていませんか。RAID 5 でパリティに使われるのは 1 台分です。",
+    explanation:"RAID 5 の使用可能容量は (5 − 1) × 600 = 2400GBです。",
+    accept:["2400"], reject:["3000","1800"] },
+  { id:"raid6-usable-capacity", format:"int", label:"RAID 6 の使用可能容量（450GB×6台）",
+    prompt:"容量450GBのディスク6台を RAID 6（二重パリティ分散）で構成する。ディスクの容量はすべて同じとする。使用可能容量をGBで求める。答えは整数で（単位は書かない）",
+    hint:"RAID 6 では 2 台分に相当する容量がパリティに使われます。使用可能なのは残りの台数分です。",
+    wrong:"全台分の合計や、RAID 5 の計算（台数 − 1）× 1台分と取り違えていませんか。RAID 6 でパリティに使われるのは 2 台分です。",
+    explanation:"RAID 6 の使用可能容量は (6 − 2) × 450 = 1800GBです。",
+    accept:["1800"], reject:["2700","2250"] },
+  { id:"raid10-usable-capacity", format:"int", label:"RAID 10 の使用可能容量（800GB×4台）",
+    prompt:"容量800GBのディスク4台を RAID 10（ミラー後にストライピング）で構成する。ディスクの容量はすべて同じとする。使用可能容量をGBで求める。答えは整数で（単位は書かない）",
+    hint:"RAID 10 はミラーのペアを 2 組作り、それらをストライピングします。ペアの中では 1 台分だけが使えます。",
+    wrong:"全台分の合計や RAID 5 の計算（台数 − 1）× 1台分と取り違えていませんか。RAID 10 では各ペアについて半分が複製に使われます。",
+    explanation:"ミラーのペアが 2 組でき、各ペアで使えるのは 800GBです。800 × 2 = 1600GBが使用可能容量です。",
+    accept:["1600"], reject:["3200","2400"] },
+  { id:"raid5-fault-tolerance", format:"int", label:"RAID 5 の故障許容台数（5台）",
+    prompt:"RAID 5 を構成するディスク5台のうち、データが失われずに同時に故障してもよいディスクは何台までか。どのディスクの組合せでも成り立つ台数を求める。答えは整数で",
+    hint:"RAID 5 では 1 台分のパリティから、失われた 1 台分のデータを復元できます。2 台同時に失うと復元できません。",
+    wrong:"使用可能容量に数える台数（4台）と取り違えていませんか。故障許容台数はパリティ分の台数で決まります。",
+    explanation:"RAID 5 は 1 台分のパリティで 1 台の故障を復元できるので、故障許容台数は 1 台です。",
+    accept:["1"], reject:["0","2"] },
+  { id:"raid6-fault-tolerance", format:"int", label:"RAID 6 の故障許容台数（6台）",
+    prompt:"RAID 6 を構成するディスク6台のうち、データが失われずに同時に故障してもよいディスクは何台までか。どのディスクの組合せでも成り立つ台数を求める。答えは整数で",
+    hint:"RAID 6 にはパリティが 2 台分あるので、2 台の故障を復元できます。",
+    wrong:"RAID 5 と同じ 1 台や、使用可能容量に数える台数（4台）と取り違えていませんか。RAID 6 はパリティ 2 台分で復元します。",
+    explanation:"RAID 6 は二重パリティにより 2 台の故障を復元できるので、故障許容台数は 2 台です。",
+    accept:["2"], reject:["1","4"] },
+  { id:"raid10-guaranteed-fault-tolerance", format:"int", label:"RAID 10 で保証される故障許容台数（4台）",
+    prompt:"ディスク4台の RAID 10（2組のミラーペアをストライピング）で、どのディスクの組合せで故障してもデータが失われないことが保証される、同時に故障してもよい台数を求める。答えは整数で",
+    hint:"同じミラーペアの 2 台が両方故障すると、そのペアのデータは失われます。組合せによらず保証できる台数を考えます。",
+    wrong:"別のペアで 1 台ずつ故障する最大の組合せ（2台）と取り違えていませんか。同じペアの 2 台が故障する組合せでも失われないことが保証されなければなりません。",
+    explanation:"同じペアの 2 台が故障するとデータが失われるため、どの組合せでも保証されるのは 1 台までです。",
+    accept:["1"], reject:["2","0"] },
+  { id:"raid5-minimum-disks", format:"int", label:"RAID 5 で6000GB以上に必要な最小台数",
+    prompt:"容量1500GBのディスクだけを使って RAID 5 を構成し、使用可能容量を6000GB以上にしたい。必要なディスクの最小台数を求める。答えは整数で",
+    hint:"RAID 5 の使用可能容量は (台数 − 1) × 1500 です。これが 6000 以上になる最小の台数を求めます。",
+    wrong:"6000 ÷ 1500 = 4台をそのまま答えていませんか。RAID 5 では 1 台分がパリティになるので、台数に 1 を足す必要があります。",
+    explanation:"(台数 − 1) × 1500 ≥ 6000 より 台数 − 1 ≥ 4 です。最小は 5 台で、そのときの使用可能容量は (5 − 1) × 1500 = 6000GBです。4 台では 4500GBしか届きません。",
+    accept:["5"], reject:["4","6"] },
+  { id:"raid6-parity-capacity", format:"int", label:"RAID 6 のパリティ分の容量（500GB×6台）",
+    prompt:"容量500GBのディスク6台を RAID 6 で構成する。ディスクの容量はすべて同じとする。パリティに使われる容量の合計をGBで求める。答えは整数で（単位は書かない）",
+    hint:"全体の容量から使用可能容量を引くと、パリティに使われる容量が求まります。RAID 6 の使用可能容量は (6 − 2) × 500 です。",
+    wrong:"全体の容量や使用可能容量そのものと取り違えていませんか。RAID 6 でパリティに使われるのは 2 台分です。",
+    explanation:"全体は 6 × 500 = 3000GB、使用可能容量は (6 − 2) × 500 = 2000GBです。差の 3000 − 2000 = 1000GB（2台分）がパリティに使われます。",
+    accept:["1000"], reject:["3000","2000","500"] }
+];
+
+const FORMAT_RE = {
+  int: /^\d+$/
+};
+const FORMAT_EXAMPLE = {
+  int: "半角の数字だけで書いてください（例: 3000）。単位やカンマは付けないでください"
+};
+const PLACEHOLDER = {
+  int: "整数を入力（単位なし）"
+};
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/\s+/g, "");
+}
+function normalizeAnswer(raw, format){
+  let s = stripCommon(raw);
+  if (format === "int") s = s.replace(/^0+(?=\d)/, "");
+  return s;
+}
+function formatOk(raw, format){
+  return FORMAT_RE[format].test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks: recompute every answer from its formula.
+const COMPUTED = [
+  4 * 750,
+  1200,
+  (5 - 1) * 600,
+  (6 - 2) * 450,
+  (4 / 2) * 800,
+  1,
+  2,
+  1,
+  Math.ceil(6000 / 1500) + 1,
+  6 * 500 - (6 - 2) * 500
+];
+TASKS.forEach((task, i) => {
+  console.assert(COMPUTED[i] === Number(task.accept[0]), task.id + " computed accept");
+  console.assert(task.reject.every(r => Number(r) !== COMPUTED[i]), task.id + " computed reject");
+});
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER[task.format] });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.label));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a, task.format)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw, row.task.format))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw, row.task.format) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned, row.task.format));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

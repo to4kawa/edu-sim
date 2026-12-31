@@ -1,0 +1,412 @@
+schema: sim-spec/v1
+id: cloud-credential-rotation
+version: "1.0.0"
+case_sensitive: false
+title: 資格情報ローテーションの判断
+tool: 架空組織のクラウド資格情報台帳（長期アクセスキー・サービスアカウント鍵・APIトークン・DBパスワードと一時ロール資格情報の漏えい疑い・最終使用・保管場所・期限・権限・切替状態）
+audience: クラウドのアクセスポリシーと証明書の棚卸しを終えた学習者
+language: ja
+summary: >
+  架空組織のクラウド資格情報42件の台帳（基準日2026年12月31日）を対象に、漏えい疑いがあり今すぐ無効化すべき鍵、
+  通常ローテーションの正しい順序、更新せず削除すべき未使用・重複の鍵、漏えい扱いで作り直すべき保管の鍵、
+  期限内・期限超過で手動のまま切替が済んでいない鍵、共有・過大権限で是正すべき鍵、
+  ローテーション完了後に削除してよい旧鍵、マネージドな短命資格情報へ移行すべき長期鍵を判断する choice 型の教材。
+  全8問（複数選択7問・単一選択1問）。
+  cloud-iam-policy はポリシーで誰が何をできるかまでであり、本教材はその鍵自体の更新順序と失効・削除の判断で対象が別である。
+  sec-certificate-check は公開証明書の棚卸しであり、本教材はクラウド資格情報（アクセスキー・サービスアカウント鍵・トークン等）の台帳判断で対象が別である。
+  名称・日付・組織はいずれも架空であり、数え方としきい値は各問の問題文で定義する。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - 公開リポジトリやチャットへの貼付など漏えい疑いがある鍵と、所有者が不在なのに有効なままの鍵を、今すぐ無効化すべきものとして選べる
+  - 漏えい疑いのない通常ローテーションでは「新しい鍵を作成→利用側を切替→動作確認→古い鍵を無効化→猶予後に削除」の順序を選び、古い鍵を先に消す手順を避けられる
+  - 最終使用から180日以上たった鍵と、重複して未使用の鍵を、更新せず無効化・削除の対象として選べる（179日は入らない）
+  - コード直書き・共有ドライブの平文コピー・メール添付など、漏えい扱いで作り直すべき保管の鍵をすべて選べる
+  - ローテーション期限が過ぎた鍵と残日数7日以内の手動鍵（自動ローテーションを除く）を選べる（8日は入らない）
+  - チームで共有する鍵と、業務に比べて過大な管理者権限を持つ鍵を、ローテーション時に是正すべきものとして選べる
+  - 新鍵へ切替済み・旧鍵無効化済み・無効化から7日以上の猶予を経た旧鍵を削除可として選べ、漏えいした旧鍵は猶予を待たない例外を区別できる
+  - EC2・Lambda・CI の長期手動鍵を、インスタンスロール・実行ロール・OIDC 短期トークンなどマネージドな短命資格情報へ移行すべきものとして選べる
+
+prerequisites:
+  - cloud-iam-policy（クラウドのアクセスポリシー。AWS IAM ポリシー風 JSON で Allow / Deny を判定する教材。本教材はそのポリシーを守る鍵自体の更新順序と失効・削除の判断を扱う）
+  - sec-certificate-check（証明書の棚卸しと確認。期限と失効の数え方を学ぶ教材。本教材はクラウド資格情報の台帳で同じ数え方を使い、鍵の更新順序と失効の判断に広げる）
+  - 日付の数え方は基準日2026年12月31日を基準に、各問の問題文で示す（残日数は rotation_due − 基準日、経過日数は基準日 − 対象日で、両端を含めない）
+  - 根拠は教材内の資格情報台帳と各問の定義だけにすること（一般知識で補わない）
+
+rotation_basis:
+  reference_date: "2026-12-31"
+  unused_days: 180
+  grace_days: 7
+  due_soon_days: 7
+  rules:
+    - "漏えいで今すぐ無効化: 有効な長期資格情報で、漏えい疑い（leak_suspected）があるもの、または所有者が不在（owner_gone）なのに有効なままのもの。すでに無効化済み、自動発行の一時資格情報、保管庫にあって漏えい疑いのないものは対象外"
+    - "通常の順序: 新しい鍵を作成 → 利用側を切り替える → 動作を確認 → 古い鍵を無効化 → 猶予期間の後に古い鍵を削除。古い鍵を先に削除・無効化すると利用側が停止する"
+    - "更新せず削除: 最終使用が180日以上前（基準日 − last_used ≥ 180）のもの、または同一サービスで使用中の鍵と重複して未使用のもの。179日前は入らない"
+    - "漏えい扱いで作り直す保管: storage が code-hardcoded（コード直書き）・shared-drive（共有ドライブの平文コピー）・email（メール添付）のもの。secrets-manager（自動ローテーション保管）・password-manager（所有者記録ありのパスワードマネージャ保管）・auto-issued（一時資格情報）は対象外"
+    - "期限が近い・過ぎた手動鍵: 自動ローテーションでなく、残日数（rotation_due − 基準日）が7日以下（期限超過の負の日数を含む）で、切替が済んでいないもの。8日は入らない。期限当日は残日数0日"
+    - "共有・過大権限の是正: shared_count が2以上（複数人・複数チームで共有）または overprivileged（業務は読み取りのみなのに管理者権限）のもの"
+    - "完了後に旧鍵を削除可: 新しい鍵へ切替済み（new_switched）で、旧鍵が無効化済み（old_deactivated_on が記録あり）で、無効化からの経過が7日以上。漏えいした旧鍵（leak_suspected）は猶予を待たず削除できる"
+    - "マネージドな短命資格情報への移行: 長期の手動鍵（long_lived_manual）で、インスタンスロール・実行ロール・OIDC 短期トークンなど移行先がある（migratable）もの。すでに自動発行・自動ローテーションのもの、移行先のないオンプレ鍵は対象外"
+  credentials:
+    # 漏えいの今すぐ失効（vault-batch-key は保管庫保管で疑いなし、temp-role-cred は自動発行、disabled-old-key は無効化済み）
+    - {id: "leak-repo-key", group: "leak", kind: "サービスアカウント鍵", status: "有効", storage: "公開リポジトリに鍵ファイルがコミット", leak_suspected: true, owner_gone: false}
+    - {id: "vault-batch-key", group: "leak", kind: "アクセスキー", status: "有効", storage: "保管庫（Secrets Manager）", leak_suspected: false, owner_gone: false}
+    - {id: "leak-slack-key", group: "leak", kind: "アクセスキー", status: "有効", storage: "チャットのメッセージに貼付", leak_suspected: true, owner_gone: false}
+    - {id: "retired-laptop-key", group: "leak", kind: "アクセスキー", status: "有効", storage: "退職者の個人ノートPCに残存", leak_suspected: false, owner_gone: true}
+    - {id: "temp-role-cred", group: "leak", kind: "自動発行の一時ロール資格情報", status: "有効", storage: "自動発行", leak_suspected: false, owner_gone: false}
+    - {id: "disabled-old-key", group: "leak", kind: "旧アクセスキー", status: "無効", storage: "保管庫（Secrets Manager）", leak_suspected: false, owner_gone: false}
+    # 未使用・重複（unused-180-key は基準日から180日前、idle-179-key は179日前、duplicate-unused-key は重複して未使用）
+    - {id: "unused-180-key", group: "unused", kind: "アクセスキー", status: "有効", last_used: "2026-07-04", owner: null, duplicate_unused: false}
+    - {id: "recent-batch-key", group: "unused", kind: "アクセスキー", status: "有効", last_used: "2026-12-29", owner: "運用班", duplicate_unused: false}
+    - {id: "duplicate-unused-key", group: "unused", kind: "サービスアカウント鍵", status: "有効", last_used: null, owner: "決済班", duplicate_unused: true}
+    - {id: "current-db-password", group: "unused", kind: "DBパスワード", status: "有効", last_used: "2026-12-30", owner: "基盤班", duplicate_unused: false}
+    - {id: "ownerless-old-key", group: "unused", kind: "サービスアカウント鍵", status: "有効", last_used: "2026-06-14", owner: null, duplicate_unused: false}
+    - {id: "idle-179-key", group: "unused", kind: "アクセスキー", status: "有効", last_used: "2026-07-05", owner: "運用班", duplicate_unused: false}
+    # 保管場所（hardcoded-token はコード直書き、shared-drive-key は共有ドライブ平文、email-shared-key はメール添付）
+    - {id: "hardcoded-token", group: "storage", kind: "APIトークン", status: "有効", storage: "code-hardcoded"}
+    - {id: "secrets-db-password", group: "storage", kind: "DBパスワード", status: "有効", storage: "secrets-manager"}
+    - {id: "shared-drive-key", group: "storage", kind: "アクセスキー", status: "有効", storage: "shared-drive"}
+    - {id: "email-shared-key", group: "storage", kind: "秘密鍵ファイル", status: "有効", storage: "email"}
+    - {id: "ec2-role-cred", group: "storage", kind: "EC2の自動発行一時資格情報", status: "有効", storage: "auto-issued"}
+    - {id: "manager-personal-key", group: "storage", kind: "個人アクセスキー", status: "有効", storage: "password-manager"}
+    # 期限（残日数7日以下・手動・切替未済。due-8-key は8日、auto-db-secret は自動、far-due-key は遠い先）
+    - {id: "due-5-key", group: "due", kind: "サービスアカウント鍵", status: "有効", rotation_due: "2027-01-05", auto_rotation: false, switched: false}
+    - {id: "due-7-key", group: "due", kind: "APIトークン", status: "有効", rotation_due: "2027-01-07", auto_rotation: false, switched: false}
+    - {id: "due-8-key", group: "due", kind: "アクセスキー", status: "有効", rotation_due: "2027-01-08", auto_rotation: false, switched: false}
+    - {id: "overdue-key", group: "due", kind: "アクセスキー", status: "有効", rotation_due: "2026-12-30", auto_rotation: false, switched: false}
+    - {id: "auto-db-secret", group: "due", kind: "DBパスワード", status: "有効", rotation_due: "2027-01-29", auto_rotation: true, switched: true}
+    - {id: "far-due-key", group: "due", kind: "アクセスキー", status: "有効", rotation_due: "2027-06-30", auto_rotation: false, switched: false}
+    # 共有・過大権限（shared-admin-key は3チーム共有、shared-personal-key は5人共有、readonly-admin-key は読み取り業務に管理者権限）
+    - {id: "shared-admin-key", group: "privilege", kind: "管理者アクセスキー", status: "有効", shared_count: 3, overprivileged: false}
+    - {id: "readonly-admin-key", group: "privilege", kind: "バッチ用アクセスキー", status: "有効", shared_count: 1, overprivileged: true}
+    - {id: "shared-personal-key", group: "privilege", kind: "個人アクセスキー", status: "有効", shared_count: 5, overprivileged: false}
+    - {id: "dedicated-read-key", group: "privilege", kind: "サービス専用アクセスキー", status: "有効", shared_count: 1, overprivileged: false}
+    - {id: "scoped-env-keys", group: "privilege", kind: "アクセスキー", status: "有効", shared_count: 1, overprivileged: false}
+    - {id: "short-role-cred", group: "privilege", kind: "自動発行の一時ロール資格情報", status: "有効", shared_count: 1, overprivileged: false}
+    # ローテーション完了後の旧鍵（orders-old-key は無効化から21日、report-old-key は3日、billing-old-key は14日、leaked-old-key は漏えい例外）
+    - {id: "orders-old-key", group: "cleanup", kind: "旧アクセスキー", status: "無効", new_switched: true, old_deactivated_on: "2026-12-10", leak_suspected: false}
+    - {id: "batch-still-old-key", group: "cleanup", kind: "旧アクセスキー", status: "有効", new_switched: false, old_deactivated_on: null, leak_suspected: false}
+    - {id: "report-old-key", group: "cleanup", kind: "旧アクセスキー", status: "無効", new_switched: true, old_deactivated_on: "2026-12-28", leak_suspected: false}
+    - {id: "billing-old-key", group: "cleanup", kind: "旧アクセスキー", status: "無効", new_switched: true, old_deactivated_on: "2026-12-17", leak_suspected: false}
+    - {id: "only-key-search", group: "cleanup", kind: "唯一のアクセスキー", status: "有効", new_switched: false, old_deactivated_on: null, leak_suspected: false}
+    - {id: "leaked-old-key", group: "cleanup", kind: "漏えいした旧鍵", status: "無効", new_switched: true, old_deactivated_on: "2026-12-30", leak_suspected: true}
+    # マネージド移行（ec2 / lambda / ci は移行可能、secrets と既存ロールは移行済み・自動、onprem は移行先なし）
+    - {id: "ec2-longlived-key", group: "managed", kind: "EC2上の長期アクセスキー", status: "有効", long_lived_manual: true, migratable: true}
+    - {id: "lambda-env-key", group: "managed", kind: "Lambda環境変数の長期キー", status: "有効", long_lived_manual: true, migratable: true}
+    - {id: "ci-longlived-key", group: "managed", kind: "CI用長期アクセスキー", status: "有効", long_lived_manual: true, migratable: true}
+    - {id: "managed-auto-db", group: "managed", kind: "DBパスワード", status: "有効", long_lived_manual: false, migratable: false}
+    - {id: "existing-role-cred", group: "managed", kind: "インスタンスロールの自動発行資格情報", status: "有効", long_lived_manual: false, migratable: false}
+    - {id: "onprem-vault-key", group: "managed", kind: "オンプレ用長期キー", status: "有効", long_lived_manual: true, migratable: false}
+
+input_rules:
+  - "choice 型。第1・3〜8問は複数選択（multiple: true）で条件に当たる資格情報をすべて選ぶ。第2問は単一選択（multiple: false）で正しい順序を1つ選ぶ"
+  - "同じ概念（自動発行の一時資格情報など）が別の問に出ることがあるが、問ごとの条件が違うため選ぶかどうかが変わる"
+  - "未選択のときは判定しない。選択を書き直したら、その問題の判定は消える"
+  - "複数選択の accept は key をカンマで区切った文字列（例: \"b,d,f\"）で、順不同で比べる。単一選択の accept は1要素で key が1つ"
+  - "根拠は教材内の台帳と各問の定義だけにする。一般知識や経験で内容を補わない"
+  - "選択中の表示は正誤を示唆しない中立の色にする"
+  - "教材に出てくる鍵の識別名・組織名・日付はすべて架空である"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    below_header: role=status の読み上げ領域を1か所だけ置き、直近の判定結果を書く
+    left: guidance（折りたたみ可・初回は開いた状態）/ ローテーションの基準（順序・漏えいの例外・未使用・保管・期限・共有と権限・完了後の削除・マネージド移行） / 問題8問（対象と根拠・選択肢・回答ボタン・判定・選んだ選択肢の理由・ヒント・解答を見る・解説）
+    right: task checklist（達成状況の反映）+ ローテーションの見方の早見表（折りたたみ）
+  style: dark palette, no external assets
+  feedback: >
+    choice 型。各問の容器に data-task、選べる要素に data-choice（複数選択はチェックボックス、単一選択はラジオボタン）、
+    判定結果の要素に data-result を付け、「回答」ボタンで判定し「○ 正解」/「✕ 不正解」を文字でも出す。
+    不正解のときは選んだ選択肢ごとに choices[].why を1行ずつ出す。未選択では判定せず、選択を書き直すと判定は消える。
+    選択中の色は正誤を示唆しない中立色にする。
+    正解と解説は、正解したあとか「解答を見る」を押したときに出す。解答を見てから達成した問題は
+    「解答後」として達成数とタスク一覧で区別する。リセットで選択・判定・ヒントの開閉を最初に戻す。
+    進捗は保存しない。
+
+verification_notes:
+  - "日付の検算（node）: 基準日2026年12月31日から2026年7月4日は180日前、2026年7月5日は179日前、2026年6月14日は200日前、2027年1月5日は+5日、2027年1月7日は+7日、2027年1月8日は+8日、2026年12月30日は-1日、2027年1月29日は+29日、2027年6月30日は+181日"
+  - "猶予の検算（node）: 2026年12月10日の無効化から基準日までは21日、2026年12月28日からは3日、2026年12月17日からは14日、2026年12月30日からは1日"
+  - "accept / reject は教材の JavaScript とは別に、rotation_basis.credentials の属性（漏えい疑い・所有者不在・最終使用日・重複・保管場所・期限と自動更新・共有人数と過大権限・切替と無効化日・移行可否）から rotation_basis.rules の条件で判定し、タスクの選択肢の先頭の識別名で引き当てて HTML の判定と一致させる"
+  - "第1問（nodeで検算）: 有効かつ（漏えい疑いまたは所有者不在）は leak-slack-key・leak-repo-key・retired-laptop-key の3件。vault-batch-key は疑いなし、temp-role-cred は自動発行、disabled-old-key はすでに無効"
+  - "第2問（nodeで検算）: 順序の選択肢のうち「作成→切替→確認→無効化→猶予後削除」の順に並ぶものは a のみ。b は旧鍵の先行削除、c は切替前の無効化、d は恒常併用でいずれも順序の条件を満たさない"
+  - "第3問（nodeで検算）: 最終使用が180日以上前（unused-180-key がちょうど180日、ownerless-old-key が200日）または重複して未使用（duplicate-unused-key）の3件。idle-179-key は179日、recent-batch-key と current-db-password は直近の使用で対象外"
+  - "第4問（nodeで検算）: storage が code-hardcoded・shared-drive・email のものは hardcoded-token・shared-drive-key・email-shared-key の3件。secrets-db-password は secrets-manager、manager-personal-key は password-manager、ec2-role-cred は auto-issued で対象外"
+  - "第5問（nodeで検算）: 自動更新でなく残日数が7日以下（期限超過を含む）で切替未済は overdue-key（-1日）・due-5-key（5日）・due-7-key（7日）の3件。due-8-key は8日、auto-db-secret は自動更新で切替済み、far-due-key は181日で対象外"
+  - "第6問（nodeで検算）: 共有人数が2以上または過大権限は shared-personal-key（5人共有）・readonly-admin-key（過大）・shared-admin-key（3チーム共有）の3件。dedicated-read-key・scoped-env-keys・short-role-cred はいずれも条件に当たらない"
+  - "第7問（nodeで検算）: 切替済み・無効化済みで無効化から7日以上は orders-old-key（21日）・billing-old-key（14日）の2件に、漏えい例外の leaked-old-key（1日だが漏えい疑いあり）を合わせた3件。report-old-key は3日で猶予未経過、batch-still-old-key は切替未済、only-key-search は新鍵未作成で対象外"
+  - "第8問（nodeで検算）: 長期手動鍵で移行可能なものは ci-longlived-key・ec2-longlived-key・lambda-env-key の3件。managed-auto-db は自動ローテーション中、existing-role-cred は移行済み、onprem-vault-key は移行先なしで対象外"
+
+tasks:
+  - id: leak-immediate-revoke
+    type: choice
+    multiple: true
+    prompt: "今すぐ無効化すべき資格情報をすべて選ぶ"
+    material:
+      - "基準日は2026年12月31日です。対象は有効な長期資格情報で、次のどちらかに当たるものです。漏えい疑いがあるもの（公開リポジトリへのコミット、チャットへの貼付など）、または所有者が退職して不在なのに有効なままのもの。"
+      - "漏えい疑いがある鍵は、通常の猶予期間を置かず今すぐ無効化します。猶予を置く間も、その鍵は使われ続けるためです。"
+      - "保管庫にあって漏えい疑いのない鍵は通常のローテーション対象であり、自動発行の一時資格情報と、すでに無効化済みの鍵はこの問題では対象外です。"
+    hint: "「有効かどうか」と「漏えい疑いか、所有者不在か」の2点を見ます。保管庫保管でも、貼付されたり公開されたりしていれば漏えい扱いです。"
+    explanation: "正解は b、d、f です。b はチャットに貼付され、d は公開リポジトリにコミットされたため漏えい疑いがあり、今すぐ無効化します。f は退職した所有者の鍵が有効なまま残っているため無効化します。a は保管庫保管で漏えい疑いがなく通常ローテーションの対象、c は自動発行の一時資格情報、e はすでに無効化済みのため対象外です。"
+    choices:
+      - key: "a"
+        text: "vault-batch-key（アクセスキー／保管庫（Secrets Manager）に保管／漏えい疑いなし／有効）"
+        why: "保管庫に保管され、漏えい疑いがありません。今すぐ無効化する対象ではなく、通常のローテーションで扱います。"
+      - key: "b"
+        text: "leak-slack-key（アクセスキー／チャットのメッセージに貼付された／有効）"
+        why: "チャットに貼付された時点で漏えい扱いです。猶予を置かず今すぐ無効化します。"
+      - key: "c"
+        text: "temp-role-cred（自動発行の一時ロール資格情報／有効期限は自動）"
+        why: "自動発行される一時資格情報で、長期鍵ではありません。この問題の対象外です。"
+      - key: "d"
+        text: "leak-repo-key（サービスアカウント鍵／公開リポジトリに鍵ファイルがコミットされた／有効）"
+        why: "公開リポジトリにコミットされ、漏えい疑いがあります。今すぐ無効化します。"
+      - key: "e"
+        text: "disabled-old-key（旧アクセスキー／すでに無効化済みで削除待ち）"
+        why: "すでに無効化済みです。今すぐ無効化する対象ではなく、削除待ちの状態です。"
+      - key: "f"
+        text: "retired-laptop-key（退職者のアクセスキー／個人ノートPCに残存し有効なまま）"
+        why: "所有者が退職して不在なのに有効なままです。使われ続ける前に無効化します。"
+    accept:
+      - "b,d,f"
+    reject:
+      - "b,d"
+      - "a,b,d,f"
+  - id: normal-rotation-order
+    type: choice
+    multiple: false
+    prompt: "漏えい疑いのない通常のローテーションで、正しい順序を1つ選ぶ"
+    material:
+      - "通常のローテーションでは、利用側を停止させない順序が原則です。新しい鍵を先に用意し、切り替えてから古い鍵を止めます。"
+      - "古い鍵を先に削除したり、切り替える前に無効化したりすると、その間だけ利用できなくなります。"
+      - "新しい鍵と古い鍵を長期間併用し続けると、古い鍵が残ったままになり、この問題では正しい順序とはしません。"
+    hint: "「作る」「切り替える」「確認する」「古い鍵を止める」「古い鍵を消す」の5段階を、止める側が後になる順に並べます。"
+    explanation: "正解は a です。新しい鍵を作成し、利用側を切り替えて動作を確認してから、古い鍵を無効化し、猶予期間の後に削除します。b は新しい鍵を用意する前に古い鍵を削除し、c は切り替える前に古い鍵を無効化するため停止します。d は古い鍵を削除せず長期間併用し続けるため、正しいローテーションにはなりません。"
+    choices:
+      - key: "a"
+        text: "新しい鍵を作成し、利用側を切り替えて動作を確認してから、古い鍵を無効化し、猶予期間の後に削除する"
+        why: "作成→切替→確認→旧鍵の無効化→猶予後の削除の順です。利用側を止めずに切り替えられます。"
+      - key: "b"
+        text: "古い鍵を削除し、新しい鍵を作成してから利用側を切り替える"
+        why: "新しい鍵を用意する前に古い鍵を削除するため、その間は利用できません。順序が逆です。"
+      - key: "c"
+        text: "新しい鍵を作成し、利用側を切り替える前に古い鍵を無効化する"
+        why: "切り替えが済む前に古い鍵を止めるため、利用側が止まります。切替と確認が先です。"
+      - key: "d"
+        text: "新しい鍵を作成し、古い鍵も削除せずに長期間併用し続ける"
+        why: "古い鍵が残り続けるため、漏えい時の影響が残ります。猶予後に削除するまでがローテーションです。"
+    accept:
+      - "a"
+    reject:
+      - "b"
+      - "c"
+      - "d"
+  - id: delete-unused-not-rotate
+    type: choice
+    multiple: true
+    prompt: "更新せず、無効化・削除の対象にすべき資格情報をすべて選ぶ"
+    material:
+      - "基準日は2026年12月31日です。対象は有効な資格情報で、次のどちらかに当たるものです。最終使用が180日以上前であること、または同一サービスで使用中の鍵と重複して未使用であること。"
+      - "日数は「基準日 − 最終使用日」で数えます（両端を含めません）。最終使用が2026年7月4日の鍵はちょうど180日前で条件に入りますが、2026年7月5日の鍵は179日前で入りません。"
+      - "使われていない鍵を更新して使い続けるより、無効化・削除する方が安全です。直近まで使われている現役の鍵はこの問題では対象外です（そちらはローテーションで扱います）。"
+    hint: "最終使用日と基準日の差を数え、180日に届くかを見ます。次に、使われていない重複鍵がないかを確認します。179日前はあと1日届いていません。"
+    explanation: "正解は b、d、f です。b は最終使用がちょうど180日前で所有者が未記録、d は200日前で所有者が未記録、f は同一サービスに使用中の鍵があり重複して未使用のため、いずれも更新せず削除の対象です。a と c は直近まで使われている現役の鍵です。e は179日前で「180日以上」の定義に届かないため対象外です。"
+    choices:
+      - key: "a"
+        text: "recent-batch-key（バッチ用アクセスキー／最終使用2026年12月29日／所有者あり）"
+        why: "直近まで使われている現役の鍵です。削除ではなくローテーションの対象です。"
+      - key: "b"
+        text: "unused-180-key（アクセスキー／最終使用2026年7月4日／所有者未記録）"
+        why: "最終使用が基準日からちょうど180日前です。「180日以上未使用」に当たり、更新せず削除の対象です。"
+      - key: "c"
+        text: "current-db-password（DBパスワード／最終使用2026年12月30日／現役サービス用）"
+        why: "昨日まで使われている現役の資格情報です。削除の対象ではありません。"
+      - key: "d"
+        text: "ownerless-old-key（サービスアカウント鍵／最終使用2026年6月14日／所有者未記録）"
+        why: "最終使用が200日前で、所有者も未記録です。更新せず削除の対象です。"
+      - key: "e"
+        text: "idle-179-key（アクセスキー／最終使用2026年7月5日／所有者あり／現役サービス用）"
+        why: "最終使用は179日前で、「180日以上」の定義に届きません。この問題では対象外です。"
+      - key: "f"
+        text: "duplicate-unused-key（サービスアカウント鍵／未使用／同一サービスの使用中鍵と重複）"
+        why: "同一サービスに使用中の鍵があり、こちらは重複して未使用です。更新せず削除します。"
+    accept:
+      - "b,d,f"
+    reject:
+      - "b,d"
+      - "a,b,d,f"
+  - id: improper-storage-reissue
+    type: choice
+    multiple: true
+    prompt: "保管方法が悪く、漏えい扱いで作り直すべき資格情報をすべて選ぶ"
+    material:
+      - "対象は、有効な資格情報で保管方法が次のいずれかに当たるものです。コードに直書きされていること、共有ドライブに平文ファイルでコピーされていること、メール添付で共有されていること。"
+      - "これらの保管方法では、鍵そのものが広く見られたりコピーされたりするため、場所を直すだけでなく漏えい扱いで作り直します。"
+      - "Secrets Manager などの保管庫で自動ローテーションされているもの、所有者が記録されたパスワードマネージャに保管されたもの、自動発行の一時資格情報は対象外です。"
+    hint: "鍵が「どこに、どういう形で置かれているか」を見ます。コード・共有ドライブ・メール添付は、見た人の範囲が鍵そのものに広がってしまう保管方法です。"
+    explanation: "正解は b、d、e です。b はメール添付で共有され、d はコードに直書きされてリポジトリ管理され、e は共有ドライブに平文でコピーされているため、いずれも漏えい扱いで作り直します。a は Secrets Manager で自動ローテーション保管、c は所有者記録のあるパスワードマネージャ保管、f は自動発行の一時資格情報のため対象外です。"
+    choices:
+      - key: "a"
+        text: "secrets-db-password（DBパスワード／Secrets Managerで自動ローテーション保管）"
+        why: "保管庫で自動ローテーションされています。保管方法は適切で、対象外です。"
+      - key: "b"
+        text: "email-shared-key（秘密鍵ファイル／メール添付で共有された）"
+        why: "メール添付で共有されるとコピーが広がります。漏えい扱いで作り直します。"
+      - key: "c"
+        text: "manager-personal-key（個人アクセスキー／担当者のパスワードマネージャに保管／所有者記録あり）"
+        why: "所有者が記録されたパスワードマネージャ保管のため、この問題の定義では対象外です。"
+      - key: "d"
+        text: "hardcoded-token（APIトークン／コードに直書きされリポジトリ管理されている）"
+        why: "コードに直書きされると閲覧範囲に鍵そのものが入ります。漏えい扱いで作り直します。"
+      - key: "e"
+        text: "shared-drive-key（アクセスキー／共有ドライブに平文ファイルでコピーされた）"
+        why: "共有ドライブに平文で置かれると広く見られます。漏えい扱いで作り直します。"
+      - key: "f"
+        text: "ec2-role-cred（EC2の自動発行一時資格情報）"
+        why: "自動発行される一時資格情報で、長期鍵の保管場所の問題ではありません。"
+    accept:
+      - "b,d,e"
+    reject:
+      - "b,d"
+      - "a,b,d,e"
+  - id: rotation-due-soon-or-overdue
+    type: choice
+    multiple: true
+    prompt: "期限が切れているか、あと7日以内に期限を迎え、手動更新のままで切替が済んでいない資格情報をすべて選ぶ"
+    material:
+      - "残日数は「ローテーション期限（rotation_due）− 基準日2026年12月31日」で数えます（両端を含めません）。期限が2027年1月7日の資格情報は残日数7日で、2027年1月8日のものは8日です。"
+      - "対象は、自動ローテーションではなく手動更新で、残日数が7日以下（すでに期限を過ぎたものを含む）であり、新しい資格情報への切替が済んでいないものです。"
+      - "自動ローテーション中のものと、期限がまだ遠いものは対象外です。期限当日は残日数0日です。"
+    hint: "期限と基準日の差を数え、7日以内かどうかと、手動かどうか、切替が済んだかどうかを見ます。自動ローテーションのものは、手作業の切替を急ぎません。"
+    explanation: "正解は b、d、f です。b は期限が1日過ぎたまま手動で本番使用中、d は残日数5日、f は残日数ちょうど7日のため、いずれも手動のままで切替が済んでいません。a は残日数8日のため「7日以内」に入りません。c は自動ローテーション中で切替も済んでいます。e は残日数181日のため対象外です。"
+    choices:
+      - key: "a"
+        text: "due-8-key（アクセスキー／ローテーション期限2027年1月8日／手動更新／切替未済）"
+        why: "残日数は8日で、「7日以内」には入りません。対象外です。"
+      - key: "b"
+        text: "overdue-key（アクセスキー／ローテーション期限2026年12月30日／手動更新／本番で使用中）"
+        why: "期限を1日過ぎたまま手動で使い続けています。過ぎたものも対象です。"
+      - key: "c"
+        text: "auto-db-secret（DBパスワード／自動ローテーション済み／次回期限2027年1月29日）"
+        why: "自動ローテーション中で、手作業の切替は済んでいます。対象外です。"
+      - key: "d"
+        text: "due-5-key（サービスアカウント鍵／ローテーション期限2027年1月5日／手動更新／切替未済）"
+        why: "残日数は5日で、手動のまま切替が済んでいません。対象です。"
+      - key: "e"
+        text: "far-due-key（アクセスキー／ローテーション期限2027年6月30日／手動更新／切替未済）"
+        why: "残日数は181日とまだ遠く、「7日以内」には入りません。対象外です。"
+      - key: "f"
+        text: "due-7-key（APIトークン／ローテーション期限2027年1月7日／手動更新／切替未済）"
+        why: "残日数はちょうど7日です。「7日以下」に含まれるため対象です。"
+    accept:
+      - "b,d,f"
+    reject:
+      - "b,d"
+      - "a,b,d,f"
+  - id: shared-or-overprivileged
+    type: choice
+    multiple: true
+    prompt: "共有されているか、業務に比べて権限が過大で、ローテーション時に是正すべき資格情報をすべて選ぶ"
+    material:
+      - "対象は、次のどちらかに当たる有効な資格情報です。複数人・複数チームで共有されていること、または業務は読み取りのみなのに管理者権限が付いていること（過大な権限）。"
+      - "共有鍵では、誰が使ったかを追えません。ローテーションの機会に担当ごとに分け、権限は業務に必要な範囲に絞ります。"
+      - "サービス専用の読み取り鍵、環境ごとにスコープを分けた鍵、自動発行の一時ロール資格情報は対象外です。"
+    hint: "「何人・何チームで使っているか」と「業務に比べて権限が大きいか」の2点を見ます。鍵の名前ではなく、共有の範囲と権限の大きさで判断します。"
+    explanation: "正解は b、d、f です。b は担当者5人で共有され、f は3チームで共有されているため利用者を追えません。d は業務が読み取りのみなのに管理者権限が付いており過大です。a はサービス専用の読み取り鍵、c は自動発行の一時資格情報、e は環境別にスコープを分けた鍵のため対象外です。"
+    choices:
+      - key: "a"
+        text: "dedicated-read-key（サービス専用アクセスキー／読み取り専用スコープ）"
+        why: "サービス専用で、権限も読み取りに絞られています。是正の対象ではありません。"
+      - key: "b"
+        text: "shared-personal-key（個人アクセスキー／担当者5人で共有）"
+        why: "担当者5人で共有されており、誰が使ったかを追えません。担当ごとに分けるべきです。"
+      - key: "c"
+        text: "short-role-cred（自動発行の一時ロール資格情報）"
+        why: "自動発行される一時資格情報で、共有の長期鍵ではありません。対象外です。"
+      - key: "d"
+        text: "readonly-admin-key（バッチ用アクセスキー／業務は読み取りのみだが管理者権限）"
+        why: "業務は読み取りのみなのに管理者権限が付いており、過大です。読み取りに絞るべきです。"
+      - key: "e"
+        text: "scoped-env-keys（環境ごとにスコープを分けたアクセスキー）"
+        why: "環境ごとにスコープが分かれており、過大ではありません。対象外です。"
+      - key: "f"
+        text: "shared-admin-key（管理者アクセスキー／3チームで共有）"
+        why: "管理者鍵を3チームで共有しており、影響も追跡も大きくなります。チームごとに分けるべきです。"
+    accept:
+      - "b,d,f"
+    reject:
+      - "b,d"
+      - "a,b,d,f"
+  - id: finished-rotation-delete-old
+    type: choice
+    multiple: true
+    prompt: "ローテーションが完了し、古い資格情報を削除してよいものをすべて選ぶ"
+    material:
+      - "基準日は2026年12月31日です。削除してよい条件は次のすべてです。新しい鍵への切替が済んでいること、古い鍵が無効化されていること、無効化から7日以上の猶予期間が過ぎていること。"
+      - "例外として、漏えいした旧鍵は猶予期間を待たずに削除できます。漏れた鍵を置いておく理由がないためです。"
+      - "切替が済んでいないもの、新しい鍵がまだないもの、猶予期間が過ぎていないものは、まだ削除しません。"
+    hint: "「切替済みか」「無効化済みか」「無効化から7日以上たったか」の3点を見ます。漏えいの場合は3点目の猶予を待たない例外を確認してください。"
+    explanation: "正解は a、c、e です。a は切替済みで無効化から21日、e は切替済みで無効化から14日のため、猶予期間を過ぎて削除できます。c は漏えいした旧鍵で、切替と無効化が済んでいるため猶予を待たず削除できます。b は無効化から3日で猶予が未経過、d は切替が未済、f は新しい鍵が未作成のため対象外です。"
+    choices:
+      - key: "a"
+        text: "orders-old-key（旧アクセスキー／新鍵へ切替済み／2026年12月10日に無効化）"
+        why: "切替と無効化が済み、無効化から21日が過ぎています。猶予期間を経たため削除できます。"
+      - key: "b"
+        text: "report-old-key（旧アクセスキー／新鍵へ切替済み／2026年12月28日に無効化）"
+        why: "無効化から3日しか過ぎておらず、猶予期間（7日）が未経過です。まだ削除しません。"
+      - key: "c"
+        text: "leaked-old-key（漏えいした旧鍵／無効化済み／新鍵へ切替済み）"
+        why: "漏えいした旧鍵は猶予を待たず削除できます。置いておく理由がありません。"
+      - key: "d"
+        text: "batch-still-old-key（旧アクセスキー／利用側の切替が未済）"
+        why: "利用側の切替が済んでいないため、まだ使われています。削除できません。"
+      - key: "e"
+        text: "billing-old-key（旧アクセスキー／新鍵へ切替済み／2026年12月17日に無効化）"
+        why: "切替と無効化が済み、無効化から14日が過ぎています。削除できます。"
+      - key: "f"
+        text: "only-key-search（唯一のアクセスキー／新しい鍵は未作成）"
+        why: "新しい鍵がまだない唯一の鍵です。削除すれば利用できなくなるため対象外です。"
+    accept:
+      - "a,c,e"
+    reject:
+      - "a,c"
+      - "a,b,c,e"
+  - id: migrate-to-managed-shortlived
+    type: choice
+    multiple: true
+    prompt: "長期の手動資格情報を、マネージドな短命資格情報へ移行すべきものをすべて選ぶ"
+    material:
+      - "対象は、長く有効な手動の資格情報で、置き場所に応じた移行先があるものです。EC2上の長期鍵はインスタンスロールへ、Lambdaの環境変数の長期鍵は実行ロールへ、CIの長期鍵はOIDC短期トークンへ移行できます。"
+      - "移行できれば、長い鍵を置かずに済み、漏えいしても影響が短く済みます。ローテーションの機会に移行を検討します。"
+      - "すでに自動発行・自動ローテーションになっているものと、移行先のないオンプレ鍵（保管庫保管で所有者あり）は対象外です。"
+    hint: "「長期の手動鍵かどうか」と「移行先があるかどうか」の2点を見ます。置き場所（EC2・Lambda・CI）と移行先の対応を確認してください。"
+    explanation: "正解は b、d、f です。b はCIの長期鍵でOIDC短期トークンへ、d はEC2上の長期鍵でインスタンスロールへ、f はLambda環境変数の長期鍵で実行ロールへ移行できます。a はSecrets Managerで自動ローテーション中、e はすでにインスタンスロールによる自動発行、c は移行先のないオンプレ鍵で保管庫保管と所有者記録があるため対象外です。"
+    choices:
+      - key: "a"
+        text: "managed-auto-db（DBパスワード／Secrets Managerで自動ローテーション中）"
+        why: "すでに自動ローテーションされています。移行の対象ではありません。"
+      - key: "b"
+        text: "ci-longlived-key（CI用長期アクセスキー／OIDC短期トークンへ移行可能）"
+        why: "CIに長期鍵を置く形で、OIDC短期トークンへ移行できます。対象です。"
+      - key: "c"
+        text: "onprem-vault-key（オンプレ用長期キー／保管庫保管・所有者あり・代替手段なし）"
+        why: "移行先がなく、保管庫保管で所有者も記録されています。この教材の定義では対象外です。"
+      - key: "d"
+        text: "ec2-longlived-key（EC2上の長期アクセスキー／インスタンスロールへ移行可能）"
+        why: "EC2上の長期鍵はインスタンスロールへ移行できます。対象です。"
+      - key: "e"
+        text: "existing-role-cred（インスタンスロールの自動発行資格情報）"
+        why: "すでにインスタンスロールによる自動発行です。移行の対象ではありません。"
+      - key: "f"
+        text: "lambda-env-key（Lambda環境変数の長期キー／実行ロールへ移行可能）"
+        why: "Lambda環境変数の長期鍵は実行ロールへ移行できます。対象です。"
+    accept:
+      - "b,d,f"
+    reject:
+      - "b,d"
+      - "a,b,d,f"

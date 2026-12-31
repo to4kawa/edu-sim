@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>サーバーレス関数の実行と料金</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#79b8ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>サーバーレス関数の実行と料金 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> サーバーレス関数の総実行回数を数え、無料枠を引く実行回数料金と、メモリ×実行時間（GB秒）から求める実行時間料金を計算し、合計料金を求め、同時実行数を数え、コールドスタート時の初期化時間や100ms単位への切り上げ、メモリ変更時のGB秒の変化を扱えるようになります。</p>
+      <p><strong>前提知識:</strong> 四則演算と、無料枠を引いてから単価を掛ける形（cloud-size で扱った転送料金と同じ形）、msを秒に直すこと（1500ms = 1.5秒）を確認してください。サーバーレス関数は呼び出されたときだけ実行され、待機中は実行されません。同時に呼ばれたリクエストはそれぞれ実行されるため、固定台数のインスタンスで順番に処理するのではありません（cloud-scaling の台数の追跡とは数える対象が違います）。料金と課金の決まりはすべて架空の単価・単純化であり、各問題文に単価と決まりが書いてあります。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白はすべて無視します。全角の英数字と記号は半角にそろえます。単位（回・円・GB秒・個など）、カンマ（桁区切り）、% は書かないでください（数値だけ）。同じ値は同じ扱いです（例: 3000 と 3000.0、3 と 3.0 は同じ値として判定します）。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（9問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">総実行回数 = 1日あたりの平均回数 × 日数（待機中は0回）</p>
+      <p class="mono">実行回数料金 = (総実行回数 − 無料枠の回数) × 1回あたりの単価（無料枠がない問題では引かない）</p>
+      <p class="mono">1回のGB秒 = メモリ(GB) × 課金時間(秒)。msで与えられたら1000で割って秒に直す</p>
+      <p class="mono">実行時間料金 = 1回のGB秒 × 回数 × 1GB秒あたりの単価（コールドスタートなどが混ざる問題では分けて足す）</p>
+      <p class="mono">合計料金 = 実行回数料金 + 実行時間料金</p>
+      <p class="mono">同時実行数 = その時刻に実行区間が重なっている個数（固定台数ではない）</p>
+      <p class="mono">100ms単位への切り上げなど特殊な課金は、問題文で指示された問題でのみ適用する</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"invocations-total-month", format:"decimal",
+    prompt:"架空のサーバーレス関数を考える。呼び出されたときだけ実行され、待機中（呼び出されていない時間）は実行回数0回である。1日平均2400回呼ばれ、30日間運用した。期間中の総実行回数を求める（単位は回）",
+    hint:"待機中の実行は0回なので、数えるのは呼ばれた分だけです。1日平均2400回に、運用日数30日を掛けます。",
+    wrong:"1日分の2400回で止まっていませんか。30日分にします。86400は1日の秒数で実行回数ではありません。呼ばれていない時間の実行は0回です。",
+    explanation:"待機中の実行は0回なので、総実行回数は2400回×30日=72000回です。",
+    accept:["72000"], reject:["2400","86400"] },
+  { id:"request-fee-free-tier", format:"decimal",
+    prompt:"架空の料金で、サーバーレス関数の実行回数料金は1回あたり2円だが、毎月最初の1000回までは無料である。今月の実行回数は5000回であった。実行回数料金だけを求める（単位は円）。（実行時間料金は含めない）",
+    hint:"有料になるのは無料枠を超えた分です。まず5000回−1000回で有料の回数を求め、それに1回あたり2円を掛けます。",
+    wrong:"無料枠を引かずに5000×2=10000円にしていませんか。最初の1000回は無料なので、有料分を先に求めます（有料分は4000回で、4000は回数であって料金ではありません）。",
+    explanation:"有料分は5000−1000=4000回で、料金は4000×2=8000円です。",
+    accept:["8000"], reject:["10000","4000"] },
+  { id:"gb-seconds-per-invocation", format:"decimal",
+    prompt:"架空のサーバーレス関数では、実行時間料金はメモリ（GB）×実行時間（秒）のGB秒で数える。メモリ2GB、実行時間1500ms（=1.5秒）の1回の実行のGB秒を求める",
+    hint:"1500msは1.5秒に直します。それからメモリ2GBを掛けます。msのまま掛けると1000倍大きくなってしまいます。",
+    wrong:"msを秒に直さずに2×1500=3000にしていませんか。1500ms=1.5秒です。また、メモリを掛けない1.5だけでもGB秒にはなりません。",
+    explanation:"1回のGB秒はメモリ2GB×実行時間1.5秒=3GB秒です。",
+    accept:["3"], reject:["3000","1.5"] },
+  { id:"compute-fee-many-invocations", format:"decimal",
+    prompt:"架空の料金で、実行時間料金は1GB秒あたり3円である。メモリ0.5GBで実行時間200ms（=0.2秒）の関数を10000回実行した。実行時間料金だけを求める（単位は円）。（実行回数料金は含めない）",
+    hint:"まず1回のGB秒（メモリ×実行時間）を求め、それを10000回分にして、最後に1GB秒あたり3円を掛けます。",
+    wrong:"メモリを掛けずに0.2×10000×3=6000円にしていませんか。1回のGB秒は0.5×0.2=0.1です。また0.3は1回分の料金で、10000回分ではありません。",
+    explanation:"1回のGB秒は0.5×0.2=0.1で、10000回分は0.1×10000=1000GB秒です。料金は1000×3=3000円です。",
+    accept:["3000"], reject:["6000","0.3"] },
+  { id:"total-fee-request-plus-compute", format:"decimal",
+    prompt:"架空の料金で、実行回数料金は1回あたり1円（無料枠なし）、実行時間料金は1GB秒あたり5円である。メモリ1GB、実行時間0.4秒の関数を8000回実行した。合計料金を求める（単位は円）",
+    hint:"実行回数料金（8000回×1円）と実行時間料金（1回のGB秒×8000回×5円）をそれぞれ求めてから足します。求めるのは合計です。",
+    wrong:"実行時間料金だけの16000円、または実行回数料金だけの8000円になっていませんか。合計を求める問題なので、両方を足します。",
+    explanation:"実行回数料金は8000×1=8000円、実行時間料金は1×0.4×8000×5=16000円で、合計は8000+16000=24000円です。",
+    accept:["24000"], reject:["16000","8000"] },
+  { id:"concurrent-executions-at-time", format:"decimal",
+    prompt:"サーバーレス関数では、同時に呼ばれたリクエストはそれぞれ実行される（固定台数のインスタンスで順番に処理するのではない）。実行区間は、Aは0.0〜2.0秒、Bは1.0〜3.0秒、Cは2.5〜4.0秒、Dは0.5〜1.2秒であった（開始直後から終了直前まで実行中とする）。1.5秒時点で実行中の関数は何個か（単位は個）",
+    hint:"1.5秒を含んでいる実行区間だけを数えます。区間が始まる前や終わった後の実行は数えません。",
+    wrong:"実行した関数の総数4個をそのまま答えにしていませんか。1.5秒時点で実行中なのは、1.5秒を含む区間だけです。Dは1.2秒で終わり、Cは2.5秒から始まるので数えません。",
+    explanation:"1.5秒を含む区間はA（0.0〜2.0秒）とB（1.0〜3.0秒）だけなので、同時実行数は2個です。Cはまだ始まっておらず、Dは終わっています。",
+    accept:["2"], reject:["4","1"] },
+  { id:"cold-start-billed-compute", format:"decimal",
+    prompt:"架空の決まりで、このサーバーレス関数のコールドスタート時の初期化時間も実行時間として課金する。メモリ2GB、通常の実行時間は0.5秒、初期化時間は0.5秒、実行時間料金は1GB秒あたり10円である。合計100回実行し、そのうち最初1回だけコールドスタートで初期化が加わった（その1回の課金時間は1.0秒、残り99回は0.5秒）。実行時間料金だけを求める（単位は円）",
+    hint:"コールドスタートの1回分と、通常の99回分を分けてGB秒を足します。コールドスタートの1回は初期化が加わって課金時間が長くなります。",
+    wrong:"初期化を無視して100回すべて0.5秒で計算すると1000円になってしまいます。最初1回だけ課金時間が1.0秒になります。また101は合計のGB秒であって、料金ではありません。",
+    explanation:"コールドスタートの1回は2GB×1.0秒=2GB秒、通常の99回は2×0.5×99=99GB秒で、合計は101GB秒です。料金は101×10=1010円です。",
+    accept:["1010"], reject:["1000","101"] },
+  { id:"memory-double-compute-fee", format:"decimal",
+    prompt:"架空の関数で、メモリ1GBでは実行時間が0.8秒かかる。メモリを2GBに変えると実行時間は0.4秒になる（半分になる）。実行時間料金は1GB秒あたり2円で、どちらも10000回実行する。メモリ2GBにした場合の実行時間料金を求める（単位は円）",
+    hint:"実行時間料金はメモリ×実行時間のGB秒で決まります。メモリが2倍になるとき、実行時間も一緒に変わっていないかを確認して、両方を掛けます。",
+    wrong:"実行時間が半分になったので料金も半分の8000円になったわけではありません。メモリが2倍になった分も掛けます。逆にメモリだけ2倍にして32000円にもなりません。両方の変化を掛けます。",
+    explanation:"メモリ2GBでは1回のGB秒は2×0.4=0.8で、10000回分は8000GB秒です。料金は8000×2=16000円です。メモリ1GBのとき（1×0.8×10000×2=16000円）と変わりません。",
+    accept:["16000"], reject:["8000","32000"] },
+  { id:"billing-granularity-round-up", format:"decimal",
+    prompt:"架空の決まりで、課金時間は100ms単位に切り上げる（230msなら0.3秒として課金する）。メモリ1GB、実際の実行時間は230ms、実行時間料金は1GB秒あたり10円である。1000回実行した場合の実行時間料金を求める（単位は円）。（実行回数料金は含めない）",
+    hint:"実際の230msではなく、切り上げた後の課金時間（秒）を使って1回のGB秒を求め、それを1000回分にして単価を掛けます。",
+    wrong:"実際の0.23秒で計算して2300円にしていませんか。この問題の決まりでは100ms単位に切り上げて0.3秒として課金します。また0.3は1回のGB秒であって、1000回分の料金ではありません。",
+    explanation:"課金時間は230msを切り上げて0.3秒で、1回のGB秒は1×0.3=0.3です。1000回分は300GB秒で、料金は300×10=3000円です。",
+    accept:["3000"], reject:["2300","0.3"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 3000、0.3）。単位・カンマ・% は不要です";
+const PLACEHOLDER = "例: 3000";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 3000, 3000.0, 03000 and 0.30, 0.3 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(2400*30 === 72000, "invocations total");
+console.assert((5000-1000)*2 === 8000, "request fee free tier");
+console.assert(2*1.5 === 3, "gb-seconds per invocation");
+console.assert(0.5*0.2*10000*3 === 3000, "compute fee many invocations");
+console.assert(8000*1+1*0.4*8000*5 === 24000, "total fee");
+console.assert([["A",0.0,2.0],["B",1.0,3.0],["C",2.5,4.0],["D",0.5,1.2]].filter(x => x[1] <= 1.5 && 1.5 < x[2]).length === 2, "concurrent at 1.5s");
+console.assert((2*1.0+99*2*0.5)*10 === 1010, "cold start billed compute");
+console.assert(2*0.4*10000*2 === 16000 && 1*0.8*10000*2 === 16000, "memory double gb-seconds unchanged");
+console.assert(Math.ceil(230/100)/10*1*1000*10 === 3000, "billing granularity");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

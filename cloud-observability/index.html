@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>監視指標の設計</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>監視指標の設計 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空のクラウドサービス「そらプリント」の監視設計案から、症状を主条件にする指標の選び方、トラフィック量・エラー・レイテンシ分布・飽和の4観点の欠け、SLOとエラーバジェットの計算、時系列数の爆発、ログへの秘密・個人情報の混入、メトリクス／ログ／トレースの使い分け、アラート定義の欠け、ヘルスチェックと監視の死角を選べます。</p>
+      <p><strong>前提知識:</strong> 前提教材 cloud-healthcheck（ヘルスチェックと切り替え）と cloud-logging-basics（クラウド監査ログの調査）を確認しておくと読み進めやすくなります。用語（メトリクス・ログ・トレース、症状と原因、SLOとエラーバジェット、カーディナリティ）は下の概要と各問の資料、右側の早見表に示します。根拠は教材内の設計案と数値だけにし、一般知識で補わないでください。</p>
+      <p><strong>進め方:</strong> 各問では観点と基準（症状を主条件にする、4観点、エラーバジェットの式、時系列数の基準10万、ログに平文で記録しない、アラートの3点、死角の3点）が示されます。第1問は正しいものを1つ、それ以外は該当するものをすべて選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。サービス名・数値はすべて架空で、特定の製品や組織の監視設定ではありません。</p>
+    </details>
+    <section>
+      <h2>対象と用語（架空）</h2>
+      <div class="docsec">
+        <h3>§1 対象</h3>
+        <p>架空のオンライン写真注文サービス<strong>「そらプリント」</strong>の新規クラウド基盤を対象に、監視指標とアラートの設計案を選別します。対象は、Web API（注文確定・商品表示）、画像アップロードと印刷ワーカー（キューで処理）、決済連携、ログインです。</p>
+        <p>各問では、対象のサブシステムと設計案、数値や基準を示します。同じ指標名が別の問に出ることがありますが、各問の資料の基準で判定してください。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 メトリクス・ログ・トレースと症状・原因</h3>
+        <p><strong>メトリクス:</strong> 時系列の数値。集計して推移・比率・アラート判定に使います</p>
+        <p><strong>ログ:</strong> 出来事1件の記録。詳細や理由を確認するときに使います</p>
+        <p><strong>トレース:</strong> 1リクエストが通った経路と段階ごとの時間</p>
+        <p><strong>症状指標:</strong> 利用者が体感する失敗・遅さ（失敗率、応答時間p95など）。アラートの主条件にします</p>
+        <p><strong>原因指標:</strong> CPU・メモリ・キュー滞留など、症状の手がかりになる内部の状態。補助に使います</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 SLO・カーディナリティ・ヘルスチェックとの違い</h3>
+        <p><strong>SLOとエラーバジェット:</strong> SLOはサービスの目標値（例: 成功率99.9%）。エラーバジェットは (1 − SLO) × 対象期間で、許容できる失敗量を表します。30日は60×24×30=43,200分です。</p>
+        <p><strong>カーディナリティ:</strong> ラベルの値の組み合わせ数。時系列数 = 各ラベルの異なる値の数の積になります。ユーザーごと・リクエストごと・IPごとのラベルは数が大きくなりやすいです。</p>
+        <p><strong>ヘルスチェックとの違い:</strong> ロードバランサのヘルスチェックは振り分けの可否を判定する探査であり、利用者向けの監視・アラートの代わりにはなりません。監視する側自体が止まる死角にも注意します。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>監視設計の見方の早見表</summary>
+      <p><strong>症状と原因:</strong> 主条件は利用者が体感する症状（失敗率など）。CPUなど原因側は補助です。</p>
+      <p><strong>4観点:</strong> トラフィック量・エラー・レイテンシの分布（p95/p99）・飽和。平均だけでは悪い側の遅さが隠れます。</p>
+      <p><strong>SLOとエラーバジェット:</strong> (1 − SLO) × 43,200分（30日の場合）。99.9%なら43.2分、99.95%なら21.6分、99%なら432分です。</p>
+      <p><strong>カーディナリティ:</strong> 時系列数 = ラベルの異なる値の数の積。本教材では100,000超を問題とします。</p>
+      <p><strong>ログの記録:</strong> パスワード・トークン・メールアドレス・カード番号を平文で記録しません。ハッシュやマスクは可です。</p>
+      <p><strong>使い分け:</strong> 集計の推移はメトリクス、1件の詳細はログ、1件の経路はトレースです。</p>
+      <p><strong>アラートの3点:</strong> 症状を主条件にする、担当者と手順への案内がある、通知先が決まっている。</p>
+      <p><strong>死角:</strong> 外部から使う流れを通す合成チェック、監視や収集の停止を知らせること、アプリ状態を返す探査パス。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"symptom-first-metric", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"新しい注文APIで、利用者の失敗をいち早く知らせるアラートの主指標として最も適切なものを1つ選ぶ",
+    material:["架空のオンライン写真注文サービス「そらプリント」の注文APIです。利用者は注文確定に失敗したら影響を受けます","本教材の基準では、アラートの主指標は利用者が体感する症状（失敗した注文の割合など）を直接測るものとし、CPUなど原因側の指標は補助とします"],
+    hint:"CPUが高くても注文が成功することもあります。利用者が実際に失敗したかどうかを直接数える指標を考えます。",
+    explanation:"正解は b です。失敗した注文の割合は、利用者が体感する失敗をそのまま測ります。a のCPU使用率と c のディスク使用率は原因側の指標で、高くても注文が成功する場合があります。d のログ行数は、正常時にも増減するため失敗を直接は表しません。",
+    choices:[
+      { key:"a", text:"CPU使用率が90%を超えた時間の割合", why:"原因側の指標です。CPUが高くても注文が成功する場合があり、利用者の失敗を直接は測りません。" },
+      { key:"b", text:"注文リクエストのうち失敗した割合（失敗件数÷全注文リクエスト件数）", why:"利用者が体感する失敗を直接測る症状指標です。アラートの主条件に適します。" },
+      { key:"c", text:"ディスク使用率が95%を超えた時間の割合", why:"容量という原因側の指標です。失敗そのものではなく、手がかりとして補助に使います。" },
+      { key:"d", text:"1時間あたりのアプリログの出力行数", why:"正常な処理でもログは出ます。行数の増減だけでは利用者の失敗を直接は測りません。" } ] },
+  { id:"golden-signals-gaps", multiple:true, accept:["a","b","c"], reject:["a,b","a,b,c,d"],
+    prompt:"注文APIのダッシュボード案のうち、障害や劣化を見逃しやすい欠けをすべて選ぶ",
+    material:["注文APIのダッシュボード案です。本教材では、トラフィック量・エラー・レイテンシの分布・飽和（容量の余裕）の4観点がそろうことを求めます","記録例として、ある週は平均応答時間が210msと正常範囲でしたが、p95は2400ms、p99は5100msで「遅い」という問い合わせが増えました"],
+    hint:"各案に4観点のうち何が欠けているかを見ます。平均だけでは分布の悪い側が隠れる点にも注目してください。",
+    explanation:"正解は a、b、c です。a は平均だけでは p95 や p99 の悪化が隠れます。b はトラフィック量が分からないと、利用者数の変化と障害を分けられません。c はエラー件数だけでは分母がなく、件数の増加が失敗率の悪化か利用者増か分かりません。d のエラー率、e の p95 と p99、f のキュー滞留と処理上限の並置は、4観点をおさえています。",
+    choices:[
+      { key:"a", text:"応答時間は平均値だけを表示し、p95 や p99 の分布は表示しない", why:"平均だけでは、記録例のように p95 が2400msに悪化しても隠れてしまいます。欠けです。" },
+      { key:"b", text:"1秒あたりのリクエスト数（トラフィック量）を表示しない", why:"トラフィック量が欠けると、利用の急増と障害の悪化を分けられません。欠けです。" },
+      { key:"c", text:"エラー件数だけを表示し、総リクエスト件数を表示しない", why:"分母がないため失敗率が出せず、件数増が利用者増か失敗増か分かりません。欠けです。" },
+      { key:"d", text:"エラー率（失敗件数÷総リクエスト件数）を表示する", why:"分母のあるエラー率はエラーの観点を満たします。欠けではありません。" },
+      { key:"e", text:"応答時間の p95 と p99 を表示する", why:"レイテンシの分布が見え、平均に隠れる遅さを検出できます。欠けではありません。" },
+      { key:"f", text:"キューの滞留件数とワーカーの処理上限件数を並べて表示する", why:"処理の上限と比べて飽和度が分かるため、飽和の観点を満たします。欠けではありません。" } ] },
+  { id:"slo-error-budget-errors", multiple:true, accept:["b","d","f"], reject:["b,d","a,b,d,f"],
+    prompt:"SLOとエラーバジェットに関する記述のうち、計算が合わないものをすべて選ぶ",
+    material:["期間は30日で 60×24×30 = 43,200分です。エラーバジェット（許容できる失敗時間）= (1 − SLO) × 43,200分として計算します","基準のSLOは99.9%です。他のSLOの値が出る記述は、その値で正しく計算し直して合うかどうかを見ます"],
+    hint:"(1 − SLO) を先に出してから43,200分を掛けます。99%台が小数で何%に当たるか（0.1%か0.05%か）を見直してください。",
+    explanation:"正解は b、d、f です。99.9%なら (1−0.999)×43,200=43.2分で a は合います。b の4.32分は10分の一です。c は43.2−30=13.2分で合います。d は99.95%なら (1−0.9995)×43,200=21.6分であり43.2分ではありません。e は99%で432分と合います。f は99.5%で216分であり432分ではありません。",
+    choices:[
+      { key:"a", text:"SLO 99.9%なら、30日間に許容できる失敗時間は43.2分です", why:"(1−0.999)×43,200=43.2分で、計算は合っています。" },
+      { key:"b", text:"SLO 99.9%なら、許容できる失敗時間は4.32分です", why:"正しくは43.2分です。4.32分は10分の一になっており、計算が合いません。" },
+      { key:"c", text:"既に30分分の障害で使った場合、残りの予算は13.2分です", why:"43.2−30=13.2分で、計算は合っています。" },
+      { key:"d", text:"SLO 99.95%なら、許容できる失敗時間は43.2分です", why:"99.95%なら (1−0.9995)×43,200=21.6分です。43.2分は99.9%の値であり、計算が合いません。" },
+      { key:"e", text:"SLO 99%なら、許容できる失敗時間は432分です", why:"(1−0.99)×43,200=432分で、計算は合っています。" },
+      { key:"f", text:"SLO 99.5%なら、許容できる失敗時間は432分です", why:"99.5%なら (1−0.995)×43,200=216分です。432分は99%の値であり、計算が合いません。" } ] },
+  { id:"high-cardinality-labels", multiple:true, accept:["a","c","e"], reject:["a,c","a,c,e,f"],
+    prompt:"メトリクスのラベル設計のうち、時系列数が爆発して保存・検索が重くなるものをすべて選ぶ",
+    material:["本教材の基準では、1つのメトリクスの時系列数が100,000を超える設計を問題とします。時系列数 = 各ラベルの異なる値の数の積です","登録ユーザーは12,000人、注文APIのエンドポイントは6種、ステータスコードの分類は4種、ホストは12台、サービスは5種、リージョンは3箇所です。1日のリクエストは500,000件発行され、送信元IPで異なるものは1日80,000件でした"],
+    hint:"各ラベルの異なる値の数を掛けます。ユーザーごと・リクエストごと・IPごとのラベルは数が大きくなりやすい点に注目してください。",
+    explanation:"正解は a、c、e です。a は12,000×6×4=288,000、c はリクエストごとに一意なため1日分だけで500,000、e は80,000×6=480,000で、いずれも100,000を超えます。b は6×4=24、d は12×6=72、f は5×3×4=60で、基準以下です。",
+    choices:[
+      { key:"a", text:"エラー率メトリクスに user_id ラベル（12,000人）・endpoint ラベル（6種）・status ラベル（4種）を付ける", why:"12,000×6×4=288,000時系列で、基準の100,000を超えます。問題です。" },
+      { key:"b", text:"エラー率メトリクスに endpoint ラベル（6種）・status ラベル（4種）だけを付ける", why:"6×4=24時系列で、基準以下です。問題ではありません。" },
+      { key:"c", text:"処理時間メトリクスに request_id ラベルを付ける（リクエストは1日500,000件発行、毎回一意）", why:"リクエストごとに一意なため1日分だけで500,000時系列になり、基準を超えます。問題です。" },
+      { key:"d", text:"処理時間メトリクスに host ラベル（12台）・endpoint ラベル（6種）を付ける", why:"12×6=72時系列で、基準以下です。問題ではありません。" },
+      { key:"e", text:"エラー率メトリクスに送信元IPラベル（1日で異なるIPが80,000件）・endpoint ラベル（6種）を付ける", why:"80,000×6=480,000時系列で、基準を超えます。問題です。" },
+      { key:"f", text:"成功率メトリクスに service ラベル（5種）・region ラベル（3箇所）・status ラベル（4種）を付ける", why:"5×3×4=60時系列で、基準以下です。問題ではありません。" } ] },
+  { id:"logs-with-secrets", multiple:true, accept:["a","b","e"], reject:["a,b","a,b,c,e"],
+    prompt:"アプリログの出力設計のうち、秘密情報や個人情報をそのまま記録してしまうものをすべて選ぶ",
+    material:["ログは保存期間が長く、検索や共有の対象になりやすいため、秘密情報（パスワード・トークン）はそのまま記録しません。個人情報（メールアドレス・カード番号）も平文では記録しません","ハッシュ化した識別子や、マスクされた値（下4桁だけなど）は記録してよいものとします"],
+    hint:"そのまま読めるパスワード・トークン・メールアドレス・カード番号が入っていないかを見ます。ハッシュやマスクがあるものは平文ではありません。",
+    explanation:"正解は a、b、e です。a はパスワード全文、b はメールアドレス平文、e はトークン全文を記録しています。c はハッシュ化した識別子、d は下4桁だけのマスク済みカード番号、f はエラーコードと処理時間だけであり、平文の秘密・個人情報は含まれません。",
+    choices:[
+      { key:"a", text:"ログイン失敗時に、入力されたパスワードをそのままログに出力する", why:"パスワード全文が平文で記録されます。問題です。" },
+      { key:"b", text:"注文ログに顧客のメールアドレスを平文で入れる", why:"メールアドレスという個人情報が平文で記録されます。問題です。" },
+      { key:"c", text:"ユーザー識別子をハッシュ化して user_hash として記録する", why:"ハッシュ化されており、元の識別子は平文では記録されません。問題ではありません。" },
+      { key:"d", text:"決済時にカード番号の下4桁だけを記録し、それ以外はマスクする", why:"マスク済みで、カード番号全文は記録されません。問題ではありません。" },
+      { key:"e", text:"APIトークンをデバッグ目的で、毎回ログに全文出力する", why:"トークンの全文が平文で記録されます。問題です。" },
+      { key:"f", text:"エラーコードと処理時間だけを構造化ログに記録する", why:"秘密情報や個人情報は含まれません。問題ではありません。" } ] },
+  { id:"metrics-logs-traces-fit", multiple:true, accept:["a","b","c","f"], reject:["a,b,c","a,b,c,d,f"],
+    prompt:"目的と収集手段の組み合わせとして正しいものをすべて選ぶ",
+    material:["本教材では、集計した時系列の推移はメトリクス、出来事1件の詳細はログ、1リクエストの経路と段階時間はトレースで確認するものと定めます"],
+    hint:"見たいものが「集計の推移」か「1件の詳細」か「1件の経路」かを分け、合う手段を選びます。",
+    explanation:"正解は a、b、c、f です。a は30日の失敗率の推移なのでメトリクス、b は1注文の経路と段階時間なのでトレース、c は障害時のメッセージ詳細なのでログ、f はログイン失敗1件の送信元と理由なのでログです。d は1注文の経路を集計メトリクスで見ようとしており、e は30日の推移を個別ログの全件走査で数えようとしており、定めた使い分けに合いません。",
+    choices:[
+      { key:"a", text:"過去30日の注文APIの失敗率の推移を見る → メトリクス", why:"集計した時系列の推移であり、メトリクスに合います。" },
+      { key:"b", text:"1件の注文が決済連携でどこで止まったか、段階ごとの時間を見る → トレース", why:"1リクエストの経路と段階時間であり、トレースに合います。" },
+      { key:"c", text:"障害時のエラーメッセージ本文と失敗した入力内容を確認する → ログ", why:"出来事1件の詳細であり、ログに合います。" },
+      { key:"d", text:"1件の注文の処理経路と段階時間を確認する → 1分ごとの平均CPUメトリクス", why:"集計メトリクスでは個々の注文の経路は分かりません。トレースに合います。" },
+      { key:"e", text:"過去30日の成功率の推移を数える → 個別のアプリログをその都度全部読んで集計する", why:"推移の集計はメトリクスの役割です。個別ログの全件走査は定めた使い分けに合いません。" },
+      { key:"f", text:"ログインに失敗した1件の送信元と失敗の理由を確認する → ログ", why:"出来事1件の詳細であり、ログに合います。" } ] },
+  { id:"alert-design-flaws", multiple:true, accept:["a","c","e"], reject:["a,c","a,b,c,e"],
+    prompt:"アラート定義案のうち、利用者影響のある障害に気づけない・対応できないものをすべて選ぶ",
+    material:["本教材ではアラートに次の3点を求めます。（1）利用者が体感する症状を主条件にする。（2）担当者と対応手順への案内がある。（3）通知先が決まっている"],
+    hint:"各案が3点を満たすかを1点ずつ見ます。通知が流れても担当と手順がなければ対応できません。",
+    explanation:"正解は a、c、e です。a は原因側のCPUだけを主条件にし、担当と通知先も決まっていません。c は通知先が未設定で誰にも届きません。e は担当者も手順もありません。b と d は症状を主条件にし、担当・手順・通知先を備えています。f も決済の症状を主条件にし、担当と手順へのリンクを備えています。",
+    choices:[
+      { key:"a", text:"CPU使用率90%だけを主条件にし、担当者と通知先は決めていない", why:"症状ではなく原因側だけを主条件にし、担当と通知先もありません。3点を満たしません。問題です。" },
+      { key:"b", text:"注文失敗率を主条件にし、担当オンコールと手順書へのリンクを付け、通知先も決めている", why:"症状を主条件にし、担当・手順・通知先を備えています。問題ではありません。" },
+      { key:"c", text:"ディスク使用率95%のアラートだが、通知先が未設定で誰にも届かない", why:"通知先が決まっておらず、担当にも届きません。問題です。" },
+      { key:"d", text:"応答時間p95の劣化を主条件にし、担当者と対応手順へのリンクを付けて通知先を指定する", why:"症状を主条件にし、担当・手順・通知先を備えています。問題ではありません。" },
+      { key:"e", text:"キューの滞留件数の警告アラートだが、担当者も手順もなく、通知だけがチャットに流れる", why:"担当者と対応手順への案内がありません。気づいても対応できません。問題です。" },
+      { key:"f", text:"決済エラー率を主条件にし、担当者名と手順書へのリンクを付けて通知先を指定する", why:"症状を主条件にし、担当・手順・通知先を備えています。問題ではありません。" } ] },
+  { id:"blind-spots-outside-healthcheck", multiple:true, accept:["a","c","e"], reject:["a,c","a,b,c,e"],
+    prompt:"監視の死角がある設計をすべて選ぶ",
+    material:["前提教材 cloud-healthcheck のとおり、ロードバランサのヘルスチェックは振り分けの可否を判定するものであり、利用者向けの監視・アラートの代わりにはなりません。静的なパスへの探査ではアプリの異常を見逃すこともあります","本教材では、死角として次の3点を見ます。（1）外部から実際に使う流れを通す合成チェックがあること。（2）メトリクス収集や監視自体が止まったことを知らせること。（3）探査パスがアプリの状態を返すこと"],
+    hint:"ヘルスチェックが通ることと、利用者が正常に使えることは別です。監視する側が止まったときの死角も見ます。",
+    explanation:"正解は a、c、e です。a は /health が200であることだけで監視を付けないため、アプリ異常や利用者の失敗を見逃します。c はメトリクス収集の停止に気づけず、ダッシュボードの古い値を見続けてしまいます。e は監視自体が止まったことを正常とみなすため、通知が来ない死角があります。b は外部からログインから注文確定までを通す合成チェック、d はDB接続と決済連携を含む /health、f は症状アラートであり、死角には当たりません。",
+    choices:[
+      { key:"a", text:"ロードバランサの /health が200ならアプリは正常として、利用者向けの監視アラートは付けない", why:"ヘルスチェックは振り分け判定であり、監視の代わりにはなりません。アプリ異常や利用者の失敗を見逃します。問題です。" },
+      { key:"b", text:"外部の合成チェックで、ログインから商品表示、注文確定までを定期的に通し、失敗したらアラートする", why:"実際に使う流れを外部から通すため、利用者側の失敗を検出できます。問題ではありません。" },
+      { key:"c", text:"メトリクス収集が止まっても知らせる仕組みがなく、ダッシュボードは最後の値のまま止まるだけである", why:"収集の停止に気づけず、古い値を正常と誤認します。問題です。" },
+      { key:"d", text:"/health はDB接続と決済連携の状態を含めてアプリ側が返すようにする", why:"静的ページではなくアプリの状態を返すため、アプリ異常を検出できます。問題ではありません。" },
+      { key:"e", text:"監視サービス自体の死活監視がなく、通知が来ないことをそのまま正常とみなす", why:"監視が止まった場合も通知が来ないため、死角になります。問題です。" },
+      { key:"f", text:"成功リクエストに対する失敗率で症状アラートを付ける", why:"利用者が体感する失敗を直接見るため、監視として機能します。問題ではありません。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "該当するものをすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "対象と根拠: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

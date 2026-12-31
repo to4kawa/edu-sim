@@ -1,0 +1,213 @@
+schema: sim-spec/v1
+id: cloud-event-driven
+version: "1.0.0"
+case_sensitive: true
+title: イベント駆動の流れの追跡
+tool: イベントバスのルールエンジン（教材独自の rule 書式・教材内の簡易実行環境、架空のバス shop-bus）
+audience: クラウド初学者（cloud-cli-sandbox と intro-csv を終えた人）
+language: ja
+summary: >
+  架空のイベントバス shop-bus に流れる初期イベント12件（注文の作成・キャンセル・画像アップロード・
+  定時同期など、同じイベントIDの再配信1件を含む）を対象に、rule コマンドで発生源・種類・詳細条件を
+  指定してターゲットを呼び、成功・失敗・再試行・DLQ・成功時に発生する次のイベントへの連鎖を追跡する
+  1 枚 HTML の教材。実在の特定製品の書式とは言わず、EventBridge 風のルールとターゲットの考え方を
+  教材独自の短い書式で再現する。外部通信はしない。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - 発生源（source）と種類（type）でイベントを選び、詳細条件（名前=値、すべて一致する AND と、値の | による OR）で絞ってターゲットを呼べる
+  - 成功したターゲットが発生させる次のイベントをたどり、下流のターゲットまで連鎖を追える
+  - 失敗した呼び出しの試行回数（retry）を数え直し、最後の失敗のあとの DLQ 行きと破棄を区別できる
+  - 同じイベントIDが再配信されると、同じターゲットがもう一度呼ばれること（少なくとも一度の配信）に気付ける
+  - 一致するルールがないイベントが何も呼ばずに無言で捨てられることを確認できる
+  - 1 つのイベントを複数行のルールで複数のターゲットに送り分けられる
+
+prerequisites:
+  - cloud-cli-sandbox: コマンドラインの書き方（コマンド名と key=value の指定、画面の大文字小文字を区別すること）
+  - intro-csv: 1 行のテキストを語句に分けて読み、表の列（ここではイベントの項目）を名前で読み分けること
+  - イベント駆動の基本の流れ: 発生源がイベントを出し、ルールに一致したターゲットが呼ばれること（この教材の画面にイベント一覧と既存ルール・ターゲット表が出ている）
+
+dataset:
+  bus: shop-bus
+  date: "2026-12-31"
+  total_events: 12
+  events:
+    - { id: "ev-001", time: "09:00", source: "shop.api", type: "OrderCreated", duplicate: false, detail: { order: "o-501", amount: "12800", channel: "web" } }
+    - { id: "ev-002", time: "09:01", source: "shop.api", type: "OrderCreated", duplicate: false, detail: { order: "o-502", amount: "6400", channel: "store" } }
+    - { id: "ev-003", time: "09:02", source: "shop.api", type: "OrderCreated", duplicate: false, detail: { order: "o-503", amount: "9800", channel: "web" } }
+    - { id: "ev-004", time: "09:03", source: "storage.upload", type: "ImageUploaded", duplicate: false, detail: { file: "cat.jpg", size: "2400" } }
+    - { id: "ev-005", time: "09:04", source: "storage.upload", type: "ImageUploaded", duplicate: false, detail: { file: "broken.png", size: "0" } }
+    - { id: "ev-006", time: "09:05", source: "shop.api", type: "OrderCancelled", duplicate: false, detail: { order: "o-499", channel: "web" } }
+    - { id: "ev-007", time: "09:06", source: "schedule", type: "HourlySync", duplicate: false, detail: { warehouse: "w-1" } }
+    - { id: "ev-001", time: "09:07", source: "shop.api", type: "OrderCreated", duplicate: true, detail: { order: "o-501", amount: "12800", channel: "web" } }
+    - { id: "ev-009", time: "09:08", source: "iot.sensor", type: "TempHigh", duplicate: false, detail: { sensor: "s-7", temp: "31" } }
+    - { id: "ev-010", time: "09:09", source: "shop.api", type: "OrderCreated", duplicate: false, detail: { order: "o-504", amount: "0", channel: "app" } }
+    - { id: "ev-011", time: "09:10", source: "storage.upload", type: "ImageDeleted", duplicate: false, detail: { file: "old.jpg", size: "1200" } }
+    - { id: "ev-012", time: "09:11", source: "shop.api", type: "PaymentFailed", duplicate: false, detail: { order: "o-502", reason: "card-declined" } }
+  targets:
+    - { name: "validate-order", fail_when: "detail.amount が無いか \"0\" のとき", emits: "成功したときだけ OrderValidated（source=shop.api、detail の order / amount / channel をコピー）" }
+    - { name: "charge-payment", fail_when: "常に成功", emits: "種類が OrderValidated のときだけ PaymentCaptured（source=shop.api、detail の order / amount / channel をコピー）" }
+    - { name: "resize-image", fail_when: "detail.size が無いか \"0\" のとき", emits: "成功したときだけ ImageResized（source=storage.upload、detail の file / size をコピー）" }
+    - { name: "notify-owner", fail_when: "常に成功", emits: "なし" }
+    - { name: "inventory-sync", fail_when: "常に成功", emits: "なし" }
+    - { name: "audit-log", fail_when: "常に成功", emits: "なし" }
+  existing_rules:
+    - { name: "valid-to-charge", source: "shop.api", type: "OrderValidated", target: "charge-payment", retry: 0, dlq: "off" }
+  notes:
+    - "初期イベントは12行（イベントは11種類で、ev-001 が09:07にもう一度配信される再配信を1行含む）。画面の表では再配信の行に「再配信」と付けている"
+    - "ターゲットが成功して次のイベントが発生すると、そのイベントは親の呼び出しの直後に処理される（発生時刻は親の時刻の1分後）。連鎖は初期イベントを0段目として3段目まで処理し、4段目は処理しない"
+    - "validate-order は amount が無い（OrderCancelled など）か \"0\"（o-504）のとき失敗し、resize-image は size が無いか \"0\"（broken.png）のとき失敗する。それ以外のターゲットは常に成功する"
+    - "学習者のルールは書かれた順に評価され、既存ルール valid-to-charge はそのあとに評価される。1 回の実行は入力欄の全行を 1 つのルール集合として評価する（読み取り専用なので、タスクの解く順番に影響されない）"
+
+rule_subset:
+  - "書式は教材独自のもので、特定の製品の書式とは言わない。1 行に 1 つの rule を書く: rule source=<発生源> type=<種類> target=<ターゲット名> [<詳細名>=<値> …] [retry=<0〜3>] [dlq=on|off]（キーの順序は自由）"
+  - "source= / type= / target= は必須で、重複したキーはエラーにする。target に使える名前は画面のターゲット表の6つだけ。retry を省略すると0、dlq を省略すると off になる"
+  - "詳細条件は source / type / target / retry / dlq 以外の <名前>=<値> で書く。使える名前は order / amount / channel / file / size / warehouse / sensor / temp / reason の9つ。複数の詳細条件はすべて一致（AND）し、値は「web|store」のように | で区切るとそのうちのどれか（OR）になる。source と type の値にも同じ OR が使える"
+  - "一致の判定: source と type が指定した値のどれかと一致し、すべての詳細条件についてイベントの詳細値が指定した値のどれかと一致したときに、そのイベントはルールに一致する。大文字小文字を区別する（case_sensitive: true。例: OrderCreated と ordercreated は別物）"
+  - "呼び出しの結果: 成功した呼び出しは1回の試行で終わる。失敗した呼び出しは retry の回数だけ再試行し（合計 retry+1 回）、最後も失敗したら dlq=on のとき DLQ 行き、dlq=off のとき破棄になる"
+  - "発生する次のイベントはターゲット表のとおり（validate-order の成功で OrderValidated、charge-payment が OrderValidated を受理したときだけ PaymentCaptured、resize-image の成功で ImageResized）。発生したイベントも学習者のルールと既存ルールで評価される"
+  - "一致するルールが無いイベントは何も呼ばずに終わる（無言で捨てられる）。呼び出しが0件の実行もエラーではない"
+  - "エラー表示: 書式違い、必須キーの不足、キーの重複、未知のキーや詳細名、未知のターゲット名、retry の範囲外、dlq の値違いは赤いエラー行に出し、その実行は結果を出さない。クラッシュしない。1 行でもエラーがあれば実行全体を実行しない"
+  - "キーワード・キー・値の大文字小文字は区別する。クォートは使わない（値は空白を含まない1語で書く）。空行と # で始まる行は読み飛ばす"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す。空欄は判定しない。テキスト欄のため Enter は改行、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定の Enter では実行しない"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た追跡行の並び（イベントの時刻・対象・種類、ターゲット、試行回数、成功／失敗・DLQ行き／失敗・破棄、
+    発生した次のイベント、再配信かどうか）がタスクの基準結果と一致し、かつ tasks[].required_features の要素をすべて
+    満たしたときに達成する。1 回の実行（入力欄の全行）を全タスクと照らす。一致するルールが無い実行は追跡行が空になるため、
+    unmatched-order-shipped だけは required_features（入力したルールに type=OrderShipped が含まれていること）で区別する。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+  selection_order:
+    - "初期イベントを表の順に（時刻順に）処理する"
+    - "各イベントには学習者のルール（書かれた順）、そのあと既存ルール valid-to-charge の順に評価する"
+    - "呼び出しが成功して次のイベントが発生したら、そのイベントを親の直後に処理してから元のイベントの次のルールへ進む（連鎖は3段目まで）"
+  ordering_note: >
+    追跡行の並びは処理順で固定されるため、基準結果と完全一致で照合する。キーの書く順序や OR の値の順序を変えても
+    一致するイベントは変わらないため、同じ追跡行になる場合は accept に含めている。
+
+input_rules:
+  - "ルールは入力欄に 1 行に 1 つずつ書く（複数行は 1 回の実行としてまとめて評価。空行と # で始まる行は読み飛ばす）"
+  - "キーワード・キー・値の大文字小文字は区別する（case_sensitive: true）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+verification_notes:
+  - "追跡行数（HTML の JavaScript とは別に、spec.yaml の dataset から node で計算し直して検算）: trace-order-created は9行、trace-web-orders は6行、trace-image-resize は2行、retry-zero-amount は1行（試行3回・破棄）、dlq-after-retries は1行（試行2回・DLQ行き）、trace-cancelled-notify は1行、unmatched-order-shipped は0行、capstone-fanout-retry-dlq は14行"
+  - "全タスク（node で検算）: 各タスクの reference_query の追跡行が互いに異なり（unmatched-order-shipped は空だが required_features で区別する）、accept はすべて対象タスクの達成条件を満たし、reject はどれも対象タスクの達成条件を満たさないことを確かめる"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ 既存ルールとターゲット表 / イベント一覧（12件の表）/ ルール入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 追跡結果（pre）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ ルールの早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: trace-order-created
+    type: command
+    prompt: "shop.api の注文作成イベント（OrderCreated）をすべて validate-order に送り、成功した注文が下流の charge-payment まで進む流れを確認する（金額0の注文の失敗と、同じ注文の再配信も含む）"
+    hint: "発生源と種類でイベントを選びます。source と type を指定すると、その2つに合うイベントだけがターゲットに届きます。成功した呼び出しが発生させる次のイベントは、下流の既存ルールで処理されます。"
+    accept:
+      - "rule source=shop.api type=OrderCreated target=validate-order"
+      - "rule target=validate-order type=OrderCreated source=shop.api retry=0 dlq=off"
+    reject:
+      - "rule source=shop.api type=OrderCancelled target=validate-order"
+      - "rule source=shop.api type=OrderCreated channel=web target=validate-order"
+    reference_query: "rule source=shop.api type=OrderCreated target=validate-order"
+    explanation: "呼び出しは9件です。o-501・o-502・o-503と、再配信された o-501 の4件は validate-order が成功し、発生した OrderValidated が既存ルールで charge-payment に進みます。金額0の o-504 は validate-order が1回だけ失敗して破棄されます（retry の指定なしは0回）。OrderCancelled に変えると amount の無い o-499 への失敗1件だけになり、channel=web を付けると o-502（store）と o-504（app）が届かなくなります。"
+  - id: trace-web-orders
+    type: command
+    prompt: "channel が web の注文作成イベントだけを validate-order に送る（store と app の注文作成は validate-order に届かない）"
+    hint: "発生源と種類の条件に加えて、詳細の条件をもう1つ付けます。詳細の名前は channel、値は web です。条件を付けないとすべての注文作成が届いてしまいます。"
+    accept:
+      - "rule source=shop.api type=OrderCreated channel=web target=validate-order"
+      - "rule target=validate-order channel=web type=OrderCreated source=shop.api"
+    reject:
+      - "rule source=shop.api type=OrderCreated target=validate-order"
+      - "rule source=shop.api type=OrderCreated channel=store target=validate-order"
+    reference_query: "rule source=shop.api type=OrderCreated channel=web target=validate-order"
+    explanation: "呼び出しは6件です。web の o-501・o-503と再配信の o-501 が validate-order に成功し、それぞれ charge-payment まで進みます。条件なしでは o-502（store）と o-504（app）も届き9件になり、channel=store では o-502 だけが届く2件になります。詳細条件は「すべてに一致する（AND）」ため、channel=web を付けた分だけ届く範囲が狭くなります。"
+  - id: trace-image-resize
+    type: command
+    prompt: "storage.upload の画像アップロードイベント（ImageUploaded）を resize-image に送り、正常な画像の成功と、サイズ0の画像の失敗を確認する"
+    hint: "発生源は storage.upload、種類は ImageUploaded です。画像のアップロードと削除（ImageDeleted）は別の種類なので、種類を間違えると届くイベントが変わります。"
+    accept:
+      - "rule source=storage.upload type=ImageUploaded target=resize-image"
+    reject:
+      - "rule source=storage.upload type=ImageDeleted target=resize-image"
+      - "rule source=storage.upload type=ImageUploaded target=validate-order"
+    reference_query: "rule source=storage.upload type=ImageUploaded target=resize-image"
+    explanation: "呼び出しは2件です。cat.jpg は resize-image が成功し ImageResized が発生しますが、一致するルールは無いためそこで終わります。broken.png は size が0のため失敗し、retry の指定なしでは1回だけ試行して破棄されます。ImageDeleted に変えると old.jpg への成功1件になり、validate-order に変えると amount の無い画像への失敗2件で結果が変わります。"
+  - id: retry-zero-amount
+    type: command
+    prompt: "金額（amount）が0の注文作成イベントだけを validate-order に送り、retry=2 で合計3回試行して、最後の失敗で終わる流れを確認する（dlq は付けない。DLQ には入らない）"
+    hint: "失敗するのは amount が0の注文だけです。詳細の amount に0を指定してその1件に絞り、試行回数を増やす retry を付けます。retry=2 は「最初の1回＋再試行2回」で合計3回です。"
+    accept:
+      - "rule source=shop.api type=OrderCreated amount=0 target=validate-order retry=2"
+    reject:
+      - "rule source=shop.api type=OrderCreated amount=0 target=validate-order"
+      - "rule source=shop.api type=OrderCreated amount=0 target=validate-order retry=2 dlq=on"
+    reference_query: "rule source=shop.api type=OrderCreated amount=0 target=validate-order retry=2"
+    explanation: "呼び出しは1件で、試行は3回です。o-504 は amount が0のため validate-order が失敗し、retry=2 の分だけ2回再試行します。最後も失敗し、dlq の指定が無い（off）ため DLQ には入らず破棄されます。retry なしでは試行1回、dlq=on では最後の失敗が DLQ 行きになります。retry は「再試行の回数」であって合計の試行回数ではありません。"
+  - id: dlq-after-retries
+    type: command
+    prompt: "金額（amount）が0の注文作成イベントだけを validate-order に送り、retry=1 で合計2回試行したあと、最後の失敗を DLQ に入れる（dlq=on）"
+    hint: "retry と dlq は別の指定です。retry は失敗したときに何回まで再試行するか、dlq=on は最後まで失敗したときに捨てずに DLQ（失敗イベントの保管場所）に入れるかどうかです。"
+    accept:
+      - "rule source=shop.api type=OrderCreated amount=0 target=validate-order retry=1 dlq=on"
+    reject:
+      - "rule source=shop.api type=OrderCreated amount=0 target=validate-order retry=1"
+      - "rule source=shop.api type=OrderCreated amount=0 target=validate-order retry=2 dlq=on"
+    reference_query: "rule source=shop.api type=OrderCreated amount=0 target=validate-order retry=1 dlq=on"
+    explanation: "呼び出しは1件で、試行は2回、最後の失敗は DLQ 行きです。dlq を付けないと2回失敗したあと破棄され、retry=2 では3回試行してから DLQ に入ります。DLQ に入れておけば、元凶を直したあとに保管されたイベントを取り出して再処理できます。"
+  - id: trace-cancelled-notify
+    type: command
+    prompt: "注文キャンセルイベント（OrderCancelled）を notify-owner に送る"
+    hint: "キャンセルは種類の名前が OrderCreated とは違います。発生源は注文系の shop.api のままです。ターゲットは通知用の notify-owner です。"
+    accept:
+      - "rule source=shop.api type=OrderCancelled target=notify-owner"
+    reject:
+      - "rule source=shop.api type=PaymentFailed target=notify-owner"
+      - "rule source=shop.api type=OrderCreated target=notify-owner"
+    reference_query: "rule source=shop.api type=OrderCancelled target=notify-owner"
+    explanation: "呼び出しは1件で、09:05 の o-499 のキャンセルが notify-owner に成功します。PaymentFailed に変えると 09:11 の o-502 への1件になり時刻と種類が変わり、OrderCreated に変えると5件届きます。キャンセル通知は、注文作成の流れとは別の種類のイベントとして分けて扱います。"
+  - id: unmatched-order-shipped
+    type: command
+    prompt: "source=shop.api type=OrderShipped target=notify-owner のルールを書き、呼び出しが0件で終わることを確認する（該当するイベントが無いとき、イベントは無言で捨てられる）"
+    hint: "イベント一覧に OrderShipped という種類はまだありません。書式としては正しいルールですが、一致するイベントが1件も無いため、どのターゲットも呼ばれません。呼び出し0件もエラーではありません。"
+    required_features: [pattern-order-shipped]
+    accept:
+      - "rule source=shop.api type=OrderShipped target=notify-owner"
+    reject:
+      - "rule source=shop.api type=OrderCreated target=notify-owner"
+      - "rule source=shop.api type=OrderCancelled target=notify-owner"
+    reference_query: "rule source=shop.api type=OrderShipped target=notify-owner"
+    explanation: "呼び出しは0件です。一覧に OrderShipped は無いため、ルールに一致するイベントが無く、notify-owner は呼ばれません。イベント駆動では、一致するルールの無いイベントは何も起きずに捨てられます（エラーにはなりません）。そのため、送るはずの通知が来ないときは、まずルールの条件（source・type・詳細）と実際のイベントが合っているかを確認します。"
+  - id: capstone-fanout-retry-dlq
+    type: command
+    prompt: "総合: 2行のルールで、すべての注文作成イベントを (1) validate-order（retry=1、dlq=on）と (2) audit-log の両方に送る。成功した注文はこれまでどおり charge-payment まで進み、金額0の注文は validate-order の2回の試行のあと DLQ に入り、audit-log にも届く"
+    hint: "1 行に 1 つのルールを書きます。同じイベントに2つのルールが一致すると、両方のターゲットが順に呼ばれます。1 行目には再試行と DLQ の指定を付け、2 行目は監査用の audit-log だけを指定します。"
+    accept:
+      - |-
+        rule source=shop.api type=OrderCreated target=validate-order retry=1 dlq=on
+        rule source=shop.api type=OrderCreated target=audit-log
+    reject:
+      - "rule source=shop.api type=OrderCreated target=validate-order retry=1 dlq=on"
+      - |-
+        rule source=shop.api type=OrderCreated target=validate-order retry=1 dlq=on
+        rule source=shop.api type=OrderCreated channel=web target=audit-log
+    reference_query: |-
+      rule source=shop.api type=OrderCreated target=validate-order retry=1 dlq=on
+      rule source=shop.api type=OrderCreated target=audit-log
+    explanation: "呼び出しは14件です。成功する4件（o-501・o-502・o-503・再配信の o-501）はそれぞれ validate-order の成功、charge-payment までの連鎖、audit-log の成功で3件ずつです。金額0の o-504 は validate-order が2回試行して DLQ に入り、audit-log には成功で届きます。1 行目だけでは audit-log の5件が無く、2 行目に channel=web を付けると audit-log に届くのが web の3件だけになります。同じイベントを複数のターゲットに送り分ける（ファンアウト）ときは、ルールを複数行書きます。"

@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Splunk SPL 基礎シミュレータ</title>
+<style>
+  :root{--bg:#0c1016;--panel:#151b24;--panel2:#1d2633;--line:#2c394a;--text:#dce6f2;--dim:#91a0b4;--accent:#65c466;--accent2:#f181b3;--bad:#ff6b6b;--warn:#e3b341;--mono:Consolas,"Courier New",monospace;}
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;overflow:hidden}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+  header h1{font-size:15px;margin:0;flex:1 1 auto}
+  .btn{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px}
+  .btn:hover{border-color:var(--accent);color:#fff}
+  .searchbar{padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:5px}
+  .srow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  #spl{flex:1 1 320px;min-width:200px;background:#0b1710;border:1px solid #2f6b3f;border-radius:5px;color:#d7ffe4;padding:6px 9px;font-family:var(--mono);font-size:13px;outline:none}
+  #spl.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  #spl:focus{border-color:var(--accent)}
+  .chips{display:flex;gap:4px;flex-wrap:wrap}
+  .chip{padding:2px 7px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);color:var(--dim);cursor:pointer;font-family:var(--mono);font-size:11px}
+  .chip:hover{color:var(--text);border-color:var(--accent)}
+  #err{color:var(--bad);font-size:12px}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:10px;padding:10px;height:calc(100vh - 106px);min-height:500px}
+  @media(max-width:900px){main{grid-template-columns:1fr;height:auto}body{overflow:auto}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:7px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+  .card h2{font-size:11px;color:var(--dim);margin:0;padding:7px 10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border-bottom:1px solid var(--line);background:var(--panel2);display:flex;justify-content:space-between;gap:8px}
+  #results{flex:1 1 auto;overflow:auto;padding:8px 10px}
+  .event{border:1px solid #263445;border-left:3px solid var(--accent2);border-radius:4px;margin-bottom:7px;background:#121923;padding:6px 8px}
+  .event .ehead{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-family:var(--mono);font-size:11.5px;color:var(--dim);margin-bottom:4px}
+  .event .eraw{font-family:var(--mono);font-size:12px;color:#d7e6f8;white-space:pre-wrap;word-break:break-word;line-height:1.45}
+  .tag{display:inline-block;padding:0 5px;border-radius:3px;background:#1e2a3a;color:#a9c4e6;font-family:var(--mono);font-size:11px;border:1px solid #2c3a4e}
+  .tag.web{color:#65c466;border-color:#2f6b3f}.tag.firewall{color:#e3b341;border-color:#6b5a2f}.tag.auth{color:#f181b3;border-color:#6b2f4a}
+  .chips2{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px}
+  .fchip{background:#1a2432;border:1px solid #2b394b;border-radius:3px;padding:0 5px;font-family:var(--mono);font-size:11px;color:#9fb2c8}
+  table.stats{border-collapse:collapse;width:100%;font-family:var(--mono);font-size:12px}
+  table.stats th{position:sticky;top:0;background:#1b2534;color:#b9cce2;text-align:left;padding:6px 9px;border-bottom:1px solid var(--line);font-weight:600}
+  table.stats td{padding:5px 9px;border-bottom:1px solid #222d3c;color:#d7e6f8}
+  table.stats td.num{text-align:right}
+  .empty{padding:18px;color:var(--dim)}
+  ul.tasks{list-style:none;margin:0;padding:8px;display:flex;flex-direction:column;gap:7px;overflow:auto}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:7px 8px;background:var(--panel2)}
+  ul.tasks li.done{border-color:var(--accent);box-shadow:inset 2px 0 0 var(--accent)}
+  .tcheck{display:flex;gap:7px;align-items:flex-start}
+  .tcheck input{pointer-events:none;margin-top:2px}
+  .tprompt{font-size:12.5px;line-height:1.4}
+  .done .tprompt{color:var(--accent)}
+  .thint{display:none;margin-top:5px;color:var(--dim);font-size:11.5px;font-family:var(--mono);word-break:break-word}
+  .thint.show{display:block}
+  .hintbtn{margin-top:5px;font-size:11px;padding:1px 6px;border:1px solid var(--line);background:var(--panel);color:var(--dim);border-radius:4px;cursor:pointer}
+  .hintbtn:hover{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Splunk SPL 基礎シミュレータ</h1>
+  <span id="shown" class="dim"></span>
+  <button class="btn" id="reset">リセット</button>
+</header>
+<div class="searchbar">
+  <div class="srow">
+    <input id="spl" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder='SPL を入力 (例: index=web status=404 | stats count by uri)'>
+    <button class="btn" id="run">検索</button>
+    <button class="btn" id="clear">クリア</button>
+  </div>
+  <div class="chips" id="chips"></div>
+  <div id="err"></div>
+</div>
+<main>
+  <section class="card">
+    <h2><span id="resTitle">結果</span><span id="resMeta"></span></h2>
+    <div id="results"></div>
+  </section>
+  <aside class="card">
+    <h2><span>タスク</span><span id="taskCount"></span></h2>
+    <ul class="tasks" id="tasks"></ul>
+  </aside>
+</main>
+<script>
+(function(){
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const MONO_FIELDS = ["method","uri","status","bytes","clientip","user","action","src_ip","dest_ip","dest_port","proto"];
+
+  // ---- dataset (48 events) ------------------------------------------------
+  const defs = [
+    // index=web (24)
+    ["09:00:01","web","web01","access_combined",{method:"GET",uri:"/",status:200,bytes:512,clientip:"10.0.0.10",user:"-"}],
+    ["09:00:05","web","web01","access_combined",{method:"GET",uri:"/static/app.js",status:200,bytes:2048,clientip:"10.0.0.10",user:"-"}],
+    ["09:00:12","web","web02","access_combined",{method:"POST",uri:"/login",status:302,bytes:128,clientip:"192.168.1.20",user:"alice"}],
+    ["09:00:20","web","web01","access_combined",{method:"GET",uri:"/login",status:200,bytes:1024,clientip:"192.168.1.20",user:"-"}],
+    ["09:00:31","web","web02","access_combined",{method:"GET",uri:"/admin",status:403,bytes:256,clientip:"203.0.113.5",user:"-"}],
+    ["09:00:40","web","web01","access_combined",{method:"GET",uri:"/api/users",status:200,bytes:4096,clientip:"10.0.0.10",user:"-"}],
+    ["09:00:52","web","web02","access_combined",{method:"GET",uri:"/missing",status:404,bytes:128,clientip:"10.0.0.10",user:"-"}],
+    ["09:01:03","web","web01","access_combined",{method:"POST",uri:"/login",status:401,bytes:128,clientip:"198.51.100.7",user:"admin"}],
+    ["09:01:15","web","web01","access_combined",{method:"GET",uri:"/checkout",status:200,bytes:8192,clientip:"192.168.1.20",user:"-"}],
+    ["09:01:27","web","web02","access_combined",{method:"GET",uri:"/api/users",status:500,bytes:512,clientip:"10.0.0.10",user:"-"}],
+    ["09:01:39","web","web01","access_combined",{method:"GET",uri:"/static/style.css",status:200,bytes:3072,clientip:"10.0.0.10",user:"-"}],
+    ["09:01:50","web","web02","access_combined",{method:"GET",uri:"/admin",status:404,bytes:128,clientip:"203.0.113.5",user:"-"}],
+    ["09:02:02","web","web01","access_combined",{method:"GET",uri:"/",status:200,bytes:512,clientip:"198.51.100.9",user:"-"}],
+    ["09:02:14","web","web02","access_combined",{method:"POST",uri:"/api/orders",status:201,bytes:1024,clientip:"192.168.1.20",user:"alice"}],
+    ["09:02:25","web","web01","access_combined",{method:"GET",uri:"/api/users",status:404,bytes:128,clientip:"10.0.0.10",user:"-"}],
+    ["09:02:37","web","web02","access_combined",{method:"GET",uri:"/checkout",status:502,bytes:512,clientip:"192.168.1.20",user:"-"}],
+    ["09:02:49","web","web01","access_combined",{method:"GET",uri:"/static/app.js",status:200,bytes:2048,clientip:"198.51.100.9",user:"-"}],
+    ["09:03:00","web","web02","access_combined",{method:"POST",uri:"/login",status:200,bytes:512,clientip:"192.168.1.21",user:"bob"}],
+    ["09:03:12","web","web01","access_combined",{method:"GET",uri:"/admin",status:403,bytes:256,clientip:"198.51.100.7",user:"-"}],
+    ["09:03:24","web","web02","access_combined",{method:"GET",uri:"/api/users",status:200,bytes:4096,clientip:"192.168.1.20",user:"-"}],
+    ["09:03:36","web","web01","access_combined",{method:"GET",uri:"/missing",status:404,bytes:128,clientip:"203.0.113.5",user:"-"}],
+    ["09:03:48","web","web02","access_combined",{method:"GET",uri:"/",status:200,bytes:512,clientip:"10.0.0.10",user:"-"}],
+    ["09:04:00","web","web01","access_combined",{method:"POST",uri:"/api/orders",status:201,bytes:1024,clientip:"192.168.1.20",user:"alice"}],
+    ["09:04:12","web","web02","access_combined",{method:"GET",uri:"/static/style.css",status:200,bytes:3072,clientip:"198.51.100.9",user:"-"}],
+    // index=firewall (14)
+    ["09:00:03","firewall","fw01","cisco_asa",{action:"allow",src_ip:"10.0.0.10",dest_ip:"10.0.0.80",dest_port:443,proto:"tcp",bytes:1500}],
+    ["09:00:07","firewall","fw01","cisco_asa",{action:"allow",src_ip:"10.0.0.10",dest_ip:"10.0.0.53",dest_port:53,proto:"udp",bytes:120}],
+    ["09:00:18","firewall","fw01","cisco_asa",{action:"deny",src_ip:"203.0.113.5",dest_ip:"10.0.0.80",dest_port:22,proto:"tcp",bytes:60}],
+    ["09:00:33","firewall","fw01","cisco_asa",{action:"deny",src_ip:"203.0.113.5",dest_ip:"10.0.0.80",dest_port:3389,proto:"tcp",bytes:60}],
+    ["09:00:45","firewall","fw01","cisco_asa",{action:"allow",src_ip:"192.168.1.20",dest_ip:"10.0.0.80",dest_port:443,proto:"tcp",bytes:5200}],
+    ["09:00:58","firewall","fw01","cisco_asa",{action:"deny",src_ip:"198.51.100.7",dest_ip:"10.0.0.80",dest_port:22,proto:"tcp",bytes:60}],
+    ["09:01:10","firewall","fw01","cisco_asa",{action:"allow",src_ip:"10.0.0.10",dest_ip:"10.0.0.80",dest_port:80,proto:"tcp",bytes:1200}],
+    ["09:01:22","firewall","fw01","cisco_asa",{action:"deny",src_ip:"203.0.113.5",dest_ip:"10.0.0.80",dest_port:445,proto:"tcp",bytes:60}],
+    ["09:01:35","firewall","fw01","cisco_asa",{action:"deny",src_ip:"198.51.100.7",dest_ip:"10.0.0.80",dest_port:23,proto:"tcp",bytes:60}],
+    ["09:01:47","firewall","fw01","cisco_asa",{action:"allow",src_ip:"192.168.1.21",dest_ip:"10.0.0.80",dest_port:443,proto:"tcp",bytes:4300}],
+    ["09:02:05","firewall","fw01","cisco_asa",{action:"deny",src_ip:"203.0.113.5",dest_ip:"10.0.0.80",dest_port:22,proto:"tcp",bytes:60}],
+    ["09:02:18","firewall","fw01","cisco_asa",{action:"deny",src_ip:"192.0.2.44",dest_ip:"10.0.0.80",dest_port:22,proto:"tcp",bytes:60}],
+    ["09:02:30","firewall","fw01","cisco_asa",{action:"allow",src_ip:"10.0.0.10",dest_ip:"10.0.0.80",dest_port:80,proto:"tcp",bytes:800}],
+    ["09:02:45","firewall","fw01","cisco_asa",{action:"deny",src_ip:"203.0.113.5",dest_ip:"10.0.0.80",dest_port:8080,proto:"tcp",bytes:60}],
+    // index=auth (10)
+    ["09:00:10","auth","auth01","linux_secure",{action:"success",user:"alice",src_ip:"192.168.1.20"}],
+    ["09:00:22","auth","auth01","linux_secure",{action:"failure",user:"admin",src_ip:"198.51.100.7"}],
+    ["09:01:05","auth","auth01","linux_secure",{action:"success",user:"bob",src_ip:"192.168.1.21"}],
+    ["09:01:30","auth","auth01","linux_secure",{action:"failure",user:"admin",src_ip:"198.51.100.7"}],
+    ["09:02:08","auth","auth01","linux_secure",{action:"failure",user:"admin",src_ip:"198.51.100.7"}],
+    ["09:02:40","auth","auth01","linux_secure",{action:"success",user:"carol",src_ip:"10.0.0.10"}],
+    ["09:03:15","auth","auth01","linux_secure",{action:"failure",user:"root",src_ip:"203.0.113.5"}],
+    ["09:03:50","auth","auth01","linux_secure",{action:"failure",user:"root",src_ip:"203.0.113.5"}],
+    ["09:04:20","auth","auth01","linux_secure",{action:"success",user:"alice",src_ip:"192.168.1.20"}],
+    ["09:04:42","auth","auth01","linux_secure",{action:"failure",user:"root",src_ip:"203.0.113.5"}]
+  ];
+  const logs = defs.map((d, i) => {
+    const [time, index, host, sourcetype, fields] = d;
+    const raw = time + " host=" + host + " index=" + index + " " + Object.keys(fields).map(k => k + "=" + fields[k]).join(" ");
+    return Object.assign({ id: i + 1, _time: time, index, host, source: "/var/log/" + index + ".log", sourcetype }, fields, { _raw: raw });
+  });
+
+  // ---- SPL engine ---------------------------------------------------------
+  function splitTop(s, delim){
+    const out = []; let cur = "", q = false, depth = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === '"' && s[i-1] !== "\\") { q = !q; cur += c; continue; }
+      if (!q) {
+        if (c === "(") depth++;
+        if (c === ")") depth--;
+        if (c === delim && depth === 0) { out.push(cur); cur = ""; continue; }
+      }
+      cur += c;
+    }
+    out.push(cur);
+    return out;
+  }
+  function splitTerms(s){
+    const out = []; let cur = "", q = false;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === '"') { q = !q; cur += c; continue; }
+      if (!q && /\s/.test(c)) { if (cur) { out.push(cur); cur = ""; } continue; }
+      cur += c;
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+  function unquote(s){ if (s.length >= 2 && s[0] === '"' && s[s.length-1] === '"') return s.slice(1,-1).replace(/\\"/g,'"'); return s; }
+  function wildcardMatch(val, pat){
+    const re = "^" + pat.split("*").map(x => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$";
+    return new RegExp(re, "i").test(val);
+  }
+  function matchTerm(log, term){
+    const m = /^([A-Za-z_][A-Za-z0-9_.]*)(>=|<=|!=|=|>|<)(.+)$/.exec(term);
+    if (m) {
+      const field = m[1], op = m[2], val = unquote(m[3]);
+      const cur = log[field];
+      if (cur === undefined) return op === "!=";
+      if (op === "=") return String(cur) === val || wildcardMatch(String(cur), val);
+      if (op === "!=") return String(cur) !== val && !wildcardMatch(String(cur), val);
+      const a = Number(cur), b = Number(val);
+      if (Number.isNaN(a) || Number.isNaN(b)) return false;
+      if (op === ">=") return a >= b;
+      if (op === "<=") return a <= b;
+      if (op === ">") return a > b;
+      if (op === "<") return a < b;
+    }
+    const t = unquote(term).toLowerCase();
+    return String(log._raw).toLowerCase().includes(t);
+  }
+  function parseSearch(seg){
+    const terms = splitTerms(seg.trim());
+    return logs.filter(l => terms.every(t => matchTerm(l, t)));
+  }
+  function statsTransform(rows, argsStr){
+    let aggPart = argsStr, byPart = "";
+    const m = /\s+by\s+(.+)$/i.exec(argsStr);
+    if (m) { aggPart = argsStr.slice(0, m.index); byPart = m[1].trim(); }
+    const aggSpecs = splitTop(aggPart, ",").map(x => x.trim()).filter(Boolean).map(expr => {
+      const mm = /^([A-Za-z_]\w*)(?:\((.*?)\))?(?:\s+as\s+([A-Za-z_]\w*))?$/i.exec(expr);
+      if (!mm) throw new Error("stats: 解釈できない集計式: " + expr);
+      const fn = mm[1].toLowerCase(), field = mm[2] ? mm[2].trim() : null, alias = mm[3] || (field ? fn + "(" + field + ")" : fn);
+      if (!["count","dc","avg","sum","min","max"].includes(fn)) throw new Error("stats: 未対応の関数: " + fn);
+      if (fn !== "count" && !field) throw new Error("stats: " + fn + " にはフィールドが必要です");
+      return { fn, field, alias };
+    });
+    if (!aggSpecs.length) throw new Error("stats: 集計式がありません");
+    const byFields = byPart ? splitTop(byPart, ",").map(x => x.trim()).filter(Boolean) : [];
+    const groups = new Map();
+    for (const r of rows) {
+      const key = byFields.map(f => String(r[f] === undefined ? "-" : r[f])).join("\u0001");
+      if (!groups.has(key)) groups.set(key, { keyVals: byFields.map(f => r[f] === undefined ? "-" : r[f]), rows: [] });
+      groups.get(key).rows.push(r);
+    }
+    if (!byFields.length && groups.size === 0) groups.set("", { keyVals: [], rows: [] });
+    const columns = byFields.concat(aggSpecs.map(a => a.alias));
+    const out = [];
+    for (const g of groups.values()) {
+      const vals = g.keyVals.slice();
+      for (const a of aggSpecs) {
+        if (a.fn === "count") { vals.push(g.rows.length); continue; }
+        const nums = g.rows.map(r => r[a.field]).filter(v => v !== undefined && v !== null);
+        if (a.fn === "dc") { vals.push(new Set(nums.map(String)).size); continue; }
+        const numsOnly = nums.map(Number).filter(v => !Number.isNaN(v));
+        if (!numsOnly.length) { vals.push(null); continue; }
+        if (a.fn === "avg") vals.push(numsOnly.reduce((s,v)=>s+v,0) / numsOnly.length);
+        else if (a.fn === "sum") vals.push(numsOnly.reduce((s,v)=>s+v,0));
+        else if (a.fn === "min") vals.push(Math.min(...numsOnly));
+        else if (a.fn === "max") vals.push(Math.max(...numsOnly));
+      }
+      out.push(vals);
+    }
+    return { kind: "stats", columns, rows: out };
+  }
+  function runQuery(query){
+    const pipes = splitTop(query, "|").map(s => s.trim());
+    const searchPart = pipes.shift() || "";
+    let result = { kind: "events", events: parseSearch(searchPart) };
+    for (const seg of pipes) {
+      if (!seg) continue;
+      const sp = seg.indexOf(" ");
+      const cmd = (sp < 0 ? seg : seg.slice(0, sp)).toLowerCase();
+      const args = sp < 0 ? "" : seg.slice(sp + 1).trim();
+      if (cmd === "stats") {
+        const rows = result.kind === "events" ? result.events : null;
+        if (!rows) throw new Error("stats: イベント結果に対してのみ使えます");
+        result = statsTransform(rows, args);
+      } else if (cmd === "sort") {
+        let a = args.trim(); let desc = false;
+        const mm = /^([+-])?\s*(\d+)?\s*([A-Za-z_][\w.]*)$/.exec(a);
+        if (!mm) throw new Error("sort: 書式は sort - field です: " + args);
+        desc = mm[1] === "-";
+        const field = mm[3];
+        if (result.kind === "stats") {
+          const ci = result.columns.indexOf(field);
+          if (ci < 0) throw new Error("sort: 列が見つかりません: " + field);
+          result.rows.sort((r1, r2) => {
+            const a = r1[ci], b = r2[ci];
+            const an = Number(a), bn = Number(b);
+            const cmp = (!Number.isNaN(an) && !Number.isNaN(bn) && a !== "" && b !== "") ? an - bn : String(a).localeCompare(String(b));
+            return desc ? -cmp : cmp;
+          });
+        } else {
+          result.events.sort((r1, r2) => {
+            const a = r1[field], b = r2[field];
+            const an = Number(a), bn = Number(b);
+            const cmp = (!Number.isNaN(an) && !Number.isNaN(bn) && a !== undefined && b !== undefined) ? an - bn : String(a ?? "").localeCompare(String(b ?? ""));
+            return desc ? -cmp : cmp;
+          });
+        }
+      } else if (cmd === "head") {
+        const n = Number(args.split(/\s+/)[0]);
+        if (!Number.isInteger(n) || n < 0) throw new Error("head: 数値が必要です: " + args);
+        if (result.kind === "stats") result.rows = result.rows.slice(0, n);
+        else result.events = result.events.slice(0, n);
+      } else if (cmd === "table") {
+        const fields = splitTop(args, ",").map(x=>x.trim()).filter(Boolean);
+        const fields2 = fields.length ? fields : args.split(/\s+/).filter(Boolean);
+        if (!fields2.length) throw new Error("table: フィールド名が必要です");
+        if (result.kind === "events") {
+          result = { kind: "stats", columns: fields2, rows: result.events.map(e => fields2.map(f => e[f] === undefined ? null : e[f])) };
+        } else {
+          const idxs = fields2.map(f => { const i = result.columns.indexOf(f); if (i < 0) throw new Error("table: 列が見つかりません: " + f); return i; });
+          result = { kind: "stats", columns: fields2, rows: result.rows.map(r => idxs.map(i => r[i])) };
+        }
+      } else if (cmd === "top") {
+        if (result.kind !== "events") throw new Error("top: イベント結果に対してのみ使えます");
+        let limit = 10, field = null;
+        for (const tok of args.split(/\s+/)) {
+          if (/^limit=\d+$/.test(tok)) limit = Number(tok.slice(6));
+          else field = tok;
+        }
+        if (!field) throw new Error("top: フィールド名が必要です");
+        const st = statsTransform(result.events, "count by " + field);
+        const ci = st.columns.indexOf("count");
+        st.rows.sort((a,b) => b[ci] - a[ci]);
+        st.rows = st.rows.slice(0, limit);
+        result = st;
+      } else {
+        throw new Error("不明なコマンド: " + cmd);
+      }
+    }
+    return result;
+  }
+
+  // ---- tasks --------------------------------------------------------------
+  const TASKS = [
+    { id:"web-only", prompt:"index=web のイベントだけを表示する", hint:"index=web", ref:"index=web" },
+    { id:"web-404", prompt:"web の 404 (Not Found) イベントだけを表示する", hint:"index=web status=404", ref:"index=web status=404" },
+    { id:"web-errors", prompt:"web のエラー系(ステータス 400 以上)のイベントだけを表示する", hint:"index=web status>=400", ref:"index=web status>=400" },
+    { id:"status-count", prompt:"web のステータスコード別の件数を集計する", hint:"index=web | stats count by status", ref:"index=web | stats count by status" },
+    { id:"host-avg-bytes", prompt:"web の host ごとの平均 bytes を集計する(列名は任意)", hint:"index=web | stats avg(bytes) as avg_bytes by host", ref:"index=web | stats avg(bytes) as avg_bytes by host" },
+    { id:"firewall-deny-top3", prompt:"firewall の deny を送信元 IP 別に集計し、多い順に上位3件を表示する", hint:"index=firewall action=deny | stats count by src_ip | sort - count | head 3", ref:"index=firewall action=deny | stats count by src_ip | sort - count | head 3" }
+  ];
+  function normVal(v){ if (typeof v === "number") return Math.round(v * 1000) / 1000; return v === null || v === undefined ? null : String(v); }
+  function signature(res, ordered){
+    if (res.kind === "events") return JSON.stringify(res.events.map(e => e.id));
+    const rows = res.rows.map(r => r.map(normVal));
+    const strs = rows.map(r => JSON.stringify(r));
+    if (!ordered) strs.sort();
+    return JSON.stringify({ n: res.columns.length, rows: strs });
+  }
+  for (const t of TASKS) {
+    const refRes = runQuery(t.ref);
+    t.refSig = signature(refRes, /(^|\|)\s*sort\b/i.test(t.ref));
+  }
+  let currentRes = { kind:"events", events: logs.slice() };
+  let currentQuery = "";
+
+  // ---- rendering ----------------------------------------------------------
+  function esc(s){ return String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;" }[c])); }
+  function renderResults(){
+    const wrap = $("results");
+    if (currentRes.kind === "events") {
+      $("resTitle").textContent = "Events";
+      $("resMeta").textContent = currentRes.events.length + " events";
+      $("shown").textContent = "Events: " + currentRes.events.length;
+      if (!currentRes.events.length) { wrap.innerHTML = '<div class="empty">一致するイベントがありません</div>'; return; }
+      let html = "";
+      for (const e of currentRes.events) {
+        html += '<div class="event"><div class="ehead"><span>' + esc(e._time) + '</span><span class="tag ' + esc(e.index) + '">' + esc(e.index) + '</span><span class="tag">' + esc(e.host) + '</span><span>' + esc(e.sourcetype) + '</span></div>'
+          + '<div class="eraw">' + esc(e._raw) + '</div><div class="chips2">';
+        for (const f of MONO_FIELDS) if (e[f] !== undefined) html += '<span class="fchip">' + esc(f) + '=' + esc(e[f]) + '</span>';
+        html += '</div></div>';
+      }
+      wrap.innerHTML = html;
+    } else {
+      $("resTitle").textContent = "Statistics";
+      $("resMeta").textContent = currentRes.rows.length + " rows";
+      $("shown").textContent = "Statistics: " + currentRes.rows.length + " rows";
+      if (!currentRes.rows.length) { wrap.innerHTML = '<div class="empty">該当する集計結果がありません</div>'; return; }
+      let html = '<table class="stats"><thead><tr>';
+      for (const c of currentRes.columns) html += '<th>' + esc(c) + '</th>';
+      html += '</tr></thead><tbody>';
+      for (const r of currentRes.rows) {
+        html += '<tr>';
+        for (const v of r) {
+          const isNum = typeof v === "number";
+          const disp = isNum ? (Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100)) : (v === null || v === undefined ? "-" : String(v));
+          html += '<td' + (isNum ? ' class="num"' : '') + '>' + esc(disp) + '</td>';
+        }
+        html += '</tr>';
+      }
+      html += '</tbody></table>';
+      wrap.innerHTML = html;
+    }
+  }
+  function renderTasks(){
+    const curSig = signature(currentRes, false);
+    const ul = $("tasks"); ul.innerHTML = ""; let done = 0;
+    for (const t of TASKS) {
+      let ok = false;
+      try {
+        const curOrdered = /(^|\|)\s*sort\b/i.test(currentQuery) ? signature(currentRes, true) : signature(currentRes, false);
+        ok = curOrdered === t.refSig;
+      } catch (_) { ok = false; }
+      if (ok) done++;
+      const li = document.createElement("li");
+      li.className = ok ? "done" : "";
+      li.innerHTML = '<label class="tcheck"><input type="checkbox" ' + (ok ? "checked" : "") + ' disabled><span class="tprompt">' + esc(t.prompt) + '</span></label>'
+        + '<button class="hintbtn" type="button">ヒント</button><div class="thint">' + esc(t.hint) + '</div>';
+      li.querySelector(".hintbtn").addEventListener("click", () => li.querySelector(".thint").classList.toggle("show"));
+      ul.appendChild(li);
+    }
+    $("taskCount").textContent = done + "/" + TASKS.length;
+  }
+  function applyQuery(q){
+    const errEl = $("err"), inp = $("spl");
+    try {
+      const res = runQuery(q.trim());
+      currentQuery = q.trim();
+      currentRes = res;
+      errEl.textContent = ""; inp.classList.remove("bad");
+      renderResults(); renderTasks();
+    } catch (e) {
+      errEl.textContent = "SPL エラー: " + e.message;
+      inp.classList.add("bad");
+    }
+  }
+  function setQuery(q){ $("spl").value = q; applyQuery(q); $("spl").focus(); }
+
+  // ---- init ---------------------------------------------------------------
+  const presets = ["index=web", "index=web status=404", "index=web status>=400", "index=web | stats count by status", "index=firewall action=deny | stats count by src_ip | sort - count | head 3", "index=auth action=failure | stats count by user"];
+  const cw = $("chips");
+  for (const p of presets) {
+    const b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.textContent = p;
+    b.addEventListener("click", () => setQuery(p));
+    cw.appendChild(b);
+  }
+  $("run").addEventListener("click", () => applyQuery($("spl").value));
+  $("clear").addEventListener("click", () => setQuery(""));
+  $("spl").addEventListener("keydown", (e) => { if (e.key === "Enter") applyQuery($("spl").value); });
+  $("reset").addEventListener("click", () => { $("spl").classList.remove("bad"); $("err").textContent = ""; setQuery(""); });
+  applyQuery("");
+  $("spl").focus();
+})();
+</script>
+</body>
+</html>

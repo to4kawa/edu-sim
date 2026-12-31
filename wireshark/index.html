@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wireshark 表示フィルタ基礎シミュレータ</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341;--proto:#7aa2f7;}
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;overflow:hidden}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+  header h1{font-size:15px;margin:0;flex:1 1 auto}
+  .btn{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px}
+  .btn:hover{border-color:var(--accent);color:#fff}
+  .filterbar{padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:5px}
+  .frow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  #filter{flex:1 1 320px;min-width:180px;background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 9px;font-family:Consolas,"Courier New",monospace;font-size:13px;outline:none}
+  #filter.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  #filter:focus{border-color:var(--ok)}
+  .chips{display:flex;gap:4px;flex-wrap:wrap}
+  .chip{padding:2px 7px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);color:var(--dim);cursor:pointer;font-family:Consolas,monospace;font-size:11px}
+  .chip:hover{color:var(--text);border-color:var(--accent)}
+  #ferr{color:var(--bad);font-size:12px;min-height:0}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;height:calc(100vh - 108px);min-height:500px}
+  @media(max-width:900px){main{grid-template-columns:1fr;height:auto}body{overflow:auto}}
+  .left{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:7px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+  .card h2{font-size:11px;color:var(--dim);margin:0;padding:7px 10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border-bottom:1px solid var(--line);background:var(--panel2);display:flex;justify-content:space-between;gap:8px}
+  .pktlist{flex:1 1 55%;overflow:auto;min-height:200px}
+  table{border-collapse:collapse;width:100%;font-family:Consolas,"Courier New",monospace;font-size:12px}
+  thead th{position:sticky;top:0;background:#1c2433;color:var(--dim);text-align:left;padding:5px 7px;border-bottom:1px solid var(--line);font-weight:600;white-space:nowrap;z-index:1}
+  tbody td{padding:4px 7px;border-bottom:1px solid #222c3b;white-space:nowrap;vertical-align:top}
+  tbody tr{cursor:pointer}
+  tbody tr:hover{background:#1d293d}
+  tbody tr.sel{background:#1f3b5c}
+  td.info{white-space:normal;min-width:220px}
+  .proto{color:var(--proto);font-weight:700}
+  .proto.ARP{color:#e3b341}.proto.DNS{color:#c792ea}.proto.HTTP{color:#4cc38a}.proto.TCP{color:#7aa2f7}.proto.TLSv1\\.3{color:#ff9e64}.proto.ICMP{color:#89ddff}
+  .details{flex:1 1 45%;min-height:180px;overflow:auto;padding:8px 10px;font-family:Consolas,"Courier New",monospace;font-size:12px;line-height:1.45}
+  .layer{border:1px solid #2a3648;border-radius:5px;margin-bottom:5px;background:#131925}
+  .lhead{padding:4px 8px;background:#1c2738;cursor:pointer;color:#d7e3f4;display:flex;gap:6px;align-items:center}
+  .lhead .arrow{width:10px;color:var(--dim)}
+  .lbody{padding:4px 8px 6px 20px;display:grid;grid-template-columns:minmax(150px,220px) 1fr;gap:1px 12px;border-top:1px solid #253247}
+  .fname{color:var(--dim)}
+  .fval{color:#cfe8ff;word-break:break-word}
+  .right{display:flex;flex-direction:column;gap:10px;min-height:0}
+  ul.tasks{list-style:none;margin:0;padding:8px;display:flex;flex-direction:column;gap:7px;overflow:auto}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:7px 8px;background:var(--panel2)}
+  ul.tasks li.done{border-color:var(--ok);box-shadow:inset 2px 0 0 var(--ok)}
+  .tcheck{display:flex;gap:7px;align-items:flex-start}
+  .tcheck input{pointer-events:none;margin-top:2px}
+  .tprompt{font-size:12.5px;line-height:1.4}
+  .done .tprompt{color:var(--ok)}
+  .thint{display:none;margin-top:5px;color:var(--dim);font-size:11.5px;font-family:Consolas,monospace}
+  .thint.show{display:block}
+  .hintbtn{margin-top:5px;font-size:11px;padding:1px 6px;border:1px solid var(--line);background:var(--panel);color:var(--dim);border-radius:4px;cursor:pointer}
+  .hintbtn:hover{color:var(--text)}
+  .empty{padding:14px;color:var(--dim)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Wireshark 表示フィルタ基礎シミュレータ</h1>
+  <span id="shown" class="dim"></span>
+  <button class="btn" id="reset">リセット</button>
+</header>
+<div class="filterbar">
+  <div class="frow">
+    <input id="filter" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="表示フィルタ (例: arp, ip.addr == 93.184.216.34)">
+    <button class="btn" id="apply">適用</button>
+    <button class="btn" id="clear">クリア</button>
+  </div>
+  <div class="chips" id="chips"></div>
+  <div id="ferr"></div>
+</div>
+<main>
+  <div class="left">
+    <section class="card" style="flex:1 1 55%;min-height:200px">
+      <h2><span>パケットリスト</span><span id="listmeta"></span></h2>
+      <div class="pktlist" id="pktlist"></div>
+    </section>
+    <section class="card" style="flex:1 1 45%;min-height:180px">
+      <h2><span id="detailtitle">パケット詳細</span></h2>
+      <div class="details" id="details"></div>
+    </section>
+  </div>
+  <aside class="right">
+    <section class="card" style="flex:1 1 auto">
+      <h2><span>タスク</span><span id="taskCount"></span></h2>
+      <ul class="tasks" id="tasks"></ul>
+    </section>
+  </aside>
+</main>
+<script>
+(function(){
+  "use strict";
+  const CLIENT = "192.168.1.10", CLIENT_MAC = "aa:bb:cc:11:22:33";
+  const GW = "192.168.1.1", GW_MAC = "aa:bb:cc:00:00:01";
+  const SERVER = "93.184.216.34", SERVER_MAC = "00:11:22:33:44:55";
+  const DNSIP = "8.8.8.8";
+
+  // ---- capture data ------------------------------------------------------
+  const rawPackets = [
+    { no:1, time:"0.000000", proto:"ARP", len:60, src:CLIENT_MAC, dst:"Broadcast", info:"Who has 192.168.1.1? Tell 192.168.1.10", arp:{opcode:1, sha:CLIENT_MAC, spa:CLIENT, tha:"00:00:00:00:00:00", tpa:GW} },
+    { no:2, time:"0.001200", proto:"ARP", len:60, src:GW_MAC, dst:CLIENT_MAC, info:"192.168.1.1 is at aa:bb:cc:00:00:01", arp:{opcode:2, sha:GW_MAC, spa:GW, tha:CLIENT_MAC, tpa:CLIENT} },
+    { no:3, time:"0.002500", proto:"DNS", len:74, src:CLIENT, dst:DNSIP, info:"Standard query 0x1a2b A example.com", ip:{proto:17, ttl:64}, udp:{sport:49152, dport:53, length:40}, dns:{id:"0x1a2b", qname:"example.com", qtype:"A", a:null} },
+    { no:4, time:"0.034000", proto:"DNS", len:90, src:DNSIP, dst:CLIENT, info:"Standard query response 0x1a2b A example.com A 93.184.216.34", ip:{proto:17, ttl:57}, udp:{sport:53, dport:49152, length:56}, dns:{id:"0x1a2b", qname:"example.com", qtype:"A", a:SERVER} },
+    { no:5, time:"0.035200", proto:"TCP", len:74, src:CLIENT, dst:SERVER, info:"49153 -> 80 [SYN] Seq=0 Win=64240 Len=0", ip:{proto:6, ttl:64}, tcp:{sport:49153, dport:80, syn:1, ack:0, fin:0, seq:0, ackn:0, len:0, win:64240} },
+    { no:6, time:"0.069000", proto:"TCP", len:74, src:SERVER, dst:CLIENT, info:"80 -> 49153 [SYN, ACK] Seq=0 Ack=1 Win=65535 Len=0", ip:{proto:6, ttl:57}, tcp:{sport:80, dport:49153, syn:1, ack:1, fin:0, seq:0, ackn:1, len:0, win:65535} },
+    { no:7, time:"0.069500", proto:"TCP", len:66, src:CLIENT, dst:SERVER, info:"49153 -> 80 [ACK] Seq=1 Ack=1 Win=64240 Len=0", ip:{proto:6, ttl:64}, tcp:{sport:49153, dport:80, syn:0, ack:1, fin:0, seq:1, ackn:1, len:0, win:64240} },
+    { no:8, time:"0.070100", proto:"HTTP", len:412, src:CLIENT, dst:SERVER, info:"GET /index.html HTTP/1.1", ip:{proto:6, ttl:64}, tcp:{sport:49153, dport:80, syn:0, ack:1, fin:0, seq:1, ackn:1, len:346, win:64240}, http:{kind:"request", method:"GET", uri:"/index.html", host:"example.com", ua:"Mozilla/5.0", version:"HTTP/1.1"} },
+    { no:9, time:"0.071000", proto:"TCP", len:66, src:SERVER, dst:CLIENT, info:"80 -> 49153 [ACK] Seq=1 Ack=347 Win=65535 Len=0", ip:{proto:6, ttl:57}, tcp:{sport:80, dport:49153, syn:0, ack:1, fin:0, seq:1, ackn:347, len:0, win:65535} },
+    { no:10, time:"0.104000", proto:"HTTP", len:1480, src:SERVER, dst:CLIENT, info:"HTTP/1.1 200 OK (text/html)", ip:{proto:6, ttl:57}, tcp:{sport:80, dport:49153, syn:0, ack:1, fin:0, seq:1, ackn:347, len:1414, win:65535}, http:{kind:"response", version:"HTTP/1.1", code:"200", reason:"OK", ctype:"text/html", clen:"1024", server:"nginx"} },
+    { no:11, time:"0.104600", proto:"TCP", len:66, src:CLIENT, dst:SERVER, info:"49153 -> 80 [ACK] Seq=347 Ack=1415 Win=64240 Len=0", ip:{proto:6, ttl:64}, tcp:{sport:49153, dport:80, syn:0, ack:1, fin:0, seq:347, ackn:1415, len:0, win:64240} },
+    { no:12, time:"0.105200", proto:"HTTP", len:389, src:CLIENT, dst:SERVER, info:"GET /style.css HTTP/1.1", ip:{proto:6, ttl:64}, tcp:{sport:49153, dport:80, syn:0, ack:1, fin:0, seq:347, ackn:1415, len:323, win:64240}, http:{kind:"request", method:"GET", uri:"/style.css", host:"example.com", ua:"Mozilla/5.0", version:"HTTP/1.1"} },
+    { no:13, time:"0.138000", proto:"HTTP", len:1024, src:SERVER, dst:CLIENT, info:"HTTP/1.1 200 OK (text/css)", ip:{proto:6, ttl:57}, tcp:{sport:80, dport:49153, syn:0, ack:1, fin:0, seq:1415, ackn:670, len:958, win:65535}, http:{kind:"response", version:"HTTP/1.1", code:"200", reason:"OK", ctype:"text/css", clen:"768", server:"nginx"} },
+    { no:14, time:"0.139000", proto:"TCP", len:66, src:CLIENT, dst:SERVER, info:"49153 -> 80 [ACK] Seq=670 Ack=2373 Win=64240 Len=0", ip:{proto:6, ttl:64}, tcp:{sport:49153, dport:80, syn:0, ack:1, fin:0, seq:670, ackn:2373, len:0, win:64240} },
+    { no:15, time:"0.140000", proto:"TCP", len:66, src:CLIENT, dst:SERVER, info:"49153 -> 80 [FIN, ACK] Seq=670 Ack=2373 Win=64240 Len=0", ip:{proto:6, ttl:64}, tcp:{sport:49153, dport:80, syn:0, ack:1, fin:1, seq:670, ackn:2373, len:0, win:64240} },
+    { no:16, time:"0.140500", proto:"TCP", len:66, src:SERVER, dst:CLIENT, info:"80 -> 49153 [FIN, ACK] Seq=2373 Ack=671 Win=65535 Len=0", ip:{proto:6, ttl:57}, tcp:{sport:80, dport:49153, syn:0, ack:1, fin:1, seq:2373, ackn:671, len:0, win:65535} },
+    { no:17, time:"0.141000", proto:"TCP", len:66, src:CLIENT, dst:SERVER, info:"49153 -> 80 [ACK] Seq=671 Ack=2374 Win=64240 Len=0", ip:{proto:6, ttl:64}, tcp:{sport:49153, dport:80, syn:0, ack:1, fin:0, seq:671, ackn:2374, len:0, win:64240} },
+    { no:18, time:"0.300000", proto:"TCP", len:74, src:CLIENT, dst:SERVER, info:"49154 -> 443 [SYN] Seq=0 Win=64240 Len=0", ip:{proto:6, ttl:64}, tcp:{sport:49154, dport:443, syn:1, ack:0, fin:0, seq:0, ackn:0, len:0, win:64240} },
+    { no:19, time:"0.334000", proto:"TCP", len:74, src:SERVER, dst:CLIENT, info:"443 -> 49154 [SYN, ACK] Seq=0 Ack=1 Win=65535 Len=0", ip:{proto:6, ttl:57}, tcp:{sport:443, dport:49154, syn:1, ack:1, fin:0, seq:0, ackn:1, len:0, win:65535} },
+    { no:20, time:"0.334500", proto:"TCP", len:66, src:CLIENT, dst:SERVER, info:"49154 -> 443 [ACK] Seq=1 Ack=1 Win=64240 Len=0", ip:{proto:6, ttl:64}, tcp:{sport:49154, dport:443, syn:0, ack:1, fin:0, seq:1, ackn:1, len:0, win:64240} },
+    { no:21, time:"0.336000", proto:"TLSv1.3", len:583, src:CLIENT, dst:SERVER, info:"Client Hello (SNI=example.com)", ip:{proto:6, ttl:64}, tcp:{sport:49154, dport:443, syn:0, ack:1, fin:0, seq:1, ackn:1, len:517, win:64240}, tls:{hs:"Client Hello", type:1, sni:"example.com", ver:"TLS 1.3"} },
+    { no:22, time:"0.370000", proto:"TLSv1.3", len:1394, src:SERVER, dst:CLIENT, info:"Server Hello, Change Cipher Spec, Application Data", ip:{proto:6, ttl:57}, tcp:{sport:443, dport:49154, syn:0, ack:1, fin:0, seq:1, ackn:518, len:1328, win:65535}, tls:{hs:"Server Hello", type:2, sni:null, ver:"TLS 1.3"} },
+    { no:23, time:"0.371000", proto:"TCP", len:66, src:CLIENT, dst:SERVER, info:"49154 -> 443 [ACK] Seq=518 Ack=1339 Win=64240 Len=0", ip:{proto:6, ttl:64}, tcp:{sport:49154, dport:443, syn:0, ack:1, fin:0, seq:518, ackn:1339, len:0, win:64240} },
+    { no:24, time:"0.372000", proto:"TLSv1.3", len:321, src:CLIENT, dst:SERVER, info:"Application Data", ip:{proto:6, ttl:64}, tcp:{sport:49154, dport:443, syn:0, ack:1, fin:0, seq:518, ackn:1339, len:255, win:64240}, tls:{hs:"Application Data", type:23, sni:null, ver:"TLS 1.3"} },
+    { no:25, time:"0.500000", proto:"ICMP", len:98, src:CLIENT, dst:DNSIP, info:"Echo (ping) request id=0x0001, seq=1/256, ttl=64", ip:{proto:1, ttl:64}, icmp:{type:8, code:0, id:"0x0001", seq:1} },
+    { no:26, time:"0.529000", proto:"ICMP", len:98, src:DNSIP, dst:CLIENT, info:"Echo (ping) reply id=0x0001, seq=1/256, ttl=117", ip:{proto:1, ttl:117}, icmp:{type:0, code:0, id:"0x0001", seq:1} }
+  ];
+
+  const packets = rawPackets.map(p => {
+    const fields = {};
+    const add = (k, v) => { if (v === undefined || v === null) return; (fields[k] = fields[k] || []).push(v); };
+    const atoms = new Set();
+    add("frame.number", p.no); add("frame.len", p.len); add("frame.time_relative", Number(p.time));
+    if (p.arp) {
+      atoms.add("arp");
+      add("eth.src", p.arp.sha); add("eth.dst", p.arp.tha);
+      add("arp.opcode", p.arp.opcode);
+      add("arp.src.proto_ipv4", p.arp.spa); add("arp.dst.proto_ipv4", p.arp.tpa);
+    } else if (p.ip) {
+      atoms.add("ip");
+      add("eth.src", p.src === CLIENT ? CLIENT_MAC : GW_MAC);
+      add("eth.dst", p.src === CLIENT ? GW_MAC : CLIENT_MAC);
+      add("ip.src", p.src); add("ip.dst", p.dst); add("ip.addr", p.src); add("ip.addr", p.dst);
+      add("ip.proto", p.ip.proto);
+      if (p.udp) { atoms.add("udp"); add("udp.srcport", p.udp.sport); add("udp.dstport", p.udp.dport); add("udp.port", p.udp.sport); add("udp.port", p.udp.dport); add("udp.length", p.udp.length); }
+      if (p.tcp) {
+        atoms.add("tcp");
+        add("tcp.srcport", p.tcp.sport); add("tcp.dstport", p.tcp.dport); add("tcp.port", p.tcp.sport); add("tcp.port", p.tcp.dport);
+        add("tcp.flags.syn", p.tcp.syn); add("tcp.flags.ack", p.tcp.ack); add("tcp.flags.fin", p.tcp.fin);
+        add("tcp.seq", p.tcp.seq); add("tcp.ack", p.tcp.ackn); add("tcp.len", p.tcp.len); add("tcp.window_size_value", p.tcp.win);
+      }
+      if (p.dns) { atoms.add("dns"); add("dns.id", p.dns.id); add("dns.qry.name", p.dns.qname); add("dns.qry.type", p.dns.qtype); if (p.dns.a) add("dns.a", p.dns.a); }
+      if (p.http) {
+        atoms.add("http");
+        if (p.http.kind === "request") { add("http.request.method", p.http.method); add("http.host", p.http.host); add("http.request.uri", p.http.uri); add("http.user_agent", p.http.ua); add("http.request.version", p.http.version); }
+        else { add("http.response.code", Number(p.http.code)); add("http.content_type", p.http.ctype); add("http.content_length", p.http.clen); add("http.server", p.http.server); add("http.response.version", p.http.version); }
+      }
+      if (p.tls) { atoms.add("tls"); add("tls.handshake.type", p.tls.type); add("tls.handshake.extensions_server_name", p.tls.sni); add("tls.record.version", p.tls.ver); }
+      if (p.icmp) { atoms.add("icmp"); add("icmp.type", p.icmp.type); add("icmp.code", p.icmp.code); add("icmp.ident", p.icmp.id); add("icmp.seq", p.icmp.seq); }
+    }
+    return Object.assign({}, p, { fields, atoms });
+  });
+  const knownFields = new Set();
+  for (const p of packets) for (const k of Object.keys(p.fields)) knownFields.add(k);
+  const ATOMS = new Set(["arp","dns","http","tcp","udp","icmp","tls","ip"]);
+
+  // ---- display filter parser ---------------------------------------------
+  function tokenize(s){
+    const t=[]; let i=0;
+    while (i<s.length) {
+      const c=s[i];
+      if (/\s/.test(c)) { i++; continue; }
+      if (c === "(" || c === ")") { t.push({t:c}); i++; continue; }
+      const two = s.slice(i, i+2);
+      if (two === "&&" || two === "||" || two === "==" || two === "!=" || two === ">=" || two === "<=") { t.push({t:two}); i+=2; continue; }
+      if (c === "!" || c === ">" || c === "<") { t.push({t:c}); i++; continue; }
+      if (c === '"') {
+        let j=i+1, v="";
+        while (j<s.length && s[j] !== '"') { if (s[j] === "\\" && j+1 < s.length) { j++; v += s[j]; } else v += s[j]; j++; }
+        if (j >= s.length) throw new Error("引用符が閉じていません");
+        t.push({t:"str", v}); i=j+1; continue;
+      }
+      let j=i;
+      while (j<s.length && !/[\s()!<>=&|"]/.test(s[j])) j++;
+      if (j === i) throw new Error("解釈できない文字: " + c);
+      const w = s.slice(i, j);
+      t.push(/^-?\d+(\.\d+)?$/.test(w) ? {t:"num", v:Number(w)} : {t:"word", v:w});
+      i = j;
+    }
+    return t;
+  }
+  function parseFilter(s){
+    if (!s.trim()) return null;
+    const toks = tokenize(s); let pos = 0;
+    const peek = () => toks[pos];
+    const next = () => toks[pos++];
+    function parseOr(){
+      let left = parseAnd();
+      while (peek() && peek().t === "||") { next(); left = {op:"or", left, right: parseAnd()}; }
+      return left;
+    }
+    function parseAnd(){
+      let left = parseUnary();
+      while (peek() && peek().t === "&&") { next(); left = {op:"and", left, right: parseUnary()}; }
+      return left;
+    }
+    function parseUnary(){
+      if (peek() && peek().t === "!") { next(); return {op:"not", x: parseUnary()}; }
+      if (peek() && peek().t === "(") { next(); const e = parseOr(); if (!peek() || peek().t !== ")") throw new Error("閉じ括弧がありません"); next(); return e; }
+      const a = next();
+      if (!a) throw new Error("フィルタが途中で終わっています");
+      if (a.t === "word") {
+        const n = peek();
+        if (n && ["==","!=",">","<",">=","<="].includes(n.t)) {
+          if (!knownFields.has(a.v)) throw new Error("不明なフィールド: " + a.v);
+          next(); const b = next();
+          if (!b || (b.t !== "word" && b.t !== "str" && b.t !== "num")) throw new Error("比較の右側の値がありません");
+          let val = b.v; if (typeof val === "string" && /^-?\d+(\.\d+)?$/.test(val)) val = Number(val);
+          return {op:"cmp", field:a.v, cmp:n.t, val};
+        }
+        if (!ATOMS.has(a.v)) throw new Error("不明なプロトコル/フィールド: " + a.v);
+        return {op:"atom", name:a.v};
+      }
+      throw new Error("解釈できないトークン: " + a.t);
+    }
+    const e = parseOr();
+    if (pos < toks.length) throw new Error("余分なトークンがあります");
+    return e;
+  }
+  function evalFilter(node, p){
+    if (!node) return true;
+    if (node.op === "or") return evalFilter(node.left, p) || evalFilter(node.right, p);
+    if (node.op === "and") return evalFilter(node.left, p) && evalFilter(node.right, p);
+    if (node.op === "not") return !evalFilter(node.x, p);
+    if (node.op === "atom") return p.atoms.has(node.name);
+    if (node.op === "cmp") {
+      const vals = p.fields[node.field] || [];
+      const eq = (v) => (typeof v === "number" || typeof node.val === "number") ? Number(v) === Number(node.val) : String(v) === String(node.val);
+      if (node.cmp === "==") return vals.some(eq);
+      if (node.cmp === "!=") return vals.length > 0 && vals.every(v => !eq(v));
+      const nums = vals.map(Number).filter(v => !Number.isNaN(v));
+      if (typeof node.val !== "number" || !nums.length) return false;
+      if (node.cmp === ">") return nums.some(v => v > node.val);
+      if (node.cmp === "<") return nums.some(v => v < node.val);
+      if (node.cmp === ">=") return nums.some(v => v >= node.val);
+      if (node.cmp === "<=") return nums.some(v => v <= node.val);
+    }
+    return false;
+  }
+
+  // ---- tasks & state ------------------------------------------------------
+  const TASKS = [
+    { id:"arp", prompt:"ARP パケットだけを表示する", hint:"arp", expected:[1,2] },
+    { id:"dns", prompt:"DNS パケット(クエリと応答)だけを表示する", hint:"dns", expected:[3,4] },
+    { id:"http", prompt:"HTTP パケット(GET と 200 OK)だけを表示する", hint:"http", expected:[8,10,12,13] },
+    { id:"server-traffic", prompt:"Web サーバ 93.184.216.34 との通信だけを表示する(HTTP と TLS)", hint:"ip.addr == 93.184.216.34", expected:[5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24] },
+    { id:"syn", prompt:"TCP の SYN フラグが立ったパケットだけを表示する(SYN / SYN,ACK)", hint:"tcp.flags.syn == 1", expected:[5,6,18,19] },
+    { id:"ping-request", prompt:"ICMP の Echo request だけを表示する", hint:"icmp.type == 8", expected:[25] }
+  ];
+  let shownPackets = packets.slice();
+  let selectedNo = 1;
+  const collapsed = new Set();
+  const $ = (id) => document.getElementById(id);
+  const filterInput = $("filter"), ferr = $("ferr");
+
+  function applyFilter(){
+    const s = filterInput.value.trim();
+    let ast;
+    try { ast = parseFilter(s); ferr.textContent = ""; filterInput.classList.remove("bad"); }
+    catch (e) { ferr.textContent = "フィルタエラー: " + e.message; filterInput.classList.add("bad"); return; }
+    shownPackets = packets.filter(p => evalFilter(ast, p));
+    if (!shownPackets.some(p => p.no === selectedNo)) selectedNo = shownPackets.length ? shownPackets[0].no : null;
+    renderAll();
+  }
+  function setFilter(s){ filterInput.value = s; applyFilter(); filterInput.focus(); }
+
+  // ---- rendering ----------------------------------------------------------
+  function displaySrcDst(p){
+    return { src: p.src, dst: p.dst };
+  }
+  function renderList(){
+    const wrap = $("pktlist");
+    if (!shownPackets.length) { wrap.innerHTML = '<div class="empty">一致するパケットがありません</div>'; $("listmeta").textContent = "0 件"; $("shown").textContent = "表示 0 / " + packets.length; return; }
+    let html = '<table><thead><tr><th>No.</th><th>Time</th><th>Source</th><th>Destination</th><th>Protocol</th><th>Length</th><th>Info</th></tr></thead><tbody>';
+    for (const p of shownPackets) {
+      const sd = displaySrcDst(p);
+      const pcls = p.proto.replace(/\./g, "\\.");
+      html += '<tr data-no="' + p.no + '" class="' + (p.no === selectedNo ? "sel" : "") + '">'
+        + '<td>' + p.no + '</td><td>' + p.time + '</td><td>' + esc(sd.src) + '</td><td>' + esc(sd.dst) + '</td>'
+        + '<td><span class="proto ' + esc(p.proto) + '">' + esc(p.proto) + '</span></td><td>' + p.len + '</td>'
+        + '<td class="info">' + esc(p.info) + '</td></tr>';
+    }
+    html += '</tbody></table>';
+    wrap.innerHTML = html;
+    $("listmeta").textContent = shownPackets.length + " / " + packets.length;
+    $("shown").textContent = "表示 " + shownPackets.length + " / " + packets.length;
+    wrap.querySelectorAll("tr[data-no]").forEach(tr => tr.addEventListener("click", () => {
+      selectedNo = Number(tr.getAttribute("data-no")); renderList(); renderDetails();
+    }));
+  }
+  function esc(s){ return String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;" }[c])); }
+  function renderDetails(){
+    const wrap = $("details");
+    const p = packets.find(x => x.no === selectedNo);
+    if (!p) { $("detailtitle").textContent = "パケット詳細"; wrap.innerHTML = '<div class="empty">パケットを選択してください</div>'; return; }
+    $("detailtitle").textContent = "パケット詳細 — No. " + p.no;
+    const layers = buildLayers(p);
+    let html = "";
+    layers.forEach((L, li) => {
+      const id = "L" + p.no + "_" + li;
+      const isClosed = collapsed.has(id);
+      html += '<div class="layer"><div class="lhead" data-id="' + id + '"><span class="arrow">' + (isClosed ? "▶" : "▼") + '</span>' + esc(L.title) + '</div>';
+      if (!isClosed) {
+        html += '<div class="lbody">';
+        for (const [k, v] of L.fields) html += '<div class="fname">' + esc(k) + '</div><div class="fval">' + esc(v) + '</div>';
+        html += '</div>';
+      }
+      html += '</div>';
+    });
+    wrap.innerHTML = html;
+    wrap.querySelectorAll(".lhead").forEach(h => h.addEventListener("click", () => {
+      const id = h.getAttribute("data-id");
+      if (collapsed.has(id)) collapsed.delete(id); else collapsed.add(id);
+      renderDetails();
+    }));
+  }
+  function buildLayers(p){
+    const L = [];
+    L.push({ title:"Frame " + p.no + ": " + p.len + " bytes on wire", fields:[["Frame Number", p.no],["Frame Length", p.len + " bytes"],["Capture Length", p.len + " bytes"],["Time since reference", p.time + " s"]] });
+    if (p.arp) {
+      L.push({ title:"Ethernet II, Src: " + p.arp.sha + ", Dst: " + (p.no === 1 ? "Broadcast (ff:ff:ff:ff:ff:ff)" : p.arp.tha), fields:[["Destination", p.no === 1 ? "ff:ff:ff:ff:ff:ff" : p.arp.tha],["Source", p.arp.sha],["Type", "ARP (0x0806)"]] });
+      L.push({ title:"Address Resolution Protocol (" + (p.arp.opcode === 1 ? "request" : "reply") + ")", fields:[["Opcode", p.arp.opcode + " (" + (p.arp.opcode === 1 ? "request" : "reply") + ")"],["Sender MAC address", p.arp.sha],["Sender IP address", p.arp.spa],["Target MAC address", p.arp.tha],["Target IP address", p.arp.tpa]] });
+    } else {
+      L.push({ title:"Ethernet II, Src: " + (p.fields["eth.src"] || [""])[0] + ", Dst: " + (p.fields["eth.dst"] || [""])[0], fields:[["Destination", (p.fields["eth.dst"] || [""])[0]],["Source", (p.fields["eth.src"] || [""])[0]],["Type", "IPv4 (0x0800)"]] });
+      L.push({ title:"Internet Protocol Version 4, Src: " + p.src + ", Dst: " + p.dst, fields:[["Version", 4],["Header Length", "20 bytes"],["Time to Live", p.ip.ttl],["Protocol", p.ip.proto === 6 ? "TCP (6)" : p.ip.proto === 17 ? "UDP (17)" : "ICMP (1)"],["Source Address", p.src],["Destination Address", p.dst]] });
+      if (p.udp) L.push({ title:"User Datagram Protocol, Src Port: " + p.udp.sport + ", Dst Port: " + p.udp.dport, fields:[["Source Port", p.udp.sport],["Destination Port", p.udp.dport],["Length", p.udp.length]] });
+      if (p.dns) {
+        const f = [["Transaction ID", p.dns.id],["Questions", p.dns.qname + ": type A, class IN"]];
+        if (p.dns.a) f.push(["Answers", p.dns.qname + ": type A, class IN, addr " + p.dns.a + ", TTL 300"]);
+        L.push({ title:"Domain Name System (" + (p.dns.a ? "response" : "query") + ")", fields:f });
+      }
+      if (p.tcp) {
+        const fl = p.tcp.fin ? "FIN" : "";
+        const flags = [ (p.tcp.fin ? "FIN" : null), (p.tcp.syn ? "SYN" : null), (p.tcp.ack ? "ACK" : null) ].filter(Boolean).join(", ") || "PSH, ACK";
+        L.push({ title:"Transmission Control Protocol, Src Port: " + p.tcp.sport + ", Dst Port: " + p.tcp.dport + ", Seq: " + p.tcp.seq + ", Ack: " + p.tcp.ackn + ", Len: " + p.tcp.len, fields:[["Source Port", p.tcp.sport],["Destination Port", p.tcp.dport],["Sequence Number", p.tcp.seq],["Acknowledgment Number", p.tcp.ackn],["Flags", flags + " (0x" + ((p.tcp.fin?1:0)+(p.tcp.syn?2:0)+((p.tcp.ack?16:0))) + ")"],["Window Size", p.tcp.win],["TCP Segment Len", p.tcp.len]] });
+      }
+      if (p.http) {
+        if (p.http.kind === "request") L.push({ title:"Hypertext Transfer Protocol — " + p.http.method + " " + p.http.uri, fields:[["Request Method", p.http.method],["Request URI", p.http.uri],["Request Version", p.http.version],["Host", p.http.host],["User-Agent", p.http.ua]] });
+        else L.push({ title:"Hypertext Transfer Protocol — " + p.http.version + " " + p.http.code + " " + p.http.reason, fields:[["Response Version", p.http.version],["Status Code", p.http.code],["Response Phrase", p.http.reason],["Content-Type", p.http.ctype],["Content-Length", p.http.clen],["Server", p.http.server]] });
+      }
+      if (p.tls) L.push({ title:"Transport Layer Security — " + p.tls.ver + " (" + p.tls.hs + ")", fields:[["Record Layer", p.tls.ver],["Handshake Type", p.tls.type + " (" + p.tls.hs + ")"],["Server Name Indication", p.tls.sni || "(なし)"]] });
+      if (p.icmp) L.push({ title:"Internet Control Message Protocol — " + (p.icmp.type === 8 ? "Echo (ping) request" : "Echo (ping) reply"), fields:[["Type", p.icmp.type + " (" + (p.icmp.type === 8 ? "Echo (ping) request" : "Echo (ping) reply") + ")"],["Code", p.icmp.code],["Identifier", p.icmp.id],["Sequence Number", p.icmp.seq],["Data (40 bytes)", "abcdefghijklmnopqrstuvwabcdefghi"]] });
+    }
+    return L;
+  }
+  function renderTasks(){
+    const cur = shownPackets.map(p => p.no).sort((a,b)=>a-b);
+    const ul = $("tasks"); ul.innerHTML = ""; let done = 0;
+    for (const t of TASKS) {
+      const isDone = cur.length === t.expected.length && cur.every((n,i) => n === t.expected[i]);
+      if (isDone) done++;
+      const li = document.createElement("li");
+      li.className = isDone ? "done" : "";
+      li.innerHTML = '<label class="tcheck"><input type="checkbox" ' + (isDone ? "checked" : "") + ' disabled><span class="tprompt">' + esc(t.prompt) + '</span></label>'
+        + '<button class="hintbtn" type="button">ヒント</button><div class="thint">' + esc(t.hint) + '</div>';
+      li.querySelector(".hintbtn").addEventListener("click", () => li.querySelector(".thint").classList.toggle("show"));
+      ul.appendChild(li);
+    }
+    $("taskCount").textContent = done + "/" + TASKS.length;
+  }
+  function renderAll(){ renderList(); renderDetails(); renderTasks(); }
+
+  // ---- init & controls ----------------------------------------------------
+  const chips = ["arp","dns","http","tcp","icmp","tls","ip.addr == 93.184.216.34","tcp.flags.syn == 1","icmp.type == 8"];
+  const chipWrap = $("chips");
+  for (const c of chips) {
+    const b = document.createElement("button"); b.className = "chip"; b.type = "button"; b.textContent = c;
+    b.addEventListener("click", () => setFilter(c));
+    chipWrap.appendChild(b);
+  }
+  $("apply").addEventListener("click", applyFilter);
+  $("clear").addEventListener("click", () => setFilter(""));
+  filterInput.addEventListener("keydown", (e) => { if (e.key === "Enter") applyFilter(); });
+  $("reset").addEventListener("click", () => { collapsed.clear(); selectedNo = 1; filterInput.classList.remove("bad"); ferr.textContent = ""; setFilter(""); });
+  applyFilter();
+  filterInput.focus();
+})();
+</script>
+</body>
+</html>

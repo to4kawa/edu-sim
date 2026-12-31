@@ -34,7 +34,7 @@
 ├── tests/               Playwright のブラウザテスト（教材テストとサイトテスト）
 ├── docs/                ロードマップ、カリキュラム、セッション管理などの文書
 ├── dist/                ビルド成果物（npm run build で生成。公開される構成は次の節）
-└── .githooks/           pre-push フック（push 前に自動で npm run verify を実行）
+└── .githooks/           pre-push フック（push 前にカタログ・版・ビルドを確認）
 ```
 
 教材の公開 URL と `dist/` の構成は従来どおりです（例：`https://edu-sim.to4kawa.dev/subnet/index.html` は `dist/subnet/index.html`）。ソース上の場所が `lessons/<id>/`、トップサイトのソースが `site/` になっただけです。`catalog.jsonl` の `path` も従来どおり `<id>/` のままです。
@@ -110,10 +110,9 @@ npm run verify:all                             # 同じ検査を全教材に行�
    - 手元では Blood Browser（127.0.0.1:9222 の CDP）が動いていれば、`npm run test:browser` が自動でそれにつなぎます（CI ではつながず、同梱の Chromium を使います）。同梱の Chromium を強制したいときは `PW_CDP_ENDPOINT=off`、別の接続先は `PW_CDP_ENDPOINT=<URL>` を指定します。テストごとに新しい context を作って閉じるので、Blood Browser の既存のタブには触りません。
    - Lightpanda（`http://127.0.0.1:9223`）は `file://` とレイアウト計測に対応していないため、このテストには使わないでください。
 
-- テストの範囲：`npm run verify` とデプロイのブラウザテストは、変えた教材だけを対象にします（`scripts/changed-lessons.mjs` が決めて `EDU_LESSONS` で渡します）。トップページのテストは毎回行います。基準は、手元では `origin/master`、デプロイでは最後に成功したデプロイのコミットです。全教材を対象にするのは、公開用ファイルを組み立てる `scripts/build-dist.mjs` を変えたときと、基準が分からないときだけです。検査のプログラムや設定の変更は、毎日の全教材の検査で確かめます。
-- 全教材の検査：`.github/workflows/full-check.yml` が毎日 3:00（日本時間）ごろに実行します。デプロイは止めません。GitHub の Actions 画面から手動でも動かせます。
-- pre-push：`npm install` で `.githooks/pre-push` が有効になり、push の前に `npm run verify` が自動で動きます。失敗すると push を止めます（緊急時のみ `git push --no-verify`）。
-- デプロイ：push されると GitHub Actions が `npm run check` → 版上げ検査 → `npm run build` → 変えた教材の Playwright ブラウザテストの順に実行し、通ったら Cloudflare Pages へデプロイします。実行中のデプロイは中止せず、後から来た push は最新の 1 件だけが待ちます。公開対象はトップページ・`catalog.jsonl`・`tracks.json`・`courses.json`・`404.html`・`common-spec.yaml`・カタログにある各教材の `index.html` と `spec.yaml`・生成したコースページとダウンロード用 zip のみです（`.assetsignore` は Pages デプロイでは効かないため、許可リスト方式にしています）。
+- ブラウザテストは、教材を作った時・直した時に 1 回だけ行います。教材は 1 本ずつ独立した HTML で、変えなければ結果も変わらないためです。`npm run verify` は `origin/master` から変えた教材だけを対象にします（`scripts/build-dist.mjs` を変えたときは全教材）。
+- pre-push：`npm install` で `.githooks/pre-push` が有効になり、push の前にカタログ検査・版上げ検査・ビルドだけが自動で動きます（`npm run check:push`、数秒）。
+- デプロイ：push されると GitHub Actions が `npm run check` → 版上げ検査 → `npm run build` の順に実行し、通ったら Cloudflare Pages へデプロイします。実行中のデプロイは中止せず、後から来た push は最新の 1 件だけが待ちます。公開対象はトップページ・`catalog.jsonl`・`tracks.json`・`courses.json`・`404.html`・`common-spec.yaml`・カタログにある各教材の `index.html` と `spec.yaml`・生成したコースページとダウンロード用 zip のみです（`.assetsignore` は Pages デプロイでは効かないため、許可リスト方式にしています）。
 
 トップページをローカルで確認するには `npm run build` の後に `dist/index.html` を開いてください（`file://` でも埋め込みデータで一覧が出ます）。配信して cross-check する場合は `dist/` を HTTP サーバーで配信してください（例: `python -m http.server 8000 --directory dist`）。
 

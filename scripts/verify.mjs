@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Local check (also run by .githooks/pre-push): catalog, version bump and
-// build for everything; browser tests only for lessons changed since
-// origin/master. `npm run verify:all` tests every lesson.
+// Run once after making or changing a lesson: catalog, version bump and
+// build for everything; browser tests and the 375px check only for lessons
+// changed since origin/master. `npm run verify:all` tests every lesson.
 import { execFileSync, spawnSync } from 'node:child_process';
 
 function run(cmd, args, env = {}) {
@@ -14,3 +14,4 @@ run('node', ['scripts/build-dist.mjs']);
 const scope = process.argv.includes('--all') ? 'all'
   : execFileSync('node', ['scripts/changed-lessons.mjs'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
 run('npx', ['playwright', 'test'], { EDU_LESSONS: scope });
+if (scope !== 'none') run('node', ['scripts/check-overflow.mjs', ...(scope === 'all' ? [] : scope.split(','))]);

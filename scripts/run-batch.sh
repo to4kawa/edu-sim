@@ -73,6 +73,10 @@ git commit -qm "Add batch $B: $n lessons
 $(for id in $ids; do grep -q "\"id\":\"$id\"" catalog.jsonl && echo "- $id"; done)
 
 Co-authored-by: Perplexity <noreply@perplexity.ai>" || exit 1
-git pull -q --rebase || exit 1
-timeout 1200 git push || { echo "batch $B: push failed"; exit 1; }
+pushed=""
+for try in 1 2 3; do
+  git pull -q --rebase || exit 1
+  timeout 300 git push && { pushed=1; break; }
+done
+[ -n "$pushed" ] || { echo "batch $B: push failed"; exit 1; }
 echo "BATCH $B DONE: $n/$(echo $ids | wc -w) $(git log --oneline -1)"

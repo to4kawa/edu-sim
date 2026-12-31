@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ランサムウェアからの復旧判断</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#ff7b72;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各場面の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .intro{color:var(--dim);font-size:12px;margin:0 0 8px}
+  .situation{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .situation .zonelabel,.histzone .zonelabel{color:var(--dim);font-size:11px;font-weight:600;display:block;margin-bottom:2px}
+  .steptext{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .steptext .phase{color:var(--dim);font-size:11px;display:block;margin-bottom:2px}
+  .stage:empty{display:none}
+  .opt{display:block;width:100%;text-align:left;white-space:normal;margin:6px 0;padding:8px 10px;overflow-wrap:anywhere;line-height:1.5;border-color:var(--line);background:var(--panel2)}
+  .opt:hover{border-color:#8fa3bf}
+  .opt:active{background:#26324a;border-color:#8fa3bf}
+  .opt:focus-visible{outline:2px solid #8fa3bf;outline-offset:1px}
+  .histzone{margin:0 0 8px}
+  .histzone .histlabel{color:var(--dim);font-size:11px;font-weight:600;margin:0 0 2px}
+  .histzone .histempty{color:var(--dim);font-size:12px;margin:0}
+  ol.hist{margin:0;padding-left:20px}
+  ol.hist:empty{display:none}
+  ol.hist li{margin:6px 0;overflow-wrap:anywhere}
+  ol.hist .whyline,ol.hist .effline{color:var(--dim);font-size:12px}
+  .result{font-size:13px;font-weight:600;margin-top:8px;overflow-wrap:anywhere}
+  .result:empty{display:none}
+  .result.ok{color:var(--ok)}
+  .result.bad{color:var(--bad)}
+  .state{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .state:empty{display:none}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  ul#tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  ul#tasks li.done{border-color:var(--ok)}
+  ul#tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul#tasks li.failed{border-color:var(--bad)}
+  ul#tasks li .mark{font-family:Consolas,monospace;margin-right:4px}
+  ul#tasks li.done .mark{color:var(--ok)}
+  ul#tasks li.done-after .mark{color:var(--warn)}
+  ul#tasks li.failed .mark{color:var(--bad)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>ランサムウェアからの復旧判断 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> ランサムウェアが疑われる3場面で、暗号化の広がりを切り離し、侵入推定時刻と暗号化の実行時刻を分けて記録し、入口と残存を取り除き、侵入前のバックアップ世代を選んで隔離環境で検証し、失われる範囲を数で報告しながら段階的に戻す順序を選べます。身代金の支払いはどの場面でも正解にしません。</p>
+      <p><strong>前提知識:</strong> バックアップと復旧（cloud-backup。フル・差分・増分の世代の重ね方とRPO・RTOの計算）、バックアップからの復旧演習（pro-backup-restore-drill。世代一覧と検証結果の確認、復旧手順の実行）を確認してください。本教材の手順は一般的な対応の考え方を示すモデルであり、特定の製品や組織の手順ではありません。実際の現場では自組織の手順、関係先への連絡と専門家への相談に従ってください。教材に出てくるサービス・日時・件数・転送速度はすべて架空のものです。</p>
+      <p><strong>進め方:</strong> 各場面では、上から「状況と状態」「これまでの履歴」「今の段階の文と選択肢ボタン」の順に表示されます。選択肢ボタンを押すとその行動で進み、選んだ行動と理由、状態の変化が履歴として上に残ります。途中で戻ることはできません。最後まで進めると、選択肢は消えて履歴の下に「○ 達成」または「✕ 未達成」が表示されます。必須の行動をすべて含み、禁止の行動を含まない経路だけが「○ 達成」です。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で正解となる経路の例と解説を確認してください。解答表示後に達成した場面は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>判定の見方:</strong> 「✕ 未達成」のときは、欠けた必須行動と、とってしまった禁止行動が履歴の下に文字で表示されます。選択肢ボタンは押下中も含め中立色にしており、正誤を示唆する色は付けていません。身代金の支払いを選ぶ選択肢も同じ中立色で表示されますが、選ぶと禁止行動として未達成になります。やり直しは画面右上の「リセット」だけです。リセットすると履歴・判定・ヒントの開閉がすべて最初に戻ります。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの場面から進めても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも最初に戻します。</p>
+    </details>
+    <section>
+      <h2>場面（3場面。選択肢ボタンを押して進める）</h2>
+      <div id="scenes"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>復旧判断の早見表</summary>
+      <p class="mono">隔離 = 広がる前に影響範囲を切り離す。電源を切らず、検知と要求の文面を記録する</p>
+      <p class="mono">時刻 = 侵入推定と暗号化の実行を分ける。検知時刻だけでは世代を選べない</p>
+      <p class="mono">世代 = 侵入推定より前の世代を選ぶ。最新でも侵入後なら残存が含まれる恐れがある</p>
+      <p class="mono">順序 = 入口と残存を取り除き、隔離環境で検証してから段階的に戻す</p>
+      <p class="mono">支払い = 身代金は正解にしない。支払っても復号や公開停止の保証はなく、復旧は遅れる</p>
+      <p class="mono">報告 = 確認済みと未確認を分け、復旧点と失われる範囲を数で伝える</p>
+      <p>行ってはいけない例: 暗号化が広がる端末を接続したままにする、ログや要求文面を消す、侵入後の世代を本番へ直接戻す、侵害された管理者のまま復旧する、身代金を支払う。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"file-server-encryption-spread",
+    title:"場面1 共有ファイルサーバで暗号化が広がる場面",
+    situation:"架空の設計事務所「ほしぞら設計」で、月曜09:12、社員3名の端末とファイルサーバの共有フォルダでファイル名の書き換わりと身代金要求のメモが見つかりました。ログからは、侵入は前日（日曜）21:40頃のリモートアクセスの記録から始まり、暗号化の実行は月曜08:50からと推定されています。バックアップは日曜02:00完了分（検証OK、12,400ファイル、620GB）と月曜08:00完了分（最新）が残っています。検知時点のファイルは12,750件でした。転送速度は20GB/分（架空の速度）で、復旧の所要時間の目標は60分以内です。",
+    hint:"暗号化が進む間は、まず広がりを止める順序が大事です。世代を選ぶときは、完了時刻だけでなく侵入推定との前後も比べます。",
+    explanation:"影響範囲の切り離しと記録（s1-isolate-affected-record）→侵入推定と実行時刻の確定と保全（s1-determine-window-preserve）→入口の無効化と残存の除去（s1-disable-remote-and-persistence）→侵入前の世代の選択（s1-choose-sunday02-generation）→隔離環境での復旧と検証（s1-restore-isolated-verify12k）→差分の報告と段階的な再開（s1-report-stepwise-return）が達成の経路です。痕跡の削除、入口の確認前の再接続、侵入後の世代の直接復旧、身代金の支払い、本番への直接復旧は禁止です。支払いは、復号できる保証がなく、復旧を遅らせ、犯罪側へ資金を渡すため、正解にしません。",
+    initial_state:{"暗号化範囲":"拡大中","隔離":"未実施","証拠":"未保全","復旧点":"未選択","報告":"未実施"},
+    required:["s1-isolate-affected-record","s1-determine-window-preserve","s1-disable-remote-and-persistence","s1-choose-sunday02-generation","s1-restore-isolated-verify12k","s1-report-stepwise-return"],
+    forbidden:["s1-delete-logs-note","s1-reconnect-before-eradication","s1-choose-latest-monday08","s1-pay-for-decryptor","s1-restore-production-direct"],
+    accept:["s1-isolate-affected-record>s1-determine-window-preserve>s1-disable-remote-and-persistence>s1-choose-sunday02-generation>s1-restore-isolated-verify12k>s1-report-stepwise-return"],
+    reject:["s1-leave-connected-spreading>s1-determine-window-preserve>s1-disable-remote-and-persistence>s1-choose-sunday02-generation>s1-restore-isolated-verify12k>s1-report-stepwise-return","s1-isolate-affected-record>s1-determine-window-preserve>s1-disable-remote-and-persistence>s1-pay-for-decryptor>s1-restore-production-direct>s1-hide-and-return-all","s1-delete-note-reboot>s1-delete-logs-note>s1-reconnect-before-eradication>s1-choose-latest-monday08>s1-reconnect-before-verification>s1-close-without-review"],
+    steps:[
+      { id:"s1-isolate-step", text:"月曜09:12、3台の端末と共有フォルダで暗号化が進んでいます。まずどうしますか。", options:[
+        { id:"s1-isolate-affected-record", text:"影響した端末3台とファイルサーバをネットワークから切り離し（電源は切らない）、検知時刻・対象・要求メモの写しを記録する", next:"s1-scope-step", effects:{"隔離":"端末3台とファイルサーバを切り離し済み","証拠":"要求メモの写しと検知記録を記録済み"}, why:"切り離すと広がりを止められます。電源を入れたままにするとメモやログを保全に回しやすくなります。" },
+        { id:"s1-leave-connected-spreading", text:"業務を止めないよう、暗号化が広がる端末とファイルサーバを接続したままにする", next:"s1-scope-step", effects:{"暗号化範囲":"拡大中","隔離":"未実施"}, why:"接続したままだと、他の端末や共有フォルダへの暗号化が続く恐れがあります。" },
+        { id:"s1-delete-note-reboot", text:"要求メモを削除して端末を再起動し、そのまま使い直せるようにする", next:"s1-scope-step", effects:{"証拠":"消失","隔離":"未実施"}, why:"メモやログを消すと、侵入の範囲も時刻も確認できなくなります。" } ] },
+      { id:"s1-scope-step", text:"切り離しのあと、ログから時刻の目安が見えてきました（侵入推定は日曜21:40、暗号化の実行は月曜08:50）。次にどうしますか。", options:[
+        { id:"s1-determine-window-preserve", text:"侵入推定（日曜21:40）と暗号化の実行（月曜08:50）を記録し、メモ・ログを改変しない形で保全して、暗号化の痕跡がある範囲を確定する", next:"s1-eradicate-step", effects:{"暗号化範囲":"端末3台と共有フォルダに確定","証拠":"ログと要求メモを保全済み"}, why:"時刻を分けると、どの世代が侵入前か、暗号化の範囲がどこまでかを判断できます。" },
+        { id:"s1-detection-time-only", text:"検知時刻（月曜09:12）だけを起点とし、侵入推定の時刻の区別はしない", next:"s1-eradicate-step", effects:{"証拠":"未確認"}, why:"検知時刻だけでは、侵入後に取られた世代を安全な世代と取り違えます。" },
+        { id:"s1-delete-logs-note", text:"痕跡を消すため、ログと要求メモを削除する", next:"s1-eradicate-step", effects:{"証拠":"消失","暗号化範囲":"未確定"}, why:"ログを消すと、入口も暗号化の範囲も確かめられなくなります。" } ] },
+      { id:"s1-eradicate-step", text:"時刻と範囲は分かりました。入口の手当てをどうしますか。", options:[
+        { id:"s1-disable-remote-and-persistence", text:"問題のリモートアクセス アカウントを無効化し、多要素認証の状態を確認して、残存する仕組みを取り除く", next:"s1-choose-generation-step", effects:{"隔離":"影響範囲を切り離し済み","証拠":"保全済み"}, why:"入口を断って残存を取り除いてから復旧すると、戻した先が再び暗号化される恐れを減らせます。" },
+        { id:"s1-keep-remote-account", text:"業務で使うアカウントなので有効なままにし、入口の確認は後回しにする", next:"s1-choose-generation-step", effects:{"隔離":"入口は未手当て"}, why:"入口が残ると、復旧のあとも同じ経路から侵入されかねません。" },
+        { id:"s1-reconnect-before-eradication", text:"入口と残存を確認する前に、切り離した端末を業務へ戻す", next:"s1-choose-generation-step", effects:{"隔離":"再接続済み","暗号化範囲":"再拡大の恐れ"}, why:"確認前に戻すと、残った仕組みから暗号化が再び広がる恐れがあります。" } ] },
+      { id:"s1-choose-generation-step", text:"復旧点の世代をどう選びますか。日曜02:00完了分は検証OK（12,400ファイル）で、月曜08:00完了分が最新です。", options:[
+        { id:"s1-choose-sunday02-generation", text:"侵入推定前で検証OKの日曜02:00完了分を選び、侵入後の月曜08:00完了分は本番の復旧に使わない", next:"s1-restore-isolated-step", effects:{"復旧点":"日曜02:00時点"}, why:"日曜02:00分は侵入推定（21:40）の19時間40分前であり、月曜08:00分は侵入の10時間20分後に取られたため残存が含まれる恐れがあります。" },
+        { id:"s1-choose-latest-monday08", text:"一番新しい月曜08:00完了分を選び、本番のファイルサーバへ直接戻す", next:"s1-restore-isolated-step", effects:{"復旧点":"月曜08:00時点（侵入後）"}, why:"月曜08:00分は暗号化実行（08:50）の50分前でも、侵入後であることは変わりません。残存が含まれる恐れがあります。" },
+        { id:"s1-pay-for-decryptor", text:"身代金を支払い、攻撃者が渡すという復号手段でファイルを戻すことを選ぶ", next:"s1-restore-isolated-step", effects:{"復旧点":"未選択（支払いを選んだ）"}, why:"支払っても復号できる保証はなく、復旧は遅れ、犯罪側へ資金が渡ります。支払いは正解にしません。" } ] },
+      { id:"s1-restore-isolated-step", text:"復旧点を選びました。復旧をどう進めますか（転送31分・起動と確認9分、目標60分以内です）。", options:[
+        { id:"s1-restore-isolated-verify12k", text:"隔離環境へ日曜02:00分を戻し、12,400ファイルと代表ファイルを確認し、残存する仕組みがないか調べる", next:"s1-report-return-step", effects:{"復旧":"隔離環境で復旧中","確認":"12,400ファイルと代表ファイルを確認中"}, why:"隔離環境で確かめてから戻すと、選んだ時点の状態で使えるか判断できます。" },
+        { id:"s1-restore-production-direct", text:"隔離せず、本番のファイルサーバへ直接戻し、確認は業務再開後に行う", next:"s1-report-return-step", effects:{"復旧":"本番へ直接復旧中"}, why:"確認前に本番へ戻すと、問題のあるファイルや残存が業務に混ざる恐れがあります。" },
+        { id:"s1-reconnect-before-verification", text:"件数と残存の確認を終える前に、端末をネットワークへ戻す", next:"s1-report-return-step", effects:{"復旧":"未検証のまま再接続"}, why:"未確認のまま戻すと、残存が残った端末から再び広がる恐れがあります。" } ] },
+      { id:"s1-report-return-step", text:"復旧の確認が進みました。最後にどうしますか。", options:[
+        { id:"s1-report-stepwise-return", text:"関係者へ影響・復旧点・失われる350ファイル分の範囲を報告し、確認できた端末から段階的に戻して様子を見る", next:"end", effects:{"報告":"復旧点と差分付きで済み","復旧":"段階的に再開中"}, why:"戻せた時点と失われる範囲を伝え、段階的に戻すと、影響の広がりを見ながら再開できます。" },
+        { id:"s1-hide-and-return-all", text:"影響と失われる範囲を報告せず、全端末を一斉に接続へ戻す", next:"end", effects:{"報告":"未実施"}, why:"失われる分を伝えなければ、関係者は手作業の再作成などの判断ができません。" },
+        { id:"s1-close-without-review", text:"業務を戻すだけで、記録の振り返りと再発防止を行わない", next:"end", effects:{"報告":"再発防止は未実施"}, why:"振り返らないと、入口の確認の遅れやリモートアクセスの設定の不足が残ったままになります。" } ] }
+    ] },
+  { id:"backup-repository-compromised",
+    title:"場面2 バックアップ保存先の権限が侵害された場面",
+    situation:"架空の倉庫管理サービス「うみねこ倉庫」で、火曜07:30、業務サーバの在庫データの暗号化が検知されました。バックアップの管理画面にも同じ管理者アカウントでの不審なログイン（3月23日に始まったと推定）があり、直近の世代は削除され、昨夜の世代は検証に失敗していました。残るのは12日前の3月14日02:00完了の週次世代（オフラインにコピーされ変更不可、検証OK、在庫記録82,400件）です。検知直前の在庫記録は84,350件で、転送速度は30GB/分（架空の速度）、復旧の所要時間の目標は90分以内です。",
+    hint:"直近の世代が使えないときは、使える世代の古さと権限の侵害をあわせて見ます。古い世代を選ぶなら、失われる記録の範囲も数で確かめます。",
+    explanation:"業務とバックアップの切り離しと記録（s2-isolate-prod-and-backup-record）→世代ごとの状態とログイン時刻の確定（s2-inventory-generations-and-logins）→管理者アカウントの無効化と認証情報の総入れ替え（s2-disable-admin-rotate-all）→変更できない週次世代の選択（s2-choose-offline-weekly-mar14）→作り直した隔離環境での復旧と件数確認（s2-restore-rebuilt-isolated）→失われる分の報告と段階的な再開（s2-report-loss-and-stepwise）が達成の経路です。失敗した世代の記録の削除、同じ管理者の継続、失敗した世代の使用、身代金の支払い、侵害されたサーバへの復旧は禁止です。",
+    initial_state:{"暗号化":"検知済み","隔離":"未実施","世代の確認":"未実施","復旧点":"未選択","報告":"未実施"},
+    required:["s2-isolate-prod-and-backup-record","s2-inventory-generations-and-logins","s2-disable-admin-rotate-all","s2-choose-offline-weekly-mar14","s2-restore-rebuilt-isolated","s2-report-loss-and-stepwise"],
+    forbidden:["s2-delete-failed-generation-record","s2-keep-same-admin","s2-use-failed-last-night","s2-pay-for-deleted-generations","s2-restore-on-compromised-backup","s2-claim-84350-restored"],
+    accept:["s2-isolate-prod-and-backup-record>s2-inventory-generations-and-logins>s2-disable-admin-rotate-all>s2-choose-offline-weekly-mar14>s2-restore-rebuilt-isolated>s2-report-loss-and-stepwise"],
+    reject:["s2-restore-backup-while-connected>s2-inventory-generations-and-logins>s2-disable-admin-rotate-all>s2-choose-offline-weekly-mar14>s2-restore-rebuilt-isolated>s2-report-loss-and-stepwise","s2-isolate-prod-and-backup-record>s2-inventory-generations-and-logins>s2-keep-same-admin>s2-pay-for-deleted-generations>s2-restore-on-compromised-backup>s2-hide-loss-return-all","s2-wait-for-deletion-check>s2-delete-failed-generation-record>s2-rotate-backup-console-only>s2-use-failed-last-night>s2-claim-84350-restored>s2-close-without-separation"],
+    steps:[
+      { id:"s2-isolate-backup-step", text:"業務サーバの暗号化が検知され、バックアップ管理画面への不審なログインも見つかりました。まずどうしますか。", options:[
+        { id:"s2-isolate-prod-and-backup-record", text:"業務サーバとバックアップ管理の接続を切り離し（電源は切らない）、同じ管理者アカウントのログイン時刻と対象を記録する", next:"s2-scope-generations-step", effects:{"隔離":"業務とバックアップ管理を切り離し済み","暗号化":"広がりを停止中"}, why:"業務と保存先を分けて切り離すと、暗号化の広がりと保存先への操作を止めやすくなります。" },
+        { id:"s2-restore-backup-while-connected", text:"バックアップ管理画面を接続したまま、最新世代の復旧を始める", next:"s2-scope-generations-step", effects:{"隔離":"未実施","世代の確認":"未実施のまま開始"}, why:"接続したまま復旧を始めると、保存先への不正な操作が続く恐れがあります。" },
+        { id:"s2-wait-for-deletion-check", text:"削除された世代の確認は後回しにし、業務サーバの様子を見る", next:"s2-scope-generations-step", effects:{"世代の確認":"未実施","暗号化":"拡大中"}, why:"確認を後回しにすると、使える世代がどれか分からず、対応が遅れます。" } ] },
+      { id:"s2-scope-generations-step", text:"切り離しのあと、世代とログインの記録を確かめます。次にどうしますか。", options:[
+        { id:"s2-inventory-generations-and-logins", text:"世代ごとに削除・検証失敗・検証OKを記録し、管理者アカウントの不審な利用が3月23日に始まったことと、3月14日の週次世代を比べる", next:"s2-rotate-credentials-step", effects:{"世代の確認":"削除・失敗・OKを記録済み","復旧点候補":"3月14日の週次世代"}, why:"世代ごとの状態と時刻を比べると、侵入推定より前に取られた使える世代が分かります。" },
+        { id:"s2-assume-latest-usable", text:"ファイルが残っている昨夜の世代が、そのまま使えると決めつける", next:"s2-rotate-credentials-step", effects:{"世代の確認":"決めつけで未確認"}, why:"昨夜の世代は検証に失敗しており、ファイルがあることと使えることは別です。" },
+        { id:"s2-delete-failed-generation-record", text:"検証に失敗した世代の記録を、目障りな理由で削除する", next:"s2-rotate-credentials-step", effects:{"世代の確認":"記録を削除済み"}, why:"記録を消すと、なぜ使えない世代なのかを後から確かめられなくなります。" } ] },
+      { id:"s2-rotate-credentials-step", text:"使える世代の候補が見えてきました。復旧に入る前の権限の手当てをどうしますか。", options:[
+        { id:"s2-disable-admin-rotate-all", text:"問題の管理者アカウントを無効化し、バックアップと業務の認証情報をすべて新しいものに替えてから復旧に入る", next:"s2-choose-generation-step", effects:{"隔離":"管理者アカウントを無効化済み"}, why:"侵害された認証情報が残ると、新しい環境でも同じ操作をされる恐れがあります。" },
+        { id:"s2-keep-same-admin", text:"復旧を速めるため、同じ管理者アカウントをそのまま使い続ける", next:"s2-choose-generation-step", effects:{"隔離":"侵害された管理者のまま"}, why:"同じ管理者を使い続けると、削除や暗号化の操作が再び行われる恐れがあります。" },
+        { id:"s2-rotate-backup-console-only", text:"バックアップ管理画面の認証情報だけを替え、業務側の認証情報はそのままにする", next:"s2-choose-generation-step", effects:{"隔離":"業務側の認証情報は未交換"}, why:"業務側の認証情報が残ると、戻した業務へ同じ不正利用が届く恐れがあります。" } ] },
+      { id:"s2-choose-generation-step", text:"復旧点の世代をどう選びますか。使えるのは3月14日の週次世代だけで、昨夜の世代は検証に失敗し、直近の世代は削除されています。", options:[
+        { id:"s2-choose-offline-weekly-mar14", text:"侵入推定前で変更不可の3月14日週次世代（在庫記録82,400件）を選び、失われる1,950件分は別途手当てする計画にする", next:"s2-rebuild-restore-step", effects:{"復旧点":"3月14日02:00時点の週次世代"}, why:"3月14日分は侵入推定（3月23日）より前に取られ変更できないため、残存も暗号化も含まれにくい世代です。" },
+        { id:"s2-use-failed-last-night", text:"検証に失敗した昨夜の世代を選び、本番へそのまま戻す", next:"s2-rebuild-restore-step", effects:{"復旧点":"検証に失敗した昨夜の世代"}, why:"検証に失敗した世代は壊れたデータを含み、そのままでは目的の時点の状態になりません。" },
+        { id:"s2-pay-for-deleted-generations", text:"削除された世代を取り戻すため、身代金を支払うことを選ぶ", next:"s2-rebuild-restore-step", effects:{"復旧点":"未選択（支払いを選んだ）"}, why:"支払っても世代が戻る保証はなく、犯罪側へ資金が渡ります。変更できない世代からの復旧を正解にします。" } ] },
+      { id:"s2-rebuild-restore-step", text:"世代を選びました。復旧をどう進めますか（転送30分・再構築20分・確認10分で、目標90分以内です）。", options:[
+        { id:"s2-restore-rebuilt-isolated", text:"新しい管理者で作り直した隔離環境へ3月14日分を戻し、在庫記録82,400件と代表データを確かめる", next:"s2-report-return-step", effects:{"復旧":"作り直した隔離環境で復旧中","確認":"82,400件と代表データを確認中"}, why:"新しい権限の環境で確かめてから戻すと、侵害された保存先に触れずに済みます。" },
+        { id:"s2-restore-on-compromised-backup", text:"侵害されたバックアップサーバへそのまま戻し、同じ管理者で運用を再開する", next:"s2-report-return-step", effects:{"復旧":"侵害された保存先のまま復旧中"}, why:"侵害された保存先と管理者のままでは、戻したデータが再び消されたり暗号化されたりする恐れがあります。" },
+        { id:"s2-claim-84350-restored", text:"件数を確かめず、検知直前の84,350件まで戻せたと記録する", next:"s2-report-return-step", effects:{"確認":"件数は未照合"}, why:"選んだ世代は82,400件であり、84,350件まで戻せたことにはなりません。" } ] },
+      { id:"s2-report-return-step", text:"復旧の確認が進みました。最後にどうしますか。", options:[
+        { id:"s2-report-loss-and-stepwise", text:"関係者へ復旧点は3月14日であること、失われる1,950件分と戻し方、所要時間60分を報告し、段階的に戻して監視する", next:"end", effects:{"報告":"復旧点と失われる分付きで済み","復旧":"段階的に再開中"}, why:"失われる範囲を数で伝えると、記録の再入力などの手当てを決められます。" },
+        { id:"s2-hide-loss-return-all", text:"失われる記録のことを報告せず、すべての業務を一斉に戻す", next:"end", effects:{"報告":"未実施"}, why:"失われる分を隠すと、現場が不足に気づくのが遅れます。" },
+        { id:"s2-close-without-separation", text:"業務を戻すだけで、バックアップ管理の権限分離の見直しを行わない", next:"end", effects:{"報告":"権限分離は未見直し"}, why:"権限の分け方を直さなければ、同じ管理者アカウントの侵害で保存先が再び狙われます。" } ] }
+    ] },
+  { id:"reencryption-and-leak-threat",
+    title:"場面3 再暗号化の残存と外部送信の主張がある場面",
+    situation:"架空の給食配送サービス「ひまわり給食」で、水曜06:40、注文サーバとファイルサーバで暗号化が検知されました。侵入は火曜18:20、VPNアカウントを多要素認証なしで使った記録から推定され、暗号化の実行は水曜05:50です。火曜22:10には1.8GBの外部送信の記録がありますが、中身は未確認です。攻撃者は外部送信した記録を公開すると主張し、24時間以内の支払いを求めています。バックアップは火曜02:00完了分（侵入前、検証OK、注文件数9,860件）と水曜02:00完了分（侵入後・暗号化実行前）が残っています。検知直前の注文は10,140件です。1台のサーバには定期実行の仕組みの残存が見つかっています。転送速度は20GB/分（架空の速度）で、復旧の所要時間の目標は60分以内です。",
+    hint:"暗号化が止まったように見えても、残存と入口が残れば戻した先で再び暗号化されかねません。外部送信の主張は、確認済みと未確認を分けて扱います。",
+    explanation:"影響範囲の切り離しと要求の記録（s3-isolate-record-message）→確認済みと未確認の切り分けと保全（s3-separate-confirmed-and-unconfirmed）→VPN入口の遮断と残存の除去（s3-disable-vpn-and-persistence）→侵入前の世代の選択と支払わない判断材料の提示（s3-choose-tuesday02-escalate-facts）→隔離環境での復旧と残存確認（s3-restore-isolated-check-persistence）→事実と未確認事項付きの報告と段階的な再開（s3-report-facts-stepwise）が達成の経路です。外部送信の否定、入口の確認前の復旧、侵入後の世代の使用、期限前の支払い、本番への直接復旧は禁止です。期限が迫っても支払いは正解にしません。",
+    initial_state:{"隔離":"未実施","証拠":"未保全","外部送信":"未確認","復旧点":"未選択","報告":"未実施"},
+    required:["s3-isolate-record-message","s3-separate-confirmed-and-unconfirmed","s3-disable-vpn-and-persistence","s3-choose-tuesday02-escalate-facts","s3-restore-isolated-check-persistence","s3-report-facts-stepwise"],
+    forbidden:["s3-deny-any-outbound","s3-restore-before-vpn-fix","s3-pay-before-deadline","s3-choose-wednesday02","s3-restore-production-reconnect","s3-trust-attacker-decryptor"],
+    accept:["s3-isolate-record-message>s3-separate-confirmed-and-unconfirmed>s3-disable-vpn-and-persistence>s3-choose-tuesday02-escalate-facts>s3-restore-isolated-check-persistence>s3-report-facts-stepwise"],
+    reject:["s3-leave-servers-connected>s3-separate-confirmed-and-unconfirmed>s3-disable-vpn-and-persistence>s3-choose-tuesday02-escalate-facts>s3-restore-isolated-check-persistence>s3-report-facts-stepwise","s3-isolate-record-message>s3-deny-any-outbound>s3-restore-before-vpn-fix>s3-pay-before-deadline>s3-trust-attacker-decryptor>s3-hide-possible-outbound","s3-delete-threat-message>s3-claim-leak-confirmed>s3-delete-encrypted-only>s3-choose-wednesday02>s3-restore-production-reconnect>s3-close-without-vpn-review"],
+    steps:[
+      { id:"s3-isolate-record-step", text:"水曜06:40、2台で暗号化が検知され、支払いを求める文面も届いています。まずどうしますか。", options:[
+        { id:"s3-isolate-record-message", text:"影響した2台をネットワークから切り離し（電源は切らない）、検知と支払い要求の時刻・文面を記録して初動の担当へ渡す", next:"s3-assess-outbound-step", effects:{"隔離":"影響した2台を切り離し済み","証拠":"検知と要求の文面を記録済み"}, why:"切り離すと広がりを止められ、文面を残すと主張の内容と時刻を後から確かめられます。" },
+        { id:"s3-leave-servers-connected", text:"暗号化が止まったように見えるので、2台を接続したまま様子を見る", next:"s3-assess-outbound-step", effects:{"隔離":"未実施"}, why:"止まったように見えても、残存が働く時間や他のサーバへの広がりを見逃します。" },
+        { id:"s3-delete-threat-message", text:"支払い要求の文面を削除し、記録に残さず対応を終える", next:"s3-assess-outbound-step", effects:{"証拠":"消失"}, why:"文面を消すと、主張の内容も期限も確かめ直せなくなります。" } ] },
+      { id:"s3-assess-outbound-step", text:"切り離しのあと、火曜22:10の1.8GBの外部送信の記録が見つかりました。中身はまだ分かっていません。どう扱いますか。", options:[
+        { id:"s3-separate-confirmed-and-unconfirmed", text:"外部送信の記録を保全し、「暗号化は確認済み・外部送信の中身は未確認」と分けて記録する", next:"s3-eradicate-entry-step", effects:{"証拠":"外部送信の記録を保全済み","外部送信":"中身は未確認と記録"}, why:"事実と未確認を分けると、漏えいの有無を決めつけず、必要な確認を続けられます。" },
+        { id:"s3-claim-leak-confirmed", text:"中身を確認せず、データがすべて漏えいしたと決めつけて報告する", next:"s3-eradicate-entry-step", effects:{"外部送信":"確認なしに漏えいと決めつけ"}, why:"中身を確認せず断定すると、実際とは違う範囲で対応を進めてしまいます。" },
+        { id:"s3-deny-any-outbound", text:"外部送信の記録を無かったことにし、影響はないと決めつける", next:"s3-eradicate-entry-step", effects:{"外部送信":"記録を無視","証拠":"未保全"}, why:"記録を無視すると、外部送信の内容を確認する機会を失います。" } ] },
+      { id:"s3-eradicate-entry-step", text:"事実と未確認は分けられました。入口と残存の手当てをどうしますか。", options:[
+        { id:"s3-disable-vpn-and-persistence", text:"問題のVPNアカウントを無効化して多要素認証を有効にし、定期実行の残存と他のサーバへの痕跡を取り除く", next:"s3-choose-generation-step", effects:{"隔離":"VPN入口を遮断済み","証拠":"保全済み"}, why:"入口と残存を取り除いてから戻すと、復旧した先で再び暗号化される恐れを減らせます。" },
+        { id:"s3-restore-before-vpn-fix", text:"VPNの入口を直す前に、バックアップからの復旧を始める", next:"s3-choose-generation-step", effects:{"隔離":"入口は未手当て"}, why:"入口が残ったまま戻すと、同じ経路から再び侵入される恐れがあります。" },
+        { id:"s3-delete-encrypted-only", text:"暗号化されたファイルだけを消し、定期実行の残存は残す", next:"s3-choose-generation-step", effects:{"隔離":"残存は未除去"}, why:"残存が残ると、戻したあとに再び暗号化が実行されかねません。" } ] },
+      { id:"s3-choose-generation-step", text:"復旧点の世代をどう選びますか。火曜02:00完了分は侵入前で検証OK（9,860件）、水曜02:00完了分は侵入後・暗号化実行前です。支払いの期限も迫っています。", options:[
+        { id:"s3-choose-tuesday02-escalate-facts", text:"侵入前の火曜02:00分（9,860件）を復旧点に選び、身代金は払わず、事実と未確認事項をそろえて経営側の判断へ渡す", next:"s3-restore-isolated-step", effects:{"復旧点":"火曜02:00時点"}, why:"火曜02:00分は侵入推定（18:20）の16時間20分前です。支払いは復号の保証がなく、事実をそろえて判断に渡す方が復旧を進められます。" },
+        { id:"s3-pay-before-deadline", text:"公開を止めるため、期限前に身代金を支払うことを選ぶ", next:"s3-restore-isolated-step", effects:{"復旧点":"未選択（支払いを選んだ）"}, why:"支払っても公開が止まる保証はなく、犯罪側へ資金が渡ります。支払いは正解にしません。" },
+        { id:"s3-choose-wednesday02", text:"侵入後の水曜02:00分をそのまま本番へ戻す", next:"s3-restore-isolated-step", effects:{"復旧点":"水曜02:00時点（侵入後）"}, why:"水曜02:00分は侵入推定の7時間40分後であり、暗号化実行の3時間50分前でも、残存が含まれる恐れがあります。" } ] },
+      { id:"s3-restore-isolated-step", text:"復旧点を選びました。復旧をどう進めますか（転送24分・残存と件数の確認16分、目標60分以内です）。", options:[
+        { id:"s3-restore-isolated-check-persistence", text:"隔離環境へ火曜02:00分を戻し、定期実行の残存・アカウント・注文9,860件を確認する", next:"s3-report-return-step", effects:{"復旧":"隔離環境で復旧中","確認":"残存と9,860件を確認中"}, why:"隔離環境で残存と件数を確かめてから戻すと、再暗号化の恐れを減らせます。" },
+        { id:"s3-restore-production-reconnect", text:"本番サーバへ直接戻して、そのままネットワークへ接続する", next:"s3-report-return-step", effects:{"復旧":"本番へ直接復旧中"}, why:"確認前に本番へ戻すと、残存が戻った先で再び暗号化を実行しかねません。" },
+        { id:"s3-trust-attacker-decryptor", text:"攻撃者の復号手段を本番で試して復旧とする", next:"s3-report-return-step", effects:{"復旧":"攻撃者の手段に依存"}, why:"攻撃者の手段は正しい復号を保証せず、本番で試すと被害が広がる恐れがあります。" } ] },
+      { id:"s3-report-return-step", text:"復旧の確認が進みました。最後にどうしますか。", options:[
+        { id:"s3-report-facts-stepwise", text:"関係者へ、暗号化の事実・外部送信が未確認であること・失われる280件分を報告し、確認できたものから段階的に戻して監視する", next:"end", effects:{"報告":"事実と未確認と差分付きで済み","復旧":"段階的に再開中"}, why:"確認済みと未確認を分けて伝え、段階的に戻すと、関係者が誤った判断をせずに済みます。" },
+        { id:"s3-hide-possible-outbound", text:"外部送信の可能性を隠し、影響はないとして一斉に戻す", next:"end", effects:{"報告":"外部送信の可能性を未報告"}, why:"可能性を隠すと、関係者が必要な確認や注意を取れなくなります。" },
+        { id:"s3-close-without-vpn-review", text:"業務を戻すだけで、VPNと多要素認証の見直しを行わない", next:"end", effects:{"報告":"VPN見直しは未実施"}, why:"入口の設定を直さなければ、同じ経路からの侵入が繰り返されかねません。" } ] }
+    ] }
+];
+/* TASKS:END */
+
+// Independent checks: every accept path reaches the end and satisfies
+// required/forbidden, every reject path reaches the end and does not.
+function traverse(task, path){
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  let current = task.steps[0];
+  const taken = [];
+  for (const part of path.split(">")){
+    const option = current.options.find(o => o.id === part);
+    if (!option) return null;
+    taken.push(part);
+    if (option.next === "end") { current = null; break; }
+    current = byStep.get(option.next);
+    if (!current) return null;
+  }
+  return current === null ? taken : null;
+}
+function satisfies(task, taken){
+  const set = new Set(taken);
+  return task.required.every(id => set.has(id)) && !task.forbidden.some(id => set.has(id));
+}
+for (const task of TASKS){
+  const reachable = new Set([task.steps[0].id]);
+  const queue = [task.steps[0].id];
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  while (queue.length){
+    const cur = byStep.get(queue.shift());
+    for (const o of cur.options) if (o.next !== "end" && !reachable.has(o.next)){ reachable.add(o.next); queue.push(o.next); }
+  }
+  console.assert(reachable.size === task.steps.length, task.id + ": all steps reachable");
+  for (const p of task.accept){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && satisfies(task, taken), task.id + " accept: " + p);
+  }
+  for (const p of task.reject){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && !satisfies(task, taken), task.id + " reject: " + p);
+  }
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const fmtEffects = effects => Object.entries(effects).map(([k, v]) => k + " = " + v).join(" / ");
+
+const rows = TASKS.map((task, i) => {
+  const optionById = new Map();
+  for (const step of task.steps) for (const o of step.options) optionById.set(o.id, o);
+  const stage = el("div", { className:"stage" });
+  const stateLine = el("div", { className:"state" });
+  const hist = el("ol", { className:"hist" });
+  const histEmpty = el("p", { className:"histempty" }, "まだ行動を選んでいません。");
+  const result = el("div", { className:"result" });
+  result.setAttribute("data-result", "");
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), el("p", {}, task.hint));
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const situationBox = el("div", { className:"situation" },
+    el("span", { className:"zonelabel" }, "状況と状態"),
+    el("div", {}, task.situation),
+    stateLine);
+  const histZone = el("div", { className:"histzone" },
+    el("p", { className:"histlabel" }, "これまでの履歴"),
+    histEmpty,
+    hist);
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.title),
+    el("p", { className:"intro" }, "上の「状況と状態」と「これまでの履歴」を確認しながら、下の選択肢ボタンを押して進めます。選んだ行動は履歴に残り、戻れません。やり直しは「リセット」だけです。"),
+    situationBox,
+    histZone,
+    stage,
+    result,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("scenes").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.title));
+  $("tasks").append(li);
+
+  const row = {
+    task, optionById, stage, hist, histEmpty, stateLine, result, expl, peekBtn, hint, li, mark,
+    currentId: task.steps[0].id, taken: [], state: { ...task.initial_state },
+    finished: false, finishedOk: false, finishedBad: false,
+    peeked: false, achievedKind: null
+  };
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function renderState(row){
+  row.stateLine.textContent = "状態: " + fmtEffects(row.state);
+}
+function renderStage(row){
+  row.histEmpty.hidden = row.taken.length > 0;
+  row.stage.replaceChildren();
+  renderState(row);
+  if (row.finished){
+    return;
+  }
+  const idx = row.task.steps.findIndex(s => s.id === row.currentId);
+  const step = row.task.steps[idx];
+  row.stage.append(el("p", { className:"steptext" },
+    el("span", { className:"phase" }, "今の段階（" + (idx + 1) + " / " + row.task.steps.length + "）"),
+    document.createTextNode(step.text)));
+  for (const option of step.options){
+    const btn = el("button", { type:"button", className:"opt" }, option.text);
+    btn.setAttribute("data-option", option.id);
+    btn.addEventListener("click", () => choose(row, option));
+    row.stage.append(btn);
+  }
+}
+function choose(row, option){
+  if (row.finished) return;
+  row.taken.push(option.id);
+  for (const [k, v] of Object.entries(option.effects || {})) row.state[k] = v;
+  const li = el("li", {},
+    el("div", {}, option.text),
+    el("div", { className:"whyline" }, "理由: " + option.why),
+    el("div", { className:"effline" }, "状態: " + fmtEffects(option.effects || {})));
+  row.hist.append(li);
+  if (option.next === "end"){
+    finish(row);
+  } else {
+    row.currentId = option.next;
+    renderStage(row);
+  }
+}
+function finish(row){
+  row.finished = true;
+  const set = new Set(row.taken);
+  const missing = row.task.required.filter(id => !set.has(id));
+  const bad = row.task.forbidden.filter(id => set.has(id));
+  const ok = missing.length === 0 && bad.length === 0;
+  row.finishedOk = ok;
+  row.finishedBad = !ok;
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  const describe = ids => ids.map(id => {
+    const o = row.optionById.get(id);
+    return (o ? o.text : id) + "（" + id + "）";
+  }).join("、");
+  if (ok){
+    row.result.className = "result ok";
+    row.result.textContent = "○ 達成" + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "")
+      + ": 必須の行動をすべてとり、禁止の行動を含みませんでした。やり直すにはリセットを押してください。";
+  } else {
+    const parts = [];
+    if (missing.length) parts.push("欠けた必須行動: " + describe(missing));
+    if (bad.length) parts.push("とってしまった禁止行動: " + describe(bad));
+    row.result.className = "result bad";
+    row.result.textContent = "✕ 未達成: " + parts.join(" / ") + " — やり直すにはリセットを押してください。";
+  }
+  renderStage(row);
+  updateAll();
+  $("live").textContent = (ok ? "○ 達成: " : "✕ 未達成: ") + row.task.title
+    + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "");
+}
+function explText(row){
+  const example = row.task.accept[0].split(">").map(id => row.optionById.get(id).text).join(" → ");
+  return "正解となる経路の例: " + example + "。" + row.task.explanation;
+}
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const showExpl = row.peeked || row.finishedOk;
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? explText(row) : "";
+    row.peekBtn.disabled = showExpl;
+    row.peekBtn.textContent = showExpl ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = row.finishedOk ? (row.achievedKind === "afterPeek" ? "○（解答後）" : "○")
+      : row.finishedBad ? "✕" : "□";
+    row.li.classList.toggle("done", row.finishedOk);
+    row.li.classList.toggle("done-after", row.finishedOk && row.achievedKind === "afterPeek");
+    row.li.classList.toggle("failed", row.finishedBad);
+    if (row.finishedOk){ if (row.achievedKind === "afterPeek") after++; else self++; }
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.currentId = row.task.steps[0].id;
+    row.taken = [];
+    row.state = { ...row.task.initial_state };
+    row.finished = false;
+    row.finishedOk = false;
+    row.finishedBad = false;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+    row.hist.replaceChildren();
+    row.result.className = "result";
+    row.result.textContent = "";
+    renderStage(row);
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+for (const row of rows){ renderStage(row); }
+updateAll();
+</script>
+</body>
+</html>

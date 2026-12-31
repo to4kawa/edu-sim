@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ネットワークフォレンジック（通信の再構成）</title>
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2430;--line:#2d3a4a;--text:#dbe4f0;--dim:#93a1b5;--accent:#f85149;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341;--mono:Consolas,"Courier New",monospace}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.55}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:820px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.guide{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary.g{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary.g{cursor:pointer}
+  .guide ul{margin:4px 0 8px;padding-left:18px}
+  .guide li{margin:2px 0}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .srow{display:flex;gap:6px;align-items:stretch}
+  #q{flex:1 1 auto;min-width:0;background:#0b1710;border:1px solid #2f6b4a;border-radius:5px;color:#d7ffe4;padding:7px 9px;font-family:var(--mono);font-size:13px}
+  #q.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  #q:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  #err{color:var(--bad);font-size:12px;margin-top:4px;word-break:break-word}
+  #err:empty{display:none}
+  #status{font-size:12.5px;margin:6px 0 0;min-height:1.2em;color:var(--dim);word-break:break-word}
+  #status.ok{color:var(--ok)}
+  .tablewrap{overflow-x:auto}
+  .scrollbox{max-height:300px;overflow:auto}
+  table{border-collapse:collapse;font-family:var(--mono);font-size:12px}
+  th,td{border:1px solid var(--line);padding:3px 9px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  .empty{color:var(--dim);padding:6px 0}
+  .tag{display:inline-block;padding:0 5px;border-radius:3px;background:#1e2a3a;color:#a9c4e6;font-family:var(--mono);font-size:11px;border:1px solid #2c3a4e}
+  ul.tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:var(--panel2)}
+  ul.tasks li.done{border-color:var(--ok);box-shadow:inset 3px 0 0 var(--ok)}
+  .mark{font-weight:700;color:var(--ok);min-height:1em}
+  .mark:empty{display:none}
+  .prompt{font-size:12.5px;line-height:1.45;margin-top:2px}
+  .btns{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+  .hint,.answerbox{margin-top:6px;color:var(--dim);font-size:12px;word-break:break-word}
+  .hint[hidden],.answerbox[hidden]{display:none}
+  .answerbox{color:var(--text);background:#121a26;border:1px solid var(--line);border-radius:5px;padding:7px 9px}
+  .answerbox code{display:block;font-family:var(--mono);font-size:12px;color:#9fd0ff;white-space:pre-wrap;word-break:break-word;margin-bottom:5px}
+  .answerbox p{margin:0}
+  .chips{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
+  .chip{padding:2px 7px;border-radius:10px;font-family:var(--mono);font-size:11px}
+  .mono{font-family:var(--mono)}
+  #count{font-size:12px;color:var(--dim)}
+</style>
+</head>
+<body>
+<header>
+  <h1>ネットワークフォレンジック（通信の再構成） <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count">達成 0 / 8</span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<main>
+  <div class="col">
+    <details class="guide" open>
+      <summary class="g">はじめに（この教材でできるようになること・進め方）</summary>
+      <ul>
+        <li>できるようになること: 複数の機器から回収して結合した通信の記録（全48件）から、接続の組み立てを時系列で再構成する。DNS解決 → TCP接続開始 → 小さな送信の繰り返し → 大きな送信 → 終了、という一連の流れを取り出して追えるようになります。</li>
+        <li>場面: 09:01〜09:16 の記録です。表の「記録No.」はファイル順で、時刻順ではありません（回収順に混ざっています）。そのままでは出来事の前後が分からないので、時刻順に並べ替えて初めて流れが見えます。正常な Web 通信や ICMP も混ざっています。</li>
+        <li>前提知識: <span class="mono">net-tcp-session</span> で学んだ TCP の SYN / SYN+ACK / ACK やポートの読み方と、<span class="mono">sec-log-correlation</span> で学んだ「時刻と IP でログをつなぐ」考え方です。この教材では TCP の状態遷移そのものではなく、時系列の再構成に絞ります。</li>
+        <li>進め方: クエリ欄に1行のクエリを書いて「実行」ボタン（または Enter）を押します。結果が下の「再構成結果」に出て、条件を満たしたタスクに「○ 達成」が付きます。タスクの並び（時刻順・新しい順・多い順）も判定に含まれます。一度付いた「○ 達成」はリセットまで消えません。「クリア」は入力と結果だけを戻します。</li>
+        <li>使える文法: フィルタ（<span class="mono">field 演算子 値</span>、<span class="mono">&amp;&amp;</span> / <span class="mono">||</span> / <span class="mono">!</span> / <span class="mono">( )</span>、プロトコル名 <span class="mono">tcp</span> / <span class="mono">dns</span> / <span class="mono">http</span> / <span class="mono">tls</span> / <span class="mono">icmp</span>）のあとに、パイプ <span class="mono">| sort time</span>（<span class="mono">sort -time</span> は新しい順）、<span class="mono">| head N</span>、<span class="mono">| tail N</span>、<span class="mono">| stats count by field</span>、<span class="mono">| stats sum(tcp.len) as sent by ip.dst</span> を続けられます。</li>
+        <li>使えるフィールド: <span class="mono">ip.src</span> / <span class="mono">ip.dst</span> / <span class="mono">ip.addr</span>（送信元か宛先のどちらか）、<span class="mono">tcp.srcport</span> / <span class="mono">tcp.dstport</span> / <span class="mono">tcp.port</span>、<span class="mono">tcp.stream</span>、<span class="mono">tcp.len</span>、<span class="mono">frame.len</span>、<span class="mono">frame.number</span>、<span class="mono">tcp.flags.syn</span> / <span class="mono">ack</span> / <span class="mono">fin</span> / <span class="mono">rst</span>、<span class="mono">dns.qry.name</span>、<span class="mono">http.host</span>、<span class="mono">icmp.type</span>。</li>
+        <li>入力の決まり: 大文字小文字は区別しません。全角の英数字と記号は半角にそろえます（NFKC）。前後の空白は無視します。空欄は判定しません。書式の誤りは赤いエラーで出し、止まりません。日本語入力の変換確定の Enter では実行しません。</li>
+        <li>ヒントと解答: 各タスクのヒントと解答は最初は閉じています。解答を見てから達成したタスクは、達成数の中で区別して表示します。</li>
+        <li>解く順番: 順不同。どのタスクから始めてもよく、何度でも書き直せます。進捗は保存されない。再読み込みすると最初に戻る。最初からやり直すときは右上の「リセット」を押す。</li>
+      </ul>
+    </details>
+
+    <section>
+      <h2>回収した通信記録（ファイル順・時刻順ではない）</h2>
+      <p class="note">記録No.の順に並んでいます。時刻の列を見ると、時間の前後がばらばらなことが分かります。</p>
+      <div class="tablewrap scrollbox" id="recordWrap"></div>
+    </section>
+
+    <section>
+      <h2>クエリを実行する</h2>
+      <label for="q" class="note" style="display:block">クエリを1行で入力する（例: ip.addr == 203.0.113.66 | sort time | head 3）</label>
+      <div class="srow">
+        <input id="q" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ip.addr == 203.0.113.66 | sort time">
+        <button id="run" type="button">実行</button>
+        <button id="clear" type="button">クリア</button>
+      </div>
+      <div class="chips" id="chips"></div>
+      <div id="err"></div>
+      <p id="status" role="status"></p>
+    </section>
+
+    <section>
+      <h2>再構成結果 <span id="resMeta" style="float:right;font-weight:400"></span></h2>
+      <div id="results"><div class="empty">クエリを実行すると、ここに再構成結果（時刻順の並びや集計）が表示されます。上の記録表はファイル順のままです。</div></div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section>
+      <h2>タスク</h2>
+      <ul class="tasks" id="tasks"></ul>
+    </section>
+  </div>
+</main>
+<script>
+(function(){
+  "use strict";
+
+  // ---- dataset -------------------------------------------------------------
+  // Logical records are listed chronologically (09:01-09:16, all times unique).
+  // The collected file below is a seeded shuffle of them: record numbers are
+  // file order, not time order, because records were collected from several
+  // devices and merged unsorted. Reconstructing the timeline means sorting.
+  const WS = "192.168.10.45", PC2 = "192.168.10.46", DNSSRV = "192.168.10.53",
+        GW = "192.168.10.1", WEB = "93.184.216.34", SUS = "203.0.113.66", SRV = "192.168.10.80";
+  function tsec(s){ const p = s.split(":").map(Number); return p[0] * 3600 + p[1] * 60 + p[2]; }
+  function mk(time, proto, transport, src, dst, sport, dport, stream, tcpLen, flags, info, extra){
+    const fl = flags || {};
+    let frameLen;
+    if (transport === "TCP") frameLen = 66 + tcpLen + ((fl.syn && !fl.ack) || (fl.syn && fl.ack) ? 8 : 0);
+    else if (transport === "UDP") frameLen = 90;
+    else frameLen = 98;
+    const base = { time, timeSec: tsec(time), proto, transport, src, dst,
+      sport: sport == null ? null : sport, dport: dport == null ? null : dport,
+      stream, tcpLen, frameLen,
+      flags: { syn: fl.syn ? 1 : 0, ack: fl.ack ? 1 : 0, fin: fl.fin ? 1 : 0, rst: fl.rst ? 1 : 0 },
+      dnsName: null, httpHost: null, icmpType: null, info };
+    return Object.assign(base, extra || {});
+  }
+  const SYN = { syn: 1 }, SYNACK = { syn: 1, ack: 1 }, ACK = { ack: 1 }, DATA = { ack: 1 },
+        RSTACK = { rst: 1, ack: 1 }, FINACK = { fin: 1, ack: 1 };
+
+  const LOGICAL = [
+    // DNS for example.com, then a short TLS session (stream 0) - normal traffic
+    mk("09:01:10","DNS","UDP",WS,DNSSRV,53000,53,null,0,null,"Query example.com A",{dnsName:"example.com"}),
+    mk("09:01:11","DNS","UDP",DNSSRV,WS,53,53000,null,0,null,"Response example.com A 93.184.216.34",{dnsName:"example.com"}),
+    mk("09:01:12","TCP","TCP",WS,WEB,53100,443,0,0,SYN,"53100 > 443 [SYN]"),
+    mk("09:01:13","TCP","TCP",WEB,WS,443,53100,0,0,SYNACK,"443 > 53100 [SYN, ACK]"),
+    mk("09:01:14","TCP","TCP",WS,WEB,53100,443,0,0,ACK,"53100 > 443 [ACK]"),
+    mk("09:01:15","TLS","TCP",WS,WEB,53100,443,0,512,DATA,"Client Hello"),
+    mk("09:01:16","TLS","TCP",WEB,WS,443,53100,0,2048,DATA,"Server Hello"),
+    mk("09:01:17","TCP","TCP",WS,WEB,53100,443,0,0,ACK,"53100 > 443 [ACK]"),
+    // HTTP from another PC (stream 1) - normal traffic
+    mk("09:05:00","TCP","TCP",PC2,WEB,52000,80,1,0,SYN,"52000 > 80 [SYN]"),
+    mk("09:05:01","TCP","TCP",WEB,PC2,80,52000,1,0,SYNACK,"80 > 52000 [SYN, ACK]"),
+    mk("09:05:02","TCP","TCP",PC2,WEB,52000,80,1,0,ACK,"52000 > 80 [ACK]"),
+    mk("09:05:03","HTTP","TCP",PC2,WEB,52000,80,1,180,DATA,"GET /index.html HTTP/1.1",{httpHost:"example.com"}),
+    mk("09:05:04","HTTP","TCP",WEB,PC2,80,52000,1,4096,DATA,"HTTP/1.1 200 OK"),
+    mk("09:05:05","TCP","TCP",PC2,WEB,52000,80,1,0,ACK,"52000 > 80 [ACK]"),
+    // Workstation probes an internal server: SYN attempts, mostly RST (streams 2-6)
+    mk("09:09:01","TCP","TCP",WS,SRV,53201,22,2,0,SYN,"53201 > 22 [SYN]"),
+    mk("09:09:02","TCP","TCP",SRV,WS,22,53201,2,0,RSTACK,"22 > 53201 [RST, ACK]"),
+    mk("09:09:04","TCP","TCP",WS,SRV,53202,445,3,0,SYN,"53202 > 445 [SYN]"),
+    mk("09:09:05","TCP","TCP",SRV,WS,445,53202,3,0,RSTACK,"445 > 53202 [RST, ACK]"),
+    mk("09:09:07","TCP","TCP",WS,SRV,53203,80,4,0,SYN,"53203 > 80 [SYN]"),
+    mk("09:09:08","TCP","TCP",SRV,WS,80,53203,4,0,RSTACK,"80 > 53203 [RST, ACK]"),
+    mk("09:09:10","TCP","TCP",WS,SRV,53204,3389,5,0,SYN,"53204 > 3389 [SYN]"),
+    mk("09:09:11","TCP","TCP",SRV,WS,3389,53204,5,0,RSTACK,"3389 > 53204 [RST, ACK]"),
+    mk("09:09:13","TCP","TCP",WS,SRV,53205,443,6,0,SYN,"53205 > 443 [SYN]"),
+    mk("09:09:14","TCP","TCP",SRV,WS,443,53205,6,0,SYNACK,"443 > 53205 [SYN, ACK]"),
+    mk("09:09:15","TCP","TCP",WS,SRV,53205,443,6,0,ACK,"53205 > 443 [ACK]"),
+    mk("09:09:16","TCP","TCP",WS,SRV,53205,443,6,60,DATA,"Data 60 bytes"),
+    // ICMP ping to the gateway - noise
+    mk("09:11:00","ICMP","ICMP",WS,GW,null,null,null,0,null,"Echo request",{icmpType:8}),
+    mk("09:11:01","ICMP","ICMP",GW,WS,null,null,null,0,null,"Echo reply",{icmpType:0}),
+    // DNS lookup of the suspect name, resolved to 203.0.113.66
+    mk("09:14:02","DNS","UDP",WS,DNSSRV,53177,53,null,0,null,"Query cdn-update.example.net A",{dnsName:"cdn-update.example.net"}),
+    mk("09:14:03","DNS","UDP",DNSSRV,WS,53,53177,null,0,null,"Response cdn-update.example.net A 203.0.113.66",{dnsName:"cdn-update.example.net"}),
+    // Suspect connection (stream 7): small 48-byte sends every 60 s, then three 1200-byte sends
+    mk("09:14:05","TCP","TCP",WS,SUS,53177,4444,7,0,SYN,"53177 > 4444 [SYN]"),
+    mk("09:14:06","TCP","TCP",SUS,WS,4444,53177,7,0,SYNACK,"4444 > 53177 [SYN, ACK]"),
+    mk("09:14:07","TCP","TCP",WS,SUS,53177,4444,7,0,ACK,"53177 > 4444 [ACK]"),
+    mk("09:14:08","TCP","TCP",WS,SUS,53177,4444,7,48,DATA,"Data 48 bytes"),
+    mk("09:14:09","TCP","TCP",SUS,WS,4444,53177,7,0,ACK,"4444 > 53177 [ACK]"),
+    mk("09:15:08","TCP","TCP",WS,SUS,53177,4444,7,48,DATA,"Data 48 bytes"),
+    mk("09:15:09","TCP","TCP",SUS,WS,4444,53177,7,0,ACK,"4444 > 53177 [ACK]"),
+    mk("09:16:08","TCP","TCP",WS,SUS,53177,4444,7,48,DATA,"Data 48 bytes"),
+    mk("09:16:09","TCP","TCP",SUS,WS,4444,53177,7,0,ACK,"4444 > 53177 [ACK]"),
+    mk("09:16:40","TCP","TCP",WS,SUS,53177,4444,7,1200,DATA,"Data 1200 bytes"),
+    mk("09:16:41","TCP","TCP",SUS,WS,4444,53177,7,0,ACK,"4444 > 53177 [ACK]"),
+    mk("09:16:42","TCP","TCP",WS,SUS,53177,4444,7,1200,DATA,"Data 1200 bytes"),
+    mk("09:16:43","TCP","TCP",SUS,WS,4444,53177,7,0,ACK,"4444 > 53177 [ACK]"),
+    mk("09:16:44","TCP","TCP",WS,SUS,53177,4444,7,1200,DATA,"Data 1200 bytes"),
+    mk("09:16:45","TCP","TCP",SUS,WS,4444,53177,7,0,ACK,"4444 > 53177 [ACK]"),
+    mk("09:16:50","TCP","TCP",WS,SUS,53177,4444,7,0,FINACK,"53177 > 4444 [FIN, ACK]"),
+    mk("09:16:51","TCP","TCP",SUS,WS,4444,53177,7,0,FINACK,"4444 > 53177 [FIN, ACK]"),
+    mk("09:16:52","TCP","TCP",WS,SUS,53177,4444,7,0,ACK,"53177 > 4444 [ACK]")
+  ];
+  function mulberry32(a){ return function(){ a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  const PACKETS = LOGICAL.slice();
+  { const rnd = mulberry32(20261234);
+    for (let i = PACKETS.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); const tmp = PACKETS[i]; PACKETS[i] = PACKETS[j]; PACKETS[j] = tmp; }
+    PACKETS.forEach((p, i) => { p.no = i + 1; });
+  }
+
+  // ---- query engine ---------------------------------------------------------
+  const FIELD_GETTERS = {
+    "ip.src": r => [r.src], "ip.dst": r => [r.dst], "ip.addr": r => [r.src, r.dst],
+    "tcp.srcport": r => r.sport == null ? [] : [r.sport], "tcp.dstport": r => r.dport == null ? [] : [r.dport],
+    "tcp.port": r => [r.sport, r.dport].filter(v => v != null),
+    "udp.srcport": r => r.transport === "UDP" && r.sport != null ? [r.sport] : [],
+    "udp.dstport": r => r.transport === "UDP" && r.dport != null ? [r.dport] : [],
+    "udp.port": r => r.transport === "UDP" ? [r.sport, r.dport].filter(v => v != null) : [],
+    "tcp.stream": r => r.stream == null ? [] : [r.stream],
+    "tcp.len": r => [r.tcpLen], "frame.len": r => [r.frameLen], "frame.number": r => [r.no],
+    "frame.time_relative": r => [r.timeSec],
+    "dns.qry.name": r => r.dnsName ? [r.dnsName] : [],
+    "http.host": r => r.httpHost ? [r.httpHost] : [],
+    "icmp.type": r => r.icmpType == null ? [] : [r.icmpType],
+    "tcp.flags.syn": r => [r.flags.syn], "tcp.flags.ack": r => [r.flags.ack],
+    "tcp.flags.fin": r => [r.flags.fin], "tcp.flags.rst": r => [r.flags.rst]
+  };
+  const NUMERIC_FIELDS = new Set(["tcp.srcport","tcp.dstport","tcp.port","udp.srcport","udp.dstport","udp.port",
+    "tcp.stream","tcp.len","frame.len","frame.number","frame.time_relative","icmp.type",
+    "tcp.flags.syn","tcp.flags.ack","tcp.flags.fin","tcp.flags.rst"]);
+  const PROTOCOLS = new Set(["tcp","udp","dns","http","tls","icmp","ip"]);
+  function fieldVals(rec, field){ const g = FIELD_GETTERS[field]; return g ? g(rec) : []; }
+  function protoMatch(rec, atom){
+    if (atom === "ip") return true;
+    if (atom === "tcp") return rec.transport === "TCP";
+    if (atom === "udp") return rec.transport === "UDP";
+    if (atom === "dns") return rec.proto === "DNS";
+    if (atom === "http") return rec.proto === "HTTP";
+    if (atom === "tls") return rec.proto === "TLS";
+    if (atom === "icmp") return rec.proto === "ICMP";
+    return false;
+  }
+  function tokenize(s){
+    const toks = []; let i = 0;
+    while (i < s.length) {
+      const c = s[i];
+      if (/\s/.test(c)) { i++; continue; }
+      if (c === '"') {
+        let j = i + 1, out = "";
+        while (j < s.length && s[j] !== '"') { if (s[j] === "\\" && j + 1 < s.length) { out += s[j + 1]; j += 2; } else { out += s[j]; j++; } }
+        if (j >= s.length) throw new Error("文字列が閉じられていません: " + s.slice(i));
+        toks.push({ t: "str", v: out }); i = j + 1; continue;
+      }
+      const two = s.substr(i, 2);
+      if (two === "&&" || two === "||") { toks.push({ t: two }); i += 2; continue; }
+      if (two === "==" || two === "!=" || two === ">=" || two === "<=") { toks.push({ t: "op", v: two }); i += 2; continue; }
+      if (c === ">" || c === "<") { toks.push({ t: "op", v: c }); i++; continue; }
+      if (c === "(" || c === ")") { toks.push({ t: c }); i++; continue; }
+      if (c === "!") { toks.push({ t: "!" }); i++; continue; }
+      let j = i;
+      while (j < s.length && !/[\s()&|!<>="]/.test(s[j])) j++;
+      if (j === i) throw new Error("読めない文字があります: " + c);
+      toks.push({ t: "bare", v: s.slice(i, j) }); i = j;
+    }
+    return toks;
+  }
+  function parseFilter(s){
+    const toks = tokenize(s); let pos = 0;
+    const peek = () => toks[pos];
+    function parseOr(){
+      let left = parseAnd();
+      while (peek() && peek().t === "||") { pos++; left = { or: [left, parseAnd()] }; }
+      return left;
+    }
+    function parseAnd(){
+      let left = parseUnary();
+      while (peek() && peek().t === "&&") { pos++; left = { and: [left, parseUnary()] }; }
+      return left;
+    }
+    function parseUnary(){
+      const tk = peek();
+      if (!tk) throw new Error("条件が途中で終わっています");
+      if (tk.t === "!") { pos++; return { not: parseUnary() }; }
+      if (tk.t === "(") { pos++; const e = parseOr(); if (!peek() || peek().t !== ")") throw new Error(") が足りません"); pos++; return e; }
+      if (tk.t === "bare" || tk.t === "str") {
+        const next = toks[pos + 1];
+        if (next && next.t === "op") {
+          const field = String(tk.v).toLowerCase();
+          if (!FIELD_GETTERS[field]) throw new Error("使えないフィールドです: " + tk.v + "（使えるのは ip.src / ip.dst / ip.addr / tcp.stream / tcp.len / dns.qry.name / tcp.flags.syn などです）");
+          pos += 2;
+          const valTok = peek();
+          if (!valTok || (valTok.t !== "bare" && valTok.t !== "str")) throw new Error("比較する値がありません（例: ip.dst == 203.0.113.66）");
+          pos++;
+          return { cmp: { field, op: next.v, value: valTok.v } };
+        }
+        if (tk.t === "bare" && PROTOCOLS.has(String(tk.v).toLowerCase())) { pos++; return { proto: String(tk.v).toLowerCase() }; }
+        throw new Error("条件の書き方が分かりません: " + tk.v + "（例: ip.dst == 203.0.113.66）");
+      }
+      throw new Error("予期しない記号です: " + (tk.v || tk.t));
+    }
+    const ast = parseOr();
+    if (pos < toks.length) throw new Error("余分な記号があります: " + (toks[pos].v || toks[pos].t));
+    return ast;
+  }
+  function cmpOne(a, op, b, numeric){
+    if (numeric) { const x = Number(a), y = Number(b); if (Number.isNaN(x) || Number.isNaN(y)) return false;
+      if (op === "==") return x === y; if (op === "!=") return x !== y; if (op === ">") return x > y;
+      if (op === "<") return x < y; if (op === ">=") return x >= y; if (op === "<=") return x <= y; return false; }
+    const x = String(a).toLowerCase(), y = String(b).toLowerCase();
+    if (op === "==") return x === y; if (op === "!=") return x !== y; if (op === ">") return x > y;
+    if (op === "<") return x < y; if (op === ">=") return x >= y; if (op === "<=") return x <= y; return false;
+  }
+  function evalAst(node, rec){
+    if (node.proto) return protoMatch(rec, node.proto);
+    if (node.not) return !evalAst(node.not, rec);
+    if (node.and) return node.and.every(n => evalAst(n, rec));
+    if (node.or) return node.or.some(n => evalAst(n, rec));
+    const c = node.cmp, vals = fieldVals(rec, c.field);
+    if (!vals.length) return c.op === "!=";
+    const numeric = NUMERIC_FIELDS.has(c.field);
+    if (c.op === "!=") return vals.every(v => !cmpOne(v, "==", c.value, numeric));
+    return vals.some(v => cmpOne(v, c.op, c.value, numeric));
+  }
+  function splitPipes(s){
+    const out = []; let cur = "", q = false, depth = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === '"' && s[i - 1] !== "\\") q = !q;
+      if (!q) {
+        if (c === "(") depth++;
+        if (c === ")") depth--;
+        if (c === "|" && s[i + 1] === "|") { cur += "||"; i++; continue; }
+        if (c === "|" && depth === 0) { out.push(cur); cur = ""; continue; }
+      }
+      cur += c;
+    }
+    out.push(cur);
+    return out;
+  }
+  function sortEvents(events, field, desc){
+    const lf = field.toLowerCase();
+    let valFn;
+    if (lf === "time" || lf === "_time") valFn = r => r.timeSec;
+    else if (FIELD_GETTERS[lf]) valFn = r => { const v = fieldVals(r, lf); return v.length ? v[0] : ""; };
+    else throw new Error("並べ替えに使えないフィールドです: " + field + "（時刻は sort time です）");
+    const decorated = events.map((e, i) => ({ e, i }));
+    decorated.sort((a, b) => {
+      const x = valFn(a.e), y = valFn(b.e);
+      let c;
+      if (typeof x === "number" && typeof y === "number") c = x - y;
+      else c = String(x) < String(y) ? -1 : String(x) > String(y) ? 1 : 0;
+      if (c === 0) c = a.i - b.i;
+      return desc ? -c : c;
+    });
+    return decorated.map(d => d.e);
+  }
+  function sortStatsRows(res, field, desc){
+    const lf = field.toLowerCase();
+    let ci = res.columns.findIndex(c => String(c).toLowerCase() === lf);
+    if (ci < 0) throw new Error("列が見つかりません: " + field + "（列は " + res.columns.join(", ") + " です）");
+    const decorated = res.rows.map((r, i) => ({ r, i }));
+    decorated.sort((a, b) => {
+      const x = a.r[ci], y = b.r[ci];
+      let c;
+      if (typeof x === "number" && typeof y === "number") c = x - y;
+      else c = String(x) < String(y) ? -1 : String(x) > String(y) ? 1 : 0;
+      if (c === 0) c = a.i - b.i;
+      return desc ? -c : c;
+    });
+    res.rows = decorated.map(d => d.r);
+  }
+  function statsTransform(events, argsStr){
+    const m = /^(count|sum\s*\(\s*([A-Za-z_][\w.]*)\s*\))(\s+as\s+([A-Za-z_][\w.]*))?(\s+by\s+([A-Za-z_][\w.]*))?$/i.exec(argsStr.trim());
+    if (!m) throw new Error("stats の書き方が違います（例: stats sum(tcp.len) as sent by ip.dst）");
+    const isCount = /^count$/i.test(m[1]);
+    const sumField = m[2] ? m[2].toLowerCase() : null;
+    if (sumField && !FIELD_GETTERS[sumField]) throw new Error("合計に使えないフィールドです: " + m[2]);
+    const alias = m[4] || (isCount ? "count" : "sum(" + m[2] + ")");
+    const byField = m[6] ? m[6].toLowerCase() : null;
+    if (byField && !FIELD_GETTERS[byField]) throw new Error("集計に使えないフィールドです: " + m[6]);
+    if (byField === "ip.addr" || byField === "tcp.port") throw new Error("by には ip.src や ip.dst のように値が1つのフィールドを使ってください");
+    const groups = new Map();
+    for (const e of events) {
+      const bv = byField ? (fieldVals(e, byField)[0] === undefined ? "-" : fieldVals(e, byField)[0]) : null;
+      const key = String(bv);
+      if (!groups.has(key)) groups.set(key, { by: bv, rows: [] });
+      groups.get(key).rows.push(e);
+    }
+    if (!byField && groups.size === 0) groups.set("null", { by: null, rows: [] });
+    const columns = byField ? [m[6], alias] : [alias];
+    const rows = [];
+    for (const g of groups.values()) {
+      let agg;
+      if (isCount) agg = g.rows.length;
+      else agg = g.rows.reduce((s, e) => { const v = fieldVals(e, sumField)[0]; const n = Number(v); return s + (Number.isNaN(n) ? 0 : n); }, 0);
+      rows.push(byField ? [g.by, agg] : [agg]);
+    }
+    return { kind: "stats", columns, rows };
+  }
+  function runQuery(raw){
+    const q = String(raw || "").normalize("NFKC").trim();
+    if (!q) throw new Error("クエリが空です");
+    const segs = splitPipes(q);
+    const first = (segs.shift() || "").trim();
+    let events = PACKETS.slice();
+    if (first) { const ast = parseFilter(first); events = events.filter(r => evalAst(ast, r)); }
+    let result = { kind: "events", events };
+    for (const segRaw of segs) {
+      const seg = segRaw.trim();
+      if (!seg) continue;
+      const sp = seg.indexOf(" ");
+      const cmd = (sp < 0 ? seg : seg.slice(0, sp)).toLowerCase();
+      const args = sp < 0 ? "" : seg.slice(sp + 1).trim();
+      if (cmd === "sort") {
+        const mm = /^([+-])?\s*(\S+)$/.exec(args);
+        if (!mm) throw new Error("sort の書き方が違います（例: sort time / sort -time）");
+        const desc = mm[1] === "-";
+        if (result.kind === "events") result.events = sortEvents(result.events, mm[2], desc);
+        else sortStatsRows(result, mm[2], desc);
+      } else if (cmd === "head" || cmd === "tail") {
+        if (!/^\d+$/.test(args)) throw new Error(cmd + " には件数が必要です（例: " + cmd + " 3）");
+        const n = Number(args);
+        if (result.kind === "events") result.events = cmd === "head" ? result.events.slice(0, n) : result.events.slice(Math.max(0, result.events.length - n));
+        else result.rows = cmd === "head" ? result.rows.slice(0, n) : result.rows.slice(Math.max(0, result.rows.length - n));
+      } else if (cmd === "stats") {
+        if (result.kind !== "events") throw new Error("stats はイベント結果に対して使えます");
+        result = statsTransform(result.events, args);
+      } else {
+        throw new Error("未対応のコマンドです: " + cmd + "（使えるパイプは sort / head / tail / stats です）");
+      }
+    }
+    return result;
+  }
+  function signature(res){
+    if (res.kind === "events") return JSON.stringify(res.events.map(e => e.no));
+    return JSON.stringify({ n: res.columns.length, rows: res.rows.map(r => r.map(v => typeof v === "number" ? Math.round(v * 1000) / 1000 : v)) });
+  }
+
+  // ---- tasks --------------------------------------------------------------
+  const TASKS = [
+    { id:"dns-suspect-lookup",
+      prompt:"DNS のうち、名前 cdn-update.example.net に関するクエリと応答だけを時刻順に表示する",
+      hint:"dns.qry.name フィールドで名前を指定します。クエリだけでなく応答にも同じ名前が入っているので2件が残ります。記録はファイル順に並んでいるので、最後に sort time で時刻順にします。",
+      ref:'dns.qry.name == "cdn-update.example.net" | sort time',
+      answer:"09:14:02 のクエリと 09:14:03 の応答（A 203.0.113.66）の2件です。dns だけでは example.com の2件も入り4件になります。" },
+    { id:"suspect-stream-timeline",
+      prompt:"ワークステーション 192.168.10.45 から 203.0.113.66:4444 への接続（TCPストリーム7）だけを時刻順に表示する",
+      hint:"表の Stream 列でストリーム7と示された接続だけに絞ります（tcp.stream）。相手 IP で絞る ip.addr の書き方でも同じ18件になります。",
+      ref:"tcp.stream == 7 | sort time",
+      answer:"09:14:05 の SYN から 09:16:52 の最後の ACK まで18件です。ip.dst == 203.0.113.66 だけではサーバからの SYN+ACK や ACK が落ちて10件になります。" },
+    { id:"first-three-contacts",
+      prompt:"203.0.113.66 が関係する通信のうち、時刻順で最初の3件を表示する",
+      hint:"IP で絞ってから時刻順（sort time）に並べ、先頭3件（head 3）を取ります。絞っただけではファイル順の先頭になってしまいます。",
+      ref:"ip.addr == 203.0.113.66 | sort time | head 3",
+      answer:"09:14:05 の SYN、09:14:06 の SYN+ACK、09:14:07 の ACK の3件です。DNS 応答は IP 欄が DNS サーバなので含まれず、接続の始まりは SYN からです。" },
+    { id:"small-beacon-sends",
+      prompt:"203.0.113.66 への送信のうち、TCPペイロードが80バイト以下の小さな送信だけを時刻順に表示する",
+      hint:"宛先 IP で絞り、tcp.len の範囲を付けます。小さな送信は48バイトで、大きな1200バイトの送信とは範囲で分けられます。",
+      ref:"ip.dst == 203.0.113.66 && tcp.len > 0 && tcp.len <= 80 | sort time",
+      answer:"09:14:08、09:15:08、09:16:08 の48バイト送信3件で、間隔はちょうど60秒です。09:16:40 以降の1200バイト送信3件は範囲外です。" },
+    { id:"ws-sent-by-dst-top3",
+      prompt:"ワークステーション 192.168.10.45 が送信したTCPペイロードを宛先IP別に合計し、多い順に上位3件を表示する",
+      hint:"送信元 IP で絞ってから stats sum(tcp.len) as sent by ip.dst で宛先別合計にし、sort - sent で降順、head 3 で上位3件にします。",
+      ref:"ip.src == 192.168.10.45 | stats sum(tcp.len) as sent by ip.dst | sort - sent | head 3",
+      answer:"203.0.113.66 が3744バイト（48バイト3回＋1200バイト3回）、93.184.216.34 が512バイト、192.168.10.80 が60バイトの上位3件です。sum(frame.len) はヘッダ込みの長さになり、値が変わります。" },
+    { id:"internal-scan-syn",
+      prompt:"ワークステーション 192.168.10.45 から社内サーバ 192.168.10.80 への接続試行（SYNだけの送信）を時刻順に表示する",
+      hint:"送信元と宛先に加え、SYNフラグが立ってACKフラグがないもの（tcp.flags.syn == 1 かつ tcp.flags.ack == 0）だけに絞ります。",
+      ref:"ip.src == 192.168.10.45 && ip.dst == 192.168.10.80 && tcp.flags.syn == 1 && tcp.flags.ack == 0 | sort time",
+      answer:"09:09:01 の22番から順に445番（09:09:04）、80番（09:09:07）、3389番（09:09:10）、443番（09:09:13）の5件です。サーバからの SYN+ACK は送信元がサーバで対象外です。" },
+    { id:"stream-last-record",
+      prompt:"TCPストリーム7の最後の記録を1件表示する",
+      hint:"ストリームで絞り、時刻の新しい順（sort -time）に並べて先頭1件を取るか、時刻順に並べて末尾1件（tail 1）を取ります。",
+      ref:"tcp.stream == 7 | sort -time | head 1",
+      answer:"09:16:52 のワークステーションから 203.0.113.66 への ACK（FINへの確認）が最後です。時刻順の先頭を取ると 09:14:05 の SYN になってしまいます。" },
+    { id:"capstone-incident-timeline",
+      prompt:"総合：cdn-update.example.net のDNS解決から203.0.113.66との接続終了までを、1つの時刻順の流れで表示する（DNSの2件とストリーム7の18件の計20件）",
+      hint:"名前での条件とIPでの条件を || でつなぎ、最後に sort time で1本の時系列にします。() でグループ化すると確実です。",
+      ref:'(dns.qry.name == "cdn-update.example.net" || ip.addr == 203.0.113.66) | sort time',
+      answer:"09:14:02 の DNS クエリと 09:14:03 の応答で 203.0.113.66 を知り、09:14:05 の SYN で接続が始まり、09:16:52 に終わるまで20件の流れです。IP だけでは解決の2件が落ちます。" }
+  ];
+  function taskSatisfied(task, res){ return signature(res) === task.refSig; }
+  for (const t of TASKS) t.refSig = signature(runQuery(t.ref));
+  console.assert(PACKETS.length === 48, "ir-network-forensic: 48 records");
+  console.assert(new Set(PACKETS.map(p => p.timeSec)).size === 48, "ir-network-forensic: unique times");
+  console.assert(TASKS.every(t => taskSatisfied(t, runQuery(t.ref))), "ir-network-forensic: reference queries satisfy their tasks");
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { PACKETS, LOGICAL, runQuery, TASKS, signature, taskSatisfied };
+  }
+
+  // ---- UI -------------------------------------------------------------------
+  if (typeof document === "undefined") return;
+  const $ = id => document.getElementById(id);
+  const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); for (const k of kids) { if (k === null || k === undefined) continue; e.append(k.nodeType ? k : document.createTextNode(String(k))); } return e; };
+  function esc(s){ return String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;" }[c])); }
+  function endpoint(ip, port){ return port == null ? ip : ip + ":" + port; }
+  function eventsTable(events){
+    if (!events.length) return '<div class="empty">該当する記録がありません</div>';
+    let html = '<table><thead><tr><th>No.</th><th>時刻</th><th>送信元 → 宛先</th><th>Proto</th><th class="num">Stream</th><th class="num">tcp.len</th><th>Info</th></tr></thead><tbody>';
+    for (const e of events) {
+      html += '<tr><td>' + e.no + '</td><td>' + esc(e.time) + '</td><td>' + esc(endpoint(e.src, e.sport)) + ' → ' + esc(endpoint(e.dst, e.dport)) + '</td><td><span class="tag">' + esc(e.proto) + '</span></td><td class="num">' + (e.stream == null ? "-" : e.stream) + '</td><td class="num">' + e.tcpLen + '</td><td>' + esc(e.info) + '</td></tr>';
+    }
+    return html + '</tbody></table>';
+  }
+  function statsTable(res){
+    if (!res.rows.length) return '<div class="empty">該当する集計結果がありません</div>';
+    let html = '<table><thead><tr>';
+    for (const c of res.columns) html += '<th>' + esc(c) + '</th>';
+    html += '</tr></thead><tbody>';
+    for (const r of res.rows) {
+      html += '<tr>';
+      for (const v of r) html += '<td' + (typeof v === "number" ? ' class="num"' : '') + '>' + esc(v === null || v === undefined ? "-" : v) + '</td>';
+    }
+    return html + '</tbody></table>';
+  }
+  $("recordWrap").innerHTML = eventsTable(PACKETS);
+
+  const errEl = $("err"), statusEl = $("status"), countEl = $("count"), qInput = $("q");
+  function setStatus(text, ok){ statusEl.textContent = text || ""; statusEl.className = ok ? "ok" : ""; }
+  const taskStates = TASKS.map(t => {
+    const mark = el("div", { className: "mark" });
+    mark.setAttribute("data-result", "");
+    const hintBox = el("div", { className: "hint", hidden: true }, t.hint);
+    const answerBox = el("div", { className: "answerbox", hidden: true }, el("code", {}, t.ref), el("p", {}, t.answer));
+    const hintBtn = el("button", { type: "button" }, "ヒント");
+    const ansBtn = el("button", { type: "button" }, "解答を見る");
+    const state = { task: t, mark, hintBox, answerBox, hintBtn, ansBtn, achieved: false, seenBeforeAnswer: false, seenBeforeAchieved: false };
+    hintBtn.addEventListener("click", () => { hintBox.hidden = !hintBox.hidden; hintBtn.textContent = hintBox.hidden ? "ヒント" : "ヒントを隠す"; });
+    ansBtn.addEventListener("click", () => {
+      const opening = answerBox.hidden; answerBox.hidden = !opening;
+      if (opening && !state.achieved) state.seenBeforeAnswer = true;
+      ansBtn.textContent = opening ? "解答を隠す" : "解答を見る";
+    });
+    const li = el("li", {}, mark, el("div", { className: "prompt" }, t.prompt), el("div", { className: "btns" }, hintBtn, ansBtn), hintBox, answerBox);
+    li.setAttribute("data-task", t.id);
+    state.li = li;
+    $("tasks").append(li);
+    return state;
+  });
+  function updateTasks(){
+    let done = 0, seenDone = 0;
+    for (const s of taskStates) {
+      s.li.classList.toggle("done", s.achieved);
+      s.mark.textContent = s.achieved ? (s.seenBeforeAchieved ? "○ 達成（解答を見て達成）" : "○ 達成") : "";
+      if (s.achieved) { done++; if (s.seenBeforeAchieved) seenDone++; }
+    }
+    countEl.textContent = "達成 " + done + " / " + TASKS.length + (seenDone ? "（うち解答を見て達成 " + seenDone + "）" : "");
+  }
+  function renderInitial(){
+    $("results").innerHTML = '<div class="empty">クエリを実行すると、ここに再構成結果（時刻順の並びや集計）が表示されます。上の記録表はファイル順のままです。</div>';
+    $("resMeta").textContent = "";
+  }
+  function applyQuery(raw){
+    const q = String(raw || "").normalize("NFKC").trim();
+    if (!q) {
+      errEl.textContent = ""; qInput.classList.remove("bad");
+      setStatus("クエリを入力して「実行」を押してください。");
+      return;
+    }
+    try {
+      const res = runQuery(q);
+      errEl.textContent = ""; qInput.classList.remove("bad");
+      if (res.kind === "events") { $("results").innerHTML = '<div class="tablewrap">' + eventsTable(res.events) + '</div>'; $("resMeta").textContent = res.events.length + " 件"; }
+      else { $("results").innerHTML = '<div class="tablewrap">' + statsTable(res) + '</div>'; $("resMeta").textContent = res.rows.length + " 行"; }
+      const newly = [];
+      for (const s of taskStates) if (!s.achieved && taskSatisfied(s.task, res)) newly.push(s);
+      for (const s of newly) {
+        s.achieved = true; s.seenBeforeAchieved = s.seenBeforeAnswer;
+        s.answerBox.hidden = false; s.ansBtn.textContent = "解答を隠す";
+      }
+      updateTasks();
+      if (newly.length) setStatus("○ 達成: " + newly.map(s => s.task.prompt).join(" / "), true);
+      else setStatus("新しい達成はありませんでした。結果の件数や並び順（時刻順・新しい順・多い順）をタスク文と比べてください。ファイル順のままでは時刻順になりません。");
+    } catch (e) {
+      errEl.textContent = "エラー: " + (e && e.message ? e.message : String(e));
+      qInput.classList.add("bad");
+      setStatus("実行できませんでした。エラーのメッセージを見て書き直して再実行してください。");
+    }
+  }
+  const presets = ["dns | sort time", "tcp.stream == 0 | sort time", "icmp | sort time", "ip.src == 192.168.10.45 | stats count by ip.dst"];
+  const cw = $("chips");
+  for (const p of presets) {
+    const b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.textContent = p;
+    b.addEventListener("click", () => { qInput.value = p; applyQuery(p); qInput.focus(); });
+    cw.appendChild(b);
+  }
+  $("run").addEventListener("click", () => applyQuery(qInput.value));
+  $("clear").addEventListener("click", () => {
+    qInput.value = ""; errEl.textContent = ""; qInput.classList.remove("bad");
+    renderInitial(); setStatus("クエリを入力して「実行」を押してください。"); qInput.focus();
+  });
+  qInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); applyQuery(qInput.value); }
+  });
+  $("reset").addEventListener("click", () => {
+    qInput.value = ""; errEl.textContent = ""; qInput.classList.remove("bad"); setStatus("");
+    renderInitial();
+    document.querySelector("details.guide").open = true;
+    for (const s of taskStates) {
+      s.achieved = false; s.seenBeforeAnswer = false; s.seenBeforeAchieved = false;
+      s.hintBox.hidden = true; s.hintBtn.textContent = "ヒント";
+      s.answerBox.hidden = true; s.ansBtn.textContent = "解答を見る";
+    }
+    updateTasks(); qInput.focus();
+  });
+  updateTasks();
+  qInput.focus();
+})();
+</script>
+</body>
+</html>

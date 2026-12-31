@@ -1,0 +1,196 @@
+schema: sim-spec/v1
+id: ir-network-forensic
+version: "1.0.0"
+case_sensitive: false
+title: ネットワークフォレンジック（通信の再構成）
+tool: 通信記録の再構成ツール（教材内の簡易実行環境）
+audience: インシデント対応・フォレンジック初学者（net-tcp-session、sec-log-correlation を終えた人）
+language: ja
+summary: >
+  複数の機器から回収して結合した通信の記録48件（ファイル順＝回収順で、時刻順ではない）を対象に、
+  フィルタとパイプ（sort / head / tail / stats）で時系列を再構成し、DNS解決から接続開始、
+  小さな送信の繰り返し、大きな送信、終了までの流れを追跡する 1 枚 HTML の教材。全8問。
+  TCP の状態遷移そのものではなく、時系列の再構成に絞る。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - 回収順に混ざった記録を時刻順（sort time）に並べ替え、接続の組み立ての前後関係を復元できる
+  - DNS の名前（dns.qry.name）と接続先 IP をつなぎ、「解決 → 接続開始」の流れを1本の時系列にできる
+  - tcp.stream で1つの接続だけを取り出し、開始（SYN）から終了（最後の ACK）までを追える
+  - tcp.len の範囲や head / tail で「最初の3件」「最後の1件」「小さな送信だけ」を切り分けられる
+  - stats sum(tcp.len) by ip.dst で宛先別の送信量を比べ、大きな送信の宛先を特定できる
+
+prerequisites:
+  - net-tcp-session: SYN / SYN+ACK / ACK、ポート番号、ストリームの読み方（この教材では状態遷移は扱わず、時系列の再構成に絞る）
+  - sec-log-correlation: 時刻と送信元・宛先 IP で複数の記録をつないで1つの出来事として追う考え方
+
+dataset:
+  total_records: 48
+  hosts:
+    workstation: 192.168.10.45   # 容疑端末（疑わしい送信元）
+    other_pc: 192.168.10.46     # 正常な HTTP 通信の端末
+    dns_server: 192.168.10.53
+    gateway: 192.168.10.1
+    web_server: 93.184.216.34   # example.com（正常）
+    suspect: 203.0.113.66       # cdn-update.example.net の解決先（架空の文書用範囲）
+    internal_server: 192.168.10.80
+  flows:
+    - { name: "正常な DNS + TLS（stream 0）", records: 6, detail: "09:01:10 example.com を解決し、93.184.216.34:443 へ接続。Client Hello 512 バイト、Server Hello 2048 バイト" }
+    - { name: "正常な HTTP（stream 1）", records: 6, detail: "09:05:00 192.168.10.46 から 93.184.216.34:80 へ GET /index.html、200 OK（4096 バイト）" }
+    - { name: "社内サーバへの接続試行（stream 2〜6）", records: 12, detail: "09:09:01 の22番から、445・80・3389・443 の順に SYN を送り、多くは RST,ACK で返る。443 は SYN+ACK のあと60バイト送信" }
+    - { name: "ICMP ping（ノイズ）", records: 2, detail: "09:11:00 ワークステーション → ゲートウェイ Echo request、09:11:01 Echo reply" }
+    - { name: "疑わしい DNS 解決", records: 2, detail: "09:14:02 cdn-update.example.net を問い合わせ、09:14:03 応答で 203.0.113.66 を得る" }
+    - { name: "疑わしい接続（stream 7）", records: 18, detail: "09:14:05 SYN 開始。48バイトの小さな送信が09:14:08・09:15:08・09:16:08（60秒間隔）、09:16:40以降1200バイト送信が3回、09:16:50 FIN で終了し09:16:52に最後の ACK" }
+  notes:
+    - "時刻は09:01:10から09:16:52で、全48件とも重複しない。表示される記録No.はファイル順（教材内で固定種のシャッフル）で時刻順ではなく、初期表示もファイル順"
+    - "ワークステーション192.168.10.45が送信したTCPペイロードの宛先別合計は、203.0.113.66が3744バイト（48×3＋1200×3）、93.184.216.34が512バイト、192.168.10.80が60バイト"
+    - "203.0.113.66宛ての記録は10件（SYN・ACK・48バイト3件・1200バイト3件・FIN・最後のACK）。ストリーム7全体は18件で、サーバからのSYN+ACK・ACK・FINを合わせる"
+    - "正解・件数はいずれも node でデータとクエリ解釈部をそのまま実行して検算した（accept は全て達成・reject はどれも対象タスクを達成せず、sort を外すと時刻順タスクを達成しないことを確認。|| を括弧なしで書く形も確認）"
+
+query_subset:
+  filter:
+    - "field 演算子 値（== / != / > / < / >= / <=）。値は引用符付き文字列か裸のトークン（IPアドレス・名前・数値）"
+    - "&& / || / ! と () による条件の組み合わせ。|| は括弧なしでもパイプ区切りと区別する"
+    - "プロトコル名 tcp / udp / dns / http / tls / icmp / ip（http・tls は TCP の上に載る記録に一致する）"
+    - "fields: ip.src / ip.dst / ip.addr（送信元か宛先）/ tcp.srcport / tcp.dstport / tcp.port / udp.srcport / udp.dstport / udp.port / tcp.stream / tcp.len / frame.len / frame.number / frame.time_relative / dns.qry.name / http.host / icmp.type / tcp.flags.syn / tcp.flags.ack / tcp.flags.fin / tcp.flags.rst"
+  pipes:
+    - "sort time（時刻の昇順）/ sort -time（降順）。stats のあとは列名・別名で並べ替え（sort - sent など）"
+    - "head N / tail N（先頭N件 / 末尾N件）"
+    - "stats count by <field>"
+    - "stats sum(<field>) [as <alias>] by <field>（by は値が1つのフィールドだけ。ip.addr は不可）"
+  errors: 未対応のコマンド・使えないフィールド・書式の誤りは日本語のエラーで出し、実行は止めない（クラッシュしない）
+  semantics: >
+    既定の結果は記録のリスト（ファイル順の初期表示）。フィルタで絞り、sort で時系列に並べ、
+    head / tail で先頭・末尾を取り、stats で集計する。数値フィールド同士は数値として比べ、
+    文字列は大文字小文字を区別しない。
+
+judging:
+  type: command
+  semantics: >
+    1回の実行で得た結果（記録No.の並び、または集計の列数と各行の値の組）が
+    タスクの期待する結果と一致したときに達成する。全タスクの判定は並び順まで含める
+    （時刻順・新しい順・多い順を指定したタスクでは順序も条件になる）ため、
+    ファイル順のままの結果は時刻順のタスクを達成しない。一度付いた ○ はリセットまで消えない。
+    解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    時刻は全48件とも重複しないため、sort time の並びは一意に決まる。
+    stats は行の値の組で比べる（列名・別名の付け方は問わない）。同じ結果になる複数の書き方
+    （tcp.stream で絞る／ip.addr で絞る、sort -time | head 1／sort time | tail 1 など）は accept に挙げた。
+
+input_rules:
+  - "クエリは入力欄に1行で書く（フィルタとパイプは | で区切る）"
+  - "フィールド名・プロトコル名・値の大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、区切りの空白は残す"
+  - "空欄は判定しない。Enter で実行するが、日本語入力の変換確定の Enter では実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可・初回は開いた状態）/ 回収した通信記録の表（ファイル順・全48件）/ クエリ入力欄と実行・クリア・プリセットチップ・エラー行・role=status の判定文 / 再構成結果
+    right: task checklist（ヒント・解答は最初は閉じた状態）
+  style: dark palette, monospace tables, no external assets
+  feedback: >
+    「実行」ボタンまたは Enter（変換確定の Enter は除く）で判定する。空欄は判定せず、入力を促す文を出す。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: dns-suspect-lookup
+    type: command
+    prompt: "DNS のうち、名前 cdn-update.example.net に関するクエリと応答だけを時刻順に表示する"
+    hint: "dns.qry.name フィールドで名前を指定します。クエリだけでなく応答にも同じ名前が入っているので2件が残ります。記録はファイル順に並んでいるので、最後に sort time で時刻順にします。"
+    accept:
+      - 'dns.qry.name == "cdn-update.example.net" | sort time'
+      - "dns.qry.name == cdn-update.example.net | sort time"
+    reject:
+      - "dns | sort time"
+      - 'dns.qry.name == "example.com" | sort time'
+    reference_query: 'dns.qry.name == "cdn-update.example.net" | sort time'
+    explanation: "09:14:02 のクエリと 09:14:03 の応答（A 203.0.113.66）の2件です。dns だけでは example.com の2件も入り4件になります。"
+  - id: suspect-stream-timeline
+    type: command
+    prompt: "ワークステーション 192.168.10.45 から 203.0.113.66:4444 への接続（TCPストリーム7）だけを時刻順に表示する"
+    hint: "表の Stream 列でストリーム7と示された接続だけに絞ります（tcp.stream）。相手 IP で絞る ip.addr の書き方でも同じ18件になります。"
+    accept:
+      - "tcp.stream == 7 | sort time"
+      - "ip.addr == 203.0.113.66 | sort time"
+    reject:
+      - "ip.dst == 203.0.113.66 | sort time"
+      - "tcp.stream == 0 | sort time"
+    reference_query: "tcp.stream == 7 | sort time"
+    explanation: "09:14:05 の SYN から 09:16:52 の最後の ACK まで18件です。ip.dst == 203.0.113.66 だけではサーバからの SYN+ACK や ACK が落ちて10件になります。"
+  - id: first-three-contacts
+    type: command
+    prompt: "203.0.113.66 が関係する通信のうち、時刻順で最初の3件を表示する"
+    hint: "IP で絞ってから時刻順（sort time）に並べ、先頭3件（head 3）を取ります。絞っただけではファイル順の先頭になってしまいます。"
+    accept:
+      - "ip.addr == 203.0.113.66 | sort time | head 3"
+    reject:
+      - "ip.addr == 203.0.113.66 | head 3"
+      - "ip.dst == 203.0.113.66 | sort time | head 3"
+    reference_query: "ip.addr == 203.0.113.66 | sort time | head 3"
+    explanation: "09:14:05 の SYN、09:14:06 の SYN+ACK、09:14:07 の ACK の3件です。DNS 応答は IP 欄が DNS サーバなので含まれず、接続の始まりは SYN からです。"
+  - id: small-beacon-sends
+    type: command
+    prompt: "203.0.113.66 への送信のうち、TCPペイロードが80バイト以下の小さな送信だけを時刻順に表示する"
+    hint: "宛先 IP で絞り、tcp.len の範囲を付けます。小さな送信は48バイトで、大きな1200バイトの送信とは範囲で分けられます。"
+    accept:
+      - "ip.dst == 203.0.113.66 && tcp.len > 0 && tcp.len <= 80 | sort time"
+      - "tcp.stream == 7 && tcp.len > 0 && tcp.len <= 80 | sort time"
+    reject:
+      - "ip.dst == 203.0.113.66 && tcp.len > 80 | sort time"
+      - "ip.dst == 203.0.113.66 | sort time"
+    reference_query: "ip.dst == 203.0.113.66 && tcp.len > 0 && tcp.len <= 80 | sort time"
+    explanation: "09:14:08、09:15:08、09:16:08 の48バイト送信3件で、間隔はちょうど60秒です。09:16:40 以降の1200バイト送信3件は範囲外です。"
+  - id: ws-sent-by-dst-top3
+    type: command
+    prompt: "ワークステーション 192.168.10.45 が送信したTCPペイロードを宛先IP別に合計し、多い順に上位3件を表示する"
+    hint: "送信元 IP で絞ってから stats sum(tcp.len) as sent by ip.dst で宛先別合計にし、sort - sent で降順、head 3 で上位3件にします。"
+    accept:
+      - "ip.src == 192.168.10.45 | stats sum(tcp.len) as sent by ip.dst | sort - sent | head 3"
+      - "ip.src == 192.168.10.45 | stats sum(tcp.len) by ip.dst | sort - sum(tcp.len) | head 3"
+    reject:
+      - "ip.src == 192.168.10.45 | stats sum(frame.len) as sent by ip.dst | sort - sent | head 3"
+      - "ip.src == 192.168.10.45 | stats sum(tcp.len) as sent by ip.src | sort - sent | head 3"
+    reference_query: "ip.src == 192.168.10.45 | stats sum(tcp.len) as sent by ip.dst | sort - sent | head 3"
+    explanation: "203.0.113.66 が3744バイト（48バイト3回＋1200バイト3回）、93.184.216.34 が512バイト、192.168.10.80 が60バイトの上位3件です。sum(frame.len) はヘッダ込みの長さになり、値が変わります。"
+  - id: internal-scan-syn
+    type: command
+    prompt: "ワークステーション 192.168.10.45 から社内サーバ 192.168.10.80 への接続試行（SYNだけの送信）を時刻順に表示する"
+    hint: "送信元と宛先に加え、SYNフラグが立ってACKフラグがないもの（tcp.flags.syn == 1 かつ tcp.flags.ack == 0）だけに絞ります。"
+    accept:
+      - "ip.src == 192.168.10.45 && ip.dst == 192.168.10.80 && tcp.flags.syn == 1 && tcp.flags.ack == 0 | sort time"
+    reject:
+      - "ip.addr == 192.168.10.80 && tcp.flags.syn == 1 | sort time"
+      - "ip.src == 192.168.10.45 && ip.dst == 192.168.10.80 && tcp.flags.ack == 1 | sort time"
+    reference_query: "ip.src == 192.168.10.45 && ip.dst == 192.168.10.80 && tcp.flags.syn == 1 && tcp.flags.ack == 0 | sort time"
+    explanation: "09:09:01 の22番から順に445番（09:09:04）、80番（09:09:07）、3389番（09:09:10）、443番（09:09:13）の5件です。サーバからの SYN+ACK は送信元がサーバで対象外です。"
+  - id: stream-last-record
+    type: command
+    prompt: "TCPストリーム7の最後の記録を1件表示する"
+    hint: "ストリームで絞り、時刻の新しい順（sort -time）に並べて先頭1件を取るか、時刻順に並べて末尾1件（tail 1）を取ります。"
+    accept:
+      - "tcp.stream == 7 | sort -time | head 1"
+      - "tcp.stream == 7 | sort time | tail 1"
+    reject:
+      - "tcp.stream == 7 | sort time | head 1"
+      - "tcp.stream == 7 | sort -time | tail 1"
+    reference_query: "tcp.stream == 7 | sort -time | head 1"
+    explanation: "09:16:52 のワークステーションから 203.0.113.66 への ACK（FINへの確認）が最後です。時刻順の先頭を取ると 09:14:05 の SYN になってしまいます。"
+  - id: capstone-incident-timeline
+    type: command
+    prompt: "総合：cdn-update.example.net のDNS解決から203.0.113.66との接続終了までを、1つの時刻順の流れで表示する（DNSの2件とストリーム7の18件の計20件）"
+    hint: "名前での条件とIPでの条件を || でつなぎ、最後に sort time で1本の時系列にします。() でグループ化すると確実です。"
+    accept:
+      - '(dns.qry.name == "cdn-update.example.net" || ip.addr == 203.0.113.66) | sort time'
+      - 'dns.qry.name == "cdn-update.example.net" || ip.addr == 203.0.113.66 | sort time'
+    reject:
+      - "ip.addr == 203.0.113.66 | sort time"
+      - '(dns.qry.name == "cdn-update.example.net" || ip.addr == 203.0.113.66) | sort -time'
+    reference_query: '(dns.qry.name == "cdn-update.example.net" || ip.addr == 203.0.113.66) | sort time'
+    explanation: "09:14:02 の DNS クエリと 09:14:03 の応答で 203.0.113.66 を知り、09:14:05 の SYN で接続が始まり、09:16:52 に終わるまで20件の流れです。IP だけでは解決の2件が落ちます。"

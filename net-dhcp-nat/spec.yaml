@@ -1,0 +1,713 @@
+schema: sim-spec/v1
+id: net-dhcp-nat
+version: "1.0.0"
+case_sensitive: false
+title: DHCP と NAT
+tool: Cisco IOS ルータ（教材内の簡易実行環境）
+audience: ネットワーク初学者 / CCNA 学習者（subnet と wireshark を終えた人）
+language: ja
+summary: >
+  Cisco IOS のルータ R1 の設定をテキスト欄に書いて実行し、初期状態からコマンドを順に
+  適用した結果の DHCP プール・バインディングと NAT の変換表を確認する 1 枚 HTML の教材。
+  DHCP プールの作成、除外アドレスとリース時間、DORA の払い出し、静的 NAT・動的 NAT・
+  NAPT（PAT）、戻りパケットの逆変換を練習する。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - ip dhcp pool の中で network / default-router / dns-server を設定してアドレスを配れる範囲と通知内容を決められる
+  - ip dhcp excluded-address で配ってはいけない範囲を除外し、lease の日・時・分の書き方（既定 1 日）を使い分けられる
+  - DHCP の DORA（Discover・Offer・Request・Ack）の順序と、除外範囲を差し引いた最小アドレスが払い出されることを追える
+  - 静的 NAT（1 対 1 固定）、動的 NAT（プール割当・ポート変換なし）、NAPT / PAT（overload・ポート変換つき）の変換表の違いが分かる
+  - ip nat inside / outside の付け忘れや static の引数順序の誤りでは変換されないことを、戻りパケットの逆変換と合わせて確かめられる
+
+prerequisites:
+  - subnet: IP アドレスとサブネット（ネットワークアドレス、ブロードキャスト、/24 のホスト範囲、ワイルドカードマスク）
+  - cisco-router: enable → configure terminal → 設定モード → end の流れ、interface コマンド、show コマンドの読み方
+  - wireshark: DHCP（DORA）と NAT を通るパケットの方向の見方（この教材の補助コマンドの出力と対応する）
+
+dataset:
+  router: R1
+  interfaces:
+    - { short: "g0/0", name: GigabitEthernet0/0, ip: 192.168.10.1, prefix: 24, role: 社内側（初期状態では NAT の役割なし）, admin_up: true }
+    - { short: "g0/1", name: GigabitEthernet0/1, ip: 203.0.113.1, prefix: 24, role: 社外側（初期状態では NAT の役割なし）, admin_up: true }
+  dhcp:
+    pool: LAN（192.168.10.0/24、default-router 192.168.10.1、dns-server 192.168.10.2）
+    excluded: 192.168.10.1〜192.168.10.10（ゲートウェイなど配らない範囲）
+    lease: 7（7日。書かないときは既定の 1日）
+    first_client: PC1（除外範囲を設定すれば 192.168.10.11 が払い出される）
+  nat:
+    outside_server: 198.51.100.80（Web サーバ役の社外ホスト。packet-trace の宛先）
+    static: 192.168.10.20（社内サーバ）→ 203.0.113.20
+    pool: PUBLIC（203.0.113.10〜203.0.113.12、マスク 255.255.255.0）
+    acl: 1（permit 192.168.10.0 0.0.0.255）
+  notes:
+    - "すべての実行はこの初期状態（R1、両インターフェース up、DHCP と NAT の設定なし）から始める"
+    - "203.0.113.0/24 と 198.51.100.0/24 は文書・教材用の予約範囲（RFC 5737）で、社外側のアドレスとして使う"
+    - "DHCP のリース時間が書かれていないプールの既定値は 1 日（86400 秒）として扱う"
+
+ios_subset:
+  - "コマンドはテキスト欄に 1 行に 1 つずつ、上から順に書く（複数行の回答は改行で区切る）。実行ごとに初期状態へ戻して順に適用し、最終状態の表と実行中の出力・変換記録を出す"
+  - "モード: enable（user → priv）、configure terminal / conf t（priv → config）、interface <ポート>（config → config-if）、ip dhcp pool <名前>（config → config-dhcp）、exit（1 階層戻る）、end（config 系 → priv）、disable（priv → user）。モードの違うコマンドはエラーにする"
+  - "hostname <名前>（config のみ。1〜32 文字の英数字・-・_ で始まる名前）"
+  - "interface <g0/0|g0/1>（config のみ。gi0/0、GigabitEthernet0/0、0/0 の形も受け付ける）"
+  - "ip address <IP> <マスク|プレフィックス長> / no ip address、shutdown / no shutdown（config-if のみ）"
+  - "ip nat inside / ip nat outside、no ip nat inside|outside（config-if のみ。インターフェースの NAT の役割を付ける）"
+  - "ip dhcp pool <名前>（config のみ。プールの設定に入る）、network <IP> <マスク|プレフィックス長>（config-dhcp のみ。書かれたアドレスをマスクで落としたネットワークアドレスとプレフィックス長を記録する）、default-router <IP>、dns-server <IP> [IP…]、lease <日> [時] [分] | lease infinite（日は 0〜365、時 0〜23、分 0〜59。lease 7 は 7 日、lease 0 12 は 12 時間。書かないときの既定は 1 日）"
+  - "ip dhcp excluded-address <開始IP> <終了IP>（config のみ。全体設定。開始 <= 終了）"
+  - "access-list <1〜99> permit|deny <ネットワーク> <ワイルドカードマスク> | permit|deny any（config のみ）。ACL の評価は上から順、最初に一致した行で決まる"
+  - "ip nat pool <名前> <開始IP> <終了IP> netmask <マスク> | prefix-length <長>（config のみ。開始 <= 終了）"
+  - "ip nat inside source static <社内Local IP> <社外Global IP>（config のみ。引数の順序は社内 → 社外）"
+  - "ip nat inside source list <ACL番号> pool <プール名> [overload] / … interface <ポート名> [overload]（config のみ。プールは先に定義されている必要があり、未定義ならエラー。overload なしが動的 NAT、overload ありは PAT）"
+  - "変換の適用条件: 社内側パケットの変換には Gi0/0 の ip nat inside と Gi0/1 の ip nat outside の両方が必要（欠けると変換なしとして出力する）。変換は静的 NAT を先に探し、次に list 形式のルールを定義順に探す。動的 NAT はプールの空いた先頭アドレスを割り当て、PAT は送信元ポートが空いている間はそのポートを維持し、衝突したら次のポートを使う"
+  - "dhcp-request <クライアント名>（EXEC のみ。教材独自の補助コマンドで、実際の Cisco IOS にはない）。プールのネットワーク内で、除外アドレスにも使用中にも当たらない最小のアドレスを、DORA（Discover → Offer → Request → Ack）の順で出す。同じクライアントの再要求では同じアドレスを返す"
+  - "packet-trace <送信元IP> <宛先IP> <送信元ポート> <宛先ポート>（EXEC のみ。教材独自の補助コマンドで、実際の Cisco IOS にはない。TCP パケット 1 つの NAT 変換を再現する。送信元が社内側サブネットなら外向き、そうでなく宛先が変換エントリの Inside global に一致するなら戻りパケットとして逆変換する）"
+  - "show ip interface brief / sh ip int br、show ip dhcp binding、show ip nat translations、show running-config / sh run（user / priv のみ。この教材の実行環境では設定モード中は show も補助コマンドも実行できず、先に end で EXEC モードに戻る必要がある。show の出力はそのコマンドを実行した時点の状態から作る。静的 NAT の行は設定した時点で変換表に載り、動的 NAT と PAT の行はパケットが通って初めて作られる）"
+  - "?（ヘルプの 1 行を出す）"
+  - "空行と ! で始まる行は読み飛ばす。キーワード・プール名・インターフェース名・クライアント名は大文字小文字を区別しない（case_sensitive: false）"
+  - "エラー表示: モード違い、引数の不足や IP・ポート・番号の範囲外、未定義の NAT プールへの参照、使えないコマンドは行番号つきで赤いエラー行に出し、クラッシュしない"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た最終状態（DHCP プールの network / default-router / dns-server / lease、
+    除外アドレス、ACL、NAT プール、静的 NAT、NAT ルール、各インターフェースの NAT の役割）と、
+    実行中に現れた要素（DORA の払い出し、show の実行、外向き・戻りの packet-trace の変換記録）が
+    タスクの条件を満たしたときに達成する。tasks[].check の条件に加えて required_features の要素を
+    すべて満たす必要がある。required_features は次のとおり: dora-pc1 は PC1 が DORA の全段階を経て
+    アドレスを得たこと、show-dhcp-binding は show ip dhcp binding を実行したこと、
+    show-nat-translations は show ip nat translations を実行したこと、nat-return は戻りパケットが
+    逆変換されたこと（いずれも、結果の表が合っていても指定要素がなければ達成にならない）。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    コマンドは上から順に適用されるため、ACL と NAT プールの定義より前に変換ルールを書くとエラーになる。
+    除外アドレスは全体設定のため、プールの定義よりも前後どちらに書いても払い出しに効く。
+    overload の有無で動的 NAT と PAT が切り替わり、変換表の種類とポートの有無が変わる。
+    戻りパケットの逆変換は、外向きパケットで変換エントリを作った後に限られる。
+
+input_rules:
+  - "設定はテキスト欄に 1 行に 1 コマンドずつ書く（複数行の回答は改行で区切る）"
+  - "キーワード・プール名・インターフェース名・クライアント名の大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ 初期状態の表（インターフェース表）/ 設定入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 実行結果（適用後のインターフェース表・DHCP と NAT の設定表・変換表・show と補助コマンドの出力）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ DHCP と NAT の早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: dhcp-pool-basic
+    type: command
+    prompt: "DHCP プール LAN を作り、network 192.168.10.0/24、default-router 192.168.10.1、dns-server 192.168.10.2 を設定する"
+    hint: "configure terminal の後に ip dhcp pool LAN と書くとプールの設定に入ります。続けて network、default-router、dns-server を書きます。network のマスクは 255.255.255.0（/24）です。"
+    accept:
+      - |-
+        enable
+        configure terminal
+        ip dhcp pool LAN
+        network 192.168.10.0 255.255.255.0
+        default-router 192.168.10.1
+        dns-server 192.168.10.2
+      - |-
+        enable
+        conf t
+        ip dhcp pool lan
+        network 192.168.10.0 255.255.255.0
+        dns-server 192.168.10.2
+        default-router 192.168.10.1
+    reject:
+      - |-
+        enable
+        configure terminal
+        ip dhcp pool LAN
+        network 192.168.10.0 255.255.255.128
+        default-router 192.168.10.1
+        dns-server 192.168.10.2
+      - |-
+        enable
+        configure terminal
+        ip dhcp pool LAN
+        network 192.168.10.0 255.255.255.0
+        default-router 192.168.10.1
+    reference_query: |-
+      enable
+      configure terminal
+      ip dhcp pool LAN
+      network 192.168.10.0 255.255.255.0
+      default-router 192.168.10.1
+      dns-server 192.168.10.2
+    explanation: "プール LAN が 192.168.10.0/24 を配り、既定ゲートウェイ 192.168.10.1 と DNS サーバ 192.168.10.2 をクライアントへ通知する設定になります。マスクを 255.255.255.128（/25）にすると配る範囲がずれます。"
+    check: "プール LAN の network が 192.168.10.0/24、default-router が 192.168.10.1、dns-server に 192.168.10.2 を含む"
+  - id: dhcp-excluded-lease
+    type: command
+    prompt: "プール LAN（network 192.168.10.0/24）に対し、ip dhcp excluded-address で 192.168.10.1〜192.168.10.10 を除外し、lease 7（7日）を設定する"
+    hint: "除外アドレスはプールの中ではなく全体設定です。プールの設定から exit で戻ってから ip dhcp excluded-address 192.168.10.1 192.168.10.10 と書きます。lease は「日」から書くため lease 7 で 7 日です（lease 0 7 だと 7 時間になります）。"
+    accept:
+      - |-
+        enable
+        configure terminal
+        ip dhcp pool LAN
+        network 192.168.10.0 255.255.255.0
+        default-router 192.168.10.1
+        dns-server 192.168.10.2
+        exit
+        ip dhcp excluded-address 192.168.10.1 192.168.10.10
+        ip dhcp pool LAN
+        lease 7
+      - |-
+        enable
+        configure terminal
+        ip dhcp excluded-address 192.168.10.1 192.168.10.10
+        ip dhcp pool LAN
+        network 192.168.10.0 255.255.255.0
+        default-router 192.168.10.1
+        dns-server 192.168.10.2
+        lease 7
+    reject:
+      - |-
+        enable
+        configure terminal
+        ip dhcp pool LAN
+        network 192.168.10.0 255.255.255.0
+        default-router 192.168.10.1
+        dns-server 192.168.10.2
+        exit
+        ip dhcp excluded-address 192.168.10.1 192.168.10.9
+        ip dhcp pool LAN
+        lease 7
+      - |-
+        enable
+        configure terminal
+        ip dhcp pool LAN
+        network 192.168.10.0 255.255.255.0
+        default-router 192.168.10.1
+        dns-server 192.168.10.2
+        exit
+        ip dhcp excluded-address 192.168.10.1 192.168.10.10
+        ip dhcp pool LAN
+        lease 0 7
+    reference_query: |-
+      enable
+      configure terminal
+      ip dhcp pool LAN
+      network 192.168.10.0 255.255.255.0
+      default-router 192.168.10.1
+      dns-server 192.168.10.2
+      exit
+      ip dhcp excluded-address 192.168.10.1 192.168.10.10
+      ip dhcp pool LAN
+      lease 7
+    explanation: "192.168.10.1〜.10 は配られなくなり、リース時間は 7 日（604800 秒）になります。除外範囲の終わりを .9 にすると .10 まで配られてしまいます。lease 0 7 は 7 時間（25200 秒）で、7 日とは違います。"
+    check: "プール LAN が network 192.168.10.0/24 を持ち、除外アドレスに 192.168.10.1〜192.168.10.10 があり、lease が 7 日（0 時間 0 分）"
+  - id: dhcp-dora-binding
+    type: command
+    prompt: "除外範囲 192.168.10.1〜192.168.10.10 を設定したプール LAN に対して dhcp-request PC1（教材独自補助）を実行し、DORA で 192.168.10.11 が払い出され、show ip dhcp binding に載ることを確認する"
+    hint: "プールと除外範囲を設定したら end で EXEC モードに戻り、dhcp-request PC1 と show ip dhcp binding を書きます。除外がなければ先頭の 192.168.10.1 が配られてしまいます。show ip dhcp binding の実行もこのタスクの条件です。"
+    required_features: [dora-pc1, show-dhcp-binding]
+    accept:
+      - |-
+        enable
+        configure terminal
+        ip dhcp pool LAN
+        network 192.168.10.0 255.255.255.0
+        default-router 192.168.10.1
+        dns-server 192.168.10.2
+        exit
+        ip dhcp excluded-address 192.168.10.1 192.168.10.10
+        ip dhcp pool LAN
+        lease 7
+        end
+        dhcp-request PC1
+        show ip dhcp binding
+      - |-
+        ENABLE
+        CONFIGURE TERMINAL
+        IP DHCP EXCLUDED-ADDRESS 192.168.10.1 192.168.10.10
+        IP DHCP POOL LAN
+        NETWORK 192.168.10.0 255.255.255.0
+        DEFAULT-ROUTER 192.168.10.1
+        DNS-SERVER 192.168.10.2
+        LEASE 7
+        END
+        DHCP-REQUEST PC1
+        SHOW IP DHCP BINDING
+    reject:
+      - |-
+        enable
+        configure terminal
+        ip dhcp pool LAN
+        network 192.168.10.0 255.255.255.0
+        default-router 192.168.10.1
+        dns-server 192.168.10.2
+        lease 7
+        end
+        dhcp-request PC1
+        show ip dhcp binding
+      - |-
+        enable
+        configure terminal
+        ip dhcp pool LAN
+        network 192.168.10.0 255.255.255.0
+        default-router 192.168.10.1
+        dns-server 192.168.10.2
+        exit
+        ip dhcp excluded-address 192.168.10.1 192.168.10.10
+        ip dhcp pool LAN
+        lease 7
+        end
+        dhcp-request PC1
+    reference_query: |-
+      enable
+      configure terminal
+      ip dhcp pool LAN
+      network 192.168.10.0 255.255.255.0
+      default-router 192.168.10.1
+      dns-server 192.168.10.2
+      exit
+      ip dhcp excluded-address 192.168.10.1 192.168.10.10
+      ip dhcp pool LAN
+      lease 7
+      end
+      dhcp-request PC1
+      show ip dhcp binding
+    explanation: "Discover → Offer → Request → Ack の順で 192.168.10.11 が確定し、show ip dhcp binding の表に PC1 と .11 が載ります。除外範囲がない場合は .1 が配られてしまいます。補助コマンド dhcp-request の代わりに設定だけ書いても、払い出しは起きません。"
+    check: "PC1 のバインディングが 192.168.10.11 で、DORA の全段階を経て払い出され、show ip dhcp binding を実行した"
+  - id: nat-static
+    type: command
+    prompt: "192.168.10.20 を 203.0.113.20 に固定する静的 NAT（ip nat inside source static）を設定し、Gi0/0 に ip nat inside、Gi0/1 に ip nat outside を付けたうえで、packet-trace 192.168.10.20 198.51.100.80 50000 80（教材独自補助）で変換後の送信元が 203.0.113.20 になることを確認する"
+    hint: "static の引数の順序は「社内のアドレス、社外のアドレス」です。インターフェース側の ip nat inside / outside も合わせてください。packet-trace は end の後に書きます。"
+    accept:
+      - |-
+        enable
+        configure terminal
+        interface g0/0
+        ip nat inside
+        exit
+        interface g0/1
+        ip nat outside
+        exit
+        ip nat inside source static 192.168.10.20 203.0.113.20
+        end
+        packet-trace 192.168.10.20 198.51.100.80 50000 80
+      - |-
+        enable
+        configure terminal
+        ip nat inside source static 192.168.10.20 203.0.113.20
+        interface gigabitethernet0/0
+        ip nat inside
+        exit
+        interface gigabitethernet0/1
+        ip nat outside
+        end
+        packet-trace 192.168.10.20 198.51.100.80 50000 80
+    reject:
+      - |-
+        enable
+        configure terminal
+        interface g0/0
+        ip nat inside
+        exit
+        interface g0/1
+        ip nat outside
+        exit
+        ip nat inside source static 203.0.113.20 192.168.10.20
+        end
+        packet-trace 192.168.10.20 198.51.100.80 50000 80
+      - |-
+        enable
+        configure terminal
+        interface g0/1
+        ip nat outside
+        exit
+        ip nat inside source static 192.168.10.20 203.0.113.20
+        end
+        packet-trace 192.168.10.20 198.51.100.80 50000 80
+    reference_query: |-
+      enable
+      configure terminal
+      interface g0/0
+      ip nat inside
+      exit
+      interface g0/1
+      ip nat outside
+      exit
+      ip nat inside source static 192.168.10.20 203.0.113.20
+      end
+      packet-trace 192.168.10.20 198.51.100.80 50000 80
+    explanation: "社内サーバ 192.168.10.20 からのパケットは 203.0.113.20 に変換されて出て行きます。引数を入れ替えると社内側の対応付けがずれて変換されません。nat inside / outside の付け忘れでも変換されません。"
+    check: "静的 NAT（192.168.10.20 → 203.0.113.20）があり、192.168.10.20:50000 → 198.51.100.80:80 のパケットが 203.0.113.20:50000 に変換された"
+  - id: nat-dynamic-pool
+    type: command
+    prompt: "ACL 1（permit 192.168.10.0 0.0.0.255）と NAT プール PUBLIC（203.0.113.10〜203.0.113.12）を使い、overload なしの動的 NAT を設定する。Gi0/0 に ip nat inside、Gi0/1 に ip nat outside を付け、packet-trace 192.168.10.11 198.51.100.80 50000 80（教材独自補助）で変換後の送信元がプール先頭の 203.0.113.10 になることを確認する"
+    hint: "まず access-list 1 と ip nat pool PUBLIC を定義し、ip nat inside source list 1 pool PUBLIC と書きます（overload は付けません）。ACL とプールの定義より前に変換ルールを書くとエラーになります。"
+    accept:
+      - |-
+        enable
+        configure terminal
+        access-list 1 permit 192.168.10.0 0.0.0.255
+        ip nat pool PUBLIC 203.0.113.10 203.0.113.12 netmask 255.255.255.0
+        ip nat inside source list 1 pool PUBLIC
+        interface g0/0
+        ip nat inside
+        exit
+        interface g0/1
+        ip nat outside
+        end
+        packet-trace 192.168.10.11 198.51.100.80 50000 80
+      - |-
+        enable
+        configure terminal
+        ip nat pool PUBLIC 203.0.113.10 203.0.113.12 prefix-length 24
+        access-list 1 permit 192.168.10.0 0.0.0.255
+        ip nat inside source list 1 pool PUBLIC
+        interface g0/0
+        ip nat inside
+        exit
+        interface g0/1
+        ip nat outside
+        end
+        packet-trace 192.168.10.11 198.51.100.80 50000 80
+    reject:
+      - |-
+        enable
+        configure terminal
+        access-list 1 permit 192.168.10.0 0.0.0.255
+        ip nat pool PUBLIC 203.0.113.10 203.0.113.12 netmask 255.255.255.0
+        ip nat inside source list 1 pool PUBLIC overload
+        interface g0/0
+        ip nat inside
+        exit
+        interface g0/1
+        ip nat outside
+        end
+        packet-trace 192.168.10.11 198.51.100.80 50000 80
+      - |-
+        enable
+        configure terminal
+        access-list 1 permit 192.168.10.0 0.0.0.255
+        ip nat pool PUBLIC 203.0.113.11 203.0.113.12 netmask 255.255.255.0
+        ip nat inside source list 1 pool PUBLIC
+        interface g0/0
+        ip nat inside
+        exit
+        interface g0/1
+        ip nat outside
+        end
+        packet-trace 192.168.10.11 198.51.100.80 50000 80
+    reference_query: |-
+      enable
+      configure terminal
+      access-list 1 permit 192.168.10.0 0.0.0.255
+      ip nat pool PUBLIC 203.0.113.10 203.0.113.12 netmask 255.255.255.0
+      ip nat inside source list 1 pool PUBLIC
+      interface g0/0
+      ip nat inside
+      exit
+      interface g0/1
+      ip nat outside
+      end
+      packet-trace 192.168.10.11 198.51.100.80 50000 80
+    explanation: "192.168.10.11 はプールの先頭 203.0.113.10 に変換されます（ポートは変換しません）。overload を付けるとポート変換つきの PAT になってしまいます。プールの開始を .11 にすると変換後のアドレスも .11 になります。"
+    check: "192.168.10.11:50000 → 198.51.100.80:80 のパケットが、ポート変換なしで 203.0.113.10 に変換された（動的 NAT）"
+  - id: nat-pat-overload
+    type: command
+    prompt: "ACL 1（permit 192.168.10.0 0.0.0.255）と NAT プール PUBLIC（203.0.113.10〜203.0.113.12）を使い、overload つきの PAT（NAPT）を設定する。Gi0/0 に ip nat inside、Gi0/1 に ip nat outside を付け、packet-trace 192.168.10.11 198.51.100.80 50000 80（教材独自補助）で変換後の送信元が 203.0.113.10:50000 になることを確認する"
+    hint: "動的 NAT との違いは overload の有無だけです。ip nat inside source list 1 pool PUBLIC overload と書きます。ポートはそのまま使える間は維持されるため、50000 が変換後にも残ります。"
+    accept:
+      - |-
+        enable
+        configure terminal
+        access-list 1 permit 192.168.10.0 0.0.0.255
+        ip nat pool PUBLIC 203.0.113.10 203.0.113.12 netmask 255.255.255.0
+        ip nat inside source list 1 pool PUBLIC overload
+        interface g0/0
+        ip nat inside
+        exit
+        interface g0/1
+        ip nat outside
+        end
+        packet-trace 192.168.10.11 198.51.100.80 50000 80
+      - |-
+        enable
+        configure terminal
+        access-list 1 permit any
+        ip nat pool PUBLIC 203.0.113.10 203.0.113.12 netmask 255.255.255.0
+        ip nat inside source list 1 pool PUBLIC overload
+        interface g0/0
+        ip nat inside
+        exit
+        interface g0/1
+        ip nat outside
+        end
+        packet-trace 192.168.10.11 198.51.100.80 50000 80
+    reject:
+      - |-
+        enable
+        configure terminal
+        access-list 1 permit 192.168.10.0 0.0.0.255
+        ip nat pool PUBLIC 203.0.113.10 203.0.113.12 netmask 255.255.255.0
+        ip nat inside source list 1 pool PUBLIC
+        interface g0/0
+        ip nat inside
+        exit
+        interface g0/1
+        ip nat outside
+        end
+        packet-trace 192.168.10.11 198.51.100.80 50000 80
+      - |-
+        enable
+        configure terminal
+        access-list 1 permit 192.168.10.0 0.0.0.255
+        ip nat pool PUBLIC 203.0.113.11 203.0.113.12 netmask 255.255.255.0
+        ip nat inside source list 1 pool PUBLIC overload
+        interface g0/0
+        ip nat inside
+        exit
+        interface g0/1
+        ip nat outside
+        end
+        packet-trace 192.168.10.11 198.51.100.80 50000 80
+    reference_query: |-
+      enable
+      configure terminal
+      access-list 1 permit 192.168.10.0 0.0.0.255
+      ip nat pool PUBLIC 203.0.113.10 203.0.113.12 netmask 255.255.255.0
+      ip nat inside source list 1 pool PUBLIC overload
+      interface g0/0
+      ip nat inside
+      exit
+      interface g0/1
+      ip nat outside
+      end
+      packet-trace 192.168.10.11 198.51.100.80 50000 80
+    explanation: "192.168.10.11:50000 は 203.0.113.10:50000 に変換されます。overload がないとポート変換なしの動的 NAT になり、変換後の表記もアドレスだけになります。複数の社内ホストが同じ社外アドレスをポートで共有できるのが PAT です。"
+    check: "192.168.10.11:50000 → 198.51.100.80:80 のパケットが 203.0.113.10:50000 に変換された（PAT）"
+  - id: nat-return-packet
+    type: command
+    prompt: "PAT（ACL 1 permit 192.168.10.0 0.0.0.255、プール PUBLIC 203.0.113.10〜.12、overload つき、Gi0/0 ip nat inside / Gi0/1 ip nat outside）を設定し、packet-trace 192.168.10.11 198.51.100.80 50000 80 で外向きの変換エントリを作ったうえで、戻りの packet-trace 198.51.100.80 203.0.113.10 80 50000（いずれも教材独自補助）を追跡し、宛先が 192.168.10.11:50000 に戻されることを確認する"
+    hint: "戻りパケットは、宛先が変換後の社外アドレス（203.0.113.10:50000）でなければ逆変換されません。先に外向きの packet-trace でエントリを作ってから、戻りの packet-trace を書きます。"
+    required_features: [nat-return]
+    accept:
+      - |-
+        enable
+        configure terminal
+        access-list 1 permit 192.168.10.0 0.0.0.255
+        ip nat pool PUBLIC 203.0.113.10 203.0.113.12 netmask 255.255.255.0
+        ip nat inside source list 1 pool PUBLIC overload
+        interface g0/0
+        ip nat inside
+        exit
+        interface g0/1
+        ip nat outside
+        end
+        packet-trace 192.168.10.11 198.51.100.80 50000 80
+        packet-trace 198.51.100.80 203.0.113.10 80 50000
+      - |-
+        enable
+        configure terminal
+        access-list 1 permit 192.168.10.0 0.0.0.255
+        ip nat pool PUBLIC 203.0.113.10 203.0.113.12 netmask 255.255.255.0
+        ip nat inside source list 1 pool PUBLIC overload
+        interface g0/0
+        ip nat inside
+        exit
+        interface g0/1
+        ip nat outside
+        end
+        packet-trace 192.168.10.11 198.51.100.80 50000 80
+        packet-trace 198.51.100.80 203.0.113.10 80 50000
+        show ip nat translations
+    reject:
+      - |-
+        enable
+        configure terminal
+        access-list 1 permit 192.168.10.0 0.0.0.255
+        ip nat pool PUBLIC 203.0.113.10 203.0.113.12 netmask 255.255.255.0
+        ip nat inside source list 1 pool PUBLIC overload
+        interface g0/0
+        ip nat inside
+        exit
+        interface g0/1
+        ip nat outside
+        end
+        packet-trace 192.168.10.11 198.51.100.80 50000 80
+      - |-
+        enable
+        configure terminal
+        access-list 1 permit 192.168.10.0 0.0.0.255
+        ip nat pool PUBLIC 203.0.113.10 203.0.113.12 netmask 255.255.255.0
+        ip nat inside source list 1 pool PUBLIC overload
+        interface g0/0
+        ip nat inside
+        exit
+        interface g0/1
+        ip nat outside
+        end
+        packet-trace 198.51.100.80 203.0.113.10 80 50000
+        packet-trace 192.168.10.11 198.51.100.80 50000 80
+    reference_query: |-
+      enable
+      configure terminal
+      access-list 1 permit 192.168.10.0 0.0.0.255
+      ip nat pool PUBLIC 203.0.113.10 203.0.113.12 netmask 255.255.255.0
+      ip nat inside source list 1 pool PUBLIC overload
+      interface g0/0
+      ip nat inside
+      exit
+      interface g0/1
+      ip nat outside
+      end
+      packet-trace 192.168.10.11 198.51.100.80 50000 80
+      packet-trace 198.51.100.80 203.0.113.10 80 50000
+    explanation: "戻りパケットの宛先 203.0.113.10:50000 は変換表で逆に引かれ、192.168.10.11:50000 へ戻されます。外向きでエントリを作る前に戻りを追跡すると、対応するエントリがなく変換されません。"
+    check: "PAT の外向き変換（192.168.10.11:50000 → 203.0.113.10:50000）の後に、戻りパケット（198.51.100.80:80 → 203.0.113.10:50000）が 192.168.10.11:50000 へ逆変換された"
+  - id: integrated-dhcp-nat
+    type: command
+    prompt: "次の構成をすべて満たす: DHCP プール LAN（network 192.168.10.0/24、default-router 192.168.10.1、dns-server 192.168.10.2、除外 192.168.10.1〜.10、lease 7）で dhcp-request PC1 を実行して .11 を受け取り show ip dhcp binding で確認する。静的 NAT（192.168.10.20 → 203.0.113.20）と PAT（ACL 1 permit 192.168.10.0 0.0.0.255、プール PUBLIC 203.0.113.10〜.12、overload、Gi0/0 ip nat inside / Gi0/1 ip nat outside）を設定し、packet-trace 192.168.10.11 198.51.100.80 50000 80 と packet-trace 192.168.10.20 198.51.100.80 50001 80 で変換を確認し、戻りの packet-trace 198.51.100.80 203.0.113.10 80 50000 で .11:50000 への逆変換を確認して show ip nat translations を実行する"
+    hint: "DHCP、静的 NAT、PAT、戻り変換、2 つの show を 1 回の実行にそろえます。順番は問いませんが、変換ルールの前に ACL とプールの定義を書きます。補助コマンドと show は end の後に書きます。"
+    required_features: [dora-pc1, show-dhcp-binding, show-nat-translations, nat-return]
+    accept:
+      - |-
+        enable
+        configure terminal
+        ip dhcp pool LAN
+        network 192.168.10.0 255.255.255.0
+        default-router 192.168.10.1
+        dns-server 192.168.10.2
+        lease 7
+        exit
+        ip dhcp excluded-address 192.168.10.1 192.168.10.10
+        access-list 1 permit 192.168.10.0 0.0.0.255
+        ip nat pool PUBLIC 203.0.113.10 203.0.113.12 netmask 255.255.255.0
+        ip nat inside source static 192.168.10.20 203.0.113.20
+        ip nat inside source list 1 pool PUBLIC overload
+        interface g0/0
+        ip nat inside
+        exit
+        interface g0/1
+        ip nat outside
+        end
+        dhcp-request PC1
+        packet-trace 192.168.10.11 198.51.100.80 50000 80
+        packet-trace 192.168.10.20 198.51.100.80 50001 80
+        packet-trace 198.51.100.80 203.0.113.10 80 50000
+        show ip dhcp binding
+        show ip nat translations
+      - |-
+        enable
+        configure terminal
+        interface g0/0
+        ip nat inside
+        exit
+        interface g0/1
+        ip nat outside
+        exit
+        access-list 1 permit 192.168.10.0 0.0.0.255
+        ip nat pool PUBLIC 203.0.113.10 203.0.113.12 netmask 255.255.255.0
+        ip nat inside source list 1 pool PUBLIC overload
+        ip nat inside source static 192.168.10.20 203.0.113.20
+        ip dhcp pool LAN
+        dns-server 192.168.10.2
+        default-router 192.168.10.1
+        network 192.168.10.0 255.255.255.0
+        lease 7
+        exit
+        ip dhcp excluded-address 192.168.10.1 192.168.10.10
+        end
+        packet-trace 192.168.10.20 198.51.100.80 50001 80
+        dhcp-request PC1
+        packet-trace 192.168.10.11 198.51.100.80 50000 80
+        packet-trace 198.51.100.80 203.0.113.10 80 50000
+        show ip nat translations
+        show ip dhcp binding
+    reject:
+      - |-
+        enable
+        configure terminal
+        ip dhcp pool LAN
+        network 192.168.10.0 255.255.255.0
+        default-router 192.168.10.1
+        dns-server 192.168.10.2
+        exit
+        ip dhcp excluded-address 192.168.10.1 192.168.10.10
+        access-list 1 permit 192.168.10.0 0.0.0.255
+        ip nat pool PUBLIC 203.0.113.10 203.0.113.12 netmask 255.255.255.0
+        ip nat inside source static 192.168.10.20 203.0.113.20
+        ip nat inside source list 1 pool PUBLIC overload
+        interface g0/0
+        ip nat inside
+        exit
+        interface g0/1
+        ip nat outside
+        end
+        dhcp-request PC1
+        packet-trace 192.168.10.11 198.51.100.80 50000 80
+        packet-trace 192.168.10.20 198.51.100.80 50001 80
+        packet-trace 198.51.100.80 203.0.113.10 80 50000
+        show ip dhcp binding
+        show ip nat translations
+      - |-
+        enable
+        configure terminal
+        ip dhcp pool LAN
+        network 192.168.10.0 255.255.255.0
+        default-router 192.168.10.1
+        dns-server 192.168.10.2
+        lease 7
+        exit
+        ip dhcp excluded-address 192.168.10.1 192.168.10.10
+        access-list 1 permit 192.168.10.0 0.0.0.255
+        ip nat pool PUBLIC 203.0.113.10 203.0.113.12 netmask 255.255.255.0
+        ip nat inside source static 192.168.10.20 203.0.113.20
+        ip nat inside source list 1 pool PUBLIC
+        interface g0/0
+        ip nat inside
+        exit
+        interface g0/1
+        ip nat outside
+        end
+        dhcp-request PC1
+        packet-trace 192.168.10.11 198.51.100.80 50000 80
+        packet-trace 192.168.10.20 198.51.100.80 50001 80
+        packet-trace 198.51.100.80 203.0.113.10 80 50000
+        show ip dhcp binding
+        show ip nat translations
+    reference_query: |-
+      enable
+      configure terminal
+      ip dhcp pool LAN
+      network 192.168.10.0 255.255.255.0
+      default-router 192.168.10.1
+      dns-server 192.168.10.2
+      lease 7
+      exit
+      ip dhcp excluded-address 192.168.10.1 192.168.10.10
+      access-list 1 permit 192.168.10.0 0.0.0.255
+      ip nat pool PUBLIC 203.0.113.10 203.0.113.12 netmask 255.255.255.0
+      ip nat inside source static 192.168.10.20 203.0.113.20
+      ip nat inside source list 1 pool PUBLIC overload
+      interface g0/0
+      ip nat inside
+      exit
+      interface g0/1
+      ip nat outside
+      end
+      dhcp-request PC1
+      packet-trace 192.168.10.11 198.51.100.80 50000 80
+      packet-trace 192.168.10.20 198.51.100.80 50001 80
+      packet-trace 198.51.100.80 203.0.113.10 80 50000
+      show ip dhcp binding
+      show ip nat translations
+    explanation: "PC1 には .11 が配られ、.11:50000 は PAT で 203.0.113.10:50000 に、サーバ .20 は静的 NAT で 203.0.113.20 に変換され、戻りパケットは .11:50000 へ逆変換されます。lease や除外範囲を落とすと払い出しが変わり、overload を落とすと PAT にならないため、このタスクでは達成になりません。"
+    check: "DHCP プール LAN（network /24・default-router .1・dns .2・除外 .1〜.10・lease 7）で PC1 が .11 を受け取り show ip dhcp binding を実行し、静的 NAT と PAT の変換、戻りパケットの逆変換、show ip nat translations をすべて満たす"

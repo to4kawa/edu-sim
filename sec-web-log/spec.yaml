@@ -1,0 +1,208 @@
+schema: sim-spec/v1
+id: sec-web-log
+version: "1.0.0"
+case_sensitive: false
+title: Web アクセスログの調査
+tool: Splunk SPL（部分集合・教材内の簡易実行環境）
+audience: Web ログの調査を学ぶ中級者（splunk と sec-log-correlation を終えた人）
+language: ja
+summary: >
+  架空の Web サイト example.test へのアクセスを記録した Web ログ45件（時刻・メソッド・
+  URI・ステータス・送信元 IP・利用者・User-Agent）を対象に、SPL の部分集合で検索・集計する
+  1 枚 HTML の教材。SQL インジェクションやパストラバーサルの痕跡、404 の多発による探索、
+  短時間の大量アクセス、管理画面への不審なアクセス、User-Agent の偏りを見分ける。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - URI の文字列（union や ../）に対するワイルドカード検索で、SQL インジェクションやパストラバーサルの痕跡を拾える
+  - ステータス404を送信元 IP 別に集計して多い順に並べ、探索（スキャン）している送信元を見分けられる
+  - 全件を送信元 IP 別に集計して上位を表示し、短時間の大量アクセスの送信元を特定できる
+  - 管理画面（/admin）へのアクセスをステータス条件で絞り、正常な200と区別できる
+  - User-Agent（ua）別に集計し、ツールの UA が上位を占める偏りに気づける
+  - UA とステータスを組み合わせて、スキャンツールらしいアクセスだけを絞れる
+  - 送信元を1つに絞って時刻順に並べ、短時間に繰り返す間隔を確認できる
+
+prerequisites:
+  - splunk: SPL 基礎（index= / field=value / 比較演算子 / ワイルドカード / stats count by / sort / head / table）
+  - sec-log-correlation: ログを時刻と送信元でつないで流れを追う考え方
+
+dataset:
+  index: web
+  total_events: 45
+  indexes:
+    web: 45  # host web01/web02, method, uri, status, bytes, clientip, user, ua
+  fields: [_time, index, host, source, sourcetype, method, uri, status, bytes, clientip, user, ua]
+  notes:
+    - "時刻は 09:00:05 から 09:07:25 で、全45件とも重複しない。初期表示は時刻順（データの並び）"
+    - "IP はいずれも予約済みの文書用範囲（203.0.113.0/24、198.51.100.0/24、192.0.2.0/24）か社内範囲の架空の値で、対象サイトは架空の example.test"
+    - "ua は User-Agent を短い識別子で表したもので、Chrome/120.0（8件）・Firefox/121.0（5件）・curl/8.0（6件）・sqlmap/1.7（12件）・Python-urllib/3.12（14件）"
+    - "SQL インジェクション疑いの union を含む URI は203.0.113.45 から3件（09:05:58・09:06:10・09:07:00、いずれも400）。select を含むのはそのうち2件で、もう1件は union_all を含む。OR 1=1 形の疑いが同送信元に1件ある（09:07:12）"
+    - "パストラバーサル疑いの ../ を含む URI は192.0.2.99 から3件（../config/settings.txt 403、../../etc/passwd 400、/static/../admin/backup.zip 403）。同じ送信元の guide.pdf の正常な取得（200）は ../ を含まない"
+    - "404 は計7件で、203.0.113.45 が6件（/.env、/wp-login.php、/backup.sql、/.git/config、/phpmyadmin/、/admin/config）と、192.168.1.30 の alice が1件（/old-page）"
+    - "管理画面へのアクセスは、社内の10.0.0.10（ken）の /admin 200 が1件と、203.0.113.45 の /admin 403 が2件・/admin/config 404 が1件"
+    - "短時間の大量アクセスは198.51.100.77 の14件で、09:03:12 から09:04:17 まで5秒間隔で /api/products へ200が続く。送信元別の件数はこの IP が14件、203.0.113.45 が12件、alice が6件の順"
+    - "正解・件数はいずれも node でデータと SPL 解釈部をそのまま実行して検算した（リポジトリ外の一時スクリプトで、accept は全て達成・reject はどれも対象タスクを達成しないことを確認）"
+
+spl_subset:
+  search:
+    - "field=value (quoted or bare; trailing/embedded * wildcard)"
+    - "field!=value"
+    - "field>=number / > / <= / < (numeric)"
+    - "bare text term (case-insensitive substring of _raw/fields)"
+    - "先頭の search は省略可（付けてもよい）"
+    - multiple terms are AND
+  pipes:
+    - "stats count [as alias] | stats avg(field) as alias | sum(field) | min(field) | max(field) | dc(field) [by field1, field2]"
+    - "sort [-]<field>  (- = descending; numeric-aware)"
+    - "head <N>"
+    - "table <field>[, <field>...]（区切りはカンマでも空白でもよい）"
+    - "where <field><演算子><値>（stats の後ろで count>=5 のように集計結果へ、イベント結果でも可）"
+    - "top [limit=N] <field>"
+  errors: unknown command, bad syntax must show a readable red error (never crash)
+  semantics: >
+    Default result is Events (log list). Any transforming command (stats/table/top) yields a
+    Statistics table. stats preserves first-seen group order; sort is stable.
+
+judging:
+  type: command
+  semantics: >
+    1回の検索で得た結果（イベントの id の並び、または集計・表の列数と各行の値の組）を
+    タスクの期待結果と比較する。順序を指定したタスク（tasks[].ordered が true）だけは行の
+    順序も含めて比較し、それ以外は行の順序を問わない。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+
+input_rules:
+  - "SPL は1行で書く。キーワード・フィールド値の大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可・初回は開いた状態）/ SPL 入力欄と検索ボタン・クリア・エラー行・role=status の判定文 / 結果（イベント一覧または Statistics 表、初期表示は全45件を時刻順）
+    right: task checklist（ヒント・解答は最初は閉じた状態）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    検索ボタンまたは Enter（変換確定の Enter は除く）で判定する。空欄は判定せず、入力を促す文を出す。
+    全角の英数字と記号は NFKC で半角にそろえる。前後の空白は無視する。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: sqli-union
+    type: command
+    ordered: false
+    required_pipes: []
+    prompt: "SQL インジェクションの痕跡として、URI に union を含むイベントだけを表示する"
+    hint: "検索条件に uri フィールドへのワイルドカードを使います。目的の文字列の前後に * を付けると部分一致になります。痕跡の文字列そのもので絞る点がポイントです。"
+    accept:
+      - "index=web uri=*union*"
+      - "uri=*union* index=web"
+    reject:
+      - "index=web uri=*select*"
+      - "index=web status=400"
+    reference_query: "index=web uri=*union*"
+    explanation: "3件が該当します。09:05:58 の /search?q=1'union_select_user_pass_from_users、09:06:10 の /search?q=2'union_select_id_pass_from_members、09:07:00 の /search?q=3'union_all_from_users で、いずれも203.0.113.45（ua は sqlmap/1.7）から400で返っています。select を含むのは最初の2件だけなので、select で絞ると3件目が落ちます。同送信元の /item?id=1'or'1'='1'--（09:07:12）も SQL インジェクションを疑う形ですが、union を含まないためこのタスクには含まれません。"
+  - id: traversal-dots
+    type: command
+    ordered: false
+    required_pipes: []
+    prompt: "パストラバーサルの痕跡として、URI に ../ を含むイベントだけを表示する"
+    hint: "「..」は親ディレクトリを指します。uri へのワイルドカードで ../ の文字列を含めます。同じ送信元からの通常のファイル取得も混ざっていますが、.. がないため含まれません。"
+    accept:
+      - "index=web uri=*../*"
+      - "uri=*../*"
+    reject:
+      - "index=web clientip=192.0.2.99"
+      - "index=web uri=/download*"
+    reference_query: "index=web uri=*../*"
+    explanation: "3件が該当します。09:02:35 の /download?file=../config/settings.txt（403）、09:05:20 の /download?file=../../etc/passwd（400）、09:06:48 の /static/../admin/backup.zip（403）で、いずれも192.0.2.99（ua は curl/8.0）からです。同じ送信元の /download?file=guide.pdf（200）は ../ を含まないため含まれません。送信元だけで絞ると通常の取得まで入ってしまいます。"
+  - id: scan-404-by-ip
+    type: command
+    ordered: true
+    required_pipes: []
+    prompt: "ステータス404のイベントを送信元 IP (clientip) 別に集計し、件数の多い順に表示する"
+    hint: "先に status=404 で絞ってから clientip 別に数え、多い順は count の降順ソートです。集計する前にエラー全体（400以上）へ広げないでください。"
+    accept:
+      - "index=web status=404 | stats count by clientip | sort - count"
+      - "index=web status=404 | top limit=10 clientip"
+    reject:
+      - "index=web status=404 | stats count by clientip"
+      - "index=web status>=400 | stats count by clientip | sort - count"
+    reference_query: "index=web status=404 | stats count by clientip | sort - count"
+    explanation: "404は計7件で、203.0.113.45 が6件、192.168.1.30（alice）が1件です。6件の内訳は /.env、/wp-login.php、/backup.sql、/.git/config、/phpmyadmin/、/admin/config で、存在しないファイルを次々に探る探索の形が見えます。alice の1件は /old-page で、通常のリンク切れと区別できます。ソートを付けないと最初に現れた順（alice が先）になり、多い順にはなりません。"
+  - id: mass-top3-by-ip
+    type: command
+    ordered: true
+    required_pipes: []
+    prompt: "すべてのイベントを送信元 IP (clientip) 別に集計し、件数の多い順に上位3件だけを表示する"
+    hint: "対象を絞らず全件を clientip 別に数え、count の降順にして head で3件に絞ります。ステータスで絞ると送信元の順位が変わる点に注意してください。"
+    accept:
+      - "index=web | stats count by clientip | sort - count | head 3"
+      - "index=web | top limit=3 clientip"
+    reject:
+      - "index=web | stats count by clientip | sort - count | head 2"
+      - "index=web status=200 | stats count by clientip | sort - count | head 3"
+    reference_query: "index=web | stats count by clientip | sort - count | head 3"
+    explanation: "198.51.100.77 が14件、203.0.113.45 が12件、192.168.1.30（alice）が6件の順です。最上位の198.51.100.77 は短時間の大量アクセスで、次点の203.0.113.45 は探索や痕跡の多い送信元です。200だけに絞ると203.0.113.45（200は0件）が消えて順位が変わります。"
+  - id: admin-errors
+    type: command
+    ordered: false
+    required_pipes: []
+    prompt: "管理画面 (/admin) へのアクセスのうち、ステータスが400以上のものだけを表示する"
+    hint: "URI の条件とステータスの数値条件を組み合わせます。/admin で始まる URI にワイルドカードを使い、正常な200の管理アクセスは数値条件で外します。URI の途中にある admin は先頭条件に一致しません。"
+    accept:
+      - "index=web uri=/admin* status>=400"
+      - "uri=/admin* status>=400 index=web"
+    reject:
+      - "index=web uri=/admin*"
+      - "index=web uri=/admin* status=403"
+    reference_query: "index=web uri=/admin* status>=400"
+    explanation: "3件が該当します。203.0.113.45 からの /admin 403 が2件（09:04:30・09:04:55）と /admin/config 404 が1件（09:05:33）です。社内10.0.0.10 の ken による /admin 200（09:01:22）は正常なアクセスとして除外され、/static/../admin/backup.zip は URI が /admin で始まらないため含まれません。403だけに絞ると /admin/config の404が落ちます。"
+  - id: ua-top3
+    type: command
+    ordered: true
+    required_pipes: []
+    prompt: "User-Agent (ua) 別に件数を集計し、多い順に上位3件だけを表示する"
+    hint: "集計の対象フィールドを clientip ではなく ua に替えます。この教材では User-Agent を短い識別子（ブラウザ名と版数、またはツールの名前）で表しています。"
+    accept:
+      - "index=web | stats count by ua | sort - count | head 3"
+      - "index=web | top limit=3 ua"
+    reject:
+      - "index=web | stats count by ua | sort - count | head 2"
+      - "index=web | stats count by clientip | sort - count | head 3"
+    reference_query: "index=web | stats count by ua | sort - count | head 3"
+    explanation: "Python-urllib/3.12 が14件、sqlmap/1.7 が12件、Chrome/120.0 が8件の順です。curl/8.0 は6件、Firefox/121.0 は5件です。上位2つがブラウザではなくツールの UA で占められており、UA の偏りから自動化されたアクセスを疑えます。clientip 別に集計すると値の組が変わります。"
+  - id: sqlmap-ua-404
+    type: command
+    ordered: false
+    required_pipes: []
+    prompt: "User-Agent に sqlmap を含み、かつステータス404のイベントだけを表示する"
+    hint: "UA フィールド ua へのワイルドカードと status の条件を組み合わせます。sqlmap だけでは同じ送信元の400や403も入ります。"
+    accept:
+      - "index=web ua=*sqlmap* status=404"
+      - "status=404 ua=*sqlmap*"
+    reject:
+      - "index=web ua=*sqlmap*"
+      - "index=web status=404"
+    reference_query: "index=web ua=*sqlmap* status=404"
+    explanation: "6件が該当します。いずれも203.0.113.45（sqlmap/1.7）からの /.env、/wp-login.php、/backup.sql、/.git/config、/phpmyadmin/、/admin/config です。404だけに絞ると alice の /old-page（Chrome）が1件混ざり、sqlmap だけに絞ると union を含む400や /admin 403 も入って12件になります。UA とステータスの両方で絞ることで、ツールの探索だけを切り分けられます。"
+  - id: mass-burst-timeline
+    type: command
+    ordered: true
+    required_pipes: []
+    prompt: "送信元 198.51.100.77 のイベントだけを時刻順に表示する"
+    hint: "送信元 IP で絞ってから _time の昇順に並べます。件数そのものではなく、短時間に何回・どの間隔で来たかを確認するのが狙いです。"
+    accept:
+      - "index=web clientip=198.51.100.77 | sort _time"
+      - "clientip=198.51.100.77 | sort _time"
+    reject:
+      - "index=web clientip=198.51.100.77 | sort - _time"
+      - "index=web clientip=198.51.100.77 status=404"
+    reference_query: "index=web clientip=198.51.100.77 | sort _time"
+    explanation: "14件が該当し、09:03:12 から09:04:17 の約1分間に5秒間隔で /api/products への200が並びます。いずれも ua は Python-urllib/3.12 です。件数が多いだけでなく間隔が短く均一なため、人手の操作ではなく自動化された大量アクセスと判断できます。"

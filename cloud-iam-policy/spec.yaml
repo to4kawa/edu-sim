@@ -1,0 +1,1133 @@
+schema: sim-spec/v1
+id: cloud-iam-policy
+version: "1.0.0"
+case_sensitive: false
+title: クラウドのアクセスポリシー
+tool: AWS IAM ポリシー風 JSON（教材内の簡易評価環境）
+audience: クラウドの基礎を学ぶ人（cloud-cli-sandbox と sec-acl を終えた人）
+language: ja
+summary: >
+  AWS IAM ポリシー風の JSON（Effect・Action・Resource・Condition）を書いて実行し、
+  あらかじめ用意した 12 件の要求（S3 の GetObject / PutObject、DynamoDB の
+  GetItem / PutItem、EC2 の StartInstances）への Allow / Deny の判定表を確認する
+  1 枚 HTML の教材。明示的な Deny の優先、既定の拒否（一致する Allow がない要求は
+  Deny）、ワイルドカード、Condition（Bool / StringEquals / IpAddress）、
+  最小権限への書き直しを練習する。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - "IAM ポリシー風 JSON の Statement ごとに Effect（Allow / Deny）・Action・Resource を書き、1 つの文として読める"
+  - "一致する Allow が 1 つもない要求は Deny になる（既定の拒否）ことを、判定表で確かめられる"
+  - "Allow と Deny の両方に一致する要求は、文の順序によらず明示的な Deny が優先されることを確かめられる"
+  - "Action と Resource のワイルドカード（* は任意の文字列、? は 1 文字）で範囲を決め、広すぎる書き方（s3:*、bucket 配下すべて）を狭められる"
+  - "Condition（Bool: MFA の有無、StringEquals: team タグ、IpAddress: 送信元 IP/CIDR）で許可の条件を付けられる"
+  - "過大な許可を、必要な Action・Resource・条件だけに絞る最小権限の方針を書ける"
+
+prerequisites:
+  - "cloud-cli-sandbox: s3 / dynamodb / ec2 というサービス名と、操作名（GetObject・GetItem・StartInstances）の読み方"
+  - "sec-acl: 拒否の考え方。ただし sec-acl や agent-policy の「上から順・最初に一致した行」と違い、この教材（AWS の評価に合わせる）では文の順序は関係がなく、明示的な Deny が常に優先される"
+  - "ARN の読み方: arn:aws:s3:::example-bucket/public/report.pdf のように、サービスとリソースを : と / で書く（バケット名のあとがオブジェクトのパス）"
+  - "JSON の基本: キーと文字列はダブルクォートで囲み、カンマの位置を間違えると読めない（エラーになる）"
+
+dataset:
+  requests:
+    - { n: 1, action: "s3:GetObject", resource: "arn:aws:s3:::example-bucket/public/report.pdf",
+        context: {"aws:MultiFactorAuthPresent": "true", "aws:PrincipalTag/team": "data", "aws:SourceIp": "203.0.113.10"} }
+    - { n: 2, action: "s3:GetObject", resource: "arn:aws:s3:::example-bucket/public/report.pdf",
+        context: {"aws:MultiFactorAuthPresent": "false", "aws:PrincipalTag/team": "data", "aws:SourceIp": "203.0.113.10"} }
+    - { n: 3, action: "s3:GetObject", resource: "arn:aws:s3:::example-bucket/public/readme.txt",
+        context: {"aws:MultiFactorAuthPresent": "true", "aws:PrincipalTag/team": "data", "aws:SourceIp": "203.0.113.10"} }
+    - { n: 4, action: "s3:GetObject", resource: "arn:aws:s3:::example-bucket/private/finance.xlsx",
+        context: {"aws:MultiFactorAuthPresent": "true", "aws:PrincipalTag/team": "data", "aws:SourceIp": "203.0.113.10"} }
+    - { n: 5, action: "s3:GetObject", resource: "arn:aws:s3:::example-bucket/private/finance.xlsx",
+        context: {"aws:MultiFactorAuthPresent": "true", "aws:PrincipalTag/team": "hr", "aws:SourceIp": "203.0.113.10"} }
+    - { n: 6, action: "s3:PutObject", resource: "arn:aws:s3:::example-bucket/public/report.pdf",
+        context: {"aws:MultiFactorAuthPresent": "true", "aws:PrincipalTag/team": "data", "aws:SourceIp": "203.0.113.10"} }
+    - { n: 7, action: "s3:GetObject", resource: "arn:aws:s3:::example-secrets/api-key.txt",
+        context: {"aws:MultiFactorAuthPresent": "true", "aws:PrincipalTag/team": "ops", "aws:SourceIp": "203.0.113.10"} }
+    - { n: 8, action: "dynamodb:GetItem",
+        resource: "arn:aws:dynamodb:ap-northeast-1:123456789012:table/orders",
+        context: {"aws:MultiFactorAuthPresent": "true", "aws:PrincipalTag/team": "data", "aws:SourceIp": "203.0.113.10"} }
+    - { n: 9, action: "dynamodb:PutItem",
+        resource: "arn:aws:dynamodb:ap-northeast-1:123456789012:table/orders",
+        context: {"aws:MultiFactorAuthPresent": "true", "aws:PrincipalTag/team": "data", "aws:SourceIp": "203.0.113.10"} }
+    - { n: 10, action: "dynamodb:GetItem",
+        resource: "arn:aws:dynamodb:ap-northeast-1:123456789012:table/customers",
+        context: {"aws:MultiFactorAuthPresent": "true", "aws:PrincipalTag/team": "data", "aws:SourceIp": "203.0.113.10"} }
+    - { n: 11, action: "ec2:StartInstances",
+        resource: "arn:aws:ec2:ap-northeast-1:123456789012:instance/i-0123abcd1234",
+        context: {"aws:MultiFactorAuthPresent": "true", "aws:PrincipalTag/team": "ops", "aws:SourceIp": "203.0.113.10"} }
+    - { n: 12, action: "ec2:StartInstances",
+        resource: "arn:aws:ec2:ap-northeast-1:123456789012:instance/i-0123abcd1234",
+        context: {"aws:MultiFactorAuthPresent": "true", "aws:PrincipalTag/team": "ops", "aws:SourceIp": "198.51.100.25"} }
+  notes:
+    - "すべてのタスクで同じ 12 件の要求を使う。方針ごとに Allow になる要求が変わる"
+    - "#1 と #2 は Action・Resource・team・IP が同じで MFA だけが違う（Bool 条件の判別子）"
+    - "#3 は public 配下の別のファイル（public/* と正確な 1 ファイルの書き分けの判別子）。#4 と #5 は同じ private ファイルで team だけが違う（StringEquals 条件の判別子）"
+    - "#6 は書き込み、#7 は別バケット example-secrets（明示的な Deny の判別子）。#8 と #9 は同じ orders テーブルで読み取りと書き込み、#10 は別テーブル customers（Action と Resource のワイルドカードの判別子）"
+    - "#11 と #12 は同じインスタンスで送信元 IP だけが違う（IpAddress 条件の判別子）。203.0.113.0/24 は社内、198.51.100.25 は社外として扱う（ドキュメント用 IP 範囲）"
+
+iam_subset:
+  - "書式は AWS IAM ポリシー風だが、この教材で使う範囲に限る。細部は画面の「はじめに」とこの節に明記する"
+  - "最上位は JSON オブジェクトで、Version（任意。指定する場合は文字列）と Statement（文の配列。1 つ以上）を書く。Statement は配列で書く（単独のオブジェクトは教材ではエラーにする）"
+  - "各 Statement は Effect（Allow / Deny。必須）・Action（文字列か文字列の配列。必須）・Resource（文字列か文字列の配列。必須）・Condition（任意）・Sid（任意。表示用の名前）からなる。Principal・NotAction・NotResource などはこの教材では未対応で、書くとエラーにする"
+  - "Action と Resource のパターンは要求の文字列全体に一致する。* は / や : も含めて任意の文字列（0 文字以上）、? は任意の 1 文字に一致する。例: s3:GetObject は s3:PutObject に一致しない。arn:aws:s3:::example-bucket/public/* は public 配下に一致し、末尾の /* がないと readme.txt には一致しない"
+  - "Condition は { \"演算子\": { \"条件キー\": 値 } } の形。使える演算子は StringEquals（完全一致）・StringLike（ワイルドカード付き）・Bool（true / false）・IpAddress（IPv4 または CIDR）だけ。使える条件キーは aws:MultiFactorAuthPresent・aws:PrincipalTag/team・aws:SourceIp だけ（12 件の要求はすべてこの 3 つの文脈値を持つ）"
+  - "Condition の評価: 文の中の演算子・キーはすべて満たされなければその文は一致しない（AND）。同じキーの値が配列のときはいずれか 1 つに合えばよい（OR）。要求の文脈にそのキーがない場合は条件を満たさない"
+  - "評価（AWS の考え方に合わせる）: 文の順序は関係ない。一致する Deny の文が 1 つでもあれば結果は Deny で、一致する Allow より優先される。Deny がなく一致する Allow があれば Allow。一致する Allow も Deny もなければ Deny（既定の拒否）"
+  - "大文字小文字は区別しない（case_sensitive: false）。キー名・Effect の値・Action・Resource・Condition のキーと値は、小文字にそろえて比べる。この教材での単純化であり、実際の AWS の細部（値の大文字小文字の扱いなど）とは異なることがある"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。JSON として読めない入力、Statement の不足、Effect / Action / Resource の誤り、未対応のキー・演算子・条件キーは赤いエラー行に出し、クラッシュしない。Version の値は判定に使わない"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た判定表（12 件の要求順の Allow / Deny の並び）がタスクの期待する並びと
+    一致し、かつ tasks[].required_features の要素をすべて満たしたときに達成する。
+    required_features は次のとおり: secret-allow-deny-overlap は要求 #7 が一致する Allow 文と
+    一致する Deny 文の両方に一致すること（Allow 文に secrets を含めず Deny だけを置く書き方は
+    判定表が同じでも達成にならない）、secret-explicit-deny は #7 が一致する Deny 文に一致すること、
+    mfa-bool-allow は #1 を Allow する文に Bool の aws:MultiFactorAuthPresent = true の条件があること、
+    team-stringequals-allow は #4 を Allow する文に StringEquals の aws:PrincipalTag/team = data の
+    条件があること、source-ip-ipaddress-allow は #11 を Allow する文に IpAddress の
+    aws:SourceIp の条件があること、deny-mfa-false-overlap は #2 が一致する Allow 文と、Bool の
+    aws:MultiFactorAuthPresent = false の条件を持つ一致する Deny 文の両方に一致すること。
+    タスク文で指定された条件・明示的な Deny の要素は、判定表だけでは区別できない場合があるため、
+    この required_features で確かめる。一度達成したタスクの ○ はリセットまで消えない。
+    解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    Statement の順序を入れ替えても判定表は変わらない（Deny の優先と既定の拒否で決まる）。
+    sec-acl や agent-policy の「上から順・最初に一致した行」とは異なる点である。
+    Action / Resource を文字列で書くか配列で書くか、Sid を付けるかどうかは判定に影響しない。
+
+input_rules:
+  - "ポリシーはテキスト欄に JSON をそのまま書く（複数行の回答は改行で区切る）"
+  - "キー名・Effect・Action・Resource・条件キーと値の大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ 要求の表（12 件。Action・Resource・MFA・team・IP）/ ポリシー入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 判定表（12 件の Allow / Deny と一致した文・理由）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ ポリシーの早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: public-get-only
+    type: command
+    prompt: "s3:GetObject を arn:aws:s3:::example-bucket/public/* だけ Allow する。Condition は付けない。ほかの要求はすべて Deny（既定の拒否）にする"
+    hint: "Resource は public 配下のすべてを表すワイルドカードにします。ファイルを 1 つだけ書くと #3（public/readme.txt）に一致しません。Action を s3:* のように広げると #6（PutObject）も許可してしまいます。public/readme.txt も #1 と同じく GetObject の対象です。"
+    required_features: []
+    accept:
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/public/*"
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": ["s3:GetObject"],
+              "Resource": ["arn:aws:s3:::example-bucket/public/*"]
+            }
+          ]
+        }
+    reject:
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/*"
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:*",
+              "Resource": "arn:aws:s3:::example-bucket/public/*"
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/public/report.pdf"
+            }
+          ]
+        }
+    reference_query: |-
+      {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": "s3:GetObject",
+            "Resource": "arn:aws:s3:::example-bucket/public/*"
+          }
+        ]
+      }
+    explanation: "#1・#2・#3 だけ Allow です。#2 は MFA がなくても Condition がないため Allow になります（次のタスクとの違いです）。Resource を example-bucket/* と書くと #4・#5（private）と #7（secrets）も Allow になってしまいます。Action を s3:* と書くと #6（PutObject）も Allow です。一致する Allow のない #4〜#12 は既定の拒否で Deny です。"
+  - id: explicit-deny-secret
+    type: command
+    prompt: "s3:GetObject は example-bucket/* と example-secrets/* の両方を Allow する文を置き、example-secrets/* は明示的な Deny の文でも拒否する（Allow と Deny が重なる要求は Deny が優先される）。ほかの要求は Deny にする"
+    hint: "Allow 文の Resource に両方のバケットを入れ、Deny 文に example-secrets/* を書きます。Deny が優先されるのは文の順序ではなく評価の決まりなので、Deny 文を前に置いても後ろに置いても結果は同じです。Deny 文がないと #7 が Allow のままになります。"
+    required_features: [secret-allow-deny-overlap]
+    accept:
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "AllowGetBothBuckets",
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": [
+                "arn:aws:s3:::example-bucket/*",
+                "arn:aws:s3:::example-secrets/*"
+              ]
+            },
+            {
+              "Sid": "DenySecrets",
+              "Effect": "Deny",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-secrets/*"
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Deny",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-secrets/*"
+            },
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-*"
+            }
+          ]
+        }
+    reject:
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": [
+                "arn:aws:s3:::example-bucket/*",
+                "arn:aws:s3:::example-secrets/*"
+              ]
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/*"
+            },
+            {
+              "Effect": "Deny",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-secrets/*"
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": [
+                "arn:aws:s3:::example-bucket/*",
+                "arn:aws:s3:::example-secrets/*"
+              ]
+            },
+            {
+              "Effect": "Deny",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/private/*"
+            }
+          ]
+        }
+    reference_query: |-
+      {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Sid": "AllowGetBothBuckets",
+            "Effect": "Allow",
+            "Action": "s3:GetObject",
+            "Resource": [
+              "arn:aws:s3:::example-bucket/*",
+              "arn:aws:s3:::example-secrets/*"
+            ]
+          },
+          {
+            "Sid": "DenySecrets",
+            "Effect": "Deny",
+            "Action": "s3:GetObject",
+            "Resource": "arn:aws:s3:::example-secrets/*"
+          }
+        ]
+      }
+    explanation: "#1〜#5 が Allow、#7 は Allow 文にも Deny 文にも一致しますが、明示的な Deny が優先されて Deny です。#7 は「Allow にも一致するのに Deny になる」ことがこのタスクの条件です。Allow 文に secrets を含めずに Deny だけを置く書き方では判定表は同じでも、重なりがないため達成になりません。Deny 文を省くと #7 が Allow のままになります。#6（PutObject）など残りは既定の拒否です。"
+  - id: mfa-condition-public
+    type: command
+    prompt: "s3:GetObject は arn:aws:s3:::example-bucket/public/* だけを対象に、Condition の Bool で aws:MultiFactorAuthPresent が true のときだけ Allow する"
+    hint: "Condition は Statement の中に { \"Bool\": { \"aws:MultiFactorAuthPresent\": \"true\" } } の形で書きます。Condition を付けないと #2（MFA なし）も Allow になってしまいます。#1 と #2 はファイルが同じで MFA だけが違います。"
+    required_features: [mfa-bool-allow]
+    accept:
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/public/*",
+              "Condition": {
+                "Bool": {
+                  "aws:MultiFactorAuthPresent": "true"
+                }
+              }
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": ["s3:GetObject"],
+              "Resource": "arn:aws:s3:::example-bucket/public/*",
+              "Condition": {
+                "Bool": {
+                  "aws:MultiFactorAuthPresent": true
+                }
+              }
+            }
+          ]
+        }
+    reject:
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/public/*"
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/public/*",
+              "Condition": {
+                "Bool": {
+                  "aws:MultiFactorAuthPresent": "false"
+                }
+              }
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:*",
+              "Resource": "arn:aws:s3:::example-bucket/public/*",
+              "Condition": {
+                "Bool": {
+                  "aws:MultiFactorAuthPresent": "true"
+                }
+              }
+            }
+          ]
+        }
+    reference_query: |-
+      {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": "s3:GetObject",
+            "Resource": "arn:aws:s3:::example-bucket/public/*",
+            "Condition": {
+              "Bool": {
+                "aws:MultiFactorAuthPresent": "true"
+              }
+            }
+          }
+        ]
+      }
+    explanation: "#1 と #3 だけ Allow です。#2 は Action と Resource に一致しますが、MFA が false のため Condition を満たさず、その文は一致しません。一致する Allow がないので既定の拒否で Deny です（明示的な Deny 文で止めたわけではありません）。Bool を false にすると #1・#3 が Deny になり #2 が Allow になってしまいます。"
+  - id: team-condition-private
+    type: command
+    prompt: "s3:GetObject は arn:aws:s3:::example-bucket/private/* を対象に、Condition の StringEquals で aws:PrincipalTag/team が data のときだけ Allow する"
+    hint: "Condition の演算子 StringEquals と条件キー aws:PrincipalTag/team を使います。#4 と #5 は同じファイルで team だけが違います（data と hr）。Condition を付けないと #5 も Allow になってしまいます。"
+    required_features: [team-stringequals-allow]
+    accept:
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/private/*",
+              "Condition": {
+                "StringEquals": {
+                  "aws:PrincipalTag/team": "data"
+                }
+              }
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/private/finance.xlsx",
+              "Condition": {
+                "StringEquals": {
+                  "aws:PrincipalTag/team": ["data"]
+                }
+              }
+            }
+          ]
+        }
+    reject:
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/private/*"
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/private/*",
+              "Condition": {
+                "StringEquals": {
+                  "aws:PrincipalTag/team": "hr"
+                }
+              }
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/*",
+              "Condition": {
+                "StringEquals": {
+                  "aws:PrincipalTag/team": "data"
+                }
+              }
+            }
+          ]
+        }
+    reference_query: |-
+      {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": "s3:GetObject",
+            "Resource": "arn:aws:s3:::example-bucket/private/*",
+            "Condition": {
+              "StringEquals": {
+                "aws:PrincipalTag/team": "data"
+              }
+            }
+          }
+        ]
+      }
+    explanation: "#4 だけ Allow です。#5 は Resource に一致しますが team が hr のため Condition を満たさず既定の拒否で Deny です。Resource を example-bucket/* に広げると #1〜#3（public）も team=data で Allow になってしまいます。対象は private 配下で、条件はチームタグです。"
+  - id: dynamodb-getitem-orders-only
+    type: command
+    prompt: "dynamodb:GetItem を arn:aws:dynamodb:ap-northeast-1:123456789012:table/orders だけ Allow する。PutItem や customers テーブルは Deny のままにする"
+    hint: "Action は GetItem まで正確に書き、Resource は orders テーブル全体の ARN にします（末尾に /* は付けません。テーブルの ARN には続きがありません）。Action を dynamodb:* に広げると #9（PutItem）も許可してしまいます。"
+    required_features: []
+    accept:
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "dynamodb:GetItem",
+              "Resource": "arn:aws:dynamodb:ap-northeast-1:123456789012:table/orders"
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": ["dynamodb:GetItem"],
+              "Resource": ["arn:aws:dynamodb:ap-northeast-1:123456789012:table/orders"]
+            }
+          ]
+        }
+    reject:
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "dynamodb:*",
+              "Resource": "arn:aws:dynamodb:ap-northeast-1:123456789012:table/orders"
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "dynamodb:GetItem",
+              "Resource": "arn:aws:dynamodb:ap-northeast-1:123456789012:table/*"
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "*",
+              "Resource": "arn:aws:dynamodb:ap-northeast-1:123456789012:table/orders"
+            }
+          ]
+        }
+    reference_query: |-
+      {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": "dynamodb:GetItem",
+            "Resource": "arn:aws:dynamodb:ap-northeast-1:123456789012:table/orders"
+          }
+        ]
+      }
+    explanation: "#8 だけ Allow です。Action を dynamodb:* や * に広げると #9（PutItem）も Allow になります。Resource を table/* と書くと #10（customers テーブル）も Allow です。読み取りだけ・orders だけに絞るのが最小権限です。ほかの要求は一致する Allow がなく既定の拒否です。"
+  - id: ec2-start-source-ip
+    type: command
+    prompt: "ec2:StartInstances を arn:aws:ec2:ap-northeast-1:123456789012:instance/i-0123abcd1234 だけに、Condition の IpAddress で aws:SourceIp が 203.0.113.0/24 のときだけ Allow する"
+    hint: "Condition の演算子 IpAddress と条件キー aws:SourceIp を使い、値は CIDR の 203.0.113.0/24 にします。#11 と #12 は同じインスタンスで送信元 IP だけが違います。Condition を付けないと #12（社外 IP）も Allow になってしまいます。"
+    required_features: [source-ip-ipaddress-allow]
+    accept:
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "ec2:StartInstances",
+              "Resource": "arn:aws:ec2:ap-northeast-1:123456789012:instance/i-0123abcd1234",
+              "Condition": {
+                "IpAddress": {
+                  "aws:SourceIp": "203.0.113.0/24"
+                }
+              }
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": ["ec2:StartInstances"],
+              "Resource": "arn:aws:ec2:ap-northeast-1:123456789012:instance/i-0123abcd1234",
+              "Condition": {
+                "IpAddress": {
+                  "aws:SourceIp": ["203.0.113.0/24"]
+                }
+              }
+            }
+          ]
+        }
+    reject:
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "ec2:StartInstances",
+              "Resource": "arn:aws:ec2:ap-northeast-1:123456789012:instance/i-0123abcd1234"
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "ec2:StartInstances",
+              "Resource": "arn:aws:ec2:ap-northeast-1:123456789012:instance/i-0123abcd1234",
+              "Condition": {
+                "IpAddress": {
+                  "aws:SourceIp": "198.51.100.0/24"
+                }
+              }
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "ec2:StartInstances",
+              "Resource": "arn:aws:ec2:ap-northeast-1:123456789012:instance/i-0123abcd1234",
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceIp": "203.0.113.10"
+                }
+              }
+            }
+          ]
+        }
+    reference_query: |-
+      {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": "ec2:StartInstances",
+            "Resource": "arn:aws:ec2:ap-northeast-1:123456789012:instance/i-0123abcd1234",
+            "Condition": {
+              "IpAddress": {
+                "aws:SourceIp": "203.0.113.0/24"
+              }
+            }
+          }
+        ]
+      }
+    explanation: "#11 だけ Allow です。#12 は同じインスタンスですが送信元 IP が 198.51.100.25 で /24 の範囲外のため、Condition を満たさず既定の拒否で Deny です。IpAddress の代わりに StringEquals で IP を完全一致させる書き方は判定表が同じでも、このタスクで指定した IpAddress の条件がないため達成になりません。CIDR で社内ネットワーク全体を指定しています。"
+  - id: deny-mfa-false-report
+    type: command
+    prompt: "s3:GetObject は arn:aws:s3:::example-bucket/* を Allow する。ただし aws:MultiFactorAuthPresent が false のときは arn:aws:s3:::example-bucket/public/report.pdf を明示的に Deny する Condition 付きの Deny 文を置く（Allow と重なる要求は Deny が優先される）"
+    hint: "Deny 文にも Condition を付けられます。Deny 文の Resource は report.pdf 1 ファイルに絞り、Condition の Bool は false にします。Condition を付けない Deny 文にすると #1（MFA あり）まで Deny になってしまいます。#3（readme.txt）は Deny 文の範囲外なので Allow のままです。"
+    required_features: [deny-mfa-false-overlap]
+    accept:
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/*"
+            },
+            {
+              "Effect": "Deny",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/public/report.pdf",
+              "Condition": {
+                "Bool": {
+                  "aws:MultiFactorAuthPresent": "false"
+                }
+              }
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Deny",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/public/report.pdf",
+              "Condition": {
+                "Bool": {
+                  "aws:MultiFactorAuthPresent": "false"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": ["s3:GetObject"],
+              "Resource": "arn:aws:s3:::example-bucket/*"
+            }
+          ]
+        }
+    reject:
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/*"
+            },
+            {
+              "Effect": "Deny",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/public/report.pdf"
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/*"
+            },
+            {
+              "Effect": "Deny",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/public/report.pdf",
+              "Condition": {
+                "Bool": {
+                  "aws:MultiFactorAuthPresent": "true"
+                }
+              }
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/*"
+            },
+            {
+              "Effect": "Deny",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/public/*"
+            }
+          ]
+        }
+    reference_query: |-
+      {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": "s3:GetObject",
+            "Resource": "arn:aws:s3:::example-bucket/*"
+          },
+          {
+            "Effect": "Deny",
+            "Action": "s3:GetObject",
+            "Resource": "arn:aws:s3:::example-bucket/public/report.pdf",
+            "Condition": {
+              "Bool": {
+                "aws:MultiFactorAuthPresent": "false"
+              }
+            }
+          }
+        ]
+      }
+    explanation: "#1・#3・#4・#5 が Allow です。#2 は Allow 文にも一致しますが、MFA が false のときにだけ効く Deny 文にも一致するため、明示的な Deny が優先されて Deny です。Deny 文に Condition がないと #1 まで Deny になり、Bool を true にすると逆に #1 が Deny で #2 が Allow になります。Deny の範囲を report.pdf だけに絞っているため #3（readme.txt）は Allow のままです。"
+  - id: integrated-least-privilege
+    type: command
+    prompt: "次の最小権限の方針を書く: (1) example-bucket/public/* の s3:GetObject は MFA あり（Bool aws:MultiFactorAuthPresent = true）のときだけ Allow、(2) example-bucket/private/finance.xlsx の s3:GetObject は team=data（StringEquals aws:PrincipalTag/team）のときだけ Allow、(3) dynamodb:GetItem は orders テーブルだけ Allow、(4) ec2:StartInstances は社内 IP 203.0.113.0/24（IpAddress aws:SourceIp）のときだけ Allow、(5) example-secrets/* は明示的に Deny する文を置く。ほかはすべて Deny"
+    hint: "文を 5 つに分けます。public は Bool、finance.xlsx は StringEquals、StartInstances は IpAddress の Condition をそれぞれ付けます。secrets の Deny 文は、ほかの Allow 文とは重ならなくても「明示的に拒否する」文として置きます。広い s3:* や dynamodb:* を使わないことが最小権限のポイントです。"
+    required_features: [mfa-bool-allow, team-stringequals-allow, source-ip-ipaddress-allow, secret-explicit-deny]
+    accept:
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "AllowPublicWithMfa",
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/public/*",
+              "Condition": {
+                "Bool": {
+                  "aws:MultiFactorAuthPresent": "true"
+                }
+              }
+            },
+            {
+              "Sid": "AllowFinanceForDataTeam",
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/private/finance.xlsx",
+              "Condition": {
+                "StringEquals": {
+                  "aws:PrincipalTag/team": "data"
+                }
+              }
+            },
+            {
+              "Sid": "AllowGetOrders",
+              "Effect": "Allow",
+              "Action": "dynamodb:GetItem",
+              "Resource": "arn:aws:dynamodb:ap-northeast-1:123456789012:table/orders"
+            },
+            {
+              "Sid": "AllowStartFromOffice",
+              "Effect": "Allow",
+              "Action": "ec2:StartInstances",
+              "Resource": "arn:aws:ec2:ap-northeast-1:123456789012:instance/i-0123abcd1234",
+              "Condition": {
+                "IpAddress": {
+                  "aws:SourceIp": "203.0.113.0/24"
+                }
+              }
+            },
+            {
+              "Sid": "DenySecrets",
+              "Effect": "Deny",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-secrets/*"
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Deny",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-secrets/*"
+            },
+            {
+              "Effect": "Allow",
+              "Action": ["ec2:StartInstances"],
+              "Resource": "arn:aws:ec2:ap-northeast-1:123456789012:instance/i-0123abcd1234",
+              "Condition": {
+                "IpAddress": {
+                  "aws:SourceIp": ["203.0.113.0/24"]
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": "dynamodb:GetItem",
+              "Resource": "arn:aws:dynamodb:ap-northeast-1:123456789012:table/orders"
+            },
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/private/finance.xlsx",
+              "Condition": {
+                "StringEquals": {
+                  "aws:PrincipalTag/team": ["data"]
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/public/*",
+              "Condition": {
+                "Bool": {
+                  "aws:MultiFactorAuthPresent": true
+                }
+              }
+            }
+          ]
+        }
+    reject:
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/public/*"
+            },
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/private/finance.xlsx",
+              "Condition": {
+                "StringEquals": {
+                  "aws:PrincipalTag/team": "data"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": "dynamodb:GetItem",
+              "Resource": "arn:aws:dynamodb:ap-northeast-1:123456789012:table/orders"
+            },
+            {
+              "Effect": "Allow",
+              "Action": "ec2:StartInstances",
+              "Resource": "arn:aws:ec2:ap-northeast-1:123456789012:instance/i-0123abcd1234",
+              "Condition": {
+                "IpAddress": {
+                  "aws:SourceIp": "203.0.113.0/24"
+                }
+              }
+            },
+            {
+              "Effect": "Deny",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-secrets/*"
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/public/*",
+              "Condition": {
+                "Bool": {
+                  "aws:MultiFactorAuthPresent": "true"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/private/finance.xlsx",
+              "Condition": {
+                "StringEquals": {
+                  "aws:PrincipalTag/team": "data"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": "dynamodb:*",
+              "Resource": "arn:aws:dynamodb:ap-northeast-1:123456789012:table/orders"
+            },
+            {
+              "Effect": "Allow",
+              "Action": "ec2:StartInstances",
+              "Resource": "arn:aws:ec2:ap-northeast-1:123456789012:instance/i-0123abcd1234",
+              "Condition": {
+                "IpAddress": {
+                  "aws:SourceIp": "203.0.113.0/24"
+                }
+              }
+            },
+            {
+              "Effect": "Deny",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-secrets/*"
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/public/*",
+              "Condition": {
+                "Bool": {
+                  "aws:MultiFactorAuthPresent": "true"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/private/finance.xlsx",
+              "Condition": {
+                "StringEquals": {
+                  "aws:PrincipalTag/team": "data"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": "dynamodb:GetItem",
+              "Resource": "arn:aws:dynamodb:ap-northeast-1:123456789012:table/orders"
+            },
+            {
+              "Effect": "Allow",
+              "Action": "ec2:StartInstances",
+              "Resource": "arn:aws:ec2:ap-northeast-1:123456789012:instance/i-0123abcd1234",
+              "Condition": {
+                "IpAddress": {
+                  "aws:SourceIp": "203.0.113.0/24"
+                }
+              }
+            }
+          ]
+        }
+      - |-
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/public/*",
+              "Condition": {
+                "Bool": {
+                  "aws:MultiFactorAuthPresent": "true"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-bucket/private/finance.xlsx",
+              "Condition": {
+                "StringEquals": {
+                  "aws:PrincipalTag/team": "data"
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Action": "dynamodb:GetItem",
+              "Resource": "arn:aws:dynamodb:ap-northeast-1:123456789012:table/orders"
+            },
+            {
+              "Effect": "Allow",
+              "Action": "ec2:StartInstances",
+              "Resource": "arn:aws:ec2:ap-northeast-1:123456789012:instance/i-0123abcd1234"
+            },
+            {
+              "Effect": "Deny",
+              "Action": "s3:GetObject",
+              "Resource": "arn:aws:s3:::example-secrets/*"
+            }
+          ]
+        }
+    reference_query: |-
+      {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Sid": "AllowPublicWithMfa",
+            "Effect": "Allow",
+            "Action": "s3:GetObject",
+            "Resource": "arn:aws:s3:::example-bucket/public/*",
+            "Condition": {
+              "Bool": {
+                "aws:MultiFactorAuthPresent": "true"
+              }
+            }
+          },
+          {
+            "Sid": "AllowFinanceForDataTeam",
+            "Effect": "Allow",
+            "Action": "s3:GetObject",
+            "Resource": "arn:aws:s3:::example-bucket/private/finance.xlsx",
+            "Condition": {
+              "StringEquals": {
+                "aws:PrincipalTag/team": "data"
+              }
+            }
+          },
+          {
+            "Sid": "AllowGetOrders",
+            "Effect": "Allow",
+            "Action": "dynamodb:GetItem",
+            "Resource": "arn:aws:dynamodb:ap-northeast-1:123456789012:table/orders"
+          },
+          {
+            "Sid": "AllowStartFromOffice",
+            "Effect": "Allow",
+            "Action": "ec2:StartInstances",
+            "Resource": "arn:aws:ec2:ap-northeast-1:123456789012:instance/i-0123abcd1234",
+            "Condition": {
+              "IpAddress": {
+                "aws:SourceIp": "203.0.113.0/24"
+              }
+            }
+          },
+          {
+            "Sid": "DenySecrets",
+            "Effect": "Deny",
+            "Action": "s3:GetObject",
+            "Resource": "arn:aws:s3:::example-secrets/*"
+          }
+        ]
+      }
+    explanation: "#1・#3・#4・#8・#11 だけ Allow です。#2 は MFA がないため public の Allow 文に一致せず、#5 は team が hr のため finance の Allow 文に一致しません。#6（PutObject）と #9（PutItem）は Action が違い、#10 は別テーブルのため一致する Allow がなく既定の拒否です。#12 は社外 IP のため IpAddress の条件を満たしません。#7 は明示的な Deny 文に一致します。secrets の Deny 文を省くと判定表は同じでも、方針 (5) の明示的な Deny がないため達成になりません。必要な操作だけを、必要な条件付きで通すのが最小権限です。"

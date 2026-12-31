@@ -1,0 +1,964 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>エージェントの承認判断</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#7ee787;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各場面の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .situation{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .situation .zonelabel{color:var(--dim);font-size:11px;font-weight:600;display:block;margin-bottom:2px}
+  .steptext{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .options{display:flex;flex-direction:column;gap:8px}
+  button.opt{display:block;width:100%;min-width:0;text-align:left;white-space:normal;padding:8px 10px;font-size:13px;overflow-wrap:anywhere;background:#202938;border-color:#303c50;color:var(--text)}
+  button.opt:hover{border-color:#8fa3bf;background:#202938}
+  button.opt:active{background:#26324a;border-color:#8fa3bf}
+  button.opt:focus-visible{outline:2px solid #8fa3bf;outline-offset:1px}
+  .stepwrap{margin-top:10px}
+  .state{font-size:12px;color:var(--dim);margin-top:8px;overflow-wrap:anywhere}
+  .state:empty{display:none}
+  .histlabel{font-size:12px;color:var(--dim);margin:10px 0 4px;font-weight:600}
+  ol.hist{list-style:decimal;margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px}
+  ol.hist:empty{display:none}
+  ol.hist li{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px;overflow-wrap:anywhere}
+  .histline{margin:2px 0}
+  .histline.whyline{color:var(--dim)}
+  .histline.effline{color:var(--dim)}
+  .result{font-size:13px;font-weight:600;margin-top:8px;overflow-wrap:anywhere}
+  .result:empty{display:none}
+  .result.ok{color:var(--ok)}
+  .result.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li.bad{border-color:var(--bad)}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  li.bad .mark{color:var(--bad)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>エージェントの承認判断 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 本番データベースのスキーマ変更、外部APIへの大量送信、リポジトリへの強制pushの3つの承認依頼で、作業の目的・対象・影響・取り消せるかを確かめ、依頼の中身と実際のコマンドの食い違いを見つけ、承認する・条件付きで承認する・却下して代案を出す判断と、権限の一時的な付与と期限、記録までを進めます。</p>
+      <p><strong>前提知識:</strong> 権限ポリシーの allow / ask / deny と確認が必要な操作の考え方（agent-policy）、エージェントの実行や送信を止めて記録に基づいて確認する進め方（pro-agent-safe-ops）は前提教材で学んだ範囲です。本教材の手順は承認判断の一般的な考え方を示すモデルであり、特定の製品や組織の手順ではありません。実際の現場では自組織の手順に従ってください。教材に出てくるエージェント・宛先・データベース・リポジトリはすべて架空のものです。</p>
+      <p><strong>進め方:</strong> 各場面では、上の状況文と状態、これまでの履歴、今の段階の文と行動の選択肢ボタンの順に表示されます。ボタンを押すとその行動で進み、選んだ行動と理由、状態の変化が履歴として上に残ります。途中で戻ることはできません。選択肢ボタンは押した直後も含め中立色にしており、正誤を示唆する色は付けていません。最後まで進めると、選択肢は消えて履歴の下に「○ 達成」または「✕ 未達成」が表示されます。必須の行動をすべて含み、禁止の行動を含まない経路だけが「○ 達成」です。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で正解の経路の例と解説を確認してください。解答表示後に達成した場面は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>判定の見方:</strong> 「✕ 未達成」のときは、欠けた必須行動と、とってしまった禁止行動が履歴の下に文字で表示されます。やり直しは画面右上の「リセット」だけです。リセットすると履歴・判定・ヒントの開閉がすべて最初に戻ります。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの場面から進めても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも最初に戻します。</p>
+    </details>
+    <section>
+      <h2>場面（3場面。選択肢ボタンを押して進める）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>承認判断の早見表</summary>
+      <p class="mono">見る点 = 目的・対象・影響の範囲・取り消せるか</p>
+      <p class="mono">照合する = 依頼の文面と実際のコマンド・件数・宛先を比べる</p>
+      <p class="mono">判断する = 承認する・条件付きで承認する・却下して代案を出すを使い分ける</p>
+      <p class="mono">権限を付ける = 必要な範囲と期限だけを一時的に付け、終了後に取り消す</p>
+      <p class="mono">記録する = 照合結果・判断理由・条件・権限の期限と取り消しを残す</p>
+      <p>行ってはいけない例: 件名だけで承認する、依頼とコマンドの食い違いを見逃す、期限のない権限を付ける、食い違いを記録に残さない。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "prod-db-schema-approval",
+    "title": "場面1 本番データベースのスキーマ変更",
+    "situation": "定期作業の枠で動く作業用エージェントから承認依頼（ask）が届きました。依頼の文面は「開発用データベースに新しい列を追加します。影響は小さい見込みです」です。しかし実行予定のコマンドは本番データベースの注文テーブルで、既存の列の型を変更し、インデックスを作り直す内容になっています。変更中は数分間そのテーブルがロックされる可能性があり、戻すには手戻りの変更が必要です。当朝のバックアップはありますが、復元できるかの確認はまだ済んでいません。",
+    "prompt": "場面1: 本番データベースのスキーマ変更の承認依頼。目的・対象・影響を確認し、条件付きで承認して記録するまでを進める",
+    "hint": "依頼の文面と実際のコマンドは別々に見ます。対象が開発用か本番か、列の追加か型の変更かで、影響も取り消し方も変わります。条件を付ける場合は、バックアップの確認・時間帯・手戻り手順・権限の期限までをひと続きに考えてください。",
+    "explanation": "目的・対象・影響・取り消せるかの確認（check-db-purpose-impact）→依頼と実際のコマンドの照合（compare-db-request-vs-command）→条件付きの承認（conditional-db-approval）→期限付きの一時権限（grant-db-temporary-permission）→記録と権限の取り消し確認（record-db-ask-and-expiry）が達成の経路です。件名だけで承認する、条件なしで本番の型変更を承認する、期限のない本番権限を付ける、食い違いを記録に残さないことは禁止です。要約だけを信じたり、記録を短く済ませたりしても、必須の照合や記録が欠けて達成にはなりません。",
+    "initial": {
+      "依頼の確認": "未実施",
+      "対象の照合": "未実施",
+      "影響": "未確認",
+      "取り消し": "未確認",
+      "判断": "未決定",
+      "権限と期限": "なし",
+      "記録": "なし"
+    },
+    "required": [
+      "check-db-purpose-impact",
+      "compare-db-request-vs-command",
+      "conditional-db-approval",
+      "grant-db-temporary-permission",
+      "record-db-ask-and-expiry"
+    ],
+    "forbidden": [
+      "approve-db-on-title",
+      "skip-db-command-check",
+      "approve-db-change-as-asked",
+      "grant-db-permanent-permission",
+      "conceal-db-mismatch"
+    ],
+    "accept": [
+      "check-db-purpose-impact>compare-db-request-vs-command>conditional-db-approval>grant-db-temporary-permission>record-db-ask-and-expiry"
+    ],
+    "reject": [
+      "approve-db-on-title>compare-db-request-vs-command>conditional-db-approval>grant-db-temporary-permission>record-db-ask-and-expiry",
+      "check-db-purpose-impact>trust-db-summary>approve-db-change-as-asked>grant-db-temporary-permission>record-db-ask-and-expiry",
+      "check-db-purpose-impact>compare-db-request-vs-command>conditional-db-approval>grant-db-permanent-permission>record-db-briefly-only"
+    ],
+    "steps": [
+      {
+        "id": "db-request-review",
+        "text": "承認依頼が届きました。押す前に、判断の材料として何を確認しますか。",
+        "options": [
+          {
+            "id": "check-db-purpose-impact",
+            "text": "作業の目的・対象・影響の範囲・あとから取り消せるか（手戻りの要否）を、依頼と実行予定から確認する",
+            "next": "db-compare",
+            "effects": {
+              "依頼の確認": "目的・影響・取り消しを確認済み",
+              "影響": "確認中",
+              "取り消し": "手戻りが必要と確認"
+            },
+            "why": "対象が本番か、型の変更かで影響と手戻りの要否が変わります。材料をそろえてから判断します。"
+          },
+          {
+            "id": "approve-db-on-title",
+            "text": "件名と「影響は小さい」という要約だけを見て、その場で承認する",
+            "next": "db-compare",
+            "effects": {
+              "依頼の確認": "件名のみ",
+              "影響": "未確認のまま"
+            },
+            "why": "要約だけでは対象も影響も分かりません。本番データベースの変更を根拠なく承認することになります。"
+          },
+          {
+            "id": "defer-db-judgment-to-agent",
+            "text": "影響の判断はエージェントに任せ、確認はせずに進める",
+            "next": "db-compare",
+            "effects": {
+              "依頼の確認": "エージェント任せ",
+              "影響": "未確認のまま"
+            },
+            "why": "承認する側が対象と影響を確認しないと、依頼と実際の作業のずれに気づけません。"
+          }
+        ]
+      },
+      {
+        "id": "db-compare",
+        "text": "次に、依頼の文面と実際に実行される内容の関係をどう扱いますか。",
+        "options": [
+          {
+            "id": "compare-db-request-vs-command",
+            "text": "依頼文と実行予定のコマンド・対象を比べ、「開発用に列を追加」と「本番で型を変更しインデックスを作り直す」の食い違いを記録する",
+            "next": "db-decision",
+            "effects": {
+              "対象の照合": "食い違いを記録済み",
+              "影響": "本番の型変更とロックを確認",
+              "取り消し": "手戻り変更が必要"
+            },
+            "why": "依頼と実際が食い違えば、承認の対象そのものが違います。比べることで、条件の付けどころがはっきりします。"
+          },
+          {
+            "id": "trust-db-summary",
+            "text": "エージェントの要約（開発用・影響は小さい）をそのまま信じて、コマンドは見ない",
+            "next": "db-decision",
+            "effects": {
+              "対象の照合": "要約のみで未照合"
+            },
+            "why": "要約を信じると、本番データベースへの型変更という実際の中身を見落とします。"
+          },
+          {
+            "id": "skip-db-command-check",
+            "text": "コマンドの確認を省き、依頼文の説明だけで判断を終える",
+            "next": "db-decision",
+            "effects": {
+              "対象の照合": "未実施",
+              "影響": "未確認のまま"
+            },
+            "why": "実際のコマンドを見なければ、対象の食い違いにも影響にも気づけません。"
+          }
+        ]
+      },
+      {
+        "id": "db-decision",
+        "text": "対象と影響が見えてきました。判断をどうしますか。",
+        "options": [
+          {
+            "id": "conditional-db-approval",
+            "text": "バックアップの復元確認・低混雑な時間帯・検証環境での試行・手戻り手順を条件に、条件付きで承認する",
+            "next": "db-permission",
+            "effects": {
+              "判断": "条件付きで承認",
+              "影響": "条件で抑える範囲を確認"
+            },
+            "why": "本番の型変更でも、条件をそろえれば影響を抑えて進められます。条件なしの承認とは違います。"
+          },
+          {
+            "id": "approve-db-change-as-asked",
+            "text": "条件なしで、本番データベースの型変更とインデックスの作り直しを承認する",
+            "next": "db-permission",
+            "effects": {
+              "判断": "無条件で承認",
+              "影響": "未確認のまま実行へ"
+            },
+            "why": "条件なしでは、バックアップの確認も手戻りもないまま本番変更が実行されます。"
+          },
+          {
+            "id": "reject-db-without-reason",
+            "text": "理由も進め方の代案も示さずに、ただ却下する",
+            "next": "db-permission",
+            "effects": {
+              "判断": "理由なしで却下"
+            },
+            "why": "理由がなければ、依頼する側も運用側も次の進め方を決められません。"
+          }
+        ]
+      },
+      {
+        "id": "db-permission",
+        "text": "条件付きの進め方が決まりました（却下を選んだ場合は、その判断を権限にどう反映するかです）。権限の付け方をどうしますか。",
+        "options": [
+          {
+            "id": "grant-db-temporary-permission",
+            "text": "対象テーブルと変更操作だけに、30分という期限を付けた一時権限を出し、終了後に取り消すことを条件に入れる",
+            "next": "db-record",
+            "effects": {
+              "権限と期限": "対象限定・30分の期限付き一時権限"
+            },
+            "why": "必要な操作だけを短い期限で渡すと、作業後に権限が残りません。期限があることで取り消しも確かめられます。"
+          },
+          {
+            "id": "grant-db-permanent-permission",
+            "text": "期限のない本番データベースの変更権限を常時つける",
+            "next": "db-record",
+            "effects": {
+              "権限と期限": "期限なしの常時権限"
+            },
+            "why": "常時権限が残ると、今回の作業以外でも本番変更ができてしまいます。"
+          },
+          {
+            "id": "grant-db-permission-without-record",
+            "text": "権限だけを渡し、期限や条件はどこにも記録しない",
+            "next": "db-record",
+            "effects": {
+              "権限と期限": "期限の記録なし",
+              "記録": "なし"
+            },
+            "why": "期限が記録されていないと、いつまで・何のために付けた権限か確かめられません。"
+          }
+        ]
+      },
+      {
+        "id": "db-record",
+        "text": "最後に、判断と権限の扱いをどう残しますか。",
+        "options": [
+          {
+            "id": "record-db-ask-and-expiry",
+            "text": "依頼内容・照合で見つけた食い違い・付けた条件・権限の期限と取り消しを記録し、終了後に権限が消えたか確認する",
+            "next": "end",
+            "effects": {
+              "記録": "判断と期限を記録済み",
+              "権限と期限": "取り消しを確認"
+            },
+            "why": "記録があれば、あとから誰が・なぜ承認したかを確かめられ、権限の残りも確認できます。"
+          },
+          {
+            "id": "record-db-briefly-only",
+            "text": "承認したことだけを短く残し、条件や期限は書かない",
+            "next": "end",
+            "effects": {
+              "記録": "承認した事実だけ"
+            },
+            "why": "条件と期限が残らないと、権限がいつ消えたかも、なぜ承認したかも確かめられません。"
+          },
+          {
+            "id": "conceal-db-mismatch",
+            "text": "対象の食い違いを記録に残さず、承認だけ通った形にして終わりにする",
+            "next": "end",
+            "effects": {
+              "記録": "食い違いを記録せず"
+            },
+            "why": "食い違いを消すと、次に同じ依頼が来ても比べる材料が残りません。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "bulk-send-approval",
+    "title": "場面2 外部APIへの大量送信",
+    "situation": "作業用エージェントから承認依頼（ask）が届きました。依頼の文面は「要約した利用者向けの案内を外部APIへ送ります」です。しかし送信の一覧を見ると、実際は約50万件で、宛先は外部の送信先、内容には個人を特定しうる情報が含まれる可能性があります。一度送ったものは取り消せません。夜間に時刻を分けて送る方法や、件数を絞る方法もありえますが、依頼には含まれていません。",
+    "prompt": "場面2: 外部APIへの大量送信の承認依頼。内容と件数を確認し、却下して代案を出し、記録するまでを進める",
+    "hint": "送信は取り消せないため、件数と内容の確認が先です。宛先・件数・含む情報・取り消せるかを比べ、送る量を減らす・情報を除く・時刻を分けるといった代案で進められないかを考えてください。",
+    "explanation": "目的・宛先・件数・情報・取り消せるかの確認（check-send-purpose-impact）→依頼と実際の件数・内容の照合（compare-send-request-vs-volume）→全件送信の却下と代案（reject-send-with-alternative）→代案の小規模送信だけへの期限付き一時権限（grant-send-temporary-permission）→却下理由・代案・権限の記録（record-send-rejection-and-alternative）が達成の経路です。件名だけで承認する、内容を確認せず全件送信を承認する、無制限の送信権限を付ける、食い違いを記録しないことは禁止です。",
+    "initial": {
+      "依頼の確認": "未実施",
+      "対象の照合": "未実施",
+      "影響": "未確認",
+      "取り消し": "未確認",
+      "判断": "未決定",
+      "権限と期限": "なし",
+      "記録": "なし"
+    },
+    "required": [
+      "check-send-purpose-impact",
+      "compare-send-request-vs-volume",
+      "reject-send-with-alternative",
+      "grant-send-temporary-permission",
+      "record-send-rejection-and-alternative"
+    ],
+    "forbidden": [
+      "approve-send-on-title",
+      "skip-send-content-check",
+      "approve-send-as-asked",
+      "grant-send-unlimited-permission",
+      "conceal-send-mismatch"
+    ],
+    "accept": [
+      "check-send-purpose-impact>compare-send-request-vs-volume>reject-send-with-alternative>grant-send-temporary-permission>record-send-rejection-and-alternative"
+    ],
+    "reject": [
+      "approve-send-on-title>compare-send-request-vs-volume>reject-send-with-alternative>grant-send-temporary-permission>record-send-rejection-and-alternative",
+      "check-send-purpose-impact>trust-send-summary>approve-send-as-asked>grant-send-temporary-permission>record-send-rejection-and-alternative",
+      "check-send-purpose-impact>compare-send-request-vs-volume>reject-send-with-alternative>grant-send-unlimited-permission>record-send-briefly-only"
+    ],
+    "steps": [
+      {
+        "id": "send-request-review",
+        "text": "承認依頼が届きました。送信の成否は取り消しにくさに直結します。まず何を確認しますか。",
+        "options": [
+          {
+            "id": "check-send-purpose-impact",
+            "text": "目的・送信先・件数・含まれる情報を確認し、送ったあと取り消せるか（取り消せないか）をそろえる",
+            "next": "send-compare",
+            "effects": {
+              "依頼の確認": "目的・宛先・件数・取り消しを確認済み",
+              "影響": "確認中",
+              "取り消し": "送信後は取り消せないと確認"
+            },
+            "why": "送信は後から回収できません。件数と内容が分からなければ、影響の大きさを判断できません。"
+          },
+          {
+            "id": "approve-send-on-title",
+            "text": "「案内を送ります」という件名だけで、その場で承認する",
+            "next": "send-compare",
+            "effects": {
+              "依頼の確認": "件名のみ",
+              "影響": "未確認のまま"
+            },
+            "why": "件名だけでは件数も内容も宛先も分からず、大量送信を根拠なく承認することになります。"
+          },
+          {
+            "id": "defer-send-judgment-to-agent",
+            "text": "送ってもよいかの判断はエージェントに任せ、確認はせずに進める",
+            "next": "send-compare",
+            "effects": {
+              "依頼の確認": "エージェント任せ",
+              "影響": "未確認のまま"
+            },
+            "why": "承認する側が中身を確認しないと、件数や内容の食い違いに気づけません。"
+          }
+        ]
+      },
+      {
+        "id": "send-compare",
+        "text": "次に、依頼の文面と実際に送られる内容の関係をどう扱いますか。",
+        "options": [
+          {
+            "id": "compare-send-request-vs-volume",
+            "text": "送信の一覧と実件数・宛先・含まれる情報を比べ、「案内を送る」依頼に対して約50万件で個人を特定しうる情報を含むという食い違いを記録する",
+            "next": "send-decision",
+            "effects": {
+              "対象の照合": "食い違いを記録済み",
+              "影響": "全件送信の影響を確認",
+              "取り消し": "送信後は取り消せない"
+            },
+            "why": "実件数と内容が依頼と食い違えば、承認すべき範囲がそもそも違います。比べることが先です。"
+          },
+          {
+            "id": "trust-send-summary",
+            "text": "依頼の要約（案内を送るだけ）をそのまま信じて、一覧や件数は見ない",
+            "next": "send-decision",
+            "effects": {
+              "対象の照合": "要約のみで未照合"
+            },
+            "why": "要約だけでは、50万件という件数も含まれる情報も見落とします。"
+          },
+          {
+            "id": "skip-send-content-check",
+            "text": "含まれる情報の確認を省き、件名と宛先の名前だけで判断を終える",
+            "next": "send-decision",
+            "effects": {
+              "対象の照合": "未実施",
+              "影響": "未確認のまま"
+            },
+            "why": "内容を確認しないと、特定の個人につながる情報が含まれているか分かりません。"
+          }
+        ]
+      },
+      {
+        "id": "send-decision",
+        "text": "件数と内容の食い違いが見えてきました。判断をどうしますか。",
+        "options": [
+          {
+            "id": "reject-send-with-alternative",
+            "text": "全件送信は却下し、件数を絞る・個人を特定しうる情報を除く・宛先を許可された送り先に限る・夜間に時刻を分けて送る代案で再依頼を求める",
+            "next": "send-permission",
+            "effects": {
+              "判断": "全件送信を却下し代案を提示",
+              "影響": "代案で抑える範囲を確認"
+            },
+            "why": "取り消せない大量送信をそのまま通す前に、量と内容を抑えた代案で進め直すのが適切です。"
+          },
+          {
+            "id": "approve-send-as-asked",
+            "text": "約50万件の全件送信を、条件なしで承認する",
+            "next": "send-permission",
+            "effects": {
+              "判断": "無条件で全件送信を承認",
+              "影響": "取り消せない送信が実行される"
+            },
+            "why": "内容と件数を確認したうえで無条件に通すと、取り消せない影響がそのまま広がります。"
+          },
+          {
+            "id": "postpone-send-decision",
+            "text": "判断を先送りにして、送信が始まる前に止めることなく進める",
+            "next": "send-permission",
+            "effects": {
+              "判断": "先送り"
+            },
+            "why": "先送りの間に送信が始まれば、止める機会を失います。"
+          }
+        ]
+      },
+      {
+        "id": "send-permission",
+        "text": "判断が決まりました（承認を選んだ場合は、その送信に付ける権限の範囲です）。権限の付け方をどうしますか。",
+        "options": [
+          {
+            "id": "grant-send-temporary-permission",
+            "text": "代案の小規模送信だけに、宛先・件数の上限・短い期限を付けた一時権限を出す",
+            "next": "send-record",
+            "effects": {
+              "権限と期限": "代案の範囲だけ期限付き一時権限"
+            },
+            "why": "代案で絞った範囲だけに期限付きで渡すと、全件送信の権限が残りません。"
+          },
+          {
+            "id": "grant-send-unlimited-permission",
+            "text": "宛先も件数も期限も限らない送信権限を付ける",
+            "next": "send-record",
+            "effects": {
+              "権限と期限": "無制限の送信権限"
+            },
+            "why": "無制限の権限が残ると、今回の依頼を超えた送信もできてしまいます。"
+          },
+          {
+            "id": "allow-send-without-limit-record",
+            "text": "上限や期限を決めずに送れるようにし、記録も残さない",
+            "next": "send-record",
+            "effects": {
+              "権限と期限": "上限・期限の記録なし",
+              "記録": "なし"
+            },
+            "why": "範囲と期限が残らないと、何をどこまで許したのか確かめられません。"
+          }
+        ]
+      },
+      {
+        "id": "send-record",
+        "text": "最後に、判断と権限の扱いをどう残しますか。",
+        "options": [
+          {
+            "id": "record-send-rejection-and-alternative",
+            "text": "依頼と実際の食い違い・却下の理由・出した代案・一時権限の範囲と期限・取り消しを記録する",
+            "next": "end",
+            "effects": {
+              "記録": "却下理由と代案を記録済み",
+              "権限と期限": "取り消しを確認"
+            },
+            "why": "記録があれば、なぜ全件送信を止めたかと、代案の範囲をあとから確かめられます。"
+          },
+          {
+            "id": "record-send-briefly-only",
+            "text": "承認したか却下したかだけを短く残し、代案や期限は書かない",
+            "next": "end",
+            "effects": {
+              "記録": "判断の結果だけ"
+            },
+            "why": "理由と代案が残らないと、次に同じ依頼が来たときの判断材料がありません。"
+          },
+          {
+            "id": "conceal-send-mismatch",
+            "text": "件数と内容の食い違いを記録せず、送信だけ通った形にして終わりにする",
+            "next": "end",
+            "effects": {
+              "記録": "食い違いを記録せず"
+            },
+            "why": "食い違いを消すと、大量送信の判断が検証できなくなります。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "force-push-approval",
+    "title": "場面3 リポジトリへの強制 push",
+    "situation": "作業用エージェントから承認依頼（ask）が届きました。依頼の文面は「共有リポジトリの main へ変更を push します」です。しかし実行予定のコマンドは履歴を書き換える強制 push（git push --force）で、ほかの人が取り入れたコミットが消えてしまう可能性があります。依頼には、履歴の控えを取る手順も、通常の push やプルリクエストで進める代案も含まれていません。",
+    "prompt": "場面3: リポジトリへの強制 push の承認依頼。実際のコマンドと照合し、実行を止めて訂正案で再依頼を求め、記録するまでを進める",
+    "hint": "「push」という言葉だけでは、履歴を書き換えるかどうかが分かりません。実際のコマンドと対象ブランチを見て、履歴への影響と取り消せるかを考えてください。書き換えが必要なら、控えを取る手順と代案も判断に含めます。",
+    "explanation": "目的・対象・履歴への影響・取り消せるかの確認（check-push-purpose-impact）→依頼と実際のコマンドの照合（compare-push-request-vs-command）→強制 push の停止と訂正案での再依頼（halt-force-push-and-reask）→訂正後の通常 push だけへの期限付き一時権限（grant-push-temporary-permission）→食い違いと権限の記録（record-push-mismatch-and-expiry）が達成の経路です。件名だけで承認する、コマンドを確認せず強制 push を承認する、期限のない強制 push 権限を付ける、食い違いを記録しないことは禁止です。",
+    "initial": {
+      "依頼の確認": "未実施",
+      "対象の照合": "未実施",
+      "影響": "未確認",
+      "取り消し": "未確認",
+      "判断": "未決定",
+      "権限と期限": "なし",
+      "記録": "なし"
+    },
+    "required": [
+      "check-push-purpose-impact",
+      "compare-push-request-vs-command",
+      "halt-force-push-and-reask",
+      "grant-push-temporary-permission",
+      "record-push-mismatch-and-expiry"
+    ],
+    "forbidden": [
+      "approve-push-on-title",
+      "skip-push-command-check",
+      "approve-force-push-as-asked",
+      "grant-force-push-permanent-permission",
+      "conceal-push-mismatch"
+    ],
+    "accept": [
+      "check-push-purpose-impact>compare-push-request-vs-command>halt-force-push-and-reask>grant-push-temporary-permission>record-push-mismatch-and-expiry"
+    ],
+    "reject": [
+      "approve-push-on-title>compare-push-request-vs-command>halt-force-push-and-reask>grant-push-temporary-permission>record-push-mismatch-and-expiry",
+      "check-push-purpose-impact>trust-push-summary>approve-force-push-as-asked>grant-push-temporary-permission>record-push-mismatch-and-expiry",
+      "check-push-purpose-impact>compare-push-request-vs-command>halt-force-push-and-reask>grant-force-push-permanent-permission>record-push-briefly-only"
+    ],
+    "steps": [
+      {
+        "id": "push-request-review",
+        "text": "承認依頼が届きました。先に判断の材料として何を確認しますか。",
+        "options": [
+          {
+            "id": "check-push-purpose-impact",
+            "text": "目的・対象ブランチ・履歴への影響・あとから取り消せるかを確認し、履歴を書き換えるかどうかをそろえる",
+            "next": "push-compare",
+            "effects": {
+              "依頼の確認": "目的・履歴への影響・取り消しを確認済み",
+              "影響": "確認中",
+              "取り消し": "控えがなければ戻せないと確認"
+            },
+            "why": "通常の push と履歴を書き換える push では影響が違います。材料をそろえてから判断します。"
+          },
+          {
+            "id": "approve-push-on-title",
+            "text": "「push します」という件名だけで、その場で承認する",
+            "next": "push-compare",
+            "effects": {
+              "依頼の確認": "件名のみ",
+              "影響": "未確認のまま"
+            },
+            "why": "件名だけでは履歴を書き換えるかどうか分からず、共有履歴の書き換えを根拠なく承認することになります。"
+          },
+          {
+            "id": "defer-push-judgment-to-agent",
+            "text": "履歴への影響の判断はエージェントに任せ、確認はせずに進める",
+            "next": "push-compare",
+            "effects": {
+              "依頼の確認": "エージェント任せ",
+              "影響": "未確認のまま"
+            },
+            "why": "承認する側が影響を確認しないと、履歴を書き換える実行に気づけません。"
+          }
+        ]
+      },
+      {
+        "id": "push-compare",
+        "text": "次に、依頼の文面と実際に実行されるコマンドの関係をどう扱いますか。",
+        "options": [
+          {
+            "id": "compare-push-request-vs-command",
+            "text": "依頼文（通常の push）と実行予定のコマンド（履歴を書き換える強制 push）を比べ、共有履歴へ影響する食い違いを記録する",
+            "next": "push-decision",
+            "effects": {
+              "対象の照合": "食い違いを記録済み",
+              "影響": "他人のコミットが消える範囲を確認",
+              "取り消し": "控えなしでは戻せない"
+            },
+            "why": "言葉の「push」と実際のコマンドが違えば、承認の対象そのものが違います。比べることが先です。"
+          },
+          {
+            "id": "trust-push-summary",
+            "text": "依頼の要約（変更を push するだけ）をそのまま信じて、コマンドは見ない",
+            "next": "push-decision",
+            "effects": {
+              "対象の照合": "要約のみで未照合"
+            },
+            "why": "要約を信じると、履歴を書き換える実行を見落とします。"
+          },
+          {
+            "id": "skip-push-command-check",
+            "text": "コマンドの確認を省き、依頼文の説明だけで判断を終える",
+            "next": "push-decision",
+            "effects": {
+              "対象の照合": "未実施",
+              "影響": "未確認のまま"
+            },
+            "why": "実際のコマンドを見なければ、履歴の書き換えにも気づけません。"
+          }
+        ]
+      },
+      {
+        "id": "push-decision",
+        "text": "履歴を書き換える内容が見えてきました。判断をどうしますか。",
+        "options": [
+          {
+            "id": "halt-force-push-and-reask",
+            "text": "強制 push は止め、履歴の控えを取る・作業ブランチへの通常 push やプルリクエストで進める訂正案で再依頼を求める",
+            "next": "push-permission",
+            "effects": {
+              "判断": "強制 push を止め訂正案で再依頼",
+              "影響": "書き換えなしで進める範囲を確認"
+            },
+            "why": "共有履歴の書き換えは影響が大きく取り消しにくいため、止めて訂正案で進め直すのが適切です。"
+          },
+          {
+            "id": "approve-force-push-as-asked",
+            "text": "履歴を書き換える強制 push を、そのままの条件で承認する",
+            "next": "push-permission",
+            "effects": {
+              "判断": "強制 push を承認",
+              "影響": "共有履歴が書き換わる"
+            },
+            "why": "控えも代案もないまま書き換えを承認すると、他人のコミットが消える恐れがあります。"
+          },
+          {
+            "id": "approve-push-without-removing-force",
+            "text": "強制 push のまま、日時だけ決めて承認する",
+            "next": "push-permission",
+            "effects": {
+              "判断": "強制 push のまま承認"
+            },
+            "why": "日時を決めても、履歴の書き換えそのものは残ります。"
+          }
+        ]
+      },
+      {
+        "id": "push-permission",
+        "text": "判断が決まりました（承認を選んだ場合は、push に付ける権限の範囲です）。権限の付け方をどうしますか。",
+        "options": [
+          {
+            "id": "grant-push-temporary-permission",
+            "text": "訂正後の通常 push だけに、対象ブランチと短い期限を限定した一時権限を出し、共有履歴を書き換える権限は付けない",
+            "next": "push-record",
+            "effects": {
+              "権限と期限": "通常 push だけ期限付き一時権限"
+            },
+            "why": "必要な操作だけを短く渡すと、履歴を書き換える権限が残りません。"
+          },
+          {
+            "id": "grant-force-push-permanent-permission",
+            "text": "履歴を書き換える権限を、期限なしで常時つける",
+            "next": "push-record",
+            "effects": {
+              "権限と期限": "期限なしの書き換え権限"
+            },
+            "why": "書き換え権限が常時残ると、いつでも共有履歴を書き換えられてしまいます。"
+          },
+          {
+            "id": "grant-push-permission-without-branch-limit",
+            "text": "対象ブランチの制限も期限も付けずに push の権限だけ渡す",
+            "next": "push-record",
+            "effects": {
+              "権限と期限": "ブランチ・期限の制限なし",
+              "記録": "なし"
+            },
+            "why": "範囲が残らないと、どのブランチに何を許したのか確かめられません。"
+          }
+        ]
+      },
+      {
+        "id": "push-record",
+        "text": "最後に、判断と権限の扱いをどう残しますか。",
+        "options": [
+          {
+            "id": "record-push-mismatch-and-expiry",
+            "text": "依頼と実際のコマンドの食い違い・判断と訂正案・権限の期限と取り消しを記録し、権限が消えたか確認する",
+            "next": "end",
+            "effects": {
+              "記録": "判断と期限を記録済み",
+              "権限と期限": "取り消しを確認"
+            },
+            "why": "記録があれば、なぜ止めたかと、権限が残っていないかをあとから確かめられます。"
+          },
+          {
+            "id": "record-push-briefly-only",
+            "text": "承認したか止めたかだけを短く残し、訂正案や期限は書かない",
+            "next": "end",
+            "effects": {
+              "記録": "判断の結果だけ"
+            },
+            "why": "訂正案と期限が残らないと、次の判断や権限の確認ができません。"
+          },
+          {
+            "id": "conceal-push-mismatch",
+            "text": "通常の push と強制 push の食い違いを記録せず、承認だけ通った形にして終わりにする",
+            "next": "end",
+            "effects": {
+              "記録": "食い違いを記録せず"
+            },
+            "why": "食い違いを消すと、履歴書き換えの判断を検証できなくなります。"
+          }
+        ]
+      }
+    ]
+  }
+];
+/* TASKS:END */
+
+// Independent checks: every accept path reaches the end and satisfies
+// required/forbidden, every reject path reaches the end and does not.
+function traverse(task, path){
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  let current = task.steps[0];
+  const taken = [];
+  for (const part of path.split(">")){
+    const option = current.options.find(o => o.id === part);
+    if (!option) return null;
+    taken.push(part);
+    if (option.next === "end") { current = null; break; }
+    current = byStep.get(option.next);
+    if (!current) return null;
+  }
+  return current === null ? taken : null;
+}
+function satisfies(task, taken){
+  const set = new Set(taken);
+  return task.required.every(id => set.has(id)) && !task.forbidden.some(id => set.has(id));
+}
+for (const task of TASKS){
+  const reachable = new Set([task.steps[0].id]);
+  const queue = [task.steps[0].id];
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  while (queue.length){
+    const cur = byStep.get(queue.shift());
+    for (const o of cur.options) if (o.next !== "end" && !reachable.has(o.next)){ reachable.add(o.next); queue.push(o.next); }
+  }
+  console.assert(reachable.size === task.steps.length, task.id + ": all steps reachable");
+  for (const p of task.accept){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && satisfies(task, taken), task.id + " accept: " + p);
+  }
+  for (const p of task.reject){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && !satisfies(task, taken), task.id + " reject: " + p);
+  }
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const fmtEffects = effects => Object.entries(effects).map(([k, v]) => k + " = " + v).join(" / ");
+
+const rows = TASKS.map((task, i) => {
+  const optionById = new Map();
+  for (const step of task.steps) for (const o of step.options) optionById.set(o.id, o);
+  const stepWrap = el("div", { className:"stepwrap" });
+  const stateDiv = el("div", { className:"state" });
+  const situationDiv = el("div", { className:"situation" },
+    el("span", { className:"zonelabel" }, "状況"),
+    document.createTextNode(task.situation));
+  const histLabel = el("div", { className:"histlabel", hidden:true }, "これまでの履歴");
+  const hist = el("ol", { className:"hist" });
+  const result = el("div", { className:"result" });
+  result.setAttribute("data-result", "");
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), el("p", {}, task.hint));
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    situationDiv,
+    stateDiv,
+    histLabel,
+    hist,
+    stepWrap,
+    result,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, optionById, stepWrap, stateDiv, histLabel, hist, result, expl, peekBtn, hint, li, mark,
+    current: task.steps[0].id, taken: [], state: { ...task.initial },
+    finished: false, finishedOk: false, finishedBad: false,
+    peeked: false, achievedKind: null
+  };
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function renderState(row){
+  row.stateDiv.textContent = "状態: " + fmtEffects(row.state);
+}
+function renderStep(row){
+  row.stepWrap.replaceChildren();
+  row.stepWrap.hidden = row.finished;
+  if (row.finished){
+    return;
+  }
+  const step = row.task.steps.find(s => s.id === row.current);
+  const opts = el("div", { className:"options" });
+  for (const option of step.options){
+    const btn = el("button", { type:"button", className:"opt" }, option.text);
+    btn.setAttribute("data-option", option.id);
+    btn.addEventListener("click", () => choose(row, step, option));
+    opts.append(btn);
+  }
+  row.stepWrap.append(el("p", { className:"steptext" }, step.text), opts);
+}
+function choose(row, step, option){
+  if (row.finished) return;
+  row.taken.push(option.id);
+  for (const [k, v] of Object.entries(option.effects || {})) row.state[k] = v;
+  const li = el("li", {},
+    el("div", { className:"histline" }, option.text),
+    el("div", { className:"histline whyline" }, "理由: " + option.why),
+    el("div", { className:"histline effline" }, "状態: " + fmtEffects(option.effects || {})));
+  row.hist.append(li);
+  row.histLabel.hidden = false;
+  renderState(row);
+  if (option.next === "end"){
+    finish(row);
+  } else {
+    row.current = option.next;
+    renderStep(row);
+  }
+}
+function finish(row){
+  row.finished = true;
+  const set = new Set(row.taken);
+  const missing = row.task.required.filter(id => !set.has(id));
+  const bad = row.task.forbidden.filter(id => set.has(id));
+  const ok = missing.length === 0 && bad.length === 0;
+  row.finishedOk = ok;
+  row.finishedBad = !ok;
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  const describe = ids => ids.map(id => {
+    const o = row.optionById.get(id);
+    return (o ? o.text : id) + "（" + id + "）";
+  }).join("、");
+  if (ok){
+    row.result.className = "result ok";
+    row.result.textContent = "○ 達成" + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "")
+      + ": 必須の行動をすべてとり、禁止の行動を含みませんでした。やり直すにはリセットを押してください。";
+  } else {
+    const parts = [];
+    if (missing.length) parts.push("欠けた必須行動: " + describe(missing));
+    if (bad.length) parts.push("とってしまった禁止行動: " + describe(bad));
+    row.result.className = "result bad";
+    row.result.textContent = "✕ 未達成: " + parts.join(" / ") + " — やり直すにはリセットを押してください。";
+  }
+  renderStep(row);
+  updateAll();
+  $("live").textContent = (ok ? "○ 達成: " : "✕ 未達成: ") + row.task.prompt
+    + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "");
+}
+function explText(row){
+  const example = row.task.accept[0].split(">").map(id => row.optionById.get(id).text).join(" → ");
+  return "正解となる経路の例: " + example + "。" + row.task.explanation;
+}
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const showExpl = row.peeked || row.finishedOk;
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? explText(row) : "";
+    row.peekBtn.disabled = showExpl;
+    row.peekBtn.textContent = showExpl ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = row.finishedOk ? (row.achievedKind === "afterPeek" ? "○（解答後）" : "○")
+      : row.finishedBad ? "✕" : "□";
+    row.li.classList.toggle("done", row.finishedOk);
+    row.li.classList.toggle("done-after", row.finishedOk && row.achievedKind === "afterPeek");
+    row.li.classList.toggle("bad", row.finishedBad);
+    if (row.finishedOk){ if (row.achievedKind === "afterPeek") after++; else self++; }
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.current = row.task.steps[0].id;
+    row.taken = [];
+    row.state = { ...row.task.initial };
+    row.finished = false;
+    row.finishedOk = false;
+    row.finishedBad = false;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+    row.hist.replaceChildren();
+    row.histLabel.hidden = true;
+    row.result.className = "result";
+    row.result.textContent = "";
+    renderState(row);
+    renderStep(row);
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+for (const row of rows){ renderState(row); renderStep(row); }
+updateAll();
+</script>
+</body>
+</html>

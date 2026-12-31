@@ -52,3 +52,5 @@
 トップページをローカルで確認するには、HTTP サーバーで配信してください（例: `python -m http.server 8000`）。
 
 配布: https://edu-sim.to4kawa.dev/
+
+デプロイ: GitHub Actions が `npm run build`（`scripts/build-dist.mjs`）で公開対象だけを `dist/` に集めてから Cloudflare Pages へデプロイします。公開対象はトップページ・`catalog.jsonl`・各教材の `index.html`・`404.html` のみで、`spec.yaml` などは含まれません（`.assetsignore` は Pages デプロイでは効かないため、許可リスト方式にしています）。

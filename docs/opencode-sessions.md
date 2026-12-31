@@ -1,0 +1,16 @@
+# opencode セッション管理
+
+- opencode v2.7.0（`~/.opencode/bin/opencode`）。モデルは `opencode.json` で `opencode-go/muse-ember-1.1` に固定。
+- `opencode.json` を変えたら `opencode reload` を実行する（常駐サーバーは再読み込みしないと古い設定のまま動く）。
+- 教材 1 本につきセッション 1 つ。ID は `ses_<教材id>`（opencode は ses で始まる ID しか受け付けない）、題名は教材の id。直すときは同じセッションを続ける:
+  `opencode run -s ses_<id> "修正内容"`（対話なら `opencode -s ses_<id>`）
+- 一覧: `opencode session list` / 退避: `opencode session export ses_<id> > docs/sessions/<id>.json`
+
+| セッション | 担当 | 状態 |
+| --- | --- | --- |
+| `ses_fe-radix` | `fe-radix/` | 完成 v1.0.0（2026-12-31） |
+| `ses_fe-logic` | `fe-logic/` | 完成 v1.0.0（2026-12-31） |
+| `ses_fe-availability` | `fe-availability/` | 完成 v1.0.0（2026-12-31） |
+| `ses_fe-datastruct` | `fe-datastruct/` | 完成 v1.0.0（2026-12-31） |
+| `ses_fe-pseudocode` | `fe-pseudocode/` | 完成 v1.0.0（2026-12-31） |
+| `ses_fe-sql` | `fe-sql/` | 完成 v1.0.0（2026-12-31） |

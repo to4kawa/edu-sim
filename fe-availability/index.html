@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>稼働率と性能計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341;--seen:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.55}
+  header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+  h1{font-size:15px;margin:0;flex:1 1 auto}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px}
+  button:hover{border-color:var(--accent)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:minmax(0,1fr)}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  h3{font-size:12px;color:var(--accent);margin:12px 0 4px}
+  p{margin:4px 0}
+  ul{margin:4px 0;padding-left:18px}
+  .mono{font-family:Consolas,monospace}
+  #status{min-height:1.4em;margin:0;padding:4px 14px;color:var(--dim);font-size:12px}
+  #status:empty{padding:0}
+  .qcard{border:1px solid #263445;border-radius:6px;padding:8px 10px;margin:8px 0;background:var(--panel2)}
+  .qcard h3{color:var(--text);margin:14px 0 4px;font-size:12px}
+  .prompt{margin:0 0 6px}
+  .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .row input{flex:1 1 160px;min-width:0;background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:5px 8px;font-family:Consolas,monospace;font-size:13px}
+  .row input.ok{border-color:var(--ok);border-width:2px}
+  .row input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .row input.seen-ok{border-color:var(--seen);border-width:2px}
+  .verdict{font-size:12px;color:var(--dim);margin-top:4px}
+  .verdict:empty{display:none}
+  .verdict.ok{color:var(--ok)}
+  .verdict.bad{color:var(--bad)}
+  .verdict.seen{color:var(--seen)}
+  .hint,.answer{font-size:12px;color:var(--dim);margin-top:6px;border-top:1px dashed #263445;padding-top:6px}
+  .hint b,.answer b{color:var(--text)}
+  .subrow{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  ul.tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);display:flex;gap:7px;align-items:flex-start}
+  ul.tasks li .mark{font-weight:700;flex:0 0 auto}
+  ul.tasks li.done{border-color:var(--ok)}
+  ul.tasks li.done .mark{color:var(--ok)}
+  ul.tasks li.seen-done{border-color:var(--seen)}
+  ul.tasks li.seen-done .mark{color:var(--seen)}
+  ul.tasks li.wrong .mark{color:var(--bad)}
+  .note{color:var(--dim);font-size:11.5px;margin-top:8px}
+  #count{font-size:12px;color:var(--dim)}
+</style>
+</head>
+<body>
+<header>
+  <h1>稼働率と性能計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+
+<details id="guide" open>
+  <summary>この教材について（できるようになること・前提知識・進め方）</summary>
+  <p><b>できるようになること:</b> MTBF・MTTR から稼働率を求め、直列・並列接続の稼働率、CPI と MIPS、キャッシュの実効アクセス時間、転送時間を計算できるようになります。</p>
+  <p><b>前提知識:</b> 小数の四則演算、百分率（40% = 0.40）、1GHz = 1000MHz、1バイト = 8ビットを知っていれば解けます。用語は、MTBF が平均故障間隔（稼働時間）、MTTR が平均修理時間（停止時間）です。</p>
+  <p><b>進め方:</b> 各問の入力欄に数値だけを書き（単位は不要）、「回答」ボタンか Enter で判定します。判定はその問題の場所に出ます。ヒントは各問で開けます（最初は閉じています）。正解と解説は、正解したときか「解答を見る」を押したときに出ます。</p>
+  <p><b>解く順番:</b> 順不同です。先に公式を確認してから解いても構いません。</p>
+  <p><b>達成の数え方:</b> 解答を見る前に正解した問題を「達成」として数えます。解答を見てから達成した問題は達成数とは分けて、タスク一覧に △ と表示します。</p>
+  <p>進捗は保存されません。再読み込みすると最初に戻ります（リセットボタンでも最初に戻ります）。</p>
+  <h3>公式の確認</h3>
+  <ul>
+    <li>稼働率 = MTBF ÷ (MTBF + MTTR)</li>
+    <li>直列接続の稼働率 = 各装置の稼働率の積</li>
+    <li>並列接続の稼働率 = 1 − (1 − A)(1 − B)（A、B は各装置の稼働率）</li>
+    <li>MIPS = クロック周波数（Hz）÷ CPI ÷ 10<sup>6</sup></li>
+    <li>実効アクセス時間 = ヒット率 × キャッシュアクセス時間 + (1 − ヒット率) × 主記憶アクセス時間</li>
+    <li>転送時間 = データ量 ÷ 転送速度</li>
+  </ul>
+</details>
+
+<p id="status" role="status" aria-live="polite"></p>
+
+<main>
+  <div class="col">
+    <section>
+      <h2>問題（全10問）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section>
+      <h2>タスク一覧</h2>
+      <ul class="tasks" id="tasks"></ul>
+      <p class="note">○ は解答を見る前の達成、△ は解答を見てからの達成、✕ は直近の回答が不正解だったことを表します。</p>
+    </section>
+  </div>
+</main>
+
+<script>
+"use strict";
+
+// ---- tasks (spec.yaml と対応する) ----
+const FORMATS = {
+  decimal2: { re: /^\d+\.\d{2}$/ },
+  decimal1: { re: /^\d+\.\d{1}$/ },
+  integer: { re: /^\d+$/ }
+};
+
+const TASKS = [
+  { group: "1. 稼働率", label: "MTBF 450時間・MTTR 50時間の稼働率",
+    prompt: "MTBF が 450 時間、MTTR が 50 時間のシステムの稼働率を求めなさい。小数第2位までで答えなさい。",
+    fmt: "decimal2", answer: "0.90", example: "0.12 のような小数第2位までの形",
+    hint: "稼働率 = MTBF ÷ (MTBF + MTTR) です。分母は稼働時間と停止時間の合計です。",
+    explanation: "450 ÷ (450 + 50) = 450 ÷ 500 = 0.90 です。",
+    mistake: "分子に MTTR を入れる取り違えになっていないか確認してください。" },
+  { group: "1. 稼働率", label: "稼働率 0.80・MTBF 800時間から MTTR",
+    prompt: "稼働率が 0.80 で MTBF が 800 時間のシステムの MTTR を求めなさい。単位は時間とし、整数で答えなさい（単位は書かないこと）。",
+    fmt: "integer", answer: "200", example: "150 のような整数",
+    hint: "稼働率 = MTBF ÷ (MTBF + MTTR) です。まず MTBF + MTTR の合計を求めます。",
+    explanation: "800 ÷ (800 + MTTR) = 0.80 より 800 + MTTR = 1000、よって MTTR = 200 時間です。",
+    mistake: "稼働率を MTBF に掛ける計算になっていないか確認してください。" },
+  { group: "1. 稼働率", label: "稼働率 0.9 と 0.8 の直列接続",
+    prompt: "稼働率 0.9 の装置と稼働率 0.8 の装置を直列に接続したシステム全体の稼働率を求めなさい。小数第2位までで答えなさい。",
+    fmt: "decimal2", answer: "0.72", example: "0.12 のような小数第2位までの形",
+    hint: "直列接続では、全体の稼働率は各装置の稼働率の積です。どちらか一方が止まれば全体も止まります。",
+    explanation: "0.9 × 0.8 = 0.72 です。",
+    mistake: "並列接続の式 1 − (1−A)(1−B) と取り違えていないか確認してください。" },
+  { group: "1. 稼働率", label: "稼働率 0.9 を 2 台並列接続",
+    prompt: "稼働率 0.9 の装置を 2 台並列に接続したシステムの稼働率を求めなさい。小数第2位までで答えなさい。",
+    fmt: "decimal2", answer: "0.99", example: "0.12 のような小数第2位までの形",
+    hint: "並列接続では、両方とも故障したときだけ全体が止まります。止まる確率（1 − 稼働率）の積から求めます。",
+    explanation: "1 − (1 − 0.9) × (1 − 0.9) = 1 − 0.01 = 0.99 です。",
+    mistake: "直列接続の積 0.9 × 0.9 と取り違えていないか確認してください。" },
+  { group: "2. CPI と MIPS", label: "クロック 2GHz・CPI 4 の MIPS",
+    prompt: "クロック周波数 2GHz、CPI が 4 のコンピュータの MIPS を求めなさい。整数で答えなさい。",
+    fmt: "integer", answer: "500", example: "250 のような整数",
+    hint: "MIPS = クロック周波数 ÷ CPI ÷ 10^6（周波数は Hz）です。2GHz は 2 × 10^9 Hz です。",
+    explanation: "2 × 10^9 ÷ 4 ÷ 10^6 = 500 です。毎秒 5 億命令を実行できるため 500 MIPS です。",
+    mistake: "CPI を掛け算していないか、GHz から MIPS への換算（10^6 で割る）を確認してください。" },
+  { group: "2. CPI と MIPS", label: "命令の内訳から平均 CPI",
+    prompt: "あるプログラムの命令の内訳は、CPI 1 の命令が 40%、CPI 3 の命令が 30%、CPI 5 の命令が 30% である。平均 CPI を求めなさい。小数第1位までで答えなさい。",
+    fmt: "decimal1", answer: "2.8", example: "1.2 のような小数第1位までの形",
+    hint: "平均 CPI は、各 CPI にその命令の割合を掛けたものの合計です。CPI 同士の単純平均ではありません。",
+    explanation: "1 × 0.40 + 3 × 0.30 + 5 × 0.30 = 0.4 + 0.9 + 1.5 = 2.8 です。",
+    mistake: "割合で重み付けせずに単純平均していないか確認してください。" },
+  { group: "3. キャッシュと転送時間", label: "ヒット率 0.90 の実効アクセス時間",
+    prompt: "ヒット率 0.90、キャッシュアクセス時間 10ns、主記憶アクセス時間 60ns のとき、実効アクセス時間 = ヒット率 × キャッシュアクセス時間 + (1 − ヒット率) × 主記憶アクセス時間 で求めなさい。単位は ns とし、整数で答えなさい（単位は書かないこと）。",
+    fmt: "integer", answer: "15", example: "20 のような整数",
+    hint: "ヒットしたときはキャッシュ時間、ミスしたときは主記憶時間として、割合で重み付けします。",
+    explanation: "0.90 × 10 + 0.10 × 60 = 9 + 6 = 15ns です。",
+    mistake: "問題文の式で計算しているか確認してください（ミスのときにキャッシュ時間を加える式とは異なります）。" },
+  { group: "3. キャッシュと転送時間", label: "実効アクセス時間 24ns のヒット率",
+    prompt: "キャッシュアクセス時間が 10ns、主記憶アクセス時間が 60ns、実効アクセス時間が 24ns のとき、ヒット率を求めなさい。実効アクセス時間 = ヒット率 × キャッシュアクセス時間 + (1 − ヒット率) × 主記憶アクセス時間 です。小数第2位までで答えなさい。",
+    fmt: "decimal2", answer: "0.72", example: "0.12 のような小数第2位までの形",
+    hint: "実効アクセス時間の式をヒット率について解きます。ヒット率が高いほど実効時間はキャッシュ時間に近づきます。",
+    explanation: "ヒット率を h とすると 10h + 60(1−h) = 24、60 − 50h = 24 より h = 0.72 です。",
+    mistake: "求めたのがヒット率ではなくミス率（1 − ヒット率）になっていないか確認してください。" },
+  { group: "3. キャッシュと転送時間", label: "900MB を 300Mbps で転送する時間",
+    prompt: "900MB のファイルを 300Mbps の回線で転送するときの転送時間を求めなさい。1バイト = 8ビットとして計算し、単位は秒、整数で答えなさい（単位は書かないこと）。",
+    fmt: "integer", answer: "24", example: "12 のような整数",
+    hint: "ファイルサイズをビットに換算してから、回線速度（ビット/秒）で割ります。MB と Mbps では 10^6 の単位がそろうため、900 × 8 ÷ 300 の形で計算できます。",
+    explanation: "900MB は 7200Mビットです。7200 ÷ 300 = 24 秒です。",
+    mistake: "バイトからビットへの換算（×8）を忘れていないか、回線速度で割ったか確認してください。" },
+  { group: "3. キャッシュと転送時間", label: "ディスクの平均アクセス時間",
+    prompt: "平均シーク時間 6ms、平均回転待ち時間 3ms のディスクから、12000バイトのデータを転送速度 3000バイト/ms で読み出すときの平均アクセス時間を求めなさい。平均アクセス時間 = 平均シーク時間 + 平均回転待ち時間 + データ転送時間 です。単位は ms とし、整数で答えなさい（単位は書かないこと）。",
+    fmt: "integer", answer: "13", example: "10 のような整数",
+    hint: "データ転送時間 = データ量 ÷ 転送速度 です。これにシーク時間と回転待ち時間を加えます。",
+    explanation: "データ転送時間は 12000 ÷ 3000 = 4ms です。6 + 3 + 4 = 13ms です。",
+    mistake: "転送時間だけ、またはシーク時間と回転待ち時間だけになっていないか確認してください。" }
+];
+
+// ---- self-check: answers recomputed from the formulas ----
+const clean = s => s.normalize("NFKC").replace(/\s/g, "");
+console.assert(clean("０．９０") === "0.90", "clean fullwidth");
+console.assert((450 / (450 + 50)).toFixed(2) === TASKS[0].answer, "q1");
+console.assert(String(Math.round(800 / 0.8 - 800)) === TASKS[1].answer, "q2");
+console.assert((0.9 * 0.8).toFixed(2) === TASKS[2].answer, "q3");
+console.assert((1 - (1 - 0.9) * (1 - 0.9)).toFixed(2) === TASKS[3].answer, "q4");
+console.assert(String(2e9 / 4 / 1e6) === TASKS[4].answer, "q5");
+console.assert((1 * 0.40 + 3 * 0.30 + 5 * 0.30).toFixed(1) === TASKS[5].answer, "q6");
+console.assert(String(0.90 * 10 + 0.10 * 60) === TASKS[6].answer, "q7");
+console.assert(((60 - 24) / (60 - 10)).toFixed(2) === TASKS[7].answer, "q8");
+console.assert(String(900 * 8 / 300) === TASKS[8].answer, "q9");
+console.assert(String(6 + 3 + 12000 / 3000) === TASKS[9].answer, "q10");
+
+// ---- UI ----
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => {
+  const e = document.createElement(tag);
+  if (props) for (const [k, v] of Object.entries(props)) {
+    if (k === "className") e.className = v;
+    else if (k === "text") e.textContent = v;
+    else e.setAttribute(k, v);
+  }
+  e.append(...kids);
+  return e;
+};
+
+const quizEl = $("quiz");
+const tasksEl = $("tasks");
+const statusEl = $("status");
+const rows = [];
+const taskItems = [];
+let lastGroup = null;
+
+TASKS.forEach((task, i) => {
+  if (task.group !== lastGroup) {
+    lastGroup = task.group;
+    quizEl.append(el("h3", { text: task.group }));
+  }
+  const input = el("input", { type: "text", spellcheck: "false", autocomplete: "off", autocapitalize: "off", "aria-label": "第" + (i + 1) + "問の回答" });
+  const verdict = el("div", { className: "verdict" });
+  const hintBox = el("div", { className: "hint", text: "ヒント: " + task.hint });
+  hintBox.hidden = true;
+  const hintBtn = el("button", { type: "button", "aria-expanded": "false", text: "ヒント" });
+  hintBtn.addEventListener("click", () => {
+    hintBox.hidden = !hintBox.hidden;
+    hintBtn.setAttribute("aria-expanded", String(!hintBox.hidden));
+  });
+  const answerBox = el("div", { className: "answer", text: "正解: " + task.answer + " — " + task.explanation });
+  answerBox.hidden = true;
+  const answerBtn = el("button", { type: "button", text: "解答を見る" });
+  answerBtn.addEventListener("click", () => {
+    row.seen = true;
+    answerBox.hidden = false;
+  });
+  const submitBtn = el("button", { type: "button", text: "回答" });
+  submitBtn.addEventListener("click", () => judge(row));
+
+  const row = { task, index: i, input, verdict, hintBox, hintBtn, answerBox, seen: false, state: "none" };
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); judge(row); }
+  });
+  input.addEventListener("input", () => {
+    if (row.state === "none") return;
+    row.state = "none";
+    verdict.textContent = "";
+    verdict.className = "verdict";
+    input.className = "";
+    updateTasks();
+  });
+
+  const card = el("div", { className: "qcard" },
+    el("p", { className: "prompt", text: "Q" + (i + 1) + ". " + task.prompt }),
+    el("div", { className: "row" }, input, submitBtn),
+    verdict,
+    el("div", { className: "subrow" }, hintBtn, answerBtn),
+    hintBox,
+    answerBox
+  );
+  quizEl.append(card);
+  rows.push(row);
+
+  const mark = el("span", { className: "mark", text: "・" });
+  const li = el("li", {}, mark, el("span", { text: task.label }));
+  tasksEl.append(li);
+  taskItems.push({ li, mark });
+});
+
+function judge(row) {
+  const v = clean(row.input.value);
+  if (v === "") return; // 空欄は判定しない
+  const t = row.task;
+  const formatOk = FORMATS[t.fmt].re.test(v);
+  const ok = formatOk && v === t.answer;
+  let text;
+  if (ok) {
+    row.state = row.seen ? "seenCorrect" : "correct";
+    text = row.state === "seenCorrect" ? "○ 正解（解答を見て達成）" : "○ 正解";
+    row.verdict.className = "verdict " + (row.state === "seenCorrect" ? "seen" : "ok");
+    row.input.className = row.state === "seenCorrect" ? "seen-ok" : "ok";
+    row.answerBox.hidden = false;
+  } else if (!formatOk) {
+    row.state = "wrong";
+    text = "✕ 不正解: 形式が違います。" + t.example + "で入力してください（単位は不要）。" + t.mistake;
+    row.verdict.className = "verdict bad";
+    row.input.className = "bad";
+  } else {
+    row.state = "wrong";
+    text = "✕ 不正解: " + t.mistake;
+    row.verdict.className = "verdict bad";
+    row.input.className = "bad";
+  }
+  row.verdict.textContent = text;
+  statusEl.textContent = "第" + (row.index + 1) + "問: " + text;
+  updateTasks();
+}
+
+function updateTasks() {
+  let done = 0;
+  let seenDone = 0;
+  rows.forEach((row, i) => {
+    const { li, mark } = taskItems[i];
+    li.classList.remove("done", "seen-done", "wrong");
+    if (row.state === "correct") {
+      done++;
+      li.classList.add("done");
+      mark.textContent = "○";
+    } else if (row.state === "seenCorrect") {
+      seenDone++;
+      li.classList.add("seen-done");
+      mark.textContent = "△";
+    } else if (row.state === "wrong") {
+      li.classList.add("wrong");
+      mark.textContent = "✕";
+    } else {
+      mark.textContent = "・";
+    }
+  });
+  $("count").textContent = "達成 " + done + " / " + rows.length
+    + (seenDone ? "（解答を見て達成 " + seenDone + "）" : "");
+}
+
+$("reset").addEventListener("click", () => {
+  rows.forEach(row => {
+    row.input.value = "";
+    row.input.className = "";
+    row.state = "none";
+    row.seen = false;
+    row.verdict.textContent = "";
+    row.verdict.className = "verdict";
+    row.hintBox.hidden = true;
+    row.hintBtn.setAttribute("aria-expanded", "false");
+    row.answerBox.hidden = true;
+  });
+  statusEl.textContent = "";
+  $("guide").open = true;
+  updateTasks();
+});
+
+updateTasks();
+</script>
+</body>
+</html>

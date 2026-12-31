@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>汚れたデータの点検</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#58a6ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 2px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 12px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  td.empty{color:var(--warn)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>汚れたデータの点検 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 1つの表を点検して、欠損値（空欄）の行、重複行、型違い（数値の列に文字が入った行）、表記ゆれ（全角と半角の混在、「東京都」と「東京」のような書き方の違い）、範囲外の外れ値、日付の形式違いを見つけられます。</p>
+      <p><strong>前提知識:</strong> 前教材「表の絞り込みと並べ替え」（data-csv-select）で表の読み方を確認していることを前提にします。この教材では、下の受講者名簿の表（データ行は1〜14行目、見出し行は除きます）を点検します。行番号とは、見出しを除いて数えたデータ行の番号です。</p>
+      <p><strong>表の決まり（あるべき形）:</strong> IDは半角の英数字（A001の形）、地域は「東京都」「大阪府」のように都・府・県・道を付けた形、年齢は0〜120の半角整数、登録日は「2026-04-01」のような YYYY-MM-DD 形式でそろっているはずです。空欄は欠損値、まったく同じ行の2回目以降は重複として扱います。詳しくは右の早見表を見てください。</p>
+      <p><strong>進め方:</strong> 下の表を見ながら、各問の入力欄に答えを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 行番号はカンマ区切りで書きます（順序は問いません。3,12と12,3は同じ扱いです）。区切りはカンマ・読点・中黒のいずれでもよく、03のような先行ゼロは無視します。空白は無視し、全角の英数字と記号は半角にそろえます。最後の1問だけ、件数を数字1つで答えます。表の「（空欄）」は空セルを表す表示で、データ自体には何も入っていません。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし、欠損値・型違い・範囲外などは列ごとに別々に数えます（空欄の行を型違いとして数えるような重なりは、各問題の言い方どおりに分けます）。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>受講者名簿の表（データ行1〜14行目）</h2>
+      <p class="note">すべての問題でこの14行を使います。行番号は見出しを除く上からの番号です。「（空欄）」は、その列が空（欠損値）であることを表します。</p>
+      <div class="tablewrap"><table id="dataTable"></table></div>
+    </section>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>あるべき形の早見表</summary>
+      <p class="mono">行番号 = 見出しを除いたデータ行の番号（1〜14）</p>
+      <p class="mono">ID: 半角の英数字（例: A001）</p>
+      <p class="mono">名前: 空欄でないこと</p>
+      <p class="mono">地域: 東京都・大阪府のように都・府・県・道を付けた形で統一</p>
+      <p class="mono">年齢: 0〜120の半角整数（文字や空欄は不可）</p>
+      <p class="mono">登録日: YYYY-MM-DD 形式（例: 2026-04-01）</p>
+      <p class="mono">重複行: まったく同じ行は最初に現れた行だけを残し、2回目以降を問題とする</p>
+      <p>点検は列ごとに行います。欠損値（空欄）、型違い（文字）、範囲外（数値だが範囲外）は別の種類として数えます。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"missing-values", format:"lines", placeholder:"例: 3,12", formatExample:"行番号だけをカンマ区切りで書いてください（例: 3,12）",
+    prompt:"表のデータ行（1〜14行目、見出しは除く）の中で、いずれかの列が空欄（欠損値）になっている行をすべて書く",
+    hint:"列ごとに上から見て、空になっているセルを探します。地域の列と年齢の列に空欄があります。1行だけでは終わりません。",
+    wrong:"片方の空欄だけでは足りません。地域が空欄の行だけでなく、年齢が空欄の行も含めてください。",
+    explanation:"地域が空欄なのは3行目、年齢が空欄なのは12行目です。欠損値は「3,12」です（順序は問いません）。",
+    accept:["3,12","12,3","3、12","12、3","3・12","12・3"], reject:["3","12"] },
+  { id:"duplicate-row", format:"lines", placeholder:"例: 11", formatExample:"行番号だけを書いてください（例: 11）",
+    prompt:"表の中で、まったく同じ内容の行が2回以上現れている場合、2回目以降の行番号を書く（最初に現れた行は書かない）",
+    hint:"同じIDが2回出てくる行を探します。IDだけでなく名前・地域・年齢・登録日まで全部が同じ行が重複です。",
+    wrong:"最初に現れた行も入れていませんか。重複として問題にするのは2回目以降の行だけで、最初に現れた行は残します。",
+    explanation:"2行目と11行目は、ID A002・鈴木次郎・大阪府・41歳・2026-04-02 で完全に同じ行です。2回目である11行目だけを書きます（「2」は入れません）。",
+    accept:["11"], reject:["2","2,11"] },
+  { id:"age-type-mismatch", format:"lines", placeholder:"例: 6", formatExample:"行番号だけを書いてください（例: 6）",
+    prompt:"年齢の列に、半角の整数ではない文字が入っている行の番号を書く（空欄は欠損値としてここには入れない）",
+    hint:"年齢の列を1行ずつ見て、数字として読めない文字が入ったセルを探します。空欄は欠損値なのでここには入れません。",
+    wrong:"数値だけれど範囲外の行と取り違えていませんか。型違いは「数値にならない文字が入っている」ことであり、範囲の点検は別の問題です。",
+    explanation:"6行目の年齢は漢数字の「三十」で、半角整数ではありません。これが型違いです。8行目の150は数値なので型違いではなく、範囲外の点検で扱います。",
+    accept:["6"], reject:["8","6,8"] },
+  { id:"region-notation", format:"lines", placeholder:"例: 5", formatExample:"行番号だけを書いてください（例: 5）",
+    prompt:"地域の列で、都道府県を表す書き方が他の行とそろっていない行の番号を書く（空欄は欠損値としてここには入れない）",
+    hint:"地域の列の末尾を見比べます。他の行は都・府・県・道で終わっています。空欄は欠損値なのでここには入れません。",
+    wrong:"「東京都」と正しく書かれた行を選んでいませんか。都・府・県・道を付けた形にそろっておらず、同じ都道府県なのに書き方が違う行を探してください。",
+    explanation:"5行目の地域は「東京」で、他の行の「東京都」と比べて「都」が抜けています。同じ東京都を指すのに表記がそろっていないため、これが表記ゆれです。",
+    accept:["5"], reject:["1,10","1"] },
+  { id:"fullwidth-id", format:"lines", placeholder:"例: 9", formatExample:"行番号だけを書いてください（例: 9）",
+    prompt:"IDの列で、全角の文字で書かれている行の番号を書く",
+    hint:"IDの列を上の行と比べます。半角のA001の形に対して、文字の幅が全角になっているIDがあるか見てください。",
+    wrong:"半角で書かれたIDの行を選んでいませんか。全角の英字や数字が混ざったIDの行を探してください。",
+    explanation:"9行目のIDは「Ａ００９」で、全角の英字と数字で書かれています。半角にそろえると A009 になりますが、表の中では表記ゆれとして直すべき行です。",
+    accept:["9"], reject:["10","9,10"] },
+  { id:"age-outlier", format:"lines", placeholder:"例: 8", formatExample:"行番号だけを書いてください（例: 8）",
+    prompt:"年齢の列に入力された数値が、あり得る範囲（0〜120）から外れている行の番号を書く（文字が入った行はここには入れない）",
+    hint:"年齢の列で、数値として読めるものだけを0〜120の範囲と比べます。文字が入った行は数値ではないので、ここでは範囲を判定しません。",
+    wrong:"文字が入った年齢の行を範囲外に入れていませんか。範囲外は「数値なのに範囲から外れている」行で、文字の行は型違いとして別の問題で扱います。",
+    explanation:"8行目の年齢は150で、0〜120の範囲から外れた数値です。6行目の「三十」は数値ではないため、ここには入れません。",
+    accept:["8"], reject:["6","6,8"] },
+  { id:"date-format", format:"lines", placeholder:"例: 7,13", formatExample:"行番号だけをカンマ区切りで書いてください（例: 7,13）",
+    prompt:"登録日の列で、「2026-04-01」のような YYYY-MM-DD 形式と違う書き方をしている行をすべて書く",
+    hint:"登録日の列で、ハイフンで区切られた YYYY-MM-DD の形になっていないものを探します。スラッシュで区切った形と、漢字で書いた年月日の形があります。",
+    wrong:"スラッシュで書かれた日付だけでは足りません。「2026年4月13日」のように漢字で書かれた年月日の形も、YYYY-MM-DD とは違う書き方として入れてください。",
+    explanation:"7行目の「2026/04/07」（スラッシュ区切り）と13行目の「2026年4月13日」（漢字の年月日）は YYYY-MM-DD 形式ではありません。答えは「7,13」です。",
+    accept:["7,13","13,7","7、13","13、7","7・13","13・7"], reject:["7","13"] },
+  { id:"clean-row-count", format:"number", placeholder:"例: 5", formatExample:"数字だけを書いてください（例: 5）",
+    prompt:"いずれの点検にも引っかからない行は何件か。数字だけを書く（重複行は2回目以降の行だけを問題の行として数える）",
+    hint:"これまでの問題で問題になった行を全部集めて重なりがないか確かめ、14行から引いて考えます。重複行では、最初に現れた行は問題の行に含めません。",
+    wrong:"全行数や問題のある行数そのものを答えていませんか。この問題は「問題にならなかった行」の数です。問題の行は重複なく数えてください。",
+    explanation:"問題になる行は3・5・6・7・8・9・11・12・13行目の9行です（11行目は重複の2回目で、2行目は問題としません）。14行から9行を引くと、問題のない行は5件（1・2・4・10・14行目）です。",
+    accept:["5"], reject:["9","14"] }
+];
+
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// 受講者名簿: [ID, 名前, 地域, 年齢, 登録日]。空文字は空セル（欠損値）。
+const DATA = [
+  ["A001","佐藤花子","東京都","34","2026-04-01"],
+  ["A002","鈴木次郎","大阪府","41","2026-04-02"],
+  ["A003","田中美咲","","28","2026-04-03"],
+  ["A004","高橋健","北海道","39","2026-04-04"],
+  ["A005","伊藤翔","東京","52","2026-04-05"],
+  ["A006","渡辺葵","京都府","三十","2026-04-06"],
+  ["A007","山本蓮","福岡県","23","2026/04/07"],
+  ["A008","中村凛","沖縄県","150","2026-04-08"],
+  ["Ａ００９","小林空","宮城県","46","2026-04-09"],
+  ["A010","加藤結衣","東京都","31","2026-04-10"],
+  ["A002","鈴木次郎","大阪府","41","2026-04-02"],
+  ["A011","吉田悠","神奈川県","","2026-04-12"],
+  ["A012","岡田凛香","埼玉県","27","2026年4月13日"],
+  ["A013","長谷川陸","千葉県","58","2026-04-14"]
+];
+
+// Independent checks: recompute every answer from the table itself.
+{
+  const rowsWhere = pred => DATA.map((r, i) => pred(r, i) ? String(i + 1) : "").filter(Boolean).join(",");
+  const seen = new Set();
+  const dup = DATA.map((r, i) => { const k = r.join("|"); if (seen.has(k)) return String(i + 1); seen.add(k); return ""; }).filter(Boolean).join(",");
+  const missing = rowsWhere(r => r.some(c => c === ""));
+  const typeAge = rowsWhere(r => r[3] !== "" && !/^[0-9]+$/.test(r[3]));
+  const prefNotation = rowsWhere(r => r[2] !== "" && !/[都道府県]$/.test(r[2]));
+  const fullwidthId = rowsWhere(r => r[0] !== r[0].normalize("NFKC"));
+  const outlierAge = rowsWhere(r => /^[0-9]+$/.test(r[3]) && (Number(r[3]) < 0 || Number(r[3]) > 120));
+  const dateFormat = rowsWhere(r => !/^\d{4}-\d{2}-\d{2}$/.test(r[4]));
+  const problem = [...new Set([missing, dup, typeAge, prefNotation, fullwidthId, outlierAge, dateFormat].flatMap(s => s.split(",").filter(Boolean).map(Number)))].sort((a, b) => a - b);
+  console.assert(DATA.length === 14, "14 data rows");
+  console.assert(missing === "3,12", "missing values are rows 3 and 12");
+  console.assert(dup === "11", "duplicate second occurrence is row 11");
+  console.assert(DATA[10].join("|") === DATA[1].join("|"), "row 11 is an exact copy of row 2");
+  console.assert(typeAge === "6", "age type mismatch is row 6");
+  console.assert(prefNotation === "5", "region notation variant is row 5");
+  console.assert(fullwidthId === "9", "fullwidth ID is row 9");
+  console.assert(outlierAge === "8", "age outlier is row 8");
+  console.assert(dateFormat === "7,13", "non-ISO dates are rows 7 and 13");
+  console.assert(problem.join(",") === "3,5,6,7,8,9,11,12,13", "problem rows (no overlap between categories)");
+  console.assert(DATA.length - problem.length === 5, "clean rows are 5");
+}
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace, lowercase.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "").toLowerCase();
+}
+// Numeric equality: 1, 1.0, 01 are the same value.
+function normalizeNumber(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+// Line numbers: order does not matter, separators , 、 ・ are equivalent, leading zeros are ignored.
+function normalizeLines(raw){
+  return stripCommon(raw).replace(/[、・]/g, ",").split(",").filter(x => x !== "")
+    .map(x => /^\d+$/.test(x) ? String(parseInt(x, 10)) : x)
+    .sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0)).join(",");
+}
+function normalizeAnswer(raw, task){
+  if (task.format === "lines") return normalizeLines(raw);
+  return normalizeNumber(raw);
+}
+function formatOk(raw, task){
+  const s = stripCommon(raw);
+  if (task.format === "lines") return /^\d+(?:[,、・]\d+)*$/.test(s);
+  return DECIMAL_RE.test(s);
+}
+console.assert(normalizeLines("12、3") === "3,12" && normalizeLines("03") === "3", "line normalization");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+(function renderData(){
+  const head = el("tr", {},
+    el("th", { className: "num" }, "行"),
+    el("th", {}, "ID"), el("th", {}, "名前"), el("th", {}, "地域"), el("th", { className: "num" }, "年齢"), el("th", {}, "登録日"));
+  const cell = (text, cls) => text === "" ? el("td", { className: "empty" }, "（空欄）") : el("td", { className: cls || "" }, text);
+  const body = DATA.map((r, i) => el("tr", {},
+    el("td", { className: "num" }, String(i + 1)),
+    cell(r[0]), cell(r[1]), cell(r[2]), cell(r[3], "num"), cell(r[4])));
+  $("dataTable").append(el("caption", {}, "受講者名簿（14行）"), el("thead", {}, head), el("tbody", {}, ...body));
+})();
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a, task)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw, row.task))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw, row.task) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : row.task.formatExample);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned, row.task));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : row.task.formatExample);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>制御周期とサンプリング</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#db6d28;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>制御周期とサンプリング <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 標本化定理からナイキスト周波数と必要なサンプリング周波数の目安を求め、標本化周期とサンプリング周波数を換算し、A/D変換の段階数と最小単位（分解能）を求め、制御周期内に処理が収まるか残り時間で確認し、1制御周期あたりのセンサの読み取り回数を求められます。</p>
+      <p><strong>前提知識:</strong> 前提教材「稼働率と性能計算」（fe-availability）と「基数変換と数値表現」（fe-radix）を終えていることを前提にします。Hzは「1秒に何回か」という回数で、1 Hzは1秒に1回です。msはミリ秒で、1秒は1000 msです。2^8のように、2をビット数の回数だけ掛け合わせる計算も使います。A/D変換は、アナログの量を決まった段階のデジタル値に直す変換です。公式は右の早見表にもまとめてあります。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に、問題文で指定された単位の数値だけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位（Hz、ms、mVなど）は書かないでください。同値値は同じ扱いです（例: 4と4.0、600と600.0）。すべての答えは整数か小数で正確に表せます（丸めは不要です）。A/D変換の最小単位は「入力範囲÷2^ビット数」で求め、単位をそろえてから割ります（教材の求め方）。センサの読み取り回数は「制御周期÷標本化周期」で求めます。サンプリング周波数の問題で「最高周波数の2倍」と書くときは目安の値であり、実際にはその2倍を超える周波数が必要です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">ナイキスト周波数 = サンプリング周波数 ÷ 2</p>
+      <p class="mono">標本化の目安 = 信号の最高周波数 × 2（実際は2倍より大きい必要）</p>
+      <p class="mono">標本化周期（秒） = 1 ÷ サンプリング周波数（Hz）</p>
+      <p class="mono">サンプリング周波数（Hz） = 1 ÷ 周期（秒） = 1000 ÷ 周期（ms）</p>
+      <p class="mono">A/D変換の段階数 = 2^ビット数</p>
+      <p class="mono">A/D変換の最小単位 = 入力範囲 ÷ 2^ビット数（単位をそろえる）</p>
+      <p class="mono">制御周期の残り時間 = 制御周期 − 処理時間の合計</p>
+      <p class="mono">1制御周期あたりの読み取り回数 = 制御周期 ÷ 標本化周期</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"nyquist-frequency", format:"decimal", placeholder:"Hz単位の数値だけ",
+    prompt:"サンプリング周波数1200 Hzで標本化するとき、ナイキスト周波数（サンプリング周波数の半分）を求める。答えはHz単位の数値だけを書く",
+    hint:"ナイキスト周波数は、サンプリング周波数を2で割った値です。まず1200を2で割ります。",
+    wrong:"サンプリング周波数そのものや、半分をさらに半分にしてはいませんか。ナイキスト周波数はサンプリング周波数の半分です。",
+    explanation:"ナイキスト周波数は1200÷2=600 Hzです。信号の最高周波数がこれを超えると、元の信号と区別できない折り返し（エイリアシング）が起きやすくなります。",
+    accept:["600"], reject:["1200","300"] },
+  { id:"required-sampling-frequency", format:"decimal", placeholder:"Hz単位の数値だけ",
+    prompt:"最高周波数350 Hzの信号を標本化するとき、標本化定理の目安となるサンプリング周波数（最高周波数の2倍）を求める。答えはHz単位の数値だけを書く",
+    hint:"最高周波数に2を掛けます。実際の標本化では、この2倍の値より大きい周波数が必要です。",
+    wrong:"最高周波数そのものや、半分にしていませんか。目安は最高周波数の2倍です。",
+    explanation:"目安は350×2=700 Hzです。標本化定理ではサンプリング周波数を最高周波数の2倍より大きくする必要があるため、実際には700 Hzを超える周波数が目安になります。",
+    accept:["700"], reject:["350","175"] },
+  { id:"sampling-period-ms", format:"decimal", placeholder:"ms単位の数値だけ",
+    prompt:"サンプリング周波数250 Hzのとき、標本化周期をmsで求める（1秒は1000 ms）。答えはms単位の数値だけを書く",
+    hint:"周期は1÷周波数で秒が得られ、1秒=1000 msに換算します。250 Hzは1秒に250回です。",
+    wrong:"周波数そのものや、秒のままの値（0.004）になっていませんか。この問題の単位はmsです。",
+    explanation:"周期は1÷250=0.004秒で、1000を掛けると4 msです。1秒に250回なら、1回あたりは1000÷250=4 ms間隔です。",
+    accept:["4"], reject:["250","0.004"] },
+  { id:"sampling-frequency-from-period", format:"decimal", placeholder:"Hz単位の数値だけ",
+    prompt:"標本化周期が5 msのとき、サンプリング周波数をHzで求める（1秒は1000 ms）。答えはHz単位の数値だけを書く",
+    hint:"1秒を周期で割ると、1秒あたりの回数（Hz）が得られます。1000÷5を考えます。",
+    wrong:"周期そのもの（5や0.005秒）になっていませんか。周波数は1秒あたりの回数です。",
+    explanation:"サンプリング周波数は1000÷5=200 Hzです。5 ms間隔で読むと、1秒では200回読み取ることになります。",
+    accept:["200"], reject:["5","0.005"] },
+  { id:"adc-levels-12bit", format:"decimal", placeholder:"数値だけを入力",
+    prompt:"12ビットのA/D変換器で表せる段階（レベル）の数を求める。答えは数値だけを書く",
+    hint:"段階の数は2の累乗です。ビット数が12なら、2を12回掛け合わせます。",
+    wrong:"ビット数そのもの（12）や、11ビットの段階数と取り違えていませんか。12ビットなら2^12です。",
+    explanation:"段階の数は2^12=4096です。ビット数が1増えると段階数は2倍になります。",
+    accept:["4096"], reject:["12","2048"] },
+  { id:"adc-min-unit-mv", format:"decimal", placeholder:"mV単位の数値だけ",
+    prompt:"8ビットのA/D変換器で入力範囲0〜2.56 Vを扱う。最小単位は入力範囲÷2^ビット数で求めるとき、その値をmVで求める（1 V=1000 mV）。答えはmV単位の数値だけを書く",
+    hint:"まずビット数から段階数（2^8）を出し、入力範囲をmVに直してから割ります。Vのままの値が答えではありません。",
+    wrong:"V単位の値（0.01）や、範囲をビット数で割った値になっていませんか。単位はmVで、割る数は2^8です。",
+    explanation:"段階数は2^8=256です。入力範囲は2.56 V=2560 mVなので、最小単位は2560÷256=10 mVです（Vでは0.01 V）。",
+    accept:["10"], reject:["0.01","0.32"] },
+  { id:"control-cycle-margin-ms", format:"decimal", placeholder:"ms単位の数値だけ",
+    prompt:"制御周期20 msの制御処理で、センサ入力2 ms、計算5 ms、出力1 ms、通信3 msかかる。処理時間の合計が制御周期内に収まるとき、残る時間（制御周期−処理時間の合計）をmsで求める。答えはms単位の数値だけを書く",
+    hint:"まず4つの処理時間を合計し、制御周期20 msからその合計を引きます。合計そのものが答えではありません。",
+    wrong:"処理時間の合計（11）や制御周期そのもの（20）になっていませんか。残りは制御周期から合計を引いた値です。",
+    explanation:"処理時間の合計は2+5+1+3=11 msで、制御周期20 ms以内に収まります。残りは20-11=9 msです。",
+    accept:["9"], reject:["11","20"] },
+  { id:"sensor-reads-per-control-cycle", format:"decimal", placeholder:"数値だけを入力",
+    prompt:"制御周期24 msの制御で、センサを4 ms周期で読み取る。読み取り回数は制御周期÷標本化周期で求めるとき、1制御周期あたりのセンサの読み取り回数を求める。答えは数値だけを書く",
+    hint:"24 msの間に4 ms間隔が何回入るかを割って求めます。周期そのものが答えではありません。",
+    wrong:"制御周期や標本化周期そのもの（24や4）になっていませんか。回数は2つの周期の割り算です。",
+    explanation:"読み取り回数は24÷4=6回です。制御周期を短くするか標本化周期を短くすると、1制御周期あたりの読み取り回数は変わります。",
+    accept:["6"], reject:["24","4"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 6.5）。単位は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 8, 8.0, 08 and 6.5, 6.50 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(1200/2 === 600, "nyquist frequency");
+console.assert(350*2 === 700, "required sampling frequency");
+console.assert(1000/250 === 4 && 1/250 === 0.004, "sampling period");
+console.assert(1000/5 === 200, "frequency from period");
+console.assert(2**12 === 4096, "adc levels 12bit");
+console.assert(2**8 === 256 && 2560/256 === 10 && 2.56/256 === 0.01, "adc min unit");
+console.assert(2+5+1+3 === 11 && 20-11 === 9, "control cycle margin");
+console.assert(24/4 === 6, "sensor reads per control cycle");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? ( "○（解答後）") : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

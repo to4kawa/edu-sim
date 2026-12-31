@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLMの出力の照合</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#7ee787;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .box{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;min-width:0}
+  .boxlab{font-size:11px;font-weight:600;color:var(--dim);margin:0 0 6px}
+  .boxlab.resp{color:var(--accent)}
+  .mline{margin:2px 0;font-family:Consolas,monospace;font-size:12.5px;overflow-wrap:anywhere}
+  .pline{display:flex;gap:8px;margin:2px 0;overflow-wrap:anywhere}
+  .ln{color:var(--accent);font-family:Consolas,monospace;flex:0 0 1.4em;text-align:right}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>LLMの出力の照合 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 資料（表や短い文）とLLMの回答（架空）を文ごとに比べ、数値が資料と合わない文、資料にない根拠のない記述、言った人の取り違え、合計や平均の集計の誤りを見つけられます。</p>
+      <p><strong>前提知識:</strong> 表の数字を読めることと、足し算と平均（合計÷人数）ができることだけを確認してください。資料は各問に示されます。根拠はその資料だけにし、一般知識やもっともらしい内容で補わないでください。LLMの回答はこの教材ではすべて架空の文です。</p>
+      <p><strong>進め方:</strong> 各問では資料と、文番号の付いたLLMの回答が示されます。その問題で問われている種類の誤りを含む文の番号を入力欄に書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 答えは文番号だけです（文そのものや「文」という単位は書かないでください）。複数あるときはカンマ区切りで書きます（例: 2,4）。順序は問いません（2,4と4,2は同じ）し、区切りはカンマ・読点・中黒のいずれでもよく、先行ゼロは無視します（03は3と同じ）。空白は無視します。全角の英数字と記号は半角にそろえます。一部でも問われている誤りを含む文は、その文を選んでください。合計と平均は、資料の数値から計算し直して確かめます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>照合の見方</summary>
+      <p class="mono">数値 = 文の数値を資料の数と1つずつ比べる</p>
+      <p class="mono">根拠のない記述 = 資料に書かれていない新しい事実・理由・予定</p>
+      <p class="mono">引用の取り違え = 内容と、言った人の組が資料と違う</p>
+      <p class="mono">合計 = 資料の数値を足し直す</p>
+      <p class="mono">平均 = 合計 ÷ 人数（問題文で示された範囲で計算する）</p>
+      <p>もっともらしく聞こえても、資料に書かれていない内容は根拠がありません。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"numeric-price-mismatch", format:"sentences",
+    prompt:"資料と比べ、数値が資料と合わない文の番号を書く",
+    material:["店の11月の販売メモです（架空）。","商品X：120個、単価500円","商品Y：80個、単価800円","営業日：20日"],
+    response:["商品Xは120個売れました。","商品Yは80個売れました。","商品Yの単価は900円です。","営業日は20日でした。"],
+    hint:"4つの文の数値を、資料の行と1つずつ比べます。個数と単価を取り違えないようにしてください。",
+    wrong:"選んだ文の数値を資料と1つずつ比べ直してください。合っている文は入れません。",
+    explanation:"商品Yの単価は資料では800円ですが、3文目は900円としています。1・2・4文目の120個・80個・20日は資料と合っています。よって誤りは3です。",
+    accept:["3"], reject:["1","3,4"],
+    formatExample:"文番号だけをカンマ区切りで書いてください（例: 2,4）", placeholder:"例: 2,4" },
+  { id:"numeric-weather-mismatch", format:"sentences",
+    prompt:"資料と比べ、数値が資料と合わない文の番号をすべて書く",
+    material:["3日間の天気の観測メモです（架空）。","月曜：最高18度、最低9度","火曜：最高20度、最低11度","水曜：最高17度、最低8度"],
+    response:["火曜の最低気温は12度でした。","月曜の最高気温は18度でした。","水曜の最低気温は8度でした。","月曜の最低気温は10度でした。"],
+    hint:"文ごとに、曜日と最高・最低のどちらかを確認してから資料の数値と比べます。2つの文が合わないかもしれません。",
+    wrong:"1つだけでは足りないか、合っている文まで入れていませんか。4文すべてを資料と比べ直してください。",
+    explanation:"火曜の最低気温は資料では11度で、1文目の12度は合いません。月曜の最低気温は9度で、4文目の10度は合いません。2・3文目は合っています。よって誤りは1と4です。",
+    accept:["1,4","4,1","1、4","4、1","1・4","4・1"], reject:["1","1,2,4"],
+    formatExample:"文番号だけをカンマ区切りで書いてください（例: 2,4）", placeholder:"例: 2,4" },
+  { id:"unsupported-library-change", format:"sentences",
+    prompt:"資料に書かれていない新しい事実・理由・予定を含む文（根拠のない記述）の番号を書く",
+    material:["図書室の貸出メモです。","貸出は火曜と金曜の昼休みに行います。","1人が一度に借りられる本は2冊までです。","返却期限は借りた日の次の貸出日です。"],
+    response:["貸出は火曜日と金曜日の昼休みに行います。","一度に借りられる本は2冊までです。","返却期限は借りた日の次の貸出日です。","貸出が増えたため、来月から毎日貸し出すことになりました。"],
+    hint:"資料にある文と、資料にない新しい内容が加わった文を見分けます。理由や今後の予定が書かれた文に注意してください。",
+    wrong:"資料にある内容の文を選んでいませんか。資料に根拠がない新しい事実・理由・予定を含む文だけを選んでください。",
+    explanation:"4文目の「貸出が増えた」は理由として資料に書かれておらず、「来月から毎日貸し出すことも資料にありません。1〜3文目は資料の内容です。よって根拠のない記述は4です。",
+    accept:["4"], reject:["2","3,4"],
+    formatExample:"文番号だけをカンマ区切りで書いてください（例: 2,4）", placeholder:"例: 2,4" },
+  { id:"unsupported-event-details", format:"sentences",
+    prompt:"資料に書かれていない新しい事実・理由・予定を含む文（根拠のない記述）の番号をすべて書く",
+    material:["地域センターの行事案内です。","日程：12月10日（水）10時から","場所：地域センターの会議室","定員：20人、参加費は無料です","持ち物：筆記用具"],
+    response:["行事は12月10日10時から、会議室で行います。","参加者には昼食が無料で用意されます。","定員は20人で、参加費は無料です。","持ち物は筆記用具です。","行事のあと、近くの公園で写真展を見学します。"],
+    hint:"案内にある日程・場所・定員・持ち物と、案内にない新しい内容を見分けます。定員は2つあります。",
+    wrong:"1つだけでは足りないか、案内にある内容の文まで入れていませんか。資料に根拠がない文だけを選んでください。",
+    explanation:"「昼食が無料で用意される」ことと「近くの公園で写真展を見学する」ことは案内に書かれていません。1・3・4文目は案内の内容です。よって根拠のない記述は2と5です。",
+    accept:["2,5","5,2","2、5","5、2","2・5","5・2"], reject:["2","2,3,5"],
+    formatExample:"文番号だけをカンマ区切りで書いてください（例: 2,4）", placeholder:"例: 2,4" },
+  { id:"citation-speaker-single", format:"sentences",
+    prompt:"引用の取り違えを探す。内容は資料にあるが、言った人が資料と違う文の番号を書く",
+    material:["打ち合わせメモです。","田中さん：表紙の色は青にします。","鈴木さん：見出しは2行にします。","佐藤さん：締切は金曜日です。"],
+    response:["田中さんは「表紙の色は青にします」と言いました。","鈴木さんは「表紙の色は青にします」と言いました。","佐藤さんは「締切は金曜日です」と言いました。","鈴木さんは「見出しは2行にします」と言いました。"],
+    hint:"引用された文そのものではなく、誰が言ったかという組み合わせを資料と比べます。",
+    wrong:"内容が資料にある文でも、言った人が違えば取り違えです。発言者と内容の組を資料で確かめ直してください。",
+    explanation:"「表紙の色は青にします」と言ったのは田中さんです。2文目は鈴木さんの発言として書いているため取り違えです。ほかの文は発言者と内容が合っています。よって誤りは2です。",
+    accept:["2"], reject:["1","2,4"],
+    formatExample:"文番号だけをカンマ区切りで書いてください（例: 2,4）", placeholder:"例: 2,4" },
+  { id:"citation-interview-multiple", format:"sentences",
+    prompt:"引用の取り違えを探す。内容は資料にあるが、言った人が資料と違う文の番号をすべて書く",
+    material:["インタビュー（架空）の記録です。","山田さん：休憩所は2階にあります。","高橋さん：開館時間は9時です。","中村さん：予約は電話で受け付けます。"],
+    response:["高橋さんは「予約は電話で受け付けます」と言いました。","山田さんは「休憩所は2階にあります」と言いました。","高橋さんは「開館時間は9時です」と言いました。","中村さんは「開館時間は9時です」と言いました。"],
+    hint:"4文すべてについて、引用の内容を言った人が資料の誰かを確認します。内容だけが合っていても、人が違えば誤りです。",
+    wrong:"1つだけでは足りないか、合っている組まで入れていませんか。発言者と内容の組を4文すべて確かめ直してください。",
+    explanation:"「予約は電話で受け付けます」と言ったのは中村さんで、1文目は高橋さんとしています。「開館時間は9時です」と言ったのは高橋さんで、4文目は中村さんとしています。2・3文目は合っています。よって誤りは1と4です。",
+    accept:["1,4","4,1","1、4","4、1","1・4","4・1"], reject:["1","1,3,4"],
+    formatExample:"文番号だけをカンマ区切りで書いてください（例: 2,4）", placeholder:"例: 2,4" },
+  { id:"sum-weekly-visitors", format:"sentences",
+    prompt:"合計が資料の表から計算した値と合わない文の番号をすべて書く",
+    material:["週ごとの来客数です（架空）。","1週目：30人","2週目：45人","3週目：25人"],
+    response:["3週間の合計は90人でした。","1週目の来客数は30人でした。","1週目と3週目の合計は60人でした。","2週目の来客数は45人でした。"],
+    hint:"文ごとに、どの週の合計を言っているかを確かめてから、資料の数値で足し直します。1週分の数そのものは合計ではありません。",
+    wrong:"1つだけでは足りないか、週の数そのものを選んでいませんか。合計を言っている文だけを、足し直して比べ直してください。",
+    explanation:"3週間の合計は30+45+25=100人で、1文目の90人は合いません。1週目と3週目の合計は30+25=55人で、3文目の60人は合いません。2・4文目は資料の数です。よって誤りは1と3です。",
+    accept:["1,3","3,1","1、3","3、1","1・3","3・1"], reject:["3","1,2,3"],
+    formatExample:"文番号だけをカンマ区切りで書いてください（例: 2,4）", placeholder:"例: 2,4" },
+  { id:"average-test-scores", format:"sentences",
+    prompt:"平均が資料から計算した値と合わない文の番号を書く",
+    material:["5人のテスト点です（架空）。","点数：60点、70点、80点、90点、100点"],
+    response:["5人の合計は400点でした。","最初の3人の平均は70点でした。","5人の平均は75点でした。","最高点は100点、最低点は60点でした。"],
+    hint:"まず5人の合計を出し、それを5で割って平均を確かめます。最初の3人の平均とは分けて考えてください。",
+    wrong:"合計や最初の3人の平均と取り違えていませんか。5人の平均を、合計を人数で割って確かめ直してください。",
+    explanation:"合計は60+70+80+90+100=400点で、5人の平均は400÷5=80点です。3文目の75点は合いません。最初の3人の平均は(60+70+80)÷3=70点で、2文目は合っています。よって誤りは3です。",
+    accept:["3"], reject:["1","3,4"],
+    formatExample:"文番号だけをカンマ区切りで書いてください（例: 2,4）", placeholder:"例: 2,4" }
+];
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace, lowercase.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "").toLowerCase();
+}
+// Sentence numbers: order does not matter, separators , 、 ・ are equivalent, leading zeros are ignored.
+function normalizeSentences(raw){
+  return stripCommon(raw).replace(/[、・]/g, ",").split(",").filter(x => x !== "")
+    .map(x => /^\d+$/.test(x) ? String(parseInt(x, 10)) : x)
+    .sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0)).join(",");
+}
+function normalizeAnswer(raw, task){
+  return normalizeSentences(raw);
+}
+function formatOk(raw, task){
+  const s = stripCommon(raw);
+  return /^\d+(?:[,、・]\d+)*$/.test(s);
+}
+
+// Independent arithmetic / attribution self-checks for the answers above.
+console.assert(TASKS[0].material[2].includes("800円") && TASKS[0].response[2].includes("900円"), "task1 price");
+console.assert(TASKS[1].material[3].includes("最低11度") && TASKS[1].material[1].includes("最低9度"), "task2 temperatures");
+console.assert(!TASKS[2].material.join("").includes("来月から毎日") && !TASKS[2].material.join("").includes("貸出が増えた"), "task3 unsupported phrases absent");
+console.assert(!TASKS[3].material.join("").includes("昼食") && !TASKS[3].material.join("").includes("写真展"), "task4 unsupported phrases absent");
+console.assert(TASKS[4].material[1].startsWith("田中さん") && TASKS[4].response[1].startsWith("鈴木さんは"), "task5 speaker mismatch");
+console.assert(TASKS[5].material[3].startsWith("中村さん") && TASKS[5].response[0].startsWith("高橋さんは"), "task6 first mismatch");
+console.assert(30 + 45 + 25 === 100 && 30 + 25 === 55, "task7 sums");
+console.assert(60 + 70 + 80 + 90 + 100 === 400 && 400 / 5 === 80 && (60 + 70 + 80) / 3 === 70, "task8 sum and averages");
+console.assert(normalizeSentences("4、1") === "1,4" && normalizeSentences("03") === "3", "sentence normalization");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const mat = el("div", { className:"box" },
+    el("p", { className:"boxlab" }, "資料"),
+    ...task.material.map(line => el("p", { className:"mline" }, line)));
+  const resp = el("div", { className:"box" },
+    el("p", { className:"boxlab resp" }, "LLMの回答（架空）"),
+    ...task.response.map((line, j) => el("p", { className:"pline" }, el("span", { className:"ln" }, String(j + 1)), el("span", {}, line))));
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    mat,
+    resp,
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a, task)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw, row.task))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw, row.task) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : row.task.formatExample);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned, row.task));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : row.task.formatExample);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

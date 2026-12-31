@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SLOとエラーバジェットの計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  textarea{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;width:100%;resize:vertical}
+  .calc-label{display:block;font-size:12px;color:var(--dim);margin-bottom:4px}
+  #calcOut{white-space:pre-line;margin-top:8px;background:#0b0f16;border:1px solid var(--line);border-radius:5px;padding:8px 10px;font-size:12.5px;overflow-wrap:anywhere}
+  .note{font-size:12px;color:var(--dim);margin:6px 0 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>SLOとエラーバジェットの計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 有効イベントの総数と良いイベント数からSLI達成率（%）を求め、SLOからエラーバジェットの比率（%と割合）と総量（件）を計算できるようになります。予算総量と消費済み件数から消費率（%）と残量（件）を求め、観測された不良率からバーン率（倍）を計算できます。許容できる不良件数から設定できるSLOの上限を逆算し、期間前半の不良ペースから期間末に予算をどれだけ超過する見込みかを計算できます。</p>
+      <p><strong>前提知識:</strong> 前提教材「ヘルスチェックと切り替え」では、探査の間隔としきい値から正常／異常の判定の時刻を求めました。「アラートしきい値の見直し」では、発火履歴から精度や検出率を求めてしきい値案を選別しました。本教材では、その先として目標値（SLO）そのものを設定し、許容できる不良の残量（エラーバジェット）を計算します。%（パーセント）と割合（0から1の小数）の変換も前提にします。100%は割合1、0.1%は割合0.001です。本教材では時間ベースの停止時間ではなく、イベントの件数を単位として計算します。数値はすべて架空です。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示され、タスク一覧と達成数にも反映されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。上の「計算で確かめる」欄は任意で、「総有効件数 良いイベント数 SLO (%)」をスペース区切りで入れると達成率・予算総量・不良件数・残量・消費率・バーン率を表示します。問題の判定には使われません。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位・%記号・倍の記号は書かないでください（数値だけ）。同じ値は同じ扱いです（例: 0.9と0.90、43.2と43.20は同じ値として判定します）。「整数で答えなさい」「小数第1位まで」「小数第2位まで」と書かれた問題では、その形で答えてください。問題ごとに、%で答えるか件数で答えるか倍で答えるかが指定されています。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉と「計算で確かめる」欄を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>計算で確かめる（任意。判定には使われません）</h2>
+      <label class="calc-label" for="calcIn">総有効件数 良いイベント数 SLO (%)（スペース区切り）</label>
+      <textarea id="calcIn" rows="2" spellcheck="false" aria-label="総有効件数 良いイベント数 SLO">200000 199000 99.5</textarea>
+      <div id="calcOut" class="mono"></div>
+      <p class="note">表示は小数第2位までに丸めています。残量が負のときは、すでに予算を超えていることを示します。</p>
+    </section>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">SLI達成率（%）= 良いイベント ÷ 有効イベント × 100</p>
+      <p class="mono">不良イベント = 有効イベント − 良いイベント</p>
+      <p class="mono">エラーバジェット比率（%）= 100 − SLO（%）</p>
+      <p class="mono">エラーバジェット総量（件）= 有効イベント見込み ×（エラーバジェット比率の割合）</p>
+      <p class="mono">予算消費率（%）= 消費済み ÷ 予算総量 × 100</p>
+      <p class="mono">残りのエラーバジェット（件）= 予算総量 − 消費済み</p>
+      <p class="mono">バーン率（倍）= 観測された不良率（割合）÷ エラーバジェット比率（割合）</p>
+      <p class="mono">設定できるSLOの上限（%）= 100 −（許容不良 ÷ 有効イベント × 100）</p>
+      <p class="mono">%と割合: 0.1% = 0.001、1% = 0.01、100% = 1</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"attainment-percent-order-api", format:"decimal",
+    prompt:"架空の注文APIについて、30日間の有効リクエストは200000件、そのうち成功（良いイベント）は199000件だった。SLI達成率を%で求める。達成率 = 成功 ÷ 有効リクエスト × 100 である。単位は%とし、小数第1位までの数で答えなさい（%記号は書かないこと）。",
+    hint:"分子は成功件数199000、分母は有効リクエスト200000です。100を掛けると%になります。",
+    wrong:"エラー率0.5や成功件数199000そのものになっていませんか。求めるのは達成率で、成功÷合計×100です。",
+    explanation:"199000 ÷ 200000 × 100 = 99.5%です。不良率は1000÷200000×100=0.5%ですが、それは達成率ではありません。",
+    accept:["99.5"], reject:["0.5","199000"] },
+  { id:"budget-ratio-999", format:"decimal",
+    prompt:"SLOが99.9%のサービスについて、エラーバジェット比率を%で求める。エラーバジェット比率 = 100 − SLO（%）である。単位は%とし、小数第1位までの数で答えなさい（%記号は書かないこと）。",
+    hint:"100から99.9を引きます。小数割合0.001とは桁が違います。",
+    wrong:"SLOそのもの99.9や、小数割合0.001になっていませんか。%で答える場合は100−99.9です。",
+    explanation:"100 − 99.9 = 0.1%です。割合として書くと0.001ですが、この問は%で答えるため0.1です。",
+    accept:["0.1"], reject:["99.9","0.001"] },
+  { id:"budget-events-999-million", format:"decimal",
+    prompt:"SLO99.9%の決済APIについて、期間の有効リクエスト見込みは1000000件である。この期間に許容できる不良イベントの上限（エラーバジェット総量を件数で）を求める。エラーバジェット比率は0.1%（割合では0.001）である。単位は件とし、整数で答えなさい（単位は書かないこと）。",
+    hint:"予算総量 = 有効リクエスト見込み × エラー割合です。成功件数の見込み999000件ではありません。",
+    wrong:"成功側の999000や、桁を落とした100になっていませんか。不良側の割合0.001を1000000に掛けます。",
+    explanation:"1000000 × 0.001 = 1000件です。",
+    accept:["1000"], reject:["999000","100"] },
+  { id:"budget-consumed-percent", format:"decimal",
+    prompt:"検索APIの今期間のエラーバジェット総量は1000件で、現在までに不良イベントは250件発生している。エラーバジェットの消費率を%で求める。消費率 = 消費済み ÷ 予算総量 × 100 である。単位は%とし、整数で答えなさい（%記号は書かないこと）。",
+    hint:"分子は消費済み250件、分母は予算総量1000件です。",
+    wrong:"残り75%や、消費件数250そのものになっていませんか。求めるのは消費率です。",
+    explanation:"250 ÷ 1000 × 100 = 25%です。残りは75%ですが、消費率ではありません。",
+    accept:["25"], reject:["75","250"] },
+  { id:"budget-remaining-events", format:"decimal",
+    prompt:"通知APIについて、期間の有効リクエスト見込みは2000000件、SLOは99.95%であり、エラーバジェット比率は0.05%（割合では0.0005）である。現在までに不良イベントは350件発生している。残りのエラーバジェット（件）を求める。単位は件とし、整数で答えなさい（単位は書かないこと）。",
+    hint:"先に予算総量 = 2000000 × 0.0005 を求め、そこから消費済み350件を引きます。",
+    wrong:"予算総量1000そのものや、消費済み350そのものになっていませんか。残りはその差です。",
+    explanation:"予算総量は2000000 × 0.0005 = 1000件で、残りは1000 − 350 = 650件です。",
+    accept:["650"], reject:["1000","350"] },
+  { id:"burn-rate-observed", format:"decimal",
+    prompt:"在庫APIについて、直近期間の有効リクエスト200000件中、不良イベントは1000件だった。SLOは99.9%でエラーバジェット比率（割合）は0.001である。バーン率を求める。バーン率 = 観測された不良率（割合）÷ エラーバジェット比率（割合）である。単位は倍とし、整数で答えなさい（倍の記号は書かないこと）。",
+    hint:"まず観測された不良率 = 1000 ÷ 200000 を求め、それを0.001で割ります。",
+    wrong:"観測された不良率を%で表した0.5や、割合そのもの0.005になっていませんか。バーン率は割合同士の割り算です。",
+    explanation:"観測不良率は1000÷200000=0.005（0.5%）です。バーン率は0.005÷0.001=5倍です。予算の範囲に対して5倍の速さで消費している意味です。",
+    accept:["5"], reject:["0.5","0.005"] },
+  { id:"slo-from-allowed-bad", format:"decimal",
+    prompt:"予約APIの期間の有効リクエストは500000件で、この期間に許容できる不良イベントは250件である。許容できる範囲で設定できるSLOの上限を%で求める。SLO = 100 −（許容不良 ÷ 有効リクエスト × 100）である。単位は%とし、小数第2位までの数で答えなさい（%記号は書かないこと）。",
+    hint:"まず許容不良率（%）= 250 ÷ 500000 × 100 を求め、それを100から引きます。",
+    wrong:"不良率0.05そのものや、99.5になっていませんか。求めるのは100−不良率です。",
+    explanation:"不良率は250÷500000×100=0.05%です。SLO = 100 − 0.05 = 99.95%です。これより高いSLOでは予算が250件未満になります。",
+    accept:["99.95"], reject:["0.05","99.5"] },
+  { id:"projected-budget-overrun", format:"decimal",
+    prompt:"配送APIについて、期間の有効リクエスト見込みは2000000件、SLOは99.95%であり、予算総量は1000件である。前半の有効リクエスト1000000件で不良イベントは600件発生した。後半も有効リクエスト見込みどおりで不良率が前半と同じだと仮定すると、期間末時点で予算をどれだけ超過する見込みか求める。単位は件とし、整数で答えなさい（単位は書かないこと）。",
+    hint:"後半の見込み不良件数を前半と同じ不良率で見積もって期間合計を出し、予算1000件と比べます。超過は合計から予算を引いたものです。",
+    wrong:"前半の600件や、予算1000件そのものになっていませんか。求めるのは見込み合計と予算の差です。",
+    explanation:"不良率が同じなら期間末の見込み不良総量は600×2=1200件です。予算1000件を超える分は1200−1000=200件です。",
+    accept:["200"], reject:["600","1000"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 99.5、650）。単位・%記号・倍の記号は不要です";
+const PLACEHOLDER = "例: 99.5";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 8, 8.0, 08 and 6.50, 6.5 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+function approx(a, b){ return Math.abs(a - b) < 1e-9; }
+
+// Pure calculator core (also used by the self-checks below).
+function computeSlo(total, good, sloPercent){
+  if (![total, good, sloPercent].every(Number.isFinite) || total <= 0 || good < 0 || good > total || sloPercent <= 0 || sloPercent >= 100) return null;
+  const bad = total - good;
+  const budgetRatio = (100 - sloPercent) / 100;
+  const budget = total * budgetRatio;
+  return {
+    bad,
+    budget,
+    attainment: good / total * 100,
+    consumed: budget > 0 ? bad / budget * 100 : 0,
+    remaining: budget - bad,
+    burn: budgetRatio > 0 ? (bad / total) / budgetRatio : 0
+  };
+}
+function fmtNum(n){ return String(Math.round(n * 100) / 100); }
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(approx(199000 / 200000 * 100, 99.5), "attainment percent");
+console.assert(approx(100 - 99.9, 0.1), "budget ratio percent");
+console.assert(approx(1000000 * 0.001, 1000), "budget events");
+console.assert(approx(250 / 1000 * 100, 25), "consumed percent");
+console.assert(approx(2000000 * 0.0005 - 350, 650), "remaining events");
+console.assert(approx((1000 / 200000) / 0.001, 5), "burn rate");
+console.assert(approx(100 - 250 / 500000 * 100, 99.95), "SLO from allowed bad");
+console.assert(approx(600 * 2 - 1000, 200), "projected overrun");
+console.assert(approx(computeSlo(200000, 199000, 99.5).budget, 1000) && approx(computeSlo(200000, 199000, 99.5).burn, 1) && approx(computeSlo(200000, 199000, 99.5).remaining, 0), "computeSlo clean case");
+console.assert(computeSlo(0, 0, 99) === null && computeSlo(100, 101, 99) === null && computeSlo(100, 50, 100) === null, "computeSlo invalid inputs");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+function parseCalcNum(raw){
+  const s = stripCommon(raw).replace(/,/g, "");
+  return DECIMAL_RE.test(s) ? Number(s) : NaN;
+}
+function updateCalc(){
+  const parts = String($("calcIn").value).normalize("NFKC").split(/\s+/).filter(Boolean);
+  const r = parts.length === 3 ? computeSlo(parseCalcNum(parts[0]), parseCalcNum(parts[1]), parseCalcNum(parts[2])) : null;
+  if (!r){
+    $("calcOut").textContent = "総有効件数・良いイベント数・SLO (%) を正しく入れてください（良いイベント数は総有効件数以下、SLOは0より大きく100より小さい値）";
+    return;
+  }
+  $("calcOut").textContent =
+    "達成率: " + fmtNum(r.attainment) + "%\n" +
+    "不良イベント: " + fmtNum(r.bad) + "件\n" +
+    "エラーバジェット総量: " + fmtNum(r.budget) + "件\n" +
+    "残量: " + fmtNum(r.remaining) + "件\n" +
+    "消費率: " + fmtNum(r.consumed) + "%\n" +
+    "バーン率: " + fmtNum(r.burn) + "倍";
+}
+$("calcIn").addEventListener("input", updateCalc);
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("calcIn").value = "200000 199000 99.5";
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+  updateCalc();
+});
+
+updateAll();
+updateCalc();
+</script>
+</body>
+</html>

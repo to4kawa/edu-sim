@@ -53,4 +53,4 @@
 
 配布: https://edu-sim.to4kawa.dev/
 
-デプロイ: GitHub Actions が `npm run build`（`scripts/build-dist.mjs`）で公開対象だけを `dist/` に集めてから Cloudflare Pages へデプロイします。公開対象はトップページ・`catalog.jsonl`・各教材の `index.html`・`404.html` のみで、`spec.yaml` などは含まれません（`.assetsignore` は Pages デプロイでは効かないため、許可リスト方式にしています）。
+デプロイ: GitHub Actions が `npm run build`（`scripts/build-dist.mjs`）で公開対象だけを `dist/` に集めてから Cloudflare Pages へデプロイします。公開対象はトップページ・`catalog.jsonl`・`404.html`・`common-spec.yaml`・各教材の `index.html` と `spec.yaml` のみです（`.assetsignore` は Pages デプロイでは効かないため、許可リスト方式にしています）。

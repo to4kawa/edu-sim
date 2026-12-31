@@ -1,8 +1,10 @@
 // Build dist/ containing only the files that may be published:
-//   index.html, catalog.jsonl, 404.html, and <material>/index.html per lesson.
-// Everything else (spec.yaml, docs/, scripts/, package.json, ...) stays out.
+//   index.html, catalog.jsonl, 404.html, common-spec.yaml, and per lesson
+//   <material>/index.html + <material>/spec.yaml (the AI regeneration spec).
+// Everything else (docs/, scripts/, package.json, ...) stays out.
 // .assetsignore does not apply to `wrangler pages deploy`, so the allowlist
-// is enforced here instead.
+// is enforced here instead. Note: a zone WAF rule blocks .yaml/.yml on all
+// hosts except edu-sim.to4kawa.dev, which is why specs can be published here.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const rootDir = dirname(fileURLToPath(new URL('../package.json', import.meta.url)));
 const distDir = join(rootDir, 'dist');
 
-const ROOT_FILES = ['index.html', 'catalog.jsonl', '404.html'];
+const ROOT_FILES = ['index.html', 'catalog.jsonl', '404.html', 'common-spec.yaml'];
 // Top-level dirs that are never lessons, even if they contain an index.html.
 const DENY_DIRS = new Set(['node_modules', 'dist', 'scripts', 'docs', '.git', '.github']);
 
@@ -38,10 +40,15 @@ for (const entry of readdirSync(rootDir, { withFileTypes: true })) {
   const lessonIndex = join(entry.name, 'index.html');
   if (!existsSync(join(rootDir, lessonIndex))) continue;
   copyInto(lessonIndex);
+  const lessonSpec = join(entry.name, 'spec.yaml');
+  if (!existsSync(join(rootDir, lessonSpec))) {
+    throw new Error(`lesson missing spec.yaml: ${entry.name}/`);
+  }
+  copyInto(lessonSpec);
 }
 
 // Safety net: fail the build if anything outside the allowlist slips in.
-const ALLOWED = /^(index\.html|catalog\.jsonl|404\.html|[^/]+\/index\.html)$/;
+const ALLOWED = /^(index\.html|catalog\.jsonl|404\.html|common-spec\.yaml|[^/]+\/(index\.html|spec\.yaml))$/;
 function walk(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);

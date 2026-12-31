@@ -9,9 +9,11 @@ function run(cmd, args, env = {}) {
   if (r.status !== 0) process.exit(r.status ?? 1);
 }
 run('node', ['scripts/check-catalog.mjs']);
+run('node', ['scripts/sync-shared.mjs', '--check']);
 run('node', ['scripts/check-version-bump.mjs']);
 run('node', ['scripts/build-dist.mjs']);
 const scope = process.argv.includes('--all') ? 'all'
   : execFileSync('node', ['scripts/changed-lessons.mjs'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
-run('npx', ['playwright', 'test'], { EDU_LESSONS: scope });
+// npx はそのままでは Windows の spawnSync で起動できないので、node で直接呼ぶ。
+run(process.execPath, ['node_modules/@playwright/test/cli.js', 'test'], { EDU_LESSONS: scope });
 if (scope !== 'none') run('node', ['scripts/check-overflow.mjs', ...(scope === 'all' ? [] : scope.split(','))]);

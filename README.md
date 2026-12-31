@@ -27,6 +27,7 @@
 ```
 .
 ├── lessons/<id>/        教材のソース（index.html と spec.yaml）。1 教材 = 1 フォルダ
+├── shared/              教材へ書き写す共通部品（choice.js）。scripts/sync-shared.mjs で同期する
 ├── site/                トップサイトのソース（index.html / 404.html / tracks.json / courses.json）
 ├── catalog.jsonl        教材の一覧（1 行 = 1 教材）。公開 URL の <id>/index.html はここで決まる
 ├── common-spec.yaml     教材が従う共通の決まり（作り方の正）
@@ -83,6 +84,8 @@
 - `choice` の欄: `choices`（各要素は `key`（a〜の英字）・`text`・理由の `why`）、`multiple`（true/false）。不正解のときは、選んだ選択肢ごとに `why` を 1 行出します。`multiple` が false のとき `accept` は 1 要素・key 1 つだけです。
 - `scenario` の欄: `steps`（各段階の `id`・状況文の `text`・`options`。選択肢ごとに `next`（次の段階の id か `end`）・状態変化の `effects`（影響範囲・復旧・証拠保全などの数値や真偽）・`why`）、`required`（最後までに必ずとる行動の選択肢 id）、`forbidden`（とってはいけない行動の id）。選べる要素は `data-choice="<key>"`（choice）と `data-option="<id>"`（scenario）で示します。未達成のときは、欠けた必須行動ととってしまった禁止行動を文字で出します。
 - どちらの型も、未選択・未回答では判定せず、ヒントは最初閉じて答えを書かず、正解と解説は正解したあとか「解答を見る」を押したときに出します。`role="status"` はページに 1 か所だけです。
+
+共通部品: `choice` 型の判定と表示は `shared/choice.js` が正です。教材の `<script>` に `TASKS` と `UI`（資料の見出し `material`、選択欄の説明 `single` / `multi`）を定義し、その後ろに `/* shared:choice begin */` と `/* shared:end */` の 2 行を置いて `node scripts/sync-shared.mjs` を実行すると中身が書き込まれます。HTML は 1 ファイルのまま単独で動きます。目印の間は手で直さず、共通部品を直して同期し、使っている教材の版を上げてください（`npm run check` が食い違いを検出します）。今使っているのは 3 本です。
 
 教材の追加方法:
 

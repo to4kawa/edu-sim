@@ -7,10 +7,12 @@ on:
 
 permissions:
   contents: read
+  actions: read # look up the last deployed commit
 
+# Let a running deploy finish. Newer pushes wait, and only the newest waits.
 concurrency:
   group: pages-deploy
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -41,7 +43,17 @@ jobs:
       - run: npm run build
       - name: Install Playwright chromium
         run: npx playwright install --with-deps chromium
-      - run: npm run test:browser
+      # Test what changed since the last successful deploy, not since the
+      # previous push: runs that failed or were skipped are then covered too.
+      # Unknown base = all lessons. full-check.yml tests everything daily.
+      - name: Browser tests (changed lessons)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=$(gh run list --workflow deploy.yml --branch master --status success --limit 1 --json headSha --jq '.[0].headSha // ""' || true)
+          EDU_LESSONS=$(node scripts/changed-lessons.mjs "$base")
+          export EDU_LESSONS
+          npm run test:browser
       - name: Deploy to Cloudflare Pages
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

@@ -106,7 +106,15 @@ function readCatalog(file) {
     .map(line => JSON.parse(line));
 }
 
-const catalog = readCatalog(path.join(distDir, 'catalog.jsonl'));
+const fullCatalog = readCatalog(path.join(distDir, 'catalog.jsonl'));
+// EDU_LESSONS (from scripts/changed-lessons.mjs) limits the lesson tests:
+// unset or "all" = every lesson, "none" = no lesson, else a list of ids.
+const scope = (process.env.EDU_LESSONS ?? 'all').trim() || 'all';
+const scopeIds = scope === 'all' || scope === 'none' ? [] : scope.split(',').map(id => id.trim());
+for (const id of scopeIds) {
+  if (!fullCatalog.some(entry => entry.id === id)) throw new Error(`EDU_LESSONS: catalog にない id です: ${id}`);
+}
+const catalog = scope === 'all' ? fullCatalog : fullCatalog.filter(entry => scopeIds.includes(entry.id));
 const commonSpec = parseYaml(fs.readFileSync(path.join(rootDir, 'common-spec.yaml'), 'utf8'));
 const legacyLessons = new Set(commonSpec?.scope?.legacy?.lessons ?? []);
 

@@ -97,7 +97,8 @@
 ```sh
 npm install                                    # 初回のみ（pre-push フックも有効化される）
 npx playwright install chromium                # 初回のみ（CI では --with-deps 付きでインストール）
-npm run verify                                 # check → 版上げ検査 → build → ブラウザテストを一度に実行
+npm run verify                                 # check → 版上げ検査 → build → 変えた教材のブラウザテスト
+npm run verify:all                             # 同じ検査を全教材に行う（時間がかかる）
 ```
 
 `npm run verify` は次の順で実行します。
@@ -109,8 +110,10 @@ npm run verify                                 # check → 版上げ検査 → b
    - 手元では Blood Browser（127.0.0.1:9222 の CDP）が動いていれば、`npm run test:browser` が自動でそれにつなぎます（CI ではつながず、同梱の Chromium を使います）。同梱の Chromium を強制したいときは `PW_CDP_ENDPOINT=off`、別の接続先は `PW_CDP_ENDPOINT=<URL>` を指定します。テストごとに新しい context を作って閉じるので、Blood Browser の既存のタブには触りません。
    - Lightpanda（`http://127.0.0.1:9223`）は `file://` とレイアウト計測に対応していないため、このテストには使わないでください。
 
+- テストの範囲：`npm run verify` とデプロイのブラウザテストは、変えた教材だけを対象にします（`scripts/changed-lessons.mjs` が決めて `EDU_LESSONS` で渡します）。トップページのテストは毎回行います。基準は、手元では `origin/master`、デプロイでは最後に成功したデプロイのコミットです。`tests/`・`common-spec.yaml`・`package.json`・`scripts/build-dist.mjs` などの共通部分を変えたときと、基準が分からないときは全教材を対象にします。
+- 全教材の検査：`.github/workflows/full-check.yml` が毎日 3:00（日本時間）ごろに実行します。デプロイは止めません。GitHub の Actions 画面から手動でも動かせます。
 - pre-push：`npm install` で `.githooks/pre-push` が有効になり、push の前に `npm run verify` が自動で動きます。失敗すると push を止めます（緊急時のみ `git push --no-verify`）。
-- デプロイ：push されると GitHub Actions が `npm run check` → 版上げ検査 → `npm run build` → Playwright のブラウザテスト（`npm run test:browser`、ブラウザのインストール込み）の順に実行し、通ったら Cloudflare Pages へデプロイします。公開対象はトップページ・`catalog.jsonl`・`tracks.json`・`courses.json`・`404.html`・`common-spec.yaml`・カタログにある各教材の `index.html` と `spec.yaml`・生成したコースページとダウンロード用 zip のみです（`.assetsignore` は Pages デプロイでは効かないため、許可リスト方式にしています）。
+- デプロイ：push されると GitHub Actions が `npm run check` → 版上げ検査 → `npm run build` → 変えた教材の Playwright ブラウザテストの順に実行し、通ったら Cloudflare Pages へデプロイします。実行中のデプロイは中止せず、後から来た push は最新の 1 件だけが待ちます。公開対象はトップページ・`catalog.jsonl`・`tracks.json`・`courses.json`・`404.html`・`common-spec.yaml`・カタログにある各教材の `index.html` と `spec.yaml`・生成したコースページとダウンロード用 zip のみです（`.assetsignore` は Pages デプロイでは効かないため、許可リスト方式にしています）。
 
 トップページをローカルで確認するには `npm run build` の後に `dist/index.html` を開いてください（`file://` でも埋め込みデータで一覧が出ます）。配信して cross-check する場合は `dist/` を HTTP サーバーで配信してください（例: `python -m http.server 8000 --directory dist`）。
 

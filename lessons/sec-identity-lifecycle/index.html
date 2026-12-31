@@ -1,0 +1,721 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>アイデンティティのライフサイクル管理</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>アイデンティティのライフサイクル管理 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空の組織の入社・異動・休職・退職・転籍・契約終了のイベント表から、イベント発生から期限までに必要な措置（無効化・権限剥奪・アカウント作成・再有効化）が済んだかを日時で比べ、漏れをすべて洗い出せます。現在は無効でも期限より後に無効化されたものは漏れとして数え、現在は有効でも期限がまだ来ていないものは漏れではない、という時点の判断が身につきます。</p>
+      <p><strong>前提知識:</strong> 前提教材 sec-account-audit（アカウント棚卸しと権限レビュー）と windows-eventlog（Windows イベントログと AD）を確認しておくと読み進めやすくなります。棚卸しは基準日時点の状態を見る判断ですが、この教材は「イベント日時→期限→措置日時」の履歴で判断します。期限は種別により17:00または8:00で、ちょうどの時刻は期限内とします。根拠は教材内の表と各問の定義だけにし、一般知識で補わないでください。</p>
+      <p><strong>進め方:</strong> 各問では観点と定義が示されます。条件に当たるアカウントをすべて選んで「回答」ボタンを押してください。同じアカウントが別の問に出ることがありますが、観点が違うため選ぶかどうかが変わります。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。アカウント名・日付はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>ライフサイクルの期限（架空の組織）</h2>
+      <div class="docsec">
+        <h3>§1 確認時点と期限の数え方</h3>
+        <p>確認時点は <strong>2026年12月15日17:00</strong> です。期限は種別により <strong>17:00</strong>（無効化・権限剥奪）または <strong>8:00</strong>（作成・再有効化）で、その時刻ちょうどは <strong>期限内</strong> とします。1分でも過ぎた措置は期限超過です。措置日時がないものは、確認時点で期限を過ぎていれば漏れです。</p>
+        <p>棚卸し（sec-account-audit）は基準日時点の状態だけを見るスナップショットですが、この教材は履歴を見ます。現在は無効でも期限後に無効化されたものは漏れであり、現在は有効でも期限が確認時点より後ならまだ漏れではありません。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 イベント種別と必要な措置</h3>
+        <p><strong>入社:</strong> 入社初日8:00までにアカウントを作成し有効化します。</p>
+        <p><strong>社内異動:</strong> 異動日17:00までに旧部門のグループと共有フォルダ権限を剥奪します。アカウント自体は有効なままです。</p>
+        <p><strong>特権不要となる異動:</strong> 異動日17:00までに特権グループから除去します。</p>
+        <p><strong>休職:</strong> 休職開始日17:00までに一時無効化し、復職日8:00までに再有効化します。</p>
+        <p><strong>退職:</strong> 最終出社日17:00までに全系統のアカウントを無効化します。<strong>転籍・契約終了</strong>も退職と同様に扱います。</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 措置日時の読み方（イベントログとの対応）</h3>
+        <p>この表の措置日時は、Windows イベントログの次のイベントの時刻に対応します。<strong>4720</strong> ユーザーアカウントの作成、<strong>4722</strong> ユーザーアカウントの有効化、<strong>4725</strong> ユーザーアカウントの無効化、<strong>4728／4732</strong> グループへのメンバー追加、<strong>4729／4733</strong> グループからのメンバー除去。</p>
+        <p>選択肢に措置日時が書かれていないものは、確認時点までにその措置が行われていないことを表します。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>期限の早見表</summary>
+      <p><strong>退職:</strong> 退職日の17:00までに全無効化。17:00ちょうどは期限内。確認日時点で有効なまま、または遅れて無効化されたものが漏れです（問ごとにどちらを見るかが定義されます）。</p>
+      <p><strong>転籍・契約終了:</strong> 退職扱いです。期限までに無効化できなかったもの（未無効化・遅延）を数えます。</p>
+      <p><strong>休職:</strong> 開始日17:00までに一時無効化、復職日8:00までに再有効化。確認日時点で休職中のものが対象です。</p>
+      <p><strong>社内異動:</strong> 異動日17:00までに旧部門権限を剥奪。アカウント自体は有効なままです。</p>
+      <p><strong>特権剥奪:</strong> 特権不要の異動で、異動日17:00までに特権グループから除去します。</p>
+      <p><strong>入社:</strong> 初日8:00までにアカウントを作成します（4720）。期限が確認時点より後の入社予定はまだ漏れではありません。</p>
+      <p><strong>時点の判断:</strong> 期限が確認時点（2026年12月15日17:00）より後なら、措置が未了でもまだ漏れではありません。棚卸しのスナップショット判断とはここが違います。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "resigned-still-enabled",
+    "multiple": true,
+    "accept": [
+      "b",
+      "d",
+      "f"
+    ],
+    "reject": [
+      "b,d",
+      "a,b,d,f"
+    ],
+    "prompt": "退職期限を過ぎても、確認日時点で有効なままのアカウントをすべて選ぶ",
+    "material": [
+      "確認時点は2026年12月15日17:00です。退職の期限は「退職日の17:00」で、17:00ちょうどは期限内とします。",
+      "対象は、退職日の期限が確認時点より前に過ぎていて、確認日時点でもアカウントが「有効」なままの退職者です。",
+      "すでに無効化されている退職者（期限内に無効化された場合も、遅れて無効化された場合も）と、退職予定日が確認時点より後の人は、この問題では対象外です。"
+    ],
+    "hint": "「退職が確定しているか」「期限が確認時点より前か」「確認日時点で有効か」の3点を順に見ます。遅れて無効化された人は、確認日時点では無効なのでこの問題の対象からは外れます。",
+    "explanation": "正解は b、d、f です。b、d、f はいずれも退職日の期限が確認時点より前に過ぎ、確認日時点でも有効なままです。a は11月30日16時に期限内に無効化されています。c は遅れて無効化されましたが、確認日時点では無効です。e は退職予定日が2026年12月31日で、期限がまだ来ていません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "bando.s（退職2026年11月30日／期限同日17:00／無効化同日16:00／確認日時点：無効）",
+        "why": "期限内に無効化されているため対象外です。"
+      },
+      {
+        "key": "b",
+        "text": "aoyama.k（退職2026年9月30日／期限同日17:00／無効化なし／確認日時点：有効）",
+        "why": "期限が確認時点より前に過ぎ、確認日時点でも有効なままです。漏れです。"
+      },
+      {
+        "key": "c",
+        "text": "chiba.y（退職2026年10月31日／期限同日17:00／無効化2026年11月5日10:00／確認日時点：無効）",
+        "why": "遅れて無効化されていますが、確認日時点では無効です。この問題の対象（有効なまま）には当たりません。"
+      },
+      {
+        "key": "d",
+        "text": "egami.r（退職2026年8月31日／期限同日17:00／無効化なし／確認日時点：有効）",
+        "why": "期限過ぎても有効なままです。漏れです。"
+      },
+      {
+        "key": "e",
+        "text": "domoto.t（退職予定2026年12月31日／期限同日17:00／無効化なし／確認日時点：有効）",
+        "why": "期限が確認時点（2026年12月15日17:00）より後なので、まだ漏れではありません。"
+      },
+      {
+        "key": "f",
+        "text": "fujita.h（退職2026年11月15日／期限同日17:00／無効化なし／確認日時点：有効）",
+        "why": "期限過ぎても有効なままです。漏れです。"
+      }
+    ]
+  },
+  {
+    "id": "resigned-disabled-late",
+    "multiple": true,
+    "accept": [
+      "b",
+      "d",
+      "e"
+    ],
+    "reject": [
+      "b,d",
+      "a,b,d,e"
+    ],
+    "prompt": "無効化はされたが、退職期限より後に無効化されていたアカウントをすべて選ぶ",
+    "material": [
+      "退職の期限は「退職日の17:00」で、17:00ちょうどは期限内とします。現在は無効でも、無効化日時が期限より後なら漏れとして数えます。",
+      "対象は、無効化日時が記録されていて、その日時が退職期限より後の退職者です。",
+      "期限内に無効化された人（17:00ちょうどを含む）と、まだ有効なままの人（無効化日時がない人）は、この問題では対象外です。"
+    ],
+    "hint": "確認日時点の状態ではなく、無効化の日時と期限を比べます。17:00ちょうどは期限内です。まだ有効な人は「無効化日時が期限より後」という条件の形にならないため、この問題では含めません。",
+    "explanation": "正解は b、d、e です。b は期限より約4日後、d は翌日朝、e は約5日後の無効化で、いずれも期限を過ぎています。a は退職日17:00ちょうどの無効化で期限内です。c は期限内、f は退職日の前日に無効化されています。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "goto.m（退職2026年7月31日／期限同日17:00／無効化同日17:00）",
+        "why": "無効化は期限ちょうどです。期限内として数えるため対象外です。"
+      },
+      {
+        "key": "b",
+        "text": "chiba.y（退職2026年10月31日／期限同日17:00／無効化2026年11月5日10:00）",
+        "why": "無効化が期限より後です。現在は無効でも遅延は漏れです。"
+      },
+      {
+        "key": "c",
+        "text": "bando.s（退職2026年11月30日／期限同日17:00／無効化同日16:00）",
+        "why": "期限内に無効化されています。対象外です。"
+      },
+      {
+        "key": "d",
+        "text": "hatsuda.a（退職2026年6月30日／期限同日17:00／無効化2026年7月1日9:00）",
+        "why": "無効化が翌朝で期限より後です。漏れです。"
+      },
+      {
+        "key": "e",
+        "text": "ishii.n（退職2026年12月4日／期限同日17:00／無効化2026年12月9日11:00）",
+        "why": "無効化が期限より約5日後です。現在は無効でも漏れです。"
+      },
+      {
+        "key": "f",
+        "text": "jinnai.p（退職2026年10月15日／期限同日17:00／無効化2026年10月14日15:00）",
+        "why": "退職日の前日に無効化されており、期限内です。対象外です。"
+      }
+    ]
+  },
+  {
+    "id": "transfer-contract-not-disabled",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c",
+      "f"
+    ],
+    "reject": [
+      "a,c",
+      "a,b,c,f"
+    ],
+    "prompt": "転籍・契約終了で、期限までに無効化されなかったアカウントをすべて選ぶ",
+    "material": [
+      "転籍（グループ会社への異動）と契約終了（派遣・外部委託）は退職と同様に扱い、期限は「転籍日・契約最終日の17:00」で、17:00ちょうどは期限内とします。",
+      "対象は、この問題で扱う転籍・契約終了のアカウントのうち、期限までに無効化できなかったものすべてです。確認日時点でまだ有効なものと、遅れて無効化されたものの両方を含みます。",
+      "退職者はこの問題の対象種別には含めません。期限内に無効化された転籍・契約終了のアカウントも対象外です。"
+    ],
+    "hint": "まず種別が転籍か契約終了かを見て、次に「無効化日時が期限以下か」を判断します。無効化日時がない場合は、期限までにできなかったものとして数えます。",
+    "explanation": "正解は a、c、f です。a と f は転籍後も有効なままです。c は契約終了後に遅れて無効化されました。b と e は期限内に無効化されています。d は退職者であり、この問題の対象種別（転籍・契約終了）には含めません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "kaji.s（転籍2026年10月1日／期限同日17:00／無効化なし／確認日時点：有効）",
+        "why": "転籍期限までに無効化されておらず、確認日時点でも有効です。漏れです。"
+      },
+      {
+        "key": "b",
+        "text": "mibu.t（転籍2026年9月30日／期限同日17:00／無効化同日12:00）",
+        "why": "転籍日に期限内に無効化されています。対象外です。"
+      },
+      {
+        "key": "c",
+        "text": "kurata.m（契約終了2026年11月30日／期限同日17:00／無効化2026年12月3日9:30）",
+        "why": "契約終了後に遅れて無効化されています。期限までにできなかったものとして数えます。"
+      },
+      {
+        "key": "d",
+        "text": "ishii.n（退職2026年12月4日／期限同日17:00／無効化2026年12月9日11:00）",
+        "why": "遅延した退職者ですが、この問題の対象種別は転籍・契約終了のみです。対象外です。"
+      },
+      {
+        "key": "e",
+        "text": "nikaido.y（契約終了2026年11月15日／期限同日17:00／無効化2026年11月14日10:00）",
+        "why": "契約最終日の前日に無効化されており、期限内です。対象外です。"
+      },
+      {
+        "key": "f",
+        "text": "okabe.r（転籍2026年11月30日／期限同日17:00／無効化なし／確認日時点：有効）",
+        "why": "転籍期限までに無効化されておらず、確認日時点でも有効です。漏れです。"
+      }
+    ]
+  },
+  {
+    "id": "leave-not-disabled",
+    "multiple": true,
+    "accept": [
+      "a",
+      "d",
+      "f"
+    ],
+    "reject": [
+      "a,d",
+      "a,b,d,f"
+    ],
+    "prompt": "休職開始の期限までに一時無効化されなかったアカウントをすべて選ぶ",
+    "material": [
+      "休職の期限は「休職開始日の17:00」で、17:00ちょうどは期限内とします。休職中はアカウントを一時的に無効化し、復職日に再有効化します。",
+      "対象は、確認日時点でも休職中で、休職開始期限までに一時無効化されなかったアカウントです。まだ有効なものと、遅れて無効化されたものの両方を含みます。",
+      "期限内に無効化された人と、すでに復職した人は、この問題では対象外です。"
+    ],
+    "hint": "「確認日時点でも休職中か」と「無効化日時が休職開始期限以下か」を見ます。現在は無効でも遅れて無効化されたものは対象になります。復職済みの人は休職中ではないため含めません。",
+    "explanation": "正解は a、d、f です。a と f は休職中なのに有効なままです。d は休職開始後に遅れて無効化されました。b は期限内に無効化されています。c はすでに復職し再有効化も済んでいます。e は休職開始日17:00ちょうどの無効化で期限内です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "sasaki.k（休職開始2026年10月1日／期限同日17:00／無効化なし／確認日時点：休職中・有効）",
+        "why": "休職中なのに有効なままです。一時無効化の漏れです。"
+      },
+      {
+        "key": "b",
+        "text": "tachibana.s（休職開始2026年11月2日／期限同日17:00／無効化同日15:00／確認日時点：休職中・無効）",
+        "why": "休職開始日に期限内に無効化されています。対象外です。"
+      },
+      {
+        "key": "c",
+        "text": "yamane.h（復職2026年12月1日／再有効化期限同日8:00／再有効化同日8:00済み／確認日時点：有効）",
+        "why": "すでに復職済みで、確認日時点では休職中ではありません。この問題の対象外です。"
+      },
+      {
+        "key": "d",
+        "text": "uchida.y（休職開始2026年9月1日／期限同日17:00／無効化2026年9月5日9:00／確認日時点：休職中・無効）",
+        "why": "休職開始後に遅れて無効化されています。現在は無効でも漏れです。"
+      },
+      {
+        "key": "e",
+        "text": "zaizen.a（休職開始2026年12月10日／期限同日17:00／無効化同日17:00／確認日時点：休職中・無効）",
+        "why": "無効化は期限ちょうどで期限内です。対象外です。"
+      },
+      {
+        "key": "f",
+        "text": "wakita.m（休職開始2026年8月3日／期限同日17:00／無効化なし／確認日時点：休職中・有効）",
+        "why": "休職中なのに有効なままです。一時無効化の漏れです。"
+      }
+    ]
+  },
+  {
+    "id": "transfer-old-rights-still-present",
+    "multiple": true,
+    "accept": [
+      "b",
+      "d",
+      "f"
+    ],
+    "reject": [
+      "b,d",
+      "a,b,d,f"
+    ],
+    "prompt": "社内異動後も旧部門の権限が確認日時点でも残っているアカウントをすべて選ぶ",
+    "material": [
+      "社内異動ではアカウント自体は有効なままですが、旧部門のグループと共有フォルダ権限は「異動日の17:00」までに剥奪します。17:00ちょうどは期限内とします。",
+      "対象は、異動期限が確認時点より前に過ぎていて、旧部門権限の除去が確認日時点でも行われていないアカウントです。",
+      "期限内に除去された人と、遅れてでも確認日時点までに除去済みの人は、この問題では対象外です（この問題の条件は「確認日時点でも残っている」ことです）。"
+    ],
+    "hint": "異動後の有効／無効ではなく、旧権限の除去日時を見ます。除去日時がないものだけが残存に当たります。遅れて除去済みの人は確認日時点では残っていません。",
+    "explanation": "正解は b、d、f です。いずれも異動期限が過ぎたのに旧部門権限の除去記録がなく、確認日時点でも残っています。a は異動前に除去済み、e は異動日17:00ちょうどの除去で期限内です。c は遅れて除去されましたが、確認日時点では残っていません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "bessho.s（社内異動2026年11月2日／期限同日17:00／旧権限除去2026年10月30日15:00）",
+        "why": "異動前に除去されています。対象外です。"
+      },
+      {
+        "key": "b",
+        "text": "arima.k（社内異動2026年10月1日／期限同日17:00／旧権限除去なし）",
+        "why": "期限が過ぎても旧部門権限が残っています。漏れです。"
+      },
+      {
+        "key": "c",
+        "text": "chiaki.y（社内異動2026年9月1日／期限同日17:00／旧権限除去2026年9月10日11:00）",
+        "why": "遅れて除去されていますが、確認日時点では残っていません。この問題の条件には当たりません。"
+      },
+      {
+        "key": "d",
+        "text": "dohashi.t（社内異動2026年12月1日／期限同日17:00／旧権限除去なし）",
+        "why": "期限が過ぎても旧部門権限が残っています。漏れです。"
+      },
+      {
+        "key": "e",
+        "text": "enoki.r（社内異動2026年7月1日／期限同日17:00／旧権限除去同日17:00）",
+        "why": "除去は期限ちょうどで期限内です。対象外です。"
+      },
+      {
+        "key": "f",
+        "text": "fukami.h（社内異動2026年11月16日／期限同日17:00／旧権限除去なし）",
+        "why": "期限が過ぎても旧部門権限が残っています。漏れです。"
+      }
+    ]
+  },
+  {
+    "id": "privilege-removed-after-transfer",
+    "multiple": true,
+    "accept": [
+      "b",
+      "d",
+      "f"
+    ],
+    "reject": [
+      "b,d",
+      "a,b,d,f"
+    ],
+    "prompt": "特権が不要となる異動後も特権グループに残っているアカウントをすべて選ぶ",
+    "material": [
+      "特権が不要となる異動では、特権グループからの除去を「異動日の17:00」までに行います。17:00ちょうどは期限内とします。",
+      "対象は、除去期限が確認時点より前に過ぎていて、確認日時点でも特権グループに残っているアカウントです。",
+      "期限内に除去された人と、遅れてでも確認日時点までに除去済みの人は、この問題では対象外です（この問題の条件は「確認日時点でも残っている」ことです）。"
+    ],
+    "hint": "旧部門権限の問題と似ていますが、こちらは特権グループからの除去日時を見ます。除去日時がなく期限が過ぎているものが、確認日時点でも残っているものとして数えます。",
+    "explanation": "正解は b、d、f です。いずれも特権除去の期限が過ぎたのに除去記録がなく、確認日時点でも特権グループに残っています。a は期限内に除去済み、e は異動日17:00ちょうどの除去で期限内です。c は遅れて除去されましたが、確認日時点では残っていません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "hagiwara.y（特権不要の異動2026年11月2日／期限同日17:00／特権除去同日16:00）",
+        "why": "期限内に除去されています。対象外です。"
+      },
+      {
+        "key": "b",
+        "text": "gondo.s（特権不要の異動2026年10月1日／期限同日17:00／特権除去なし）",
+        "why": "期限が過ぎても特権グループに残っています。漏れです。"
+      },
+      {
+        "key": "c",
+        "text": "ibuki.t（特権不要の異動2026年9月1日／期限同日17:00／特権除去2026年9月15日10:00）",
+        "why": "遅れて除去されていますが、確認日時点では残っていません。この問題の条件には当たりません。"
+      },
+      {
+        "key": "d",
+        "text": "jodo.m（特権不要の異動2026年12月5日／期限同日17:00／特権除去なし）",
+        "why": "期限が過ぎても特権グループに残っています。漏れです。"
+      },
+      {
+        "key": "e",
+        "text": "kosaka.r（特権不要の異動2026年8月3日／期限同日17:00／特権除去同日17:00）",
+        "why": "除去は期限ちょうどで期限内です。対象外です。"
+      },
+      {
+        "key": "f",
+        "text": "rokkaku.h（特権不要の異動2026年11月20日／期限同日17:00／特権除去なし）",
+        "why": "期限が過ぎても特権グループに残っています。漏れです。"
+      }
+    ]
+  },
+  {
+    "id": "hire-created-late-or-missing",
+    "multiple": true,
+    "accept": [
+      "b",
+      "d",
+      "f"
+    ],
+    "reject": [
+      "b,d",
+      "a,b,d,f"
+    ],
+    "prompt": "入社初日の期限までにアカウントが作成されなかったアカウントをすべて選ぶ",
+    "material": [
+      "入社では「入社初日の8:00」までにADアカウントを作成し有効化します。8:00ちょうどは期限内とします。作成の記録は4720（ユーザーアカウントの作成）の日時に対応します。",
+      "対象は、入社初日の期限が確認時点より前に過ぎていて、期限までに作成されなかったアカウントです。作成が遅れたものと、確認日時点でも未作成のものの両方を含みます。",
+      "入社初日8:00までに作成された人（前倒し作成を含む）と、入社予定日が確認時点より後の人は、この問題では対象外です。"
+    ],
+    "hint": "作成日時と入社初日8:00を比べます。未作成の人は、入社日が確認時点より前なら対象になります。入社予定の人は期限がまだ来ていないため含めません。",
+    "explanation": "正解は b、d、f です。b は入社翌日に作成され、f は数日遅れて作成されています。d は入社日が過ぎても未作成です。a は入社初日8:00ちょうどの作成で期限内です。c は入社前に作成されています。e は入社予定日が2027年1月5日で、期限がまだ来ていません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "kumagai.s（入社2026年4月1日／期限同日8:00／作成同日8:00）",
+        "why": "作成は期限ちょうどで期限内です。対象外です。"
+      },
+      {
+        "key": "b",
+        "text": "maeda.y（入社2026年7月1日／期限同日8:00／作成2026年7月2日9:00）",
+        "why": "作成が入社翌日で期限より後です。漏れです。"
+      },
+      {
+        "key": "c",
+        "text": "nagata.t（入社2026年10月1日／期限同日8:00／作成2026年9月28日10:00）",
+        "why": "入社前に作成されており、期限内です。対象外です。"
+      },
+      {
+        "key": "d",
+        "text": "oishi.r（入社2026年11月2日／期限同日8:00／作成なし／確認日時点：未作成）",
+        "why": "入社日が過ぎても未作成です。漏れです。"
+      },
+      {
+        "key": "e",
+        "text": "takagi.a（入社予定2027年1月5日／期限同日8:00／作成なし／確認日時点：未作成）",
+        "why": "期限が確認時点より後なので、まだ漏れではありません。"
+      },
+      {
+        "key": "f",
+        "text": "sakurai.m（入社2026年12月1日／期限同日8:00／作成2026年12月4日13:00）",
+        "why": "作成が期限より数日後です。漏れです。"
+      }
+    ]
+  },
+  {
+    "id": "deadline-not-yet-reached",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c",
+      "e",
+      "f"
+    ],
+    "reject": [
+      "a,c,e",
+      "a,b,c,e,f"
+    ],
+    "prompt": "確認日時点では、期限がまだ来ておらず漏れではないイベントをすべて選ぶ",
+    "material": [
+      "確認時点は2026年12月15日17:00です。期限が確認時点より後のイベントは、措置が未了でも確認日時点ではまだ漏れではありません。期限の時刻は種別により17:00または8:00です。",
+      "対象は、期限（deadline）が確認時点より後にあるイベントです。アカウントが有効か、未作成か、休職中で無効かは問いません。",
+      "期限が確認時点より前に過ぎているイベントは、現在の状態にかかわらずこの問題では対象外です。"
+    ],
+    "hint": "現在の状態ではなく、期限の日時と確認時点2026年12月15日17:00を比べます。1つでも期限が確認時点より後なら、そのイベントはまだ漏れではありません。",
+    "explanation": "正解は a、c、e、f です。a は退職予定日の期限が2026年12月31日、c は異動予定日の期限が2027年1月4日、e は復職予定日の期限が2026年12月20日8:00、f は入社予定日の期限が2027年1月5日8:00で、いずれも確認時点より後です。b と d は期限がすでに過ぎており、確認日時点では漏れになっています。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "domoto.t（退職予定2026年12月31日／期限同日17:00／確認日時点：有効）",
+        "why": "期限が確認時点より後なので、まだ漏れではありません。"
+      },
+      {
+        "key": "b",
+        "text": "aoyama.k（退職2026年9月30日／期限同日17:00／確認日時点：有効）",
+        "why": "期限がすでに過ぎています。確認日時点では漏れです。"
+      },
+      {
+        "key": "c",
+        "text": "tsuda.k（異動予定2027年1月4日／期限同日17:00／旧権限除去なし）",
+        "why": "異動も除去期限も確認時点より後なので、まだ漏れではありません。"
+      },
+      {
+        "key": "d",
+        "text": "arima.k（社内異動2026年10月1日／期限同日17:00／旧権限除去なし）",
+        "why": "期限がすでに過ぎています。確認日時点では漏れです。"
+      },
+      {
+        "key": "e",
+        "text": "ubukata.y（復職予定2026年12月20日／再有効化期限同日8:00／確認日時点：休職中・無効）",
+        "why": "再有効化の期限が確認時点より後なので、まだ漏れではありません。"
+      },
+      {
+        "key": "f",
+        "text": "takagi.a（入社予定2027年1月5日／期限同日8:00／作成なし／確認日時点：未作成）",
+        "why": "入社と作成の期限が確認時点より後なので、まだ漏れではありません。"
+      }
+    ]
+  }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "条件に当たるアカウントをすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "対象と根拠: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

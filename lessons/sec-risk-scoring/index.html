@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>リスクスコアの算定</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f85149;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341;--sel:#5b6b82}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 2px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 10px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  table.coef td{white-space:normal;min-width:150px}
+  table.coef td.num{white-space:nowrap;min-width:0}
+  .defs{margin:8px 0 0;padding-left:18px;color:var(--dim);font-size:12px}
+  .defs li{margin:2px 0}
+  .defs strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#121926;border:1px solid var(--line);border-radius:5px;color:var(--text);padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input:focus{border-color:var(--sel);outline:2px solid var(--sel);outline-offset:1px}
+  ::selection{background:var(--sel);color:#fff}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>リスクスコアの算定 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 脅威・脆弱性・影響の係数表から点数（1〜5）を読み取り、リスクスコアを求めて順位を付け、しきい値以上の件数を数え、対策で脆弱性が下がったときの再計算ができます。あわせて、リスクスコア（順位用の点数）と期待損失（発生確率×発生時損失、万円）は別物で、順位が一致しないことがあることも確認できます。</p>
+      <p><strong>前提知識:</strong> 前教材「脆弱性スキャン結果の優先付け」（sec-vuln-priority）と「リスクの定量化（期待損失）」（ap-risk-quantify）を終えていることを前提にします。前者では係数で優先度スコアを求め、後者では期待損失（万円）を求めました。本教材は、脅威・脆弱性・影響の3要素の積で順位用スコアを求めます。</p>
+      <p><strong>算定の決まり:</strong> リスクスコアは「脅威 × 脆弱性 × 影響 ÷ 125 × 100」で求め、小数点以下の端数を四捨五入して整数にします（125は5×5×5の最大値、.5以上は切り上げ）。順位としきい値の判定は丸めた後のスコアで行います（しきい値以上は等しい場合を含みます）。表の発生確率と発生時損失は期待損失の参考値であり、リスクスコアの計算には使いません。係数表と式は教材で決めた簡易な目安であり、実際のリスク評価の標準そのものではありません。</p>
+      <p><strong>進め方:</strong> 下のリスクの一覧表と係数表を見ながら、各問の入力欄に答えだけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください（リスクスコア、リスクの番号、または件数だけ）。同じ値は同じ扱いです（例: 10と10.0は同じ値として判定します）。リスクスコアは四捨五入して整数にした後の値を入力してください。最も優先するリスクを求める問題では、スコアではなくリスクの<strong>番号</strong>だけを入力してください。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし、各リスクのスコアを求める問題（1〜3問目）を先に解くと、順位や件数の問題で数え直しを省けます。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>リスクの一覧表（架空・6件）と係数表</h2>
+      <p class="note">すべての問題でこの6件を使います。対象名と数値はすべて架空です。リスクスコアは下の式と係数表で計算します。発生確率と発生時損失は期待損失の参考値で、リスクスコアには使いません。</p>
+      <div class="tablewrap"><table id="dataTable"></table></div>
+      <div class="tablewrap"><table id="coefTable" class="coef"></table></div>
+      <ul class="defs">
+        <li><strong>リスクスコア:</strong> 脅威 × 脆弱性 × 影響 ÷ 125 × 100（小数点以下の端数を四捨五入して整数にする。順位としきい値は丸めた後のスコアで比べる）</li>
+        <li><strong>期待損失:</strong> 発生確率 × 発生時損失（万円）。リスクスコアとは別物で、順位が一致しないことがあります。</li>
+      </ul>
+    </section>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>算定式の早見表</summary>
+      <p class="mono">リスクスコア = 脅威 × 脆弱性 × 影響 ÷ 125 × 100</p>
+      <p class="mono">丸め: 小数点以下の端数を四捨五入して整数にする（.5以上は切り上げ）</p>
+      <p class="mono">順位としきい値は丸めた後のスコアで比べる（深刻度や生の積ではない）</p>
+      <p class="mono">しきい値以上は、等しい場合を含む</p>
+      <p class="mono">期待損失 = 発生確率 × 発生時損失（万円、リスクスコアとは別物）</p>
+      <p class="mono">脅威・脆弱性・影響は各1〜5点（係数表を参照）</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"risk5-score-round-up", placeholder:"リスクスコアを入力",
+    prompt:"リスクR5（社内共有フォルダの誤操作による削除。脅威T=1、脆弱性V=4、影響I=3）のリスクスコアを求める。式は脅威×脆弱性×影響÷125×100で、小数点以下の端数を四捨五入して整数にする",
+    hint:"まず脅威1×脆弱性4×影響3で生の積を求めます。次に÷125×100で100点満点に直し、小数点以下の端数を四捨五入します。生の積そのものではありません。",
+    wrong:"丸める前の値（9.6）や生の積（12）のままになっていませんか。÷125×100してから小数点以下の端数を四捨五入し、整数にします。",
+    explanation:"生の積は1×4×3=12です。12÷125×100=9.6で、四捨五入すると10です。このように端数.6は切り上げられます。",
+    accept:["10"], reject:["9.6","12"] },
+  { id:"risk3-score-round-down", placeholder:"リスクスコアを入力",
+    prompt:"リスクR3（公開Webサイトの改ざん。脅威T=3、脆弱性V=3、影響I=2）のリスクスコアを求める。式は脅威×脆弱性×影響÷125×100で、小数点以下の端数を四捨五入して整数にする",
+    hint:"まず脅威3×脆弱性3×影響2で生の積を求めます。次に÷125×100します。端数が.5未満のときは、四捨五入でも切り捨てになります。",
+    wrong:"丸める前の値（14.4）や生の積（18）のままになっていませんか。÷125×100したあと、小数点以下の端数を四捨五入して整数にします。",
+    explanation:"生の積は3×3×2=18です。18÷125×100=14.4で、四捨五入すると14です。端数.4は切り捨てられます。",
+    accept:["14"], reject:["14.4","18"] },
+  { id:"risk2-score-calc", placeholder:"リスクスコアを入力",
+    prompt:"リスクR2（業務PCへのマルウェア感染。脅威T=5、脆弱性V=4、影響I=4）のリスクスコアを求める。式は脅威×脆弱性×影響÷125×100で、小数点以下の端数を四捨五入して整数にする",
+    hint:"脅威5×脆弱性4×影響4で生の積を求め、÷125×100します。この場合は端数が出ませんが、計算の順序は他のリスクと同じです。",
+    wrong:"生の積（80）のままになっていませんか。最大125で割って100を掛けて100点満点に直します。別のリスクのスコア（48）と取り違えてもいけません。",
+    explanation:"生の積は5×4×4=80です。80÷125×100=64.0で、丸めると64です。",
+    accept:["64"], reject:["80","48"] },
+  { id:"top-risk-score-number", placeholder:"リスクの番号を入力",
+    prompt:"6件すべてについてリスクスコアを求め、最も大きいリスクの「番号」だけを入力する。順位は丸めた後のスコアで比べる。式は脅威×脆弱性×影響÷125×100で、小数点以下の端数を四捨五入して整数にする（影響Iが最大のリスクの番号ではない。番号は表のRの数字）",
+    hint:"6件すべてについて、生の積を求めて÷125×100し、四捨五入してから比べます。一つの要素（影響など）だけが最大のリスクとは限りません。",
+    wrong:"影響Iが5のリスクの番号や、期待損失が最も大きいリスクの番号になっていませんか。答えは丸めた後のリスクスコアが最も大きいリスクの番号です。6件すべてを式どおりに計算します。",
+    explanation:"丸めた後のスコアはR1=48、R2=64、R3=14、R4=16、R5=10、R6=38です。最も大きいのはR2の64なので、答えは2です。影響I=5のR1・R4がそのまま1位にはなりません。",
+    accept:["2"], reject:["1","4"] },
+  { id:"count-score-at-least-16", placeholder:"件数を整数で入力",
+    prompt:"丸めた後のリスクスコアが16以上であるリスクの件数を求める。16ちょうども含める。式は脅威×脆弱性×影響÷125×100で、小数点以下の端数を四捨五入して整数にする",
+    hint:"まず6件の丸めた後のスコアを求めます。次に16以上（16ちょうどを含む）かどうかで数えます。生の積と比べない点に注意してください。",
+    wrong:"16ちょうどであるR4を除いた件数（3件）や、生の積が16以上であるリスクも数えた件数（5件）になっていませんか。この問題は丸めた後のスコアが16以上（16を含む）の件数です。",
+    explanation:"丸めた後のスコアはR1=48、R2=64、R3=14、R4=16、R5=10、R6=38です。16以上はR1・R2・R4・R6の4件です。R3は生の積18でも丸め後は14なので数えません。",
+    accept:["4"], reject:["3","5"] },
+  { id:"top-two-score-difference", placeholder:"スコアの差を入力",
+    prompt:"丸めた後のリスクスコアが最も大きいリスクと2番目に大きいリスクについて、1位のスコアから2位のスコアを引いた差を求める。式は脅威×脆弱性×影響÷125×100で、小数点以下の端数を四捨五入して整数にする",
+    hint:"まず丸めた後のスコアで1位と2位のリスクを確認します。次に、1位のスコアから2位のスコアを引きます。生の積の差ではありません。",
+    wrong:"1位のスコアそのもの（64）や、生の積の差（80−60=20）になっていませんか。答えは丸めた後のスコア同士の差です。",
+    explanation:"1位はR2で64、2位はR1で48です。差は64−48=16です。",
+    accept:["16"], reject:["64","20"] },
+  { id:"risk6-after-vuln-improvement-score", placeholder:"リスクスコアを入力",
+    prompt:"リスクR6（メールアカウントの乗っ取り。脅威T=4、影響I=3）について、追加の認証を導入して脆弱性が4から2に下がったと仮定する。この場合のリスクスコアを求める。式は脅威×脆弱性×影響÷125×100で、小数点以下の端数を四捨五入して整数にする",
+    hint:"脅威4と影響3は変わりません。脆弱性だけを4から2に替えて、生の積を求め直してから÷125×100し、四捨五入します。",
+    wrong:"対策前のスコア（38）のままか、生の積（24）そのものになっていませんか。脆弱性を2に替えて計算し直し、÷125×100したあと四捨五入します。",
+    explanation:"新しい生の積は4×2×3=24です。24÷125×100=19.2で、四捨五入すると19です。対策前のR6は4×4×3=48から38でした。",
+    accept:["19"], reject:["38","24"] },
+  { id:"top-expected-loss-number", placeholder:"リスクの番号を入力",
+    prompt:"リスクスコアではなく期待損失で比べる。表の発生確率と発生時損失（万円）から、期待損失（発生確率×発生時損失）が最も大きいリスクの「番号」だけを入力する（単位は不要、番号は表のRの数字）",
+    hint:"期待損失は発生確率×発生時損失（万円）です。6件すべてについて求めて比べます。リスクスコアの順位とは限らない点に注意してください。",
+    wrong:"リスクスコアが最も大きいリスクの番号（2）や、影響Iが5で期待損失が2番目のリスクの番号になっていませんか。この問題は金額としての期待損失が最も大きいリスクです。",
+    explanation:"期待損失はR1が0.10×3000=300万円、R2が0.20×800=160万円、R3が0.30×300=90万円、R4が0.05×4000=200万円、R5が0.25×200=50万円、R6が0.12×1200=144万円です。最も大きいのはR1なので、答えは1です。リスクスコアが1位のR2とは違います。",
+    accept:["1"], reject:["2","4"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 42）。単位は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Risks (all fictional). Probability is stored in hundredths (10 = 0.10)
+// so expected losses can be checked in exact integers (man-yen).
+const RISKS = [
+  { n:1, name:"顧客情報ファイルサーバへの不正アクセス", T:4, V:3, I:5, p:10, L:3000 },
+  { n:2, name:"業務PCへのマルウェア感染", T:5, V:4, I:4, p:20, L:800 },
+  { n:3, name:"公開Webサイトの改ざん", T:3, V:3, I:2, p:30, L:300 },
+  { n:4, name:"バックアップサーバへのランサムウェア感染", T:2, V:2, I:5, p:5, L:4000 },
+  { n:5, name:"社内共有フォルダの誤操作による削除", T:1, V:4, I:3, p:25, L:200 },
+  { n:6, name:"メールアカウントの乗っ取り", T:4, V:4, I:3, p:12, L:1200 }
+];
+const COEF = [
+  { points:5, threat:"攻撃が活発に観測され、悪用も確認されている", vuln:"認証不要で直ちに悪用できる状態", impact:"顧客情報の漏えいや長期間の業務停止など重大な影響" },
+  { points:4, threat:"攻撃が繰り返し観測されている", vuln:"条件がそろえば容易に悪用できる", impact:"業務への大きな影響" },
+  { points:3, threat:"攻撃が時々観測されている", vuln:"緩和策はあるが弱さが残る", impact:"業務への中程度の影響" },
+  { points:2, threat:"攻撃がまれにしか観測されない", vuln:"悪用には複数の条件や権限が必要", impact:"限定的な影響" },
+  { points:1, threat:"攻撃の観測がない", vuln:"対策が機能していて悪用しにくい", impact:"軽微な影響" }
+];
+// raw product T x V x I (integer, max 125). Rounded score is
+// round-half-up(raw x 100 / 125) = floor(raw x 4 / 5 + 1/2) = floor((8*raw + 5) / 10).
+const rawOf = r => r.T * r.V * r.I;
+const scoreOf = r => Math.floor((8 * rawOf(r) + 5) / 10);
+const scoreAfterVuln = (r, v) => Math.floor((8 * (r.T * v * r.I) + 5) / 10);
+const expectedLoss = r => r.p * r.L / 100; // man-yen, exact integer for these values
+
+// Independent arithmetic self-checks for the answers above.
+{
+  const raws = RISKS.map(rawOf);
+  const scores = RISKS.map(scoreOf);
+  console.assert(raws.join(",") === "60,80,18,20,12,48", "raw products");
+  console.assert(scores.join(",") === "48,64,14,16,10,38", "rounded scores");
+  console.assert(new Set(scores).size === 6, "rounded scores are distinct");
+  const order = [...RISKS].sort((a, b) => scoreOf(b) - scoreOf(a)).map(r => r.n);
+  console.assert(order.join(",") === "2,1,6,4,3,5", "order by rounded score");
+  // Unrounded values x10 stay integral: 9.6 -> 96, 14.4 -> 144, 19.2 -> 192.
+  console.assert(raws[4] * 8 === 96 && raws[2] * 8 === 144, "unrounded x10 traps");
+  console.assert(scores[4] === 10 && scores[2] === 14, "round up (9.6) and down (14.4)");
+  console.assert(RISKS.filter(r => scoreOf(r) >= 16).length === 4, "score>=16 count");
+  console.assert(RISKS.filter(r => scoreOf(r) > 16).length === 3, "strict >16 trap");
+  console.assert(RISKS.filter(r => rawOf(r) >= 16).length === 5, "raw>=16 trap");
+  console.assert(scores[1] - scores[0] === 16, "top-two rounded difference");
+  console.assert(raws[1] - raws[0] === 20, "raw difference trap");
+  console.assert(scoreOf(RISKS[5]) === 38, "R6 before improvement");
+  console.assert(scoreAfterVuln(RISKS[5], 2) === 19, "R6 after vulnerability drop");
+  console.assert(4 * 2 * 3 === 24 && 24 * 8 === 192, "R6 after raw and unrounded x10");
+  const losses = RISKS.map(expectedLoss);
+  console.assert(losses.join(",") === "300,160,90,200,50,144", "expected losses");
+  console.assert(losses.every(Number.isInteger), "expected losses are exact integers");
+  const lossOrder = [...RISKS].sort((a, b) => expectedLoss(b) - expectedLoss(a)).map(r => r.n);
+  console.assert(lossOrder.join(",") === "1,4,2,6,3,5", "order by expected loss differs from score order");
+  console.assert(Math.max(...scores) === 64 && Math.max(...losses) === 300, "score top is R2, expected-loss top is R1");
+}
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 10, 10.0 and 010 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+(function renderData(){
+  const head = el("tr", {},
+    el("th", { className: "num" }, "R"),
+    el("th", {}, "リスク事象"),
+    el("th", { className: "num" }, "脅威T"),
+    el("th", { className: "num" }, "脆弱性V"),
+    el("th", { className: "num" }, "影響I"),
+    el("th", { className: "num" }, "発生確率（参考）"),
+    el("th", { className: "num" }, "発生時損失（万円・参考）"));
+  const body = RISKS.map(r => el("tr", {},
+    el("td", { className: "num" }, "R" + r.n),
+    el("td", {}, r.name),
+    el("td", { className: "num" }, String(r.T)),
+    el("td", { className: "num" }, String(r.V)),
+    el("td", { className: "num" }, String(r.I)),
+    el("td", { className: "num" }, (r.p / 100).toFixed(2)),
+    el("td", { className: "num" }, String(r.L))));
+  $("dataTable").append(el("caption", {}, "リスクの一覧表（架空・6件）"), el("thead", {}, head), el("tbody", {}, ...body));
+  const chead = el("tr", {},
+    el("th", { className: "num" }, "点数"),
+    el("th", {}, "脅威T（観測の活発さ）"),
+    el("th", {}, "脆弱性V（悪用のしやすさ）"),
+    el("th", {}, "影響I（影響の大きさ）"));
+  const cbody = COEF.map(c => el("tr", {},
+    el("td", { className: "num" }, String(c.points)),
+    el("td", {}, c.threat),
+    el("td", {}, c.vuln),
+    el("td", {}, c.impact)));
+  $("coefTable").append(el("caption", {}, "係数表（各1〜5点。教材で決めた目安）"), el("thead", {}, chead), el("tbody", {}, ...cbody));
+})();
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

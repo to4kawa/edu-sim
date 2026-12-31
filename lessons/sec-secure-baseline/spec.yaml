@@ -1,0 +1,199 @@
+schema: sim-spec/v1
+id: sec-secure-baseline
+version: "1.0.0"
+case_sensitive: true
+title: 安全な初期設定の確認
+tool: basectl（教材内の簡易設定検査CLI、架空サーバ4台への読み取り専用検査）
+audience: sec-account-audit と cloud-cli-sandbox を終えた学習者
+language: ja
+summary: >
+  架空サーバ4台（web-01 / api-01 / db-01 / batch-01）の設定一覧を対象に、簡易CLI basectl の
+  show / check（--status / --severity / --only）/ summary を実行し、既定パスワード未変更・
+  rootログイン許可・許可外の公開ポート・TLS最小版・パッチの遅れなど初期設定の不足を
+  結果の表で確認する command 型の教材。全8問。sec-account-audit が棚卸しの表から
+  処分対象のアカウントを選ぶ題材であるのに対し、本教材は設定検査の実行と結果の絞り込みが
+  新しく、cloud-cli-sandbox のインスタンス操作とは対象（サーバの設定）が別である。
+  名称・サーバ・値はすべて架空であり、合否の基準は教材内の基準表で定義する。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - show で1台の設定値の一覧を表示し、既定パスワードや公開ポートの現在の値を読み取れる
+  - check で1台の全チェック結果（合格・不合格の両方）を表示し、不合格の内訳を数えられる
+  - --status fail / pass で合否を絞り込み、全サーバの不合格件数と合格件数を区別できる
+  - --severity critical / warning と --status を組み合わせ、深刻度つきの不合格だけを表示できる
+  - --only でチェックを1つに絞り、既定パスワードや公開ポートのように項目別の結果を全サーバで比べられる
+  - 役割ごとの公開ポート許可一覧と、パッチ30日・パスワード最小長12文字・TLS 1.2 の境界で合否が変わることを説明できる
+  - summary でサーバごとの合格・不合格件数と critical / warning の内訳を集計し、最も不足の大きいサーバを見分けられる
+
+prerequisites:
+  - sec-account-audit（アカウント棚卸しと権限レビュー。有効／無効、特権の有無、未記録の見分け方の土台）
+  - cloud-cli-sandbox（クラウドCLIの操作。対象を指定して絞り込み、結果を確認しながら操作する考え方）
+  - コマンド・サーバ名・オプション・チェックIDの値は大文字小文字を区別する（case_sensitive: true）
+  - 深刻度 critical は直ちに対応すべき不足、warning は対応が望ましい不足を表す（定義は教材内の基準表にある）
+
+dataset:
+  servers:
+    - { id: "web-01", role: "web", exposure: "公開", allowed_public_ports: [80, 443], public_ports: [80, 443, 23], default_password: "未変更", root_login: "許可", ssh_password_auth: "有効", tls_min: "1.0", patch_age_days: 45, audit_log: "有効", password_min_length: 8 }
+    - { id: "api-01", role: "api", exposure: "公開", allowed_public_ports: [443], public_ports: [443], default_password: "変更済み", root_login: "禁止", ssh_password_auth: "無効", tls_min: "1.2", patch_age_days: 12, audit_log: "有効", password_min_length: 14 }
+    - { id: "db-01", role: "db", exposure: "非公開", allowed_public_ports: [], public_ports: [5432], default_password: "変更済み", root_login: "禁止", ssh_password_auth: "有効", tls_min: "1.2", patch_age_days: 31, audit_log: "無効", password_min_length: 12 }
+    - { id: "batch-01", role: "batch", exposure: "非公開", allowed_public_ports: [], public_ports: [], default_password: "未変更", root_login: "禁止", ssh_password_auth: "無効", tls_min: "1.1", patch_age_days: 30, audit_log: "有効", password_min_length: 10 }
+  checks:
+    - { id: "default-password", severity: "critical", pass_rule: "変更済みなら合格（未変更は不合格）" }
+    - { id: "root-login", severity: "critical", pass_rule: "禁止なら合格（許可は不合格）" }
+    - { id: "ssh-password-auth", severity: "warning", pass_rule: "無効なら合格（有効は不合格）" }
+    - { id: "public-port", severity: "critical", pass_rule: "公開ポートが役割ごとの許可一覧内なら合格（web は 80・443、api は 443、db・batch は公開ポートなし）" }
+    - { id: "tls-min", severity: "warning", pass_rule: "1.2 以上なら合格（1.0・1.1 は不合格）" }
+    - { id: "patch-lag", severity: "warning", pass_rule: "30日以下なら合格（31日以上は不合格）" }
+    - { id: "audit-log", severity: "warning", pass_rule: "有効なら合格（無効は不合格）" }
+    - { id: "password-length", severity: "warning", pass_rule: "12文字以上なら合格（11文字以下は不合格）" }
+  notes:
+    - "全32件（4台 × 8チェック）のうち合格18件・不合格14件（criticalの不合格5件・warningの不合格9件）"
+    - "境界の例: パッチの遅れ30日の batch-01 は合格・31日の db-01 は不合格。パスワード最小長12文字の db-01 は合格。TLS最小版1.2の api-01・db-01 は合格・1.1の batch-01 は不合格"
+    - "api-01 は全8件合格のサーバで、check の結果だけでは --status pass を付けた場合と区別がつかないため、その形のタスクは作らない"
+
+cli_subset:
+  - "basectl show <サーバ名>（そのサーバの設定値の一覧を チェックID / 現在の値 の表で表示。オプションは使えない）"
+  - "basectl check [<サーバ名>] [--status pass|fail] [--severity critical|warning] [--only <チェックID>]（結果はサーバ / チェック / 深刻度 / 結果 / 現在の値 の表。サーバ名を省略すると全4台、--status を省略すると合格・不合格の両方、--severity を省略すると全深刻度、--only を省略すると全チェックが対象。オプションの順番は自由）"
+  - "basectl summary [<サーバ名>]（サーバ / 役割 / 合格 / 不合格 / critical不合格 / warning不合格 の集計表。サーバ名を省略すると全4台。オプションは使えない）"
+  - "show / check / summary はすべて読み取り専用で、設定は変更されない"
+  - "エラー表示: 未知のコマンド・サブコマンド・サーバ名・オプション・チェックID、オプションの値の不足や重複、サーバ名の重複は赤いエラー行に出し、クラッシュしない。エラーのときは判定しない"
+
+judging:
+  type: command
+  semantics: >
+    1回の実行で得た結果の表（種類・列・行）がタスクの期待する表と一致し、タスク文で指定された
+    フィルター（--severity / --status / --only）も使っているときに達成する。一度達成したタスクの
+    ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+    check-all-critical-fail と check-db01-warning-fail は、結果の表に加えて --severity と --status の
+    併用を条件にし（tasks[].required_markers）、check-public-port-fail は --only と --status の併用を
+    条件にする（--status fail だけでは他のチェックの不合格も混ざるため）。
+  ordering_note: >
+    結果の行の順序は常にサーバの定義順・チェックの定義順で決定的なため、オプションの書く順番に
+    影響されない。タスクは順不同で解ける。
+
+input_rules:
+  - "コマンドは実行欄に1行で書く（basectl … の形。1回の実行結果を全タスクと照らす）"
+  - "コマンド・サブコマンド・サーバ名・オプション・チェックID・値の大文字小文字は区別する（case_sensitive: true）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、区切りの空白は残す"
+  - "空欄は判定しない。Enter で実行するが、日本語入力の変換確定の Enter では実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ 設定一覧表（4台 × 8項目）/ 検査の基準表 / コマンド入力と実行・クリアボタン・エラー行・role=status の判定文 / 結果の表
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ コマンドの早見表（折りたたみ）
+  style: dark palette, monospace tables, no external assets
+  feedback: >
+    「実行」ボタンまたは Enter（変換確定の Enter は除く）で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す（設定は
+    読み取り専用のため初期状態のまま変わらない）。
+
+verification_notes:
+  - "件数の検算（node）: 全32件（4台 × 8チェック）、合格18件・不合格14件（criticalの不合格5件・warningの不合格9件）。サーバ別は web-01 が合格1・不合格7（critical 3・warning 4）、api-01 が合格8・不合格0、db-01 が合格4・不合格4（critical 1・warning 3）、batch-01 が合格5・不合格3（critical 1・warning 2）"
+  - "境界の検算（node）: patch-lag は30日が合格・31日が不合格、password-length は12文字が合格・10文字が不合格、tls-min は1.2が合格・1.1と1.0が不合格"
+  - "accept / reject の検算（node）: spec.yaml の全acceptが各タスクを達成し、全rejectが達成しないことを、教材のJavaScriptとは別に dataset の属性と基準から求めた期待表と照らして確認する"
+
+tasks:
+  - id: show-web01-settings
+    type: command
+    prompt: "show で web-01 の設定一覧を表示する"
+    hint: "basectl show の後ろに対象のサーバ名を書きます。サーバ名は左の設定一覧の表で確認できます。check は合否の表であり、設定値そのものの一覧ではありません。"
+    required_markers: []
+    accept:
+      - "basectl show web-01"
+    reject:
+      - "basectl show api-01"
+      - "basectl check web-01"
+    reference_query: "basectl show web-01"
+    explanation: "web-01 は既定パスワード未変更、rootログイン許可、SSHパスワード認証有効、公開ポート80・443・23、TLS最小版1.0、パッチの遅れ45日、監査ログ有効、パスワード最小長8文字です。show api-01 は別のサーバの設定であり、check web-01 は合否の表（8行）で、設定値の一覧ではありません。"
+  - id: check-web01-all
+    type: command
+    prompt: "web-01 の全8チェック結果（合格・不合格の両方）を表示する"
+    hint: "サーバ名だけを指定して check を実行します。--status を付けないときは合格も不合格も含まれるため、1台分で8件出ます。"
+    required_markers: []
+    accept:
+      - "basectl check web-01"
+    reject:
+      - "basectl check web-01 --status fail"
+      - "basectl check api-01"
+    reference_query: "basectl check web-01"
+    explanation: "web-01 は8件中7件が不合格（critical 3件・warning 4件）で、合格は audit-log の1件だけです。--status fail を付けると合格の1件が抜けて7件になります。api-01 は全8件合格の別のサーバです。"
+  - id: check-all-fail
+    type: command
+    prompt: "全サーバの不合格だけを表示する"
+    hint: "サーバ名を指定せず、合否を fail で絞り込みます。オプションなしでは合格も含めた全32件になります。"
+    required_markers: []
+    accept:
+      - "basectl check --status fail"
+    reject:
+      - "basectl check"
+      - "basectl check --status pass"
+    reference_query: "basectl check --status fail"
+    explanation: "全サーバの不合格は14件（critical 5件・warning 9件）です。オプションなしでは32件すべて、--status pass では合格18件が出ます。fail（不合格）と pass（合格）の取り違えに注意してください。"
+  - id: check-all-critical-fail
+    type: command
+    prompt: "全サーバの深刻度 critical の不合格だけを表示する"
+    hint: "深刻度と合否の2つのフィルターを併せて付けます。--severity critical だけでは、合格している critical チェックも含まれてしまいます。"
+    required_markers: [severity, status]
+    accept:
+      - "basectl check --severity critical --status fail"
+      - "basectl check --status fail --severity critical"
+    reject:
+      - "basectl check --severity critical"
+      - "basectl check --status fail"
+    reference_query: "basectl check --severity critical --status fail"
+    explanation: "critical の不合格は5件（web-01 の default-password・root-login・public-port、db-01 の public-port、batch-01 の default-password）です。--severity critical だけでは合格の critical チェックも含み12件になり、--status fail だけでは warning の不合格9件も含んで14件になります。"
+  - id: check-default-password
+    type: command
+    prompt: "既定パスワード（default-password）のチェックだけを表示する（合格・不合格の両方、全サーバ）"
+    hint: "チェックを1つに絞る --only オプションを使います。--status を付けないので、変更済みで合格のサーバも含まれます。"
+    required_markers: []
+    accept:
+      - "basectl check --only default-password"
+    reject:
+      - "basectl check --only default-password --status fail"
+      - "basectl check --status fail"
+    reference_query: "basectl check --only default-password"
+    explanation: "default-password の4件は、web-01 と batch-01 が不合格（未変更）、api-01 と db-01 が合格（変更済み）です。--status fail を付けると合格の2件が抜けて2件になります。"
+  - id: check-public-port-fail
+    type: command
+    prompt: "不要な公開ポート（public-port）の不合格だけを全サーバで表示する"
+    hint: "--only で public-port に絞り、--status fail で不合格だけにします。許可一覧は役割ごとに決まっているため、同じポートでもサーバによって合否が変わります。"
+    required_markers: [only, status]
+    accept:
+      - "basectl check --only public-port --status fail"
+    reject:
+      - "basectl check --only public-port"
+      - "basectl check --only public-port --status pass"
+    reference_query: "basectl check --only public-port --status fail"
+    explanation: "public-port の不合格は2件です。web-01 は許可外の23番が公開されており、db-01 は公開してはいけない5432番が公開されています。api-01 は443のみで合格、batch-01 は公開ポートなしで合格のため、--status fail なしでは4件、--status pass では逆の2件が出ます。"
+  - id: check-db01-warning-fail
+    type: command
+    prompt: "db-01 の深刻度 warning の不合格だけを表示する"
+    hint: "対象サーバを指定した上で、深刻度と合否のフィルターを付けます。--status fail だけでは critical の不合格も混ざります。"
+    required_markers: [severity, status]
+    accept:
+      - "basectl check db-01 --severity warning --status fail"
+    reject:
+      - "basectl check db-01 --status fail"
+      - "basectl check db-01 --severity warning"
+    reference_query: "basectl check db-01 --severity warning --status fail"
+    explanation: "db-01 の warning 不合格は3件（ssh-password-auth、patch-lag の31日、audit-log）です。--status fail だけでは critical の public-port も入り4件になり、--severity warning だけでは合格の tls-min・password-length も入り5件になります。パッチの遅れ31日は30日を超えるため不合格で、30日ちょうどの batch-01 は合格です。"
+  - id: summary-all-servers
+    type: command
+    prompt: "summary でサーバごとの合格・不合格件数（critical／warningの内訳を含む）を表示する"
+    hint: "summary は明細ではなく件数の集計です。サーバ名を省略すると全4台が対象になります。"
+    required_markers: []
+    accept:
+      - "basectl summary"
+    reject:
+      - "basectl summary web-01"
+      - "basectl check --status fail"
+    reference_query: "basectl summary"
+    explanation: "件数は web-01 が合格1・不合格7（critical 3・warning 4）、api-01 が合格8・不合格0、db-01 が合格4・不合格4（critical 1・warning 3）、batch-01 が合格5・不合格3（critical 1・warning 2）です。summary web-01 は1台分の1行だけであり、check --status fail は件数ではなく14件の明細です。"

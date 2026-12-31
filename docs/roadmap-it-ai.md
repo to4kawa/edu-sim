@@ -967,7 +967,7 @@ flowchart TD
 
 ### 6.4 その他の決まり
 
-- 教材は `<フォルダ>/index.html` 1 枚と `spec.yaml`、100KB 目安、外部依存なし、進捗は保存しません（`../common-spec.yaml`）。
+- 教材は `lessons/<id>/index.html` 1 枚と `spec.yaml`、100KB 目安、外部依存なし、進捗は保存しません（`../common-spec.yaml`）。
 - ヒントは最初は閉じて答えを書かず、正解と解説は正解したあとか「解答を見る」を押したときに出します。
 - 教材を変えたら版を上げ、版を上げたら `catalog.jsonl` の `updated` もその日付に変えます。
 
@@ -1022,7 +1022,7 @@ flowchart TD
 
 ## 参考：前提資料と公式ページ
 
-- 前提資料：`../README.md`、`../common-spec.yaml`、`../catalog.jsonl`、`../tracks.json`、`../courses.json`、[`fe-curriculum.md`](./fe-curriculum.md)、`./proposals/*.yaml`
+- 前提資料：`../README.md`、`../common-spec.yaml`、`../catalog.jsonl`、`../site/tracks.json`、`../site/courses.json`、[`fe-curriculum.md`](./fe-curriculum.md)、`./proposals/*.yaml`
 - 公式ページ（前回確認済みの URL のみ。再確認の日付は 2026-12-31）：
   - IPA デジタルスキル標準（DSS）：https://www.ipa.go.jp/jinzai/skill-standard/dss/index.html
   - DXリテラシー標準（DSS-L）概要：https://www.ipa.go.jp/jinzai/skill-standard/dss/about_dss-l.html

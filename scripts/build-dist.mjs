@@ -3,6 +3,10 @@
 //   common-spec.yaml, per catalog entry <path><file> + <path>spec.yaml,
 //   the generated course pages courses/<id>/index.html, and the generated
 //   downloads downloads/edu-sim-all.zip + downloads/<track>.zip.
+// Sources: lesson files come from lessons/<path>..., the top site's
+// index.html / tracks.json / courses.json / 404.html come from site/,
+// and catalog.jsonl / common-spec.yaml stay at the repository root.
+// Destination paths in dist/ are unchanged by this layout.
 // The publish set is decided by catalog.jsonl, not by scanning folders:
 // a lesson folder that is not in the catalog is never published, and a
 // catalog entry whose files are missing fails the build.
@@ -26,8 +30,12 @@ import { fileURLToPath } from 'node:url';
 const rootDir = dirname(fileURLToPath(new URL('../package.json', import.meta.url)));
 const distDir = join(rootDir, 'dist');
 
-const ROOT_FILES = ['index.html', 'catalog.jsonl', 'tracks.json', 'courses.json', '404.html', 'common-spec.yaml'];
-const COPY_ROOT_FILES = ROOT_FILES.filter(file => file !== 'index.html');
+const LESSONS_DIR = 'lessons';
+const SITE_DIR = 'site';
+// Destination names in dist/; sources differ (see sourceRelFor below).
+const SITE_FILES = ['index.html', 'tracks.json', 'courses.json', '404.html'];
+const ROOT_FILES = ['catalog.jsonl', 'common-spec.yaml'];
+const COPY_ROOT_FILES = [...SITE_FILES, ...ROOT_FILES].filter(file => file !== 'index.html');
 
 // --- Decide the publish set from catalog.jsonl ------------------------------
 function safeSegments(value) {
@@ -63,8 +71,17 @@ function readCatalog() {
   return entries;
 }
 
+// Map a published (dist) path back to its source path in the repo.
+function sourceRelFor(destRel) {
+  if (SITE_FILES.includes(destRel)) return SITE_DIR + '/' + destRel;
+  if (catalog.some(item => destRel === item.path + item.file || destRel === item.path + 'spec.yaml')) {
+    return LESSONS_DIR + '/' + destRel;
+  }
+  return destRel;
+}
+
 function readJson(name) {
-  const filePath = join(rootDir, name);
+  const filePath = join(rootDir, SITE_DIR, name);
   if (!existsSync(filePath)) throw new Error(`required public file missing: ${name}`);
   try {
     return JSON.parse(readFileSync(filePath, 'utf8'));
@@ -125,9 +142,10 @@ const courses = coursesData.courses;
   }
 }
 
-// Publish list: root files + each catalog entry's file and spec.yaml.
+// Publish list (dist paths): site/root files + each catalog entry's
+// file and spec.yaml. Sources are resolved via sourceRelFor().
 const publishList = [];
-for (const file of ROOT_FILES) publishList.push(file);
+for (const file of [...SITE_FILES, ...ROOT_FILES]) publishList.push(file);
 for (const item of catalog) {
   publishList.push(item.path + item.file);
   publishList.push(item.path + 'spec.yaml');
@@ -135,9 +153,10 @@ for (const item of catalog) {
 
 // Fail before touching dist/ if anything the catalog promises is missing.
 for (const rel of [...new Set(publishList)]) {
-  if (!existsSync(join(rootDir, rel)) || !statSync(join(rootDir, rel)).isFile()) {
+  const srcRel = sourceRelFor(rel);
+  if (!existsSync(join(rootDir, srcRel)) || !statSync(join(rootDir, srcRel)).isFile()) {
     const entry = catalog.find(item => rel === item.path + item.file || rel === item.path + 'spec.yaml');
-    throw new Error(`catalog entry file missing: ${rel}` + (entry ? ` (id: ${entry.id})` : ''));
+    throw new Error(`catalog entry file missing: ${srcRel}` + (entry ? ` (id: ${entry.id})` : ''));
   }
 }
 
@@ -153,9 +172,9 @@ function jsonForScript(value) {
 }
 
 const EMBED_TOKEN = '__EDU_SIM_EMBEDDED_DATA__';
-const sourceIndex = readFileSync(join(rootDir, 'index.html'), 'utf8');
+const sourceIndex = readFileSync(join(rootDir, SITE_DIR, 'index.html'), 'utf8');
 if (sourceIndex.split(EMBED_TOKEN).length !== 2) {
-  throw new Error(`index.html: 埋め込み用トークン ${EMBED_TOKEN} がちょうど 1 か所必要です`);
+  throw new Error(`${SITE_DIR}/index.html: 埋め込み用トークン ${EMBED_TOKEN} がちょうど 1 か所必要です`);
 }
 const builtIndex = sourceIndex.replace(EMBED_TOKEN, () => jsonForScript(embeddedData));
 
@@ -312,7 +331,7 @@ function zipStored(entries) {
 
 function lessonZipEntries(items) {
   return items.map(item => {
-    const src = join(rootDir, item.path + item.file);
+    const src = join(rootDir, LESSONS_DIR, item.path + item.file);
     return { name: `${item.id}.html`, data: readFileSync(src), mtime: statSync(src).mtime };
   });
 }
@@ -333,12 +352,12 @@ rmSync(distDir, { recursive: true, force: true });
 mkdirSync(distDir, { recursive: true });
 
 const copied = [];
-function copyInto(rel) {
-  const src = join(rootDir, rel);
-  const dst = join(distDir, rel);
+function copyFrom(srcRel, dstRel) {
+  const src = join(rootDir, srcRel);
+  const dst = join(distDir, dstRel);
   mkdirSync(dirname(dst), { recursive: true });
   copyFileSync(src, dst);
-  copied.push(rel.split(sep).join('/'));
+  copied.push(dstRel.split(sep).join('/'));
 }
 function writeInto(rel, content) {
   const dst = join(distDir, rel);
@@ -347,10 +366,10 @@ function writeInto(rel, content) {
   copied.push(rel.split(sep).join('/'));
 }
 
-for (const rel of [...new Set([...COPY_ROOT_FILES])]) copyInto(rel);
+for (const rel of [...new Set([...COPY_ROOT_FILES])]) copyFrom(sourceRelFor(rel), rel);
 for (const item of catalog) {
-  copyInto(item.path + item.file);
-  copyInto(item.path + 'spec.yaml');
+  copyFrom(LESSONS_DIR + '/' + item.path + item.file, item.path + item.file);
+  copyFrom(LESSONS_DIR + '/' + item.path + 'spec.yaml', item.path + 'spec.yaml');
 }
 for (const file of generated) writeInto(file.rel, file.content);
 

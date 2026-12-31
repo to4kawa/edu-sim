@@ -14,6 +14,9 @@
 // catalog.jsonl is the version source (check-catalog.mjs already requires
 // spec.yaml / data-version to match it). Lessons that only exist on one
 // side (newly added or removed) have nothing to compare and are skipped.
+// A pure rename (e.g. moving a lesson under lessons/<id>/) does not count
+// as a content change, so a move alone never requires a version bump;
+// a rename that also edits the file (similarity < 100%) still does.
 // If the base commit does not exist locally (first push, shallow clone,
 // empty / all-zero CI value, ...), the check is skipped entirely.
 import { execFileSync } from 'node:child_process';
@@ -22,6 +25,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const rootDir = dirname(fileURLToPath(new URL('../package.json', import.meta.url)));
+
+// Lesson sources live under lessons/<id>/ (catalog `path` stays "<id>/").
+const LESSONS_DIR = 'lessons';
 
 const rawArgs = process.argv.slice(2);
 const positional = [];
@@ -109,14 +115,31 @@ try {
 
 // Changed paths vs the base commit: tracked worktree changes (this covers
 // both committed changes since the base in CI and uncommitted local edits)
-// plus untracked files (a lesson folder not yet added).
+// plus untracked files (a lesson folder not yet added). Parsed from
+// name-status so that pure renames (R100: identical content moved, e.g.
+// into lessons/<id>/) are excluded -- a move alone is not a change that
+// needs a version bump. Renames with edits (R<100) keep their new path.
 function changedPaths() {
   const changed = new Set();
-  const collect = (text) => {
-    for (const rel of text.split('\0')) if (rel) changed.add(rel);
-  };
-  collect(git('diff', '--name-only', '-z', baseCommit));
-  collect(git('ls-files', '--others', '--exclude-standard', '-z'));
+  const tokens = git('diff', '--name-status', '-z', '--find-renames', baseCommit).split('\0');
+  for (let i = 0; i < tokens.length; i++) {
+    const status = tokens[i];
+    if (!status) continue;
+    if (/^[RC]\d+$/.test(status)) {
+      const score = Number(status.slice(1));
+      const oldPath = tokens[++i];
+      const newPath = tokens[++i];
+      if (status[0] === 'R' && score === 100) continue; // move only
+      if (newPath) changed.add(newPath);
+      else if (oldPath) changed.add(oldPath);
+    } else {
+      const rel = tokens[++i];
+      if (rel) changed.add(rel);
+    }
+  }
+  for (const rel of git('ls-files', '--others', '--exclude-standard', '-z').split('\0')) {
+    if (rel) changed.add(rel);
+  }
   return changed;
 }
 
@@ -139,8 +162,9 @@ for (const [id, current] of currentCatalog) {
   const before = baseCatalog.get(id);
   if (!before) continue; // newly added lesson: nothing to compare against
   const folders = [...new Set([current.path, before.path].filter(p => typeof p === 'string'))];
+  const sourceFolders = folders.map(folder => LESSONS_DIR + '/' + folder);
   const lessonChanged = [...changed].some(rel =>
-    folders.some(folder => rel === folder + 'index.html' || rel === folder + 'spec.yaml'));
+    sourceFolders.some(folder => rel === folder + 'index.html' || rel === folder + 'spec.yaml'));
 
   const cmp = compareVersions(current.version, before.version);
   if (cmp === null) {

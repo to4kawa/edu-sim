@@ -90,6 +90,9 @@ const test = baseTest.extend({
 
 const rootDir = path.dirname(fileURLToPath(new URL('../package.json', import.meta.url)));
 const distDir = path.join(rootDir, 'dist');
+// Lesson sources (spec.yaml) live under lessons/<id>/; the built site
+// under dist/ keeps the published <id>/ layout, so lessonUrl is unchanged.
+const LESSONS_DIR = 'lessons';
 
 if (!fs.existsSync(path.join(distDir, 'catalog.jsonl'))) {
   throw new Error('dist/catalog.jsonl がありません。先に `npm run build` を実行してください。');
@@ -112,32 +115,33 @@ function lessonUrl(entry) {
 }
 
 function readSpec(entry) {
-  const specPath = path.join(rootDir, entry.path, 'spec.yaml');
+  const specPath = path.join(rootDir, LESSONS_DIR, entry.path, 'spec.yaml');
+  const specLabel = `${LESSONS_DIR}/${entry.path}spec.yaml`;
   const spec = parseYaml(fs.readFileSync(specPath, 'utf8'));
   if (!Array.isArray(spec?.tasks) || spec.tasks.length === 0) {
-    throw new Error(`${entry.path}spec.yaml に tasks がありません`);
+    throw new Error(`${specLabel} に tasks がありません`);
   }
   for (const task of spec.tasks) {
     if (!['value', 'command', 'choice', 'scenario'].includes(task.type)) {
-      throw new Error(`${entry.path}spec.yaml task ${task.id}: type が value/command/choice/scenario ではありません: ${JSON.stringify(task.type)}`);
+      throw new Error(`${specLabel} task ${task.id}: type が value/command/choice/scenario ではありません: ${JSON.stringify(task.type)}`);
     }
     for (const key of ['accept', 'reject']) {
       if (!Array.isArray(task[key]) || task[key].length === 0) {
-        throw new Error(`${entry.path}spec.yaml task ${task.id}: ${key} が空です`);
+        throw new Error(`${specLabel} task ${task.id}: ${key} が空です`);
       }
     }
     if (task.type === 'choice') {
       if (!Array.isArray(task.choices) || task.choices.length < 2
         || !task.choices.every(c => c && typeof c.key === 'string' && typeof c.text === 'string')) {
-        throw new Error(`${entry.path}spec.yaml task ${task.id}: choices が不正です`);
+        throw new Error(`${specLabel} task ${task.id}: choices が不正です`);
       }
       if (typeof task.multiple !== 'boolean') {
-        throw new Error(`${entry.path}spec.yaml task ${task.id}: multiple が真偽ではありません`);
+        throw new Error(`${specLabel} task ${task.id}: multiple が真偽ではありません`);
       }
     } else if (task.type === 'scenario') {
       if (!Array.isArray(task.steps) || task.steps.length === 0
         || !Array.isArray(task.required) || !Array.isArray(task.forbidden)) {
-        throw new Error(`${entry.path}spec.yaml task ${task.id}: steps / required / forbidden が不正です`);
+        throw new Error(`${specLabel} task ${task.id}: steps / required / forbidden が不正です`);
       }
     }
   }

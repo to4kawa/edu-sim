@@ -14,6 +14,11 @@ if (unknown.length || positional.length > 1) {
   process.exit(1);
 }
 const root = positional.length ? path.resolve(positional[0]) : scriptRoot;
+// Lesson sources live under lessons/<id>/ (the catalog `path` stays
+// "<id>/" because that is the published URL / dist layout), and the top
+// site's HTML/JSON sources live under site/.
+const LESSONS_DIR = "lessons";
+const SITE_DIR = "site";
 const required = ["id", "path", "file", "tag", "title", "desc", "color", "updated", "version"];
 let errors = 0;
 let warnings = 0;
@@ -207,7 +212,7 @@ function readJsonFile(relative, where) {
 
 const trackIds = new Set(FALLBACK_TRACK_IDS);
 {
-  const data = readJsonFile("tracks.json", "tracks.json");
+  const data = readJsonFile(SITE_DIR + "/tracks.json", "tracks.json");
   if (data !== null) {
     if (!isMap(data) || !Array.isArray(data.tracks) || data.tracks.length === 0) {
       error("tracks.json", "tracks は 1 件以上の配列にしてください");
@@ -234,7 +239,7 @@ const trackIds = new Set(FALLBACK_TRACK_IDS);
 
 let coursesData = null;
 {
-  const data = readJsonFile("courses.json", "courses.json");
+  const data = readJsonFile(SITE_DIR + "/courses.json", "courses.json");
   if (data !== null) {
     if (!isMap(data) || !Array.isArray(data.courses) || data.courses.length === 0) {
       error("courses.json", "courses は 1 件以上の配列にしてください");
@@ -351,8 +356,8 @@ function checkAdditionalResources(html, where) {
 }
 
 function checkLesson(item, html, where) {
-  const specPath = item.path + "spec.yaml";
-  const htmlPath = item.path + item.file;
+  const specPath = LESSONS_DIR + "/" + item.path + "spec.yaml";
+  const htmlPath = LESSONS_DIR + "/" + item.path + item.file;
   let spec = null;
   try {
     spec = readYaml(specPath);
@@ -806,7 +811,7 @@ catalog.split(/\r?\n/).forEach((raw, index) => {
     error(where, "file は index.html にしてください: " + item.file);
   }
 
-  const relative = item.path + item.file;
+  const relative = LESSONS_DIR + "/" + item.path + item.file;
   try {
     const target = path.join(root, ...relative.split("/"));
     if (!existsExact(relative) || !fs.statSync(target).isFile()) {
@@ -820,7 +825,7 @@ catalog.split(/\r?\n/).forEach((raw, index) => {
     const bytes = fs.readFileSync(target);
     if (bytes.length > 100 * 1024) {
       warn(where, relative + " は 100KB を超えています (" + (bytes.length / 1024).toFixed(1)
-        + " KB)。100KB を超える理由を " + item.path + "spec.yaml に書いてください");
+        + " KB)。100KB を超える理由を " + LESSONS_DIR + "/" + item.path + "spec.yaml に書いてください");
     }
     const html = bytes.toString("utf8");
     checkSelfContained(html, where + " (" + relative + ")");

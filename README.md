@@ -49,10 +49,27 @@
 
 エラーがあれば終了コード 1、警告だけなら 0 で終了します。`--strict` を付けると警告もエラーとして扱います。
 
+### ビルドとブラウザテスト
+
+リポジトリのルートで順に実行します。
+
+```sh
+npm install                                    # 初回のみ
+npx playwright install chromium                # 初回のみ（CI では --with-deps 付きでインストール）
+npm run check                                  # scripts/check-catalog.mjs（上のチェック内容）
+node scripts/check-version-bump.mjs            # 版上げ検査。基準コミットは引数で指定でき、既定は origin/master
+npm run build                                  # scripts/build-dist.mjs → dist/
+npm run test:browser                           # Playwright（chromium）で tests/ のブラウザテスト
+```
+
+- `npm run build` の公開対象はフォルダの走査ではなく `catalog.jsonl` から決まります。ルートの `index.html`・`catalog.jsonl`・`404.html`・`common-spec.yaml` と、カタログの各行の `path` + `file` と `path` + `spec.yaml` のみを `dist/` に集めます。カタログにあってファイルが無い教材があればビルドは失敗し、カタログに無いフォルダは公開されません。最後に許可リスト検査で、公開対象外のファイルが `dist/` に入っていないことも確かめます。
+- 版上げ検査（`scripts/check-version-bump.mjs`）は基準コミットと比べ、教材の `index.html` か `spec.yaml` が変わったのに `version` が上がっていなければエラー、版を上げたのにカタログの `updated` が変わっていなければエラーにします。基準コミットが無い場合（初回など）はスキップします。CI では push 前のコミット（`github.event.before`）を基準にします。
+- ブラウザテスト（`tests/browser.spec.mjs`、要 `npm run build`）は `dist/` を `file://` で開き（オフライン動作の確認）、カタログの全教材についてコンソールエラーがないことと、幅 375px で横にはみ出さないことを確かめます。`common-spec.yaml` の legacy 以外の教材は `spec.yaml` の `tasks` を読み、value 型は各 `accept` が「○ 正解」・各 `reject` が「✕ 不正解」になること、command 型は `accept` で対象タスクが「○ 達成」・`reject` で対象タスクが達成されないことを確かめます。
+
 トップページをローカルで確認するには、HTTP サーバーで配信してください（例: `python -m http.server 8000`）。
 
 配布: https://edu-sim.to4kawa.dev/
 
-デプロイ: GitHub Actions が `npm run build`（`scripts/build-dist.mjs`）で公開対象だけを `dist/` に集めてから Cloudflare Pages へデプロイします。公開対象はトップページ・`catalog.jsonl`・`404.html`・`common-spec.yaml`・各教材の `index.html` と `spec.yaml` のみです（`.assetsignore` は Pages デプロイでは効かないため、許可リスト方式にしています）。
+デプロイ: GitHub Actions が `npm run check` → 版上げ検査（`scripts/check-version-bump.mjs`）→ `npm run build`（`scripts/build-dist.mjs`）→ Playwright のブラウザテスト（`npm run test:browser`、ブラウザのインストール込み）の順に実行し、通ったら Cloudflare Pages へデプロイします。公開対象はトップページ・`catalog.jsonl`・`404.html`・`common-spec.yaml`・カタログにある各教材の `index.html` と `spec.yaml` のみです（`.assetsignore` は Pages デプロイでは効かないため、許可リスト方式にしています）。手順の詳細は上の「ビルドとブラウザテスト」を見てください。
 
 注意: 削除したファイルが Pages の保持コピーとして最大7日間カスタムドメインで残ることがあります（ゾーンキャッシュのpurgeでは消えません）。急ぐ場合はWAFカスタムルールで該当パスをBlockしてください。また、GitHub Actionsデプロイとの二重化を避けるため、PagesのGit連携のAutomatic deploymentsは切った状態を維持してください。

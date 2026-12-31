@@ -3,6 +3,6 @@
 - 教材は `common-spec.yaml` を正とし、既存の `subnet/`（value 型）と `splunk/`（command 型）を作り方の手本にする。
 - 1 教材 = 1 フォルダ（`index.html` と `spec.yaml`）。HTML は外部依存なし、100KB 以下、版は "1.0.0"。
 - `catalog.jsonl` と `docs/` は担当セッション以外で編集しない（並行作業の衝突防止）。
-- 担当フォルダの外のファイルは変更しない。git の commit / push はしない。
+- 担当フォルダの外のファイルは変更しない。opencode のセッションは commit/push しない（人の指示による commit は対象外）。
 - 完成したら `node scripts/check-catalog.mjs` を実行して結果を報告する。
 - セッション管理は `docs/opencode-sessions.md` を参照する。

@@ -1,0 +1,248 @@
+// Browser tests for the built site in dist/ (run `npm run build` first).
+//
+// Every catalog lesson is opened via file://, which is how a downloaded
+// single HTML file is used: no server and no network. Non-file requests
+// are blocked and recorded, so any external dependency fails the test.
+//
+// For every lesson: no console errors / page errors, and no horizontal
+// overflow at 375px width.
+//
+// For non-legacy lessons (common-spec.yaml scope.legacy.lessons keeps the
+// pre-existing lessons out of task checks) the tasks in spec.yaml are
+// exercised in the browser:
+//   - value:   each accept must show "○ 正解" in that task's own verdict
+//              area, each reject must show "✕ 不正解" there.
+//   - command: each accept must mark that task "○ 達成", each reject must
+//              NOT mark that task. (A reject result can still match a
+//              different task's expected result and achieve that other
+//              task; command grading in these lessons is by execution
+//              result, so only the target task is asserted.)
+//
+// Lesson DOMs differ (verdict element is .msg in most value lessons but
+// .verdict in fe-availability; inputs/buttons are generated per lesson),
+// so the helpers below locate the task card generically: the nearest
+// ancestor of the nth answer input that contains both a 「回答」 button
+// and a verdict element. Command lessons locate their single query input
+// (#sql in fe-sql, else a lone textarea/text input) and run button
+// (#run, else a 実行/検索 button), and read the task mark from the
+// #tasks list item (.mark / .st / .tstate).
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { load as parseYaml } from 'js-yaml';
+import { expect, test } from '@playwright/test';
+
+const rootDir = path.dirname(fileURLToPath(new URL('../package.json', import.meta.url)));
+const distDir = path.join(rootDir, 'dist');
+
+if (!fs.existsSync(path.join(distDir, 'catalog.jsonl'))) {
+  throw new Error('dist/catalog.jsonl がありません。先に `npm run build` を実行してください。');
+}
+
+function readCatalog(file) {
+  return fs.readFileSync(file, 'utf8')
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(line => line && !line.startsWith('#'))
+    .map(line => JSON.parse(line));
+}
+
+const catalog = readCatalog(path.join(distDir, 'catalog.jsonl'));
+const commonSpec = parseYaml(fs.readFileSync(path.join(rootDir, 'common-spec.yaml'), 'utf8'));
+const legacyLessons = new Set(commonSpec?.scope?.legacy?.lessons ?? []);
+
+function lessonUrl(entry) {
+  return pathToFileURL(path.join(distDir, entry.path, entry.file)).href;
+}
+
+function readSpec(entry) {
+  const specPath = path.join(rootDir, entry.path, 'spec.yaml');
+  const spec = parseYaml(fs.readFileSync(specPath, 'utf8'));
+  if (!Array.isArray(spec?.tasks) || spec.tasks.length === 0) {
+    throw new Error(`${entry.path}spec.yaml に tasks がありません`);
+  }
+  for (const task of spec.tasks) {
+    if (task.type !== 'value' && task.type !== 'command') {
+      throw new Error(`${entry.path}spec.yaml task ${task.id}: type が value/command ではありません: ${JSON.stringify(task.type)}`);
+    }
+    for (const key of ['accept', 'reject']) {
+      if (!Array.isArray(task[key]) || task[key].length === 0) {
+        throw new Error(`${entry.path}spec.yaml task ${task.id}: ${key} が空です`);
+      }
+    }
+  }
+  return spec;
+}
+
+// Collect console errors and uncaught exceptions, and block/record any
+// non-file request so the offline (file://) run cannot use the network.
+async function openOffline(page, url) {
+  const errors = [];
+  const external = [];
+  page.on('console', msg => {
+    if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
+  });
+  page.on('pageerror', err => errors.push(`pageerror: ${err.message}`));
+  await page.route('**/*', route => {
+    const target = route.request().url();
+    if (target.startsWith('file:')) return route.continue();
+    external.push(target);
+    return route.abort();
+  });
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  return { errors, external };
+}
+
+function expectClean({ errors, external }, entry) {
+  expect(external, `${entry.id}: file:// 以外へのリクエストがありました`).toEqual([]);
+  expect(errors, `${entry.id}: コンソールエラーがありました`).toEqual([]);
+}
+
+async function expectNoHorizontalOverflow(page, entry) {
+  const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+    scrollWidth: Math.max(
+      document.documentElement.scrollWidth,
+      document.body?.scrollWidth ?? 0,
+    ),
+    innerWidth: window.innerWidth,
+  }));
+  expect(scrollWidth, `${entry.id}: 幅 ${innerWidth}px で横はみ出し (scrollWidth=${scrollWidth})`).toBeLessThanOrEqual(innerWidth);
+}
+
+// Nearest ancestor containing both a 「回答」 button and a verdict element
+// (.msg in most lessons, .verdict in fe-availability).
+const VALUE_CARD_XPATH = 'xpath=ancestor::*['
+  + './/button[normalize-space(.)="回答"]'
+  + ' and .//*[contains(concat(" ",normalize-space(@class)," ")," msg ")'
+  + ' or contains(concat(" ",normalize-space(@class)," ")," verdict ")]'
+  + '][1]';
+
+async function answerValueTask(page, taskIndex, answer) {
+  const inputs = page.locator('input:not([type="checkbox"]):not([type="hidden"])');
+  const input = inputs.nth(taskIndex);
+  const card = input.locator(VALUE_CARD_XPATH);
+  expect(await card.count(), `task #${taskIndex + 1}: 「回答」ボタンと判定欄を持つカードが見つかりません`).toBe(1);
+  await input.fill(answer);
+  await card.getByRole('button', { name: '回答', exact: true }).click();
+  const verdict = card.locator('.msg, .verdict');
+  expect(await verdict.count(), `task #${taskIndex + 1}: .msg/.verdict 判定欄が 1 つではありません`).toBe(1);
+  return verdict;
+}
+
+// The single query box + run button of a command lesson. fe-sql uses
+// #sql / #run; fall back to a lone textarea/text input and a 実行/検索 button.
+async function commandControls(page) {
+  let input = page.locator('#sql');
+  if (await input.count() !== 1) {
+    const textarea = page.locator('textarea');
+    if (await textarea.count() === 1) {
+      input = textarea;
+    } else {
+      const textInputs = page.locator('input:not([type="checkbox"]):not([type="hidden"])');
+      expect(await textInputs.count(), 'command 教材の入力欄が 1 つに定まりません').toBe(1);
+      input = textInputs;
+    }
+  }
+  let run = page.locator('#run');
+  if (await run.count() !== 1) {
+    run = page.getByRole('button', { name: /実行|検索|RUN/i }).first();
+  }
+  return { input, run };
+}
+
+async function taskMark(page, taskIndex, taskCount) {
+  const items = page.locator('#tasks > li, #taskList > li');
+  expect(await items.count(), '#tasks の項目数が spec.yaml の tasks 数と一致しません').toBe(taskCount);
+  const li = items.nth(taskIndex);
+  const marks = li.locator('.mark, .st, .tstate, [class*="state"]');
+  return (await marks.count()) >= 1 ? marks.first() : li;
+}
+
+for (const entry of catalog) {
+  const url = lessonUrl(entry);
+  const isLegacy = legacyLessons.has(entry.id);
+
+  test.describe(entry.id, () => {
+    test('file:// で開きコンソールエラーなし・375px で横はみ出しなし', async ({ page }) => {
+      const tracked = await openOffline(page, url);
+      await expectNoHorizontalOverflow(page, entry);
+      expectClean(tracked, entry);
+    });
+
+    if (isLegacy) return;
+
+    let spec = null;
+    let specError = null;
+    try {
+      spec = readSpec(entry);
+    } catch (e) {
+      specError = e;
+    }
+    if (specError) {
+      test('spec.yaml の tasks を読めます', () => {
+        throw specError;
+      });
+      return;
+    }
+
+    const inputsDescription = spec.tasks.map(t => t.type).join(', ');
+    test(`spec.yaml の tasks (${spec.tasks.length}: ${inputsDescription})`, async ({ page }) => {
+      const tracked = await openOffline(page, url);
+      if (spec.tasks.some(t => t.type === 'value')) {
+        const count = await page.locator('input:not([type="checkbox"]):not([type="hidden"])').count();
+        expect(count, '回答入力欄の数が spec.yaml の tasks 数と一致しません').toBe(spec.tasks.length);
+      }
+      expectClean(tracked, entry);
+    });
+
+    spec.tasks.forEach((task, taskIndex) => {
+      for (const kind of ['accept', 'reject']) {
+        task[kind].forEach(answer => {
+          test(`${task.type} ${task.id} ${kind}: ${JSON.stringify(answer)}`, async ({ page }) => {
+            const tracked = await openOffline(page, url);
+            if (task.type === 'value') {
+              const verdict = await answerValueTask(page, taskIndex, answer);
+              if (kind === 'accept') {
+                await expect(verdict).toContainText('○ 正解');
+                await expect(verdict).not.toContainText('✕ 不正解');
+              } else {
+                await expect(verdict).toContainText('✕ 不正解');
+                await expect(verdict).not.toContainText('○ 正解');
+              }
+            } else {
+              const { input, run } = await commandControls(page);
+              await input.fill(answer);
+              await run.click();
+              // The run must have produced a status message before the
+              // (negative) mark assertion below is meaningful.
+              const status = page.locator('[role="status"]').first();
+              await expect.poll(async () => ((await status.textContent()) ?? '').trim().length)
+                .toBeGreaterThan(0);
+              const mark = await taskMark(page, taskIndex, spec.tasks.length);
+              if (kind === 'accept') {
+                await expect(mark).toContainText('○ 達成');
+              } else {
+                await expect(mark).not.toContainText('○ 達成');
+              }
+            }
+            expectClean(tracked, entry);
+          });
+        });
+      }
+    });
+  });
+}
+
+// The top page fetches catalog.jsonl, which browsers refuse on file://
+// (see README: serve the top page over HTTP). Its lessons are the
+// file://-openable part, tested above; here only the layout at 375px and
+// freedom from uncaught exceptions are checked on file://.
+test.describe('(top)', () => {
+  test('dist/index.html: 375px で横はみ出しなし', async ({ page }) => {
+    const pageErrors = [];
+    page.on('pageerror', err => pageErrors.push(err.message));
+    await page.goto(pathToFileURL(path.join(distDir, 'index.html')).href, { waitUntil: 'domcontentloaded' });
+    await expectNoHorizontalOverflow(page, { id: '(top)' });
+    expect(pageErrors, '(top): 未捕捉の例外がありました').toEqual([]);
+  });
+});

@@ -16,14 +16,32 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
+      # fetch-depth: 0 (full history) so the version-bump check can reach
+      # the pre-push commit (github.event.before) / origin/master.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run check
+      # On push, compare against the commit before this push; on
+      # workflow_dispatch there is no "before", so the script's default
+      # (origin/master) is used -- and if that ref is unavailable the
+      # check skips itself instead of failing.
+      - name: Version bump check
+        run: |
+          if [ -n "${{ github.event.before }}" ]; then
+            node scripts/check-version-bump.mjs "${{ github.event.before }}"
+          else
+            node scripts/check-version-bump.mjs
+          fi
       - run: npm run build
+      - name: Install Playwright chromium
+        run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
       - name: Deploy to Cloudflare Pages
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

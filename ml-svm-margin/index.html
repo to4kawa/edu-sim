@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>サポートベクタのマージン計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f0883e;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 2px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 12px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>サポートベクタのマージン計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 線形SVMで決定関数 f(x)=w・x+b の値と予測ラベル、重みのノルム ||w||、関数マージンと幾何マージン、マージン幅 2/||w||、サポートベクタの個数を計算できます。(w,b) を正の定数倍しても幾何マージンは変わらないことと、目的関数 (1/2)||w||^2 がマージン最大化に対応することも確かめられます。</p>
+      <p><strong>前提知識:</strong> 前教材「混同行列と評価指標」（ml-confusion）で陽性・陰性の2クラス分類を終えていること、「代表値とばらつき」（stats-summary）で分散・標準偏差の「2乗して足し、最後に平方根を取る」操作に慣れていることを前提にします。この教材では陽性クラスをラベル +1、陰性クラスを -1 と書きます。</p>
+      <p><strong>進め方:</strong> 下のモデルと6点の表を見ながら、各問の入力欄に答えだけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください。同じ値は同じ扱いです（例: 1.6と1.60、5と5.0は同じ値として判定します）。「予測ラベル」と書いた問題では1か-1だけを入力してください（決定関数の値そのものはラベルではありません）。「関数マージン」と「幾何マージン」は区別してください。幾何マージンは関数マージンを ||w|| で割ったものです。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし、決定関数→予測ラベル→ノルム→関数マージン→幾何マージン→マージン幅→サポートベクタ→定数倍→目的関数という流れで並んでいるので、上から順に解くと計算を流用できます。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>モデルと6点</h2>
+      <p class="note">すべての問題でモデル w=(3,4)、b=-12（決定関数 f(x)=3*x1+4*x2-12、||w||=5）を使います。ラベルは陽性クラスを y=+1、陰性クラスを y=-1 とします。このモデルは正準形で、サポートベクタでは関数マージン y*f(x) がちょうど1になります。関数マージンが1の点は P1、P2、N1、N2 の4点です。</p>
+      <div class="tablewrap"><table>
+        <caption>6点（x1、x2）とラベル y</caption>
+        <thead><tr><th>点</th><th class="num">x1</th><th class="num">x2</th><th class="num">y</th></tr></thead>
+        <tbody>
+          <tr><td>P1</td><td class="num">3</td><td class="num">1</td><td class="num">+1</td></tr>
+          <tr><td>P2</td><td class="num">-1</td><td class="num">4</td><td class="num">+1</td></tr>
+          <tr><td>P3</td><td class="num">4</td><td class="num">2</td><td class="num">+1</td></tr>
+          <tr><td>N1</td><td class="num">1</td><td class="num">2</td><td class="num">-1</td></tr>
+          <tr><td>N2</td><td class="num">5</td><td class="num">-1</td><td class="num">-1</td></tr>
+          <tr><td>N3</td><td class="num">1</td><td class="num">1</td><td class="num">-1</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+    <section>
+      <h2>問題（9問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">決定関数 f(x) = w・x + b（この教材では 3*x1+4*x2-12）</p>
+      <p class="mono">予測ラベル: f(x) が正なら +1、負なら -1</p>
+      <p class="mono">ノルム ||w|| = sqrt(w1^2+w2^2)</p>
+      <p class="mono">関数マージン = y*f(x)（正しく分類された側では正）</p>
+      <p class="mono">幾何マージン = y*f(x) / ||w||（決定境界までの距離）</p>
+      <p class="mono">サポートベクタ: 正準形で関数マージン = 1 の点</p>
+      <p class="mono">マージン幅 = 2/||w||（片側は 1/||w||）</p>
+      <p class="mono">(w,b) を正の定数倍: 関数マージンと ||w|| は一緒に倍になり、幾何マージンは不変</p>
+      <p class="mono">硬マージンSVMの目的関数: (1/2)||w||^2（制約 y*f(x)>=1 のもとで最小化）</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"score-p3", placeholder:"決定関数の値を入力",
+    prompt:"モデル w=(3,4)、b=-12 の決定関数は f(x)=w1*x1+w2*x2+b とする。点P3（x1=4、x2=2）の f(P3) を求める",
+    hint:"3*4 と 4*2 を先に計算し、最後に b=-12 を足します。b を付け忘れないでください。",
+    wrong:"20（bを足し忘れた w・x）や -8（符号を取り違えた値）になっていませんか。f(P3)=3*4+4*2-12 です。",
+    explanation:"3*4+4*2-12=20-12=8です。正の値なので、符号は陽性クラス側です。",
+    accept:["8"], reject:["20","-8"] },
+  { id:"prediction-new-point", placeholder:"予測ラベルを入力（1 か -1）",
+    prompt:"同じモデル w=(3,4)、b=-12 で、新しい点Q（x1=2、x2=1）の予測ラベルを求める。陽性クラスを1、陰性クラスを-1として、予測ラベルだけを入力する（f(Q) の値そのものではない）",
+    hint:"まず f(Q)=3*2+4*1-12 を計算し、その符号だけを見ます。正なら1、負なら-1です。",
+    wrong:"-2（f(Q) の値そのもの）や 1（陽性クラス）になっていませんか。答えは符号に対応するラベル -1 です。",
+    explanation:"f(Q)=6+4-12=-2で負なので、予測は陰性クラス、ラベルは-1です。",
+    accept:["-1"], reject:["1","-2"] },
+  { id:"weight-norm", placeholder:"ノルムを入力",
+    prompt:"重みベクトル w=(3,4) のノルム ||w|| = sqrt(w1^2+w2^2) を求める（sqrt は平方根）",
+    hint:"各成分を2乗して足し、最後に平方根を取ります。成分の和（3+4）でも、2乗したまま（25）でもありません。",
+    wrong:"7（成分の和）や 25（2乗の合計のまま、平方根を取っていない）になっていませんか。最後に平方根を取ってください。",
+    explanation:"sqrt(3^2+4^2)=sqrt(9+16)=sqrt(25)=5です。",
+    accept:["5"], reject:["7","25"] },
+  { id:"functional-margin-n3", placeholder:"関数マージンを入力",
+    prompt:"点N3（x1=1、x2=1、ラベル y=-1）について、関数マージン y*(w・x+b)（y はラベル、w=(3,4)、b=-12）を求める",
+    hint:"まず f(N3)=3*1+4*1-12 を計算し、次にラベル y=-1 を掛けます。f の値そのものが答えではありません。",
+    wrong:"-5（f(N3) の値そのままで、ラベルを掛けていない）や 7（b を足す前の w・x）になっていませんか。最後に y=-1 を掛けてください。",
+    explanation:"f(N3)=3+4-12=-5です。y=-1を掛けると (-1)*(-5)=5で、正しく分類された側では関数マージンは正になります。",
+    accept:["5"], reject:["-5","7"] },
+  { id:"geometric-margin-p3", placeholder:"幾何マージンを入力",
+    prompt:"点P3（x1=4、x2=2、ラベル y=+1）について幾何マージン y*(w・x+b)/||w||（w=(3,4)、b=-12、||w||=5）を求める",
+    hint:"分子は関数マージンです。P3 の f は正なので y=+1 を掛けても変わりません。最後に ||w||=5 で割ります。",
+    wrong:"8（関数マージンのままで、||w|| で割っていない）や 0.2（サポートベクタの片側マージン 1/||w||）になっていませんか。この点の関数マージン（8）を5で割ってください。",
+    explanation:"f(P3)=3*4+4*2-12=8、関数マージンは (+1)*8=8です。幾何マージンは 8÷5=1.6です。",
+    accept:["1.6"], reject:["8","0.2"] },
+  { id:"margin-width", placeholder:"マージン幅を入力",
+    prompt:"サポートベクタが乗る2つの超平面 w・x+b=1 と w・x+b=-1 の間隔（マージン幅）2/||w|| を求める（w=(3,4)）",
+    hint:"2つの超平面の f の差は2ですが、幾何的な間隔はそれを ||w|| で割ったものです。片側だけの 1/||w|| でもありません。",
+    wrong:"0.2（片側のマージン 1/||w||）や 2（f の差そのもので、||w|| で割っていない）になっていませんか。間隔は 2÷||w|| です。",
+    explanation:"||w||=5なので、マージン幅は 2÷5=0.4です。片側（決定境界からサポート超平面まで）は 1÷5=0.2で、その2倍が幅です。",
+    accept:["0.4"], reject:["0.2","2"] },
+  { id:"support-vector-count", placeholder:"サポートベクタの個数を入力",
+    prompt:"6点 P1(+1)=(3,1)、P2(+1)=(-1,4)、P3(+1)=(4,2)、N1(-1)=(1,2)、N2(-1)=(5,-1)、N3(-1)=(1,1) について、関数マージン y*(w・x+b) がちょうど1になる点（サポートベクタ）の個数を求める（w=(3,4)、b=-12）",
+    hint:"各点の f を計算し、y を掛けた関数マージンが1の点を数えます。正しく分類された点では関数マージンは正になります。",
+    wrong:"6（全点）や 2（片方のクラスのサポートベクタだけ）になっていませんか。関数マージンが1の点を両クラス合わせて数えてください。",
+    explanation:"関数マージンは P1=1、P2=1、P3=8、N1=1、N2=1、N3=5です。1になるのは P1、P2、N1、N2 の4点です。",
+    accept:["4"], reject:["6","2"] },
+  { id:"scaled-geometric-margin", placeholder:"幾何マージンを入力",
+    prompt:"(w,b) を2倍したモデル w'=(6,8)、b'=-24 で、点N3（x1=1、x2=1、ラベル y=-1）の幾何マージン y*(w'・x+b')/||w'|| を求める",
+    hint:"分子の関数マージンと分母の ||w'|| の両方が2倍になります。比を取ると元の値とどうなるか確かめてください。",
+    wrong:"10（2倍後の関数マージンのままで、||w'|| で割っていない）や 2（2倍後の関数マージンを元の ||w||=5 で割った値）になっていませんか。分母も新しい ||w'||=10 で割ってください。",
+    explanation:"2倍後は f'(N3)=6+8-24=-10、関数マージンは (-1)*(-10)=10、||w'||=sqrt(6^2+8^2)=10です。幾何マージンは 10÷10=1で、元のモデルの 5÷5=1 と同じです。(w,b) を正の定数倍しても幾何マージン（決定境界までの距離）は変わりません。",
+    accept:["1"], reject:["10","2"] },
+  { id:"svm-objective", placeholder:"目的関数の値を入力",
+    prompt:"このモデル w=(3,4) について、硬マージンSVMの目的関数（最小化する項） (1/2)*||w||^2 の値を求める（||w||^2 はノルムの2乗）",
+    hint:"まず ||w||^2 = 3^2+4^2 を出し、最後に 1/2 を掛けます。||w|| そのものが答えではありません。",
+    wrong:"25（||w||^2 のままで、1/2 を掛けていない）や 5（||w|| そのもの）になっていませんか。最後に1/2を掛けてください。",
+    explanation:"||w||^2=9+16=25で、(1/2)*25=12.5です。制約 y*(w・x+b)>=1（サポートベクタでは等号）のもとでこれを最小化することが、マージン幅 2/||w|| の最大化と対応します。",
+    accept:["12.5"], reject:["25","5"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 1.6）。単位は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Model and points from the tables above.
+const W = [3,4], B = -12;
+const POINTS = {
+  P1:{x:[3,1], y:1}, P2:{x:[-1,4], y:1}, P3:{x:[4,2], y:1},
+  N1:{x:[1,2], y:-1}, N2:{x:[5,-1], y:-1}, N3:{x:[1,1], y:-1}
+};
+const score = (x, w = W, b = B) => w[0]*x[0] + w[1]*x[1] + b;
+const norm = w => Math.hypot(w[0], w[1]);
+const funcMargin = (p, w = W, b = B) => p.y * score(p.x, w, b);
+const geomMargin = (p, w = W, b = B) => funcMargin(p, w, b) / norm(w);
+
+// Independent arithmetic self-checks for the answers above.
+{
+  console.assert(score(POINTS.P3.x) === 8, "f(P3)");
+  console.assert(score(POINTS.P3.x, W, 0) === 20, "w.x without b (reject)");
+  console.assert(score([2,1]) === -2, "f(Q)");
+  console.assert(norm(W) === 5, "||w||");
+  console.assert(Math.abs(W[0]) + Math.abs(W[1]) === 7 && norm(W) ** 2 === 25, "norm rejects");
+  console.assert(score(POINTS.N3.x) === -5 && funcMargin(POINTS.N3) === 5, "N3 margins");
+  console.assert(funcMargin(POINTS.P3) === 8 && geomMargin(POINTS.P3) === 1.6, "P3 geometric margin");
+  console.assert(2 / norm(W) === 0.4 && 1 / norm(W) === 0.2, "margin width and per-side");
+  const svs = Object.values(POINTS).filter(p => funcMargin(p) === 1);
+  console.assert(svs.length === 4, "support vector count");
+  console.assert(funcMargin(POINTS.P1) === 1 && funcMargin(POINTS.P2) === 1
+    && funcMargin(POINTS.N1) === 1 && funcMargin(POINTS.N2) === 1, "support vectors");
+  const W2 = [6,8], B2 = -24;
+  console.assert(norm(W2) === 10 && funcMargin(POINTS.N3, W2, B2) === 10
+    && geomMargin(POINTS.N3, W2, B2) === 1, "scaled geometric margin unchanged");
+  console.assert(geomMargin(POINTS.N3) === 1, "original N3 geometric margin");
+  console.assert(0.5 * norm(W) ** 2 === 12.5, "SVM objective (1/2)||w||^2");
+  for (const task of TASKS) {
+    for (const a of task.accept) console.assert(DECIMAL_RE.test(a), task.id + " accept " + a);
+    for (const r of task.reject) console.assert(!task.accept.includes(r), task.id + " reject differs");
+  }
+}
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 2, 2.0, 02 and 1.6, 1.60 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

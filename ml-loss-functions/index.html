@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>損失関数の計算（交差エントロピーと二乗誤差）</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f0883e;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:var(--panel2);border:1px solid var(--line);border-radius:5px;color:var(--text);padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>損失関数の計算（交差エントロピーと二乗誤差） <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 学習時に小さくする損失を数値で求められます。二値交差エントロピー（実際=1なら −ln p、実際=0なら −ln(1−p)）、多クラス交差エントロピー（−ln(正解クラスの確率)）、二乗誤差損失（MSE）を、平均の計算や CE−MSE の差まで計算し、合計や MAE と区別できます。</p>
+      <p><strong>前提知識:</strong> 前教材「予測確率の較正」（ml-calibration）で、陽性の予測確率 p と、実際を陽性=1・陰性=0と表す考え方を確認してください（同教材の Brier score が、確率に対する二乗誤差損失と同じ計算です）。前教材「回帰の誤差指標」（ml-error-metrics）で、MSE は誤差の2乗の平均で、MAE は絶対誤差の平均であることを思い出してください。</p>
+      <p><strong>この教材の定義:</strong> ln は<strong>自然対数（底 e）</strong>です（底が2の対数でも常用対数でもありません）。二値交差エントロピーは −[y ln p+(1−y)ln(1−p)]、多クラス交差エントロピーは −Σ y_k ln p_k で、どちらも平均の損失は各件の平均です。二乗誤差損失は ((予測−実際) の2乗の平均）で、2分の1を掛ける定義は使いません。各問題にも定義を示します。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えだけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。自然対数の値は右の早見表の −ln p の表で確認できます（電卓の ln キーを使っても同じ最終答えになります）。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください（数値だけ）。同じ値は同じ扱いです（例: 0.22と0.220、2.3と2.30、0.1と0.10は同じ値として判定します）。交差エントロピーを含む問題（1〜5問目と8問目）は小数第2位まで四捨五入した値で答えてください（四捨五入前の長い小数は正解にしません）。6〜7問目は正確な値で答えます。</p>
+      <p><strong>解く順番:</strong> 順不同です。ただし1→2→3の順で二値交差エントロピーの考え方を積み重ねるのがおすすめで、8問目は交差エントロピーと MSE の両方の計算が必要です。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式と −ln p の早見表</summary>
+      <p class="mono">二値CE: L = −[y ln p + (1−y) ln(1−p)]（y=1なら −ln p、y=0なら −ln(1−p)）</p>
+      <p class="mono">多クラスCE: L = −Σ y_k ln p_k = −ln(正解クラスの確率)</p>
+      <p class="mono">二乗誤差損失(MSE): L = ((予測−実際) の2乗の平均)</p>
+      <p class="mono">平均の損失 = 各件の損失の合計 ÷ 件数</p>
+      <p class="mono">−ln p の表（小数第3位に丸めた値）</p>
+      <p class="mono">p=0.10 → 2.303</p>
+      <p class="mono">p=0.20 → 1.609</p>
+      <p class="mono">p=0.50 → 0.693</p>
+      <p class="mono">p=0.70 → 0.357</p>
+      <p class="mono">p=0.80 → 0.223</p>
+      <p>ln は自然対数（底 e）。交差エントロピーを含む問題の答えは小数第2位まで四捨五入します。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"ce-binary-y1-p080", placeholder:"小数第2位まで入力（損失）",
+    prompt:"1件の二値分類で、実際は陽性（y=1）、陽性の予測確率は p=0.80 のとき、二値交差エントロピー損失を求める。定義は L = −[y ln p + (1−y) ln(1−p)]（lnは自然対数、pは陽性の予測確率）とする。答えは小数第2位まで四捨五入する",
+    hint:"y=1のとき、式の中で残る項は1つだけです。p=0.80の自然対数を取る前に、前に付く符号がどうなるかを確認してください。",
+    wrong:"pそのもの（0.8）や負の値と取り違えていませんか。y=1では L=−ln p で、損失は0以上になります。lnは自然対数（底 e）です。",
+    explanation:"y=1なので L=−ln0.80=0.223…です。小数第2位まで四捨五入すると0.22です。予測確率が高いほど損失は小さくなります。",
+    accept:["0.22"], reject:["0.8","-0.22"] },
+  { id:"ce-binary-y0-p080", placeholder:"小数第2位まで入力（損失）",
+    prompt:"1件の二値分類で、実際は陰性（y=0）、陽性の予測確率は p=0.80 のとき、二値交差エントロピー損失を求める。定義は L = −[y ln p + (1−y) ln(1−p)]（lnは自然対数、pは陽性の予測確率）とする。答えは小数第2位まで四捨五入する",
+    hint:"y=0のとき残るのは (1−y) の項です。使うのは p ではなく 1−p の方です。1−0.80を先に求めてください。",
+    wrong:"y=1のときの損失0.22や、負の値−1.61と取り違えていませんか。実際が陰性なのに陽性の確率0.80と言い切りに近い予測なので、使うのは ln(1−p) です。",
+    explanation:"y=0なので L=−ln(1−0.80)=−ln0.20=1.609…です。小数第2位まで四捨五入すると1.61です。同じ p=0.80でも、実際が陰性なら損失が大きくなります。",
+    accept:["1.61"], reject:["0.22","-1.61"] },
+  { id:"ce-binary-mean4", placeholder:"小数第2位まで入力（平均の損失）",
+    prompt:"4件の二値分類データ（実際y、陽性の予測確率p）が (y=1,p=0.80)、(y=0,p=0.20)、(y=1,p=0.50)、(y=0,p=0.50) のとき、二値交差エントロピー損失の平均を求める。各件の損失は L=−[y ln p+(1−y)ln(1−p)]（lnは自然対数）で、平均はその平均とする。答えは小数第2位まで四捨五入する",
+    hint:"1件ずつ、実際が1なら −ln p、実際が0なら −ln(1−p) を求めて合計し、最後に4で割ります。p=0.50の2件は、実際によらず同じ損失になります。",
+    wrong:"合計1.83（平均していない）や、p=0.50の件の損失0.69（−ln0.50を小数第2位に丸めた値）と取り違えていませんか。各件の損失を足してから4件で割ります。",
+    explanation:"各件は −ln0.80=0.223…、−ln(1−0.20)=−ln0.80=0.223…、−ln0.50=0.693…、−ln0.50=0.693… です。合計は1.832…で、4で割ると0.458…となり、小数第2位まで四捨五入すると0.46です。",
+    accept:["0.46"], reject:["1.83","0.69"] },
+  { id:"ce-multiclass-true-p010", placeholder:"小数第2位まで入力（損失）",
+    prompt:"3クラスの分類で、予測確率が [0.10, 0.70, 0.20]、正解クラスが1番目（その確率0.10）のとき、多クラス交差エントロピー損失を求める。定義は L=−Σ y_k ln p_k（y_kは正解クラスで1、他で0、lnは自然対数）とする。答えは小数第2位まで四捨五入する",
+    hint:"正解が1クラスだけの one-hot では、0でない項は正解クラスだけです。他のクラスの確率0.70や0.20はこの損失には入りません。",
+    wrong:"最も確率の高いクラス0.70に対する損失0.36（−ln0.70を小数第2位に丸めた値）や、確率そのもの0.1と取り違えていませんか。使うのは正解クラスの確率0.10です。",
+    explanation:"正解クラスの項だけが残るので L=−ln0.10=2.302…です。小数第2位まで四捨五入すると2.30です。正解の確率が小さいほど損失が大きくなります。",
+    accept:["2.3"], reject:["0.36","0.1"] },
+  { id:"ce-multiclass-mean2", placeholder:"小数第2位まで入力（平均の損失）",
+    prompt:"2件の多クラス分類で、正解クラスの予測確率が1件目は0.70、2件目は0.20のとき、多クラス交差エントロピー損失の平均を求める。各件の損失は −ln(正解クラスの確率)（lnは自然対数）とする。答えは小数第2位まで四捨五入する",
+    hint:"各件とも、正解クラスの確率だけが損失に入ります。2件の損失を足してから2で割ります（合計が答えではありません）。",
+    wrong:"2件の損失の合計1.97（平均していない）や、確率の平均0.45と取り違えていませんか。先に各確率の自然対数を取ってから平均します。",
+    explanation:"1件目は −ln0.70=0.356…、2件目は −ln0.20=1.609… です。合計1.966…を2で割ると0.983…となり、小数第2位まで四捨五入すると0.98です。",
+    accept:["0.98"], reject:["1.97","0.45"] },
+  { id:"mse-loss-regression4", placeholder:"数値を入力（二乗誤差損失）",
+    prompt:"回帰の4件で、実際が 5、10、15、20、予測が 6、8、15、22 のとき、二乗誤差損失（MSE、誤差の2乗の平均）を求める。定義は L = ((予測−実際) の2乗の平均）とする",
+    hint:"まず予測−実際の誤差を4組とも求め、2乗してから平均します。符号は2乗で消えます。",
+    wrong:"合計9（平均していない二乗誤差の合計）や、絶対誤差の平均1.25（MAE）と取り違えていませんか。この損失は2乗してから平均します。",
+    explanation:"誤差は1、−2、0、2で、2乗は1、4、0、4です。合計9を4で割ると2.25です。絶対値の平均なら (1+2+0+2)÷4=1.25ですが、これは MAE で二乗誤差損失ではありません。",
+    accept:["2.25"], reject:["9","1.25"] },
+  { id:"mse-loss-probability4", placeholder:"数値を入力（二乗誤差損失）",
+    prompt:"二値分類の4件で、実際を表す y=[1,0,1,0]（陽性なら1、陰性なら0）、陽性の予測確率が p=[0.80,0.20,0.60,0.40] のとき、二乗誤差損失（MSE）を求める。定義は L=((p−y) の2乗の平均）とする",
+    hint:"前提教材「予測確率の較正」の Brier score と同じ計算です。各件で p−y を求めて2乗し、最後に4で割ります。",
+    wrong:"合計0.40（平均していない）や、絶対誤差の平均0.3と取り違えていませんか。二乗してから平均するのが MSE です。",
+    explanation:"(0.80−1)²=0.04、(0.20−0)²=0.04、(0.60−1)²=0.16、(0.40−0)²=0.16で、合計0.40を4で割ると0.10です。絶対誤差の平均は0.30で、2乗していないため区別します。",
+    accept:["0.1"], reject:["0.4","0.3"] },
+  { id:"ce-minus-mse-binary2", placeholder:"小数第2位まで入力（CE−MSE）",
+    prompt:"2件の二値分類データ (y=1,p=0.80)、(y=0,p=0.20) について、交差エントロピー損失の平均から二乗誤差損失（MSE）の平均を引いた値（CE−MSE）を求める。CE は −[y ln p+(1−y)ln(1−p)] の平均（lnは自然対数）、MSE は ((p−y) の2乗の平均）とする。答えは小数第2位まで四捨五入する",
+    hint:"同じ2件で CE と MSE を別々に求めます。CE は1件目と2件目で同じ値になります。最後に CE−MSE の引き算をします。",
+    wrong:"CEだけの0.22や、引き算の順序を逆にした−0.18と取り違えていませんか。求めるのは CE−MSE の順です。",
+    explanation:"CE は2件とも −ln0.80=0.223…なので平均は0.223…です。MSE は ((0.80−1)²+(0.20−0)²)÷2=0.04です。差は0.223…−0.04=0.183…で、小数第2位まで四捨五入すると0.18です。",
+    accept:["0.18"], reject:["0.22","-0.18"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 0.46）。単位は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 2.30, 2.3 and 0.10, 0.1 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+{
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  const r2 = x => Math.round(x * 100) / 100;
+  const r3 = x => Math.round(x * 1000) / 1000;
+  const ceBin = (y, p) => -(y * Math.log(p) + (1 - y) * Math.log(1 - p));
+  console.assert(near(r3(-Math.log(0.1)), 2.303) && near(r3(-Math.log(0.2)), 1.609) && near(r3(-Math.log(0.5)), 0.693) && near(r3(-Math.log(0.7)), 0.357) && near(r3(-Math.log(0.8)), 0.223), "-ln p table (3dp)");
+  console.assert(r2(ceBin(1, 0.8)) === 0.22, "CE binary y=1 p=0.80");
+  console.assert(r2(ceBin(0, 0.8)) === 1.61, "CE binary y=0 p=0.80");
+  const ce4 = [ceBin(1,0.8), ceBin(0,0.2), ceBin(1,0.5), ceBin(0,0.5)];
+  console.assert(r2(ce4.reduce((s,x)=>s+x,0)) === 1.83 && r2(-Math.log(0.5)) === 0.69 && r2(ce4.reduce((s,x)=>s+x,0)/4) === 0.46, "CE binary mean4 / rejects");
+  console.assert(r2(-Math.log(0.1)) === 2.3 && r2(-Math.log(0.7)) === 0.36, "CE multiclass p_true=0.10 / reject");
+  console.assert(r2((-Math.log(0.7) + -Math.log(0.2))) === 1.97 && r2((-Math.log(0.7) + -Math.log(0.2))/2) === 0.98 && near((0.7+0.2)/2, 0.45), "CE multiclass mean2 / rejects");
+  const errs6 = [6-5, 8-10, 15-15, 22-20];
+  console.assert(errs6.reduce((s,e)=>s+e*e,0) === 9 && errs6.reduce((s,e)=>s+e*e,0)/4 === 2.25 && errs6.reduce((s,e)=>s+Math.abs(e),0)/4 === 1.25, "MSE regression / rejects");
+  const ys7 = [1,0,1,0], ps7 = [0.8,0.2,0.6,0.4];
+  const sq7 = ys7.map((y,i) => (ps7[i]-y)*(ps7[i]-y));
+  console.assert(near(sq7.reduce((s,x)=>s+x,0), 0.4) && near(sq7.reduce((s,x)=>s+x,0)/4, 0.1) && near(ys7.reduce((s,y,i)=>s+Math.abs(ps7[i]-y),0)/4, 0.3), "MSE probability / rejects");
+  const ce8 = (ceBin(1,0.8) + ceBin(0,0.2)) / 2;
+  const mse8 = ((0.8-1)*(0.8-1) + (0.2-0)*(0.2-0)) / 2;
+  console.assert(r2(ce8) === 0.22 && near(mse8, 0.04) && r2(ce8 - mse8) === 0.18 && r2(mse8 - ce8) === -0.18, "CE-MSE / rejects");
+  // The 3dp -ln p table gives the same 2dp final answers for these tasks.
+  console.assert(r2((0.223+0.223+0.693+0.693)/4) === 0.46 && r2((0.357+1.609)/2) === 0.98 && r2(0.223-0.04) === 0.18, "table-based 2dp answers");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

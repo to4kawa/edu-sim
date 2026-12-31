@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>主成分分析の方向計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f0883e;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 2px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 12px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>主成分分析の方向計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> データを中心化して共分散行列を作り、分散が一番大きい方向（第1主成分）の固有値と方向（成分比）、寄与率を求め、中心化した点の主成分スコアと第1主成分だけによる再構築を計算できます。標準化してから主成分分析する場合の寄与率も求められます。</p>
+      <p><strong>前提知識:</strong> 前教材「共分散と相関係数」（stats-correlation）で母共分散（データ数nで割る）と母分散、相関係数を終えていることを前提にします。「特徴量の標準化とクリッピング」（ml-feature-scale）の<strong>中心化</strong>（平均だけを引く）と<strong>標準化</strong>（平均を引いて母標準偏差で割る）の違いも思い出してください。主成分分析の前の中心化では標準偏差で割りません（元の分散が残ります）。標準化してから行う場合は分散が1になります。</p>
+      <p><strong>手順（2変量の場合）:</strong> ①各座標から平均を引いて中心化する。②母分散（対角成分）と母共分散（非対角成分）で共分散行列 [[a, c], [c, b]] を作る。③固有値 λ = (a+b)÷2 ± √(((a-b)÷2)²+c²) を求め、大きい方 λ1 が第1主成分の方向の分散です。④方向ベクトル (vx, vy)（単位ベクトルにするときは長さ1にそろえる）は (a-λ1)×vx + c×vy = 0 を満たします。⑤寄与率は λ1÷(λ1+λ2) です。⑥スコアは 中心化したx×方向のx成分 + 中心化したy×方向のy成分 で、再構築は スコア×方向ベクトル です。第5〜7問では方向ベクトルを単位ベクトルとして与えます。</p>
+      <p><strong>進め方:</strong> 下の主データの表と第5〜7問の例の表を見ながら、各問の入力欄に答えだけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位や % は書かないでください（寄与率は0〜1の小数で）。同じ値は同じ扱いです（例: 4と4.0、0.8と0.80は同じ値として判定します）。「小数第2位まで四捨五入する」と書いた問題では、四捨五入した値で答えてください（四捨五入前の長い小数は正解にしません）。方向ベクトルの符号は問題文の指定どおりにそろえてください（符号を逆にすると同じ方向ですが、スコアの符号が逆になります）。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし、中心化と共分散（1問目）→固有値と寄与率（2〜3問目）→方向（4問目）→スコアと再構築（5〜7問目）の順に進めると、主成分分析の流れに沿って解けます。第5〜7問は同じ例（中心化した点 (10, 5)）を使います。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>主データ（第1〜3問で使うデータと中心化した座標）</h2>
+      <p class="note">5点のデータです。Xの平均は10、Yの平均は20です。中心化した座標は、各点から平均を引いたものです。母分散・母共分散はデータ数n=5で割って求めます（標本分散・標本共分散のn-1ではありません）。</p>
+      <div class="tablewrap"><table id="mainTable"></table></div>
+    </section>
+    <section>
+      <h2>第5〜7問の例（中心化した点と方向ベクトル）</h2>
+      <p class="note">すでに中心化した点 (10, 5) について、第1主成分の方向は単位ベクトル (0.6, 0.8)、第2主成分の方向は単位ベクトル (0.8, -0.6) です。第2主成分は第1主成分と直交します（0.6×0.8+0.8×(-0.6)=0）。問題文にも同じ数値が書いてあります。</p>
+      <div class="tablewrap"><table id="exampleTable"></table></div>
+    </section>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">中心化: (x − xの平均, y − yの平均) ※標準化と違い、標準偏差では割らない</p>
+      <p class="mono">母共分散 = Σ(x−xの平均)(y−yの平均) ÷ n（母分散も ÷ n）</p>
+      <p class="mono">共分散行列 [[a, c], [c, b]]（対角=母分散、非対角=母共分散）</p>
+      <p class="mono">固有値 λ = (a+b)÷2 ± √(((a−b)÷2)² + c²)（大きい方がλ1）</p>
+      <p class="mono">寄与率 = λ1 ÷ (λ1+λ2) = λ1 ÷ (a+b)（0〜1の小数）</p>
+      <p class="mono">方向 (vx, vy): (a−λ1)×vx + c×vy = 0（符号はvx&gt;0にそろえる）</p>
+      <p class="mono">主成分スコア = 中心化したx×ux + 中心化したy×uy（(ux, uy) は単位ベクトル）</p>
+      <p class="mono">第1主成分だけによる再構築 = スコア × (ux, uy)</p>
+      <p class="mono">標準化してから主成分分析: 分散1の相関行列 [[1, r], [r, 1]] で計算する</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"covariance-from-data", placeholder:"共分散を入力",
+    prompt:"2変量のデータ (X, Y) が (7, 19)、(10, 18)、(10, 20)、(12, 20)、(11, 23) のとき、母共分散を求める。母共分散は、各点の (X-Xの平均)×(Y-Yの平均) の合計をデータ数n=5で割って求める。",
+    hint:"Xの平均は10、Yの平均は20です。まず各点から平均を引いた中心化した座標を作り、中心化した座標同士の積を足します。積の合計そのものは答えではありません。",
+    wrong:"積の合計6を割らずに答えにしたり、標本共分散（合計をn-1=4で割る1.5）と取り違えたりしていませんか。母共分散は5で割ります。",
+    explanation:"中心化した座標は (-3, -1)、(0, -2)、(0, 0)、(2, 0)、(1, 3) です。積の合計は (-3)×(-1)+0×(-2)+0×0+2×0+1×3=3+0+0+0+3=6 で、母共分散は6÷5=1.2です。符号が正なので、XとYは同じ向きに増える傾向があります。",
+    accept:["1.2"], reject:["6","1.5"] },
+  { id:"pc1-eigenvalue", placeholder:"固有値を入力",
+    prompt:"共分散行列が [[2.8, 1.2], [1.2, 2.8]] （行列は [[a, c], [c, b]] の形）である2変量データについて、最大の固有値λ1を求める。固有値は λ1 = (a+b)÷2 + √(((a-b)÷2)² + c²) で求める。λ1は第1主成分の方向の分散である。",
+    hint:"a=2.8、b=2.8、c=1.2を式に入れます。((a-b)÷2) は0になります。平方根の中身を確かめてから足します。",
+    wrong:"対角成分2.8そのものや、小さい方の固有値1.6になっていませんか。最大の固有値は、平均に平方根の項を足した方です。",
+    explanation:"λ1=(2.8+2.8)÷2+√(((2.8-2.8)÷2)²+1.2²)=2.8+√1.44=2.8+1.2=4です。小さい方の固有値は2.8-1.2=1.6で、こちらは第2主成分の方向の分散です。",
+    accept:["4"], reject:["1.6","2.8"] },
+  { id:"pc1-explained-ratio", placeholder:"寄与率を入力（0〜1の小数）",
+    prompt:"共分散行列が [[2.8, 1.2], [1.2, 2.8]] である2変量データについて、第1主成分の寄与率を求める。固有値はλ1=4、もう一方はλ2=1.6であり、寄与率は λ1 ÷ (λ1+λ2) で求める。答えは0〜1の小数で、小数第2位まで四捨五入する。",
+    hint:"分母はλ1+λ2=5.6です。割合はλ1をその合計で割った値で、パーセント（71.4など）ではありません。",
+    wrong:"第2主成分の寄与率（0.29）や、固有値4そのものになっていませんか。寄与率はλ1を固有値の合計で割ります。",
+    explanation:"寄与率=4÷(4+1.6)=4÷5.6=0.714…で、小数第2位まで四捨五入すると0.71です。第1主成分だけで全体の分散の約71%を表します。",
+    accept:["0.71"], reject:["0.29","4"] },
+  { id:"pc1-direction-ratio", placeholder:"成分比 vy÷vx を入力",
+    prompt:"別の共分散行列 [[9, 4], [4, 3]] （行列は [[a, c], [c, b]] の形）について、第1主成分の方向ベクトル (vx, vy) の成分比 vy÷vx を求める。第1主成分の固有値はλ1=11であり、方向ベクトルは (a-λ1)×vx + c×vy = 0、つまり (9-11)×vx + 4×vy = 0 を満たす。符号はvx>0にそろえる。",
+    hint:"式は -2×vx + 4×vy = 0 です。両辺を整理すると vy は vx の何倍かが見えます。固有値11そのものや、回帰直線の傾きではありません。",
+    wrong:"第2主成分の方向の成分比（-2）や、YをXに回帰した直線の傾き（共分散÷Xの分散=4÷9≈0.44）と取り違えていませんか。第1主成分の方向は固有値11に対する式で求めます。",
+    explanation:"(9-11)×vx+4×vy=0 なので 4×vy=2×vx、vy÷vx=2÷4=0.5です。方向ベクトルは (2, 1) の向きです。単位ベクトルに直すと (0.894…, 0.447…) ですが、この問題で答えるのは成分比0.5です。",
+    accept:["0.5"], reject:["-2","0.44"] },
+  { id:"pc1-score", placeholder:"スコアを入力",
+    prompt:"中心化した点 (x, y) = (10, 5) について、第1主成分の方向が単位ベクトル (0.6, 0.8) であるとする。この点の第1主成分スコアを求める。スコアは 中心化したx×0.6 + 中心化したy×0.8 で求める。",
+    hint:"中心化した座標に方向ベクトルの成分をそれぞれ掛けて足します。方向ベクトルは長さ1の単位ベクトルなので、成分を掛けずに座標どうしを足すと値が変わります。",
+    wrong:"中心化した座標の和（15=10+5）や、xの寄与だけ（6=10×0.6）で止まっていませんか。両方の座標に方向ベクトルの成分を掛けて足します。",
+    explanation:"スコア=10×0.6+5×0.8=6+4=10です。中心化した点が第1主成分の方向にどれだけ進んでいるかを表します。",
+    accept:["10"], reject:["15","6"] },
+  { id:"pc2-score", placeholder:"スコアを入力",
+    prompt:"中心化した点 (x, y) = (10, 5) について、第2主成分の方向が単位ベクトル (0.8, -0.6) であるとする。この点の第2主成分スコアを求める。スコアは 中心化したx×0.8 + 中心化したy×(-0.6) で求める。",
+    hint:"第2主成分の方向は第1主成分と直交します（0.6×0.8+0.8×(-0.6)=0）。符号を落とさずに、yの成分には -0.6 を掛けます。",
+    wrong:"第1主成分スコア（10）そのものや、符号を逆にした値（-5）になっていませんか。方向ベクトルは問題文の (0.8, -0.6) のとおりで、符号も含めて掛けます。",
+    explanation:"スコア=10×0.8+5×(-0.6)=8-3=5です。第1主成分（0.6, 0.8）と第2主成分（0.8, -0.6）は直交しており、中心化した点 (10, 5) はこの2方向への寄与 10×(0.6, 0.8)+5×(0.8, -0.6)=(10, 5) と分解できます。",
+    accept:["5"], reject:["10","-5"] },
+  { id:"pc1-reconstruction-x", placeholder:"再構築したx成分を入力",
+    prompt:"中心化した点 (x, y) = (10, 5) の第1主成分スコアは10、第1主成分の方向は単位ベクトル (0.6, 0.8) である。第1主成分だけでこの点を再構築したとき（スコア×方向ベクトル）、再構築した中心化座標のx成分を求める。",
+    hint:"再構築した点は スコア×方向ベクトル の成分ごとです。x成分には方向のx成分0.6を掛けます。元の中心化したx座標そのものではありません。",
+    wrong:"元の中心化したx座標（10）や、再構築したy成分（8）と取り違えていませんか。この問題は再構築した点のx成分です。",
+    explanation:"再構築した点は 10×(0.6, 0.8)=(6, 8) なので、x成分は6です。第2主成分の寄与 5×(0.8, -0.6)=(4, -3) が落ちているため、元の点 (10, 5) とは一致しません。",
+    accept:["6"], reject:["10","8"] },
+  { id:"standardized-ratio", placeholder:"寄与率を入力（0〜1の小数）",
+    prompt:"単位の違う2特徴量を標準化してから主成分分析を行う。標準化したあとの分散はどちらも1で、共分散行列は相関行列 [[1, 0.6], [0.6, 1]] になる（相関係数は0.6）。このとき第1主成分の寄与率を求める。固有値は λ1 = (1+1)÷2 + √(((1-1)÷2)² + 0.6²) で求め、寄与率は λ1 ÷ (固有値の合計) で求める。",
+    hint:"標準化したあとは対角成分がどちらも1なので、固有値の合計は2です。λ1を求めてから2で割ります。寄与率は0〜1の小数で答えます。",
+    wrong:"固有値1.6そのものや、第2主成分の寄与率（0.2）になっていませんか。寄与率は固有値を合計2で割ります。",
+    explanation:"λ1=(1+1)÷2+√(0+0.36)=1+0.6=1.6です。固有値の合計は1.6+0.4=2（対角成分1+1）なので、寄与率は1.6÷2=0.8です。標準化すると単位の大きさに引きずられず、相関0.6から方向と寄与率が決まります。",
+    accept:["0.8"], reject:["1.6","0.2"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 0.71）。単位や % は不要で、寄与率は0〜1の小数で書いてください";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Main data: means (10, 20); population variances 2.8 / 2.8, covariance 1.2.
+const MAIN_DATA = [[7, 19], [10, 18], [10, 20], [12, 20], [11, 23]];
+const MEAN_X = 10, MEAN_Y = 20;
+// Direction example: centered point (10, 5), PC1 unit (0.6, 0.8), PC2 unit (0.8, -0.6).
+const EX_X = 10, EX_Y = 5;
+const eigLarge = (a, c, b) => (a + b) / 2 + Math.sqrt(((a - b) / 2) ** 2 + c * c);
+const eigSmall = (a, c, b) => (a + b) / 2 - Math.sqrt(((a - b) / 2) ** 2 + c * c);
+const round2 = x => Number(x.toFixed(2));
+const close = (a, b) => Math.abs(a - b) < 1e-9;
+
+// Independent arithmetic self-checks for the answers above.
+{
+  const centered = MAIN_DATA.map(p => [p[0] - MEAN_X, p[1] - MEAN_Y]);
+  const prodSum = centered.reduce((s, p) => s + p[0] * p[1], 0);
+  const varX = centered.reduce((s, p) => s + p[0] ** 2, 0) / 5;
+  const varY = centered.reduce((s, p) => s + p[1] ** 2, 0) / 5;
+  console.assert(close(MEAN_X, 10) && close(MEAN_Y, 20), "main means");
+  console.assert(close(prodSum / 5, 1.2) && close(prodSum / 4, 1.5), "population/sample covariance");
+  console.assert(close(varX, 2.8) && close(varY, 2.8), "main variances");
+  console.assert(close(eigLarge(varX, 1.2, varY), 4) && close(eigSmall(varX, 1.2, varY), 1.6), "main eigenvalues");
+  console.assert(round2(4 / (4 + 1.6)) === 0.71 && round2(1.6 / (4 + 1.6)) === 0.29, "main explained ratios");
+  console.assert(close(eigLarge(9, 4, 3), 11) && close(eigSmall(9, 4, 3), 1), "other-matrix eigenvalues");
+  console.assert(close((11 - 9) / 4, 0.5) && close((1 - 9) / 4, -2) && round2(4 / 9) === 0.44, "direction ratio / PC2 slope / regression slope");
+  console.assert(close(9 * 2 + 4 * 1, 11 * 2) && close(4 * 2 + 3 * 1, 11 * 1), "C*(2,1)=11*(2,1)");
+  const pc1 = EX_X * 0.6 + EX_Y * 0.8;
+  const pc2 = EX_X * 0.8 + EX_Y * (-0.6);
+  console.assert(close(pc1, 10) && close(pc2, 5), "example scores");
+  console.assert(close(0.6 * 0.8 + 0.8 * (-0.6), 0), "PC1/PC2 orthogonality");
+  console.assert(close(pc1 * 0.6, 6) && close(pc1 * 0.8, 8), "PC1 reconstruction");
+  console.assert(close(pc1 * 0.6 + pc2 * 0.8, EX_X) && close(pc1 * 0.8 + pc2 * (-0.6), EX_Y), "PC1+PC2 decomposition");
+  console.assert(close(eigLarge(1, 0.6, 1), 1.6) && close(eigLarge(1, 0.6, 1) / 2, 0.8), "standardized eigenvalue/ratio");
+}
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 4, 4.0, 04 and 0.8, 0.80 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+(function renderMain(){
+  const head = el("tr", {},
+    el("th", {}, "点"), el("th", { className: "num" }, "X"), el("th", { className: "num" }, "Y"),
+    el("th", { className: "num" }, "中心化したX"), el("th", { className: "num" }, "中心化したY"));
+  const rows = MAIN_DATA.map((p, i) => el("tr", {},
+    el("td", {}, "点" + (i + 1)),
+    el("td", { className: "num" }, String(p[0])), el("td", { className: "num" }, String(p[1])),
+    el("td", { className: "num" }, String(p[0] - MEAN_X)), el("td", { className: "num" }, String(p[1] - MEAN_Y))));
+  $("mainTable").append(el("caption", {}, "主データ（平均はX=10、Y=20）"), el("thead", {}, head), el("tbody", {}, ...rows));
+})();
+(function renderExample(){
+  const head = el("tr", {},
+    el("th", {}, "対象"), el("th", { className: "num" }, "x成分"), el("th", { className: "num" }, "y成分"));
+  const mkRow = (label, a, b) => el("tr", {},
+    el("td", {}, label), el("td", { className: "num" }, String(a)), el("td", { className: "num" }, String(b)));
+  $("exampleTable").append(el("caption", {}, "第5〜7問の例（すでに中心化した点と単位ベクトル）"),
+    el("thead", {}, head), el("tbody", {},
+      mkRow("中心化した点", EX_X, EX_Y), mkRow("第1主成分の方向", 0.6, 0.8), mkRow("第2主成分の方向", 0.8, -0.6)));
+})();
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

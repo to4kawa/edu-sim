@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>k-NNの距離計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f0883e;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 2px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 12px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>k-NNの距離計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 学習データだけを候補に、クエリとのユークリッド距離・2乗距離・マンハッタン距離を求め、近い順の学習データを並べて、k=1・k=3のk-NN予測と、同数になった場合の扱い、特徴量を標準化してから距離を取る場合の予測を計算できます。</p>
+      <p><strong>前提知識:</strong> 前教材「特徴量の標準化とクリッピング」（ml-feature-scale）で、標準化 z=（値−平均）÷母標準偏差（データ数nで割る）と、標準化した値でのユークリッド距離を終えていることを前提にします。「データの分割と交差検証」（ml-split）で学んだ学習データとテストデータの役割の違いも使います。テストデータ（この教材ではクエリQ、Q2、QS）はラベルを持たず、近傍の候補には入れません。</p>
+      <p><strong>k-NNの決まり:</strong> k-NNでは「学習」は学習データを覚えることであり、予測のときにクエリとの距離を計算します。距離が小さい順にk件の学習データを選び、そのクラスの多数決（同数の場合は問題文のルール）で予測します。2乗距離の順位はユークリッド距離の順位と同じなので、近傍を並べるときは平方根を取る前に比べられます。</p>
+      <p><strong>進め方:</strong> 下の学習データとクエリの表を見ながら、各問の入力欄に答えだけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください（距離、クラス番号だけ）。同じ値は同じ扱いです（例: 2と2.0、2.50と2.5は同じ値として判定します）。「小数第2位まで四捨五入する」と書いた問題では、四捨五入した値で答えてください（四捨五入前の長い小数は正解にしません）。クラスを尋ねる問題ではクラス番号だけ（1または2）を書いてください。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし、距離の計算（1〜3問目）を先に解くと、近傍の順位や投票の問題で数え直しを省けます。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>学習データとクエリ</h2>
+      <p class="note">学習データT1〜T6（クラス1または2）だけが近傍の候補です。クエリQとQ2はテストデータで、ラベルを持ちません（候補にも入れません）。xとyは同じ0〜10程度の尺度なので、元の値のままユークリッド距離を取ります。</p>
+      <div class="tablewrap"><table id="trainTable"></table></div>
+      <div class="tablewrap"><table id="queryTable"></table></div>
+    </section>
+    <section>
+      <h2>標準化の問題で使うデータ</h2>
+      <p class="note">標準化する問題でのみ使う学習データS1、S2とクエリQSです。特徴量Aは平均32・母標準偏差4、特徴量Bは平均50・母標準偏差10とし、z値に変換してから距離を取ります（変換のパラメータは学習データで決めたものとして与えます）。</p>
+      <div class="tablewrap"><table id="stdTable"></table></div>
+    </section>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">ユークリッド距離 =√((差x)²＋(差y)²)</p>
+      <p class="mono">ユークリッド距離の2乗 =(差x)²＋(差y)²（平方根は取らない。順位は距離の順位と同じ）</p>
+      <p class="mono">マンハッタン距離 =|差x|＋|差y|（絶対値の和）</p>
+      <p class="mono">k-NN予測: 距離が小さい順の学習データk件を選んで多数決する</p>
+      <p class="mono">同数になった場合: この教材では最も近い学習データと同じクラスを採用する（問題文に明記）</p>
+      <p class="mono">標準化 z =（値−平均）÷母標準偏差（母標準偏差はnで割る。平均と母標準偏差は学習データで決める）</p>
+      <p class="mono">近傍の候補は学習データだけ。テストデータ（クエリ）自身は入れない</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"euclid-q-t6", placeholder:"距離を入力",
+    prompt:"学習データT6（x=7、y=8）からクエリQ（x=4、y=4）までのユークリッド距離を求める。ユークリッド距離は、各座標の差の2乗の合計の平方根で求める",
+    hint:"xの差とyの差をそれぞれ取ります。次に、各差を2乗して足し、最後に平方根を取ります。差を足すだけではユークリッド距離にはなりません。",
+    wrong:"2乗距離（25）やマンハッタン距離（7=3+4）と取り違えていませんか。ユークリッド距離は2乗して足してから平方根を取ります。",
+    explanation:"(7−4)²+(8−4)²=9+16=25で、ユークリッド距離は√25=5です。25は平方根を取る前の2乗距離、7は絶対値の和（マンハッタン距離）です。",
+    accept:["5"], reject:["25","7"] },
+  { id:"squared-euclid-q-t3", placeholder:"2乗距離を入力",
+    prompt:"クエリQ（x=4、y=4）から学習データT3（x=2、y=2）までのユークリッド距離の2乗を求める。距離の2乗は各座標の差の2乗の合計で求め、平方根は取らない",
+    hint:"xの差とyの差を2乗して足します。最後に平方根は取りません。近傍の順位を比べるだけなら、この2乗距離で比べられます（平方根を取っても順位は変わりません）。",
+    wrong:"ユークリッド距離そのもの（2.83）やマンハッタン距離（4=2+2）になっていませんか。この問題は平方根を取らない2乗距離です。",
+    explanation:"(4−2)²+(4−2)²=4+4=8です。平方根を取ると√8=2.828…で、2乗距離の順序は距離の順序と同じです。近傍を並べるときは2乗距離のまま比べられます。",
+    accept:["8"], reject:["2.83","4"] },
+  { id:"manhattan-q-t5", placeholder:"距離を入力",
+    prompt:"クエリQ（x=4、y=4）から学習データT5（x=6、y=8）までのマンハッタン距離を求める。マンハッタン距離は、各座標の差の絶対値の合計で求める",
+    hint:"差を2乗せず、絶対値を取って足します。ユークリッド距離（平方根を取るもの）とは別の距離です。どの距離で比べるかは問題文の定義どおりにします。",
+    wrong:"ユークリッド距離（4.47）や2乗距離（20）になっていませんか。マンハッタン距離は絶対値の和で、2乗も平方根も取りません。",
+    explanation:"|4−6|+|4−8|=2+4=6です。参考までにユークリッド距離は√(4+16)=√20=4.47…で、2乗距離は20です。同じ2点でも、距離の定義が違えば値は変わります。",
+    accept:["6"], reject:["4.47","20"] },
+  { id:"third-nearest-distance", placeholder:"距離を入力",
+    prompt:"クエリQ（x=4、y=4）から、学習データT1〜T6までのユークリッド距離をすべて求め、距離が小さい順に3番目の学習データまでの距離を求める。答えは小数第2位まで四捨五入する",
+    hint:"6点すべてについて2乗距離を求めて小さい順に並べると、平方根を取る前に3番目が分かります。3番目の点が決まってから、その距離に平方根を取ります。",
+    wrong:"3番目の点までの2乗距離（8）や、最も近い学習データまでの距離（1.41）になっていませんか。順位を付けてから、3番目の距離を平方根で求めます。",
+    explanation:"2乗距離はT1が2、T2が5、T3が8、T4が13、T5が20、T6が25で、小さい順はT1、T2、T3です。3番目はT3で、距離は√8=2.828…となり、小数第2位まで四捨五入すると2.83です。",
+    accept:["2.83"], reject:["8","1.41"] },
+  { id:"knn-k1-prediction", placeholder:"クラス番号を入力",
+    prompt:"クエリQ（x=4、y=4）はテストデータでラベルを持たないものとする。学習データT1〜T6だけを候補に、ユークリッド距離が最も小さい学習データ1件（k=1）のクラスで予測する。予測したクラス番号だけを入力する（クラス1を1、クラス2を2とする）",
+    hint:"候補は学習データだけです（クエリQ自身は入れません）。2乗距離が最も小さい学習データを1件選び、そのクラスが予測です。距離の値そのものが答えではありません。",
+    wrong:"k=3で予測したクラス（2）や、最も近い学習データまでの距離（1.41）になっていませんか。k=1では最も近い1件のクラスだけを答えます。",
+    explanation:"2乗距離が最も小さいのはT1（x=5、y=5、2乗距離2）で、クラス1です。したがってk=1の予測は1です。kを3にすると結果が変わることがあります（次の問題）。",
+    accept:["1"], reject:["2","1.41"] },
+  { id:"knn-k3-prediction", placeholder:"クラス番号を入力",
+    prompt:"クエリQ（x=4、y=4）はテストデータでラベルを持たないものとする。学習データT1〜T6だけを候補に、ユークリッド距離が小さい順の3件（k=3）のクラスで多数決して予測する。予測したクラス番号だけを入力する（クラス1を1、クラス2を2とする）",
+    hint:"まず距離が小さい順に3件を選びます。次に、その3件のクラスを数えて、多い方のクラスを選びます。最も近い1件のクラスだけでは決めません。",
+    wrong:"k=1の予測（1）や、近傍の件数そのもの（3）になっていませんか。k=3では3件の多数決で決めます。3件の内訳を数えてください。",
+    explanation:"距離が小さい順の3件はT1（クラス1、2乗距離2）、T2（クラス2、5）、T3（クラス2、8）です。クラス2が2件、クラス1が1件なので多数決の予測は2です。k=1の予測1とは異なります。近傍の件数kの選び方で予測が変わります。",
+    accept:["2"], reject:["1","3"] },
+  { id:"knn-k4-tie-prediction", placeholder:"クラス番号を入力",
+    prompt:"別のクエリQ2（x=5、y=4）はテストデータでラベルを持たないものとする。学習データT1〜T6だけを候補に、ユークリッド距離が小さい順の4件（k=4）のクラスで多数決して予測する。同数になった場合は、この教材では最も近い学習データと同じクラスを採用する。予測したクラス番号だけを入力する（クラス1を1、クラス2を2とする）",
+    hint:"Q2から小さい順に4件を選んでクラスを数えます。同数になったときの採用ルールは問題文のとおりです。距離の値やkの値そのものが答えではありません。",
+    wrong:"同数になってもクラス2（2）を選んでいませんか。また、kの値（4）を答えにしていませんか。同数の場合は、最も近い学習データと同じクラスを採用します。",
+    explanation:"Q2に近い順の4件はT1（クラス1、2乗距離1）、T2（クラス2、2）、T3（クラス2、13）、T5（クラス1、17）です。2対2で同数なので、最も近いT1と同じクラス1を採用し、予測は1です。同数の扱いは実装によって異なることがあるため、この問題ではルールを問題文に明記しています。",
+    accept:["1"], reject:["2","4"] },
+  { id:"knn-standardized-prediction", placeholder:"クラス番号を入力",
+    prompt:"新しいクエリQS（特徴量A=38、特徴量B=60）はテストデータでラベルを持たないものとする。学習データS1（特徴量A=36、特徴量B=80、クラス2）とS2（特徴量A=48、特徴量B=65、クラス1）の2件だけを候補に、まず各特徴量をz値に変換してから（特徴量Aは平均32・母標準偏差4、特徴量Bは平均50・母標準偏差10。変換は（値−平均）÷母標準偏差で、母標準偏差はデータ数nで割るものとする）、変換後のユークリッド距離が最も小さい学習データ1件（k=1）のクラスで予測する。予測したクラス番号だけを入力する（クラス1を1、クラス2を2とする）。元の値のままの距離でなく、標準化した値で比べる",
+    hint:"元の値のまま距離を取ると、尺度の大きい特徴量Bの差が支配します。QS、S1、S2の3件を2特徴量ともz値に変換してから、z値同士の距離を比べてください。",
+    wrong:"元の値のまま距離を取った場合の予測（1）や、標準化した距離の値そのもの（4.25）になっていませんか。標準化してから最も近い学習データを選び、そのクラスを答えます。",
+    explanation:"z値に変換するとQSは（1.5、1）、S1は（1、3）、S2は（4、1.5）です。QSからS1までの2乗距離は0.5²+2²=4.25、S2までは2.5²+0.5²=6.5で、近いのはS1です。S1はクラス2なので予測は2です。元の値のままではS1までの2乗距離は404、S2までは125で、S2（クラス1）が選ばれてしまいます。尺度が違う特徴量では、距離を取る前にそろえる必要があります。",
+    accept:["2"], reject:["1","4.25"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 2）。単位は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Training points (x, y, class) and queries. The standardized scenario uses
+// feature A (mean 32, population SD 4) and B (mean 50, population SD 10).
+const TRAIN = [
+  { id:"T1", x:5, y:5, c:1 }, { id:"T2", x:6, y:3, c:2 },
+  { id:"T3", x:2, y:2, c:2 }, { id:"T4", x:1, y:2, c:1 },
+  { id:"T5", x:6, y:8, c:1 }, { id:"T6", x:7, y:8, c:2 }
+];
+const Q = { x:4, y:4 }, Q2 = { x:5, y:4 };
+const STD_TRAIN = [
+  { id:"S1", a:36, b:80, c:2 }, { id:"S2", a:48, b:65, c:1 }
+];
+const QS = { a:38, b:60 };
+const distSq = (x1, y1, x2, y2) => (x1 - x2) ** 2 + (y1 - y2) ** 2;
+const manhattan = (x1, y1, x2, y2) => Math.abs(x1 - x2) + Math.abs(y1 - y2);
+const round2 = x => Number(x.toFixed(2));
+const zA = v => (v - 32) / 4;
+const zB = v => (v - 50) / 10;
+const byDist = (q, pts) => pts.map(p => ({ ...p, sq: distSq(q.x, q.y, p.x, p.y) })).sort((a, b) => a.sq - b.sq);
+const vote = list => { const n = {}; for (const p of list) n[p.c] = (n[p.c] || 0) + 1; return n; };
+
+// Independent arithmetic self-checks for the answers above.
+{
+  const sortedQ = byDist(Q, TRAIN);
+  const sqOf = id => sortedQ.find(p => p.id === id).sq;
+  console.assert(Math.sqrt(sqOf("T6")) === 5 && sqOf("T6") === 25 && manhattan(Q.x, Q.y, 7, 8) === 7, "Q-T6 euclid / squared / manhattan");
+  console.assert(sqOf("T3") === 8 && round2(Math.sqrt(sqOf("T3"))) === 2.83 && manhattan(Q.x, Q.y, 2, 2) === 4, "Q-T3 squared");
+  console.assert(manhattan(Q.x, Q.y, 6, 8) === 6 && round2(Math.sqrt(sqOf("T5"))) === 4.47 && sqOf("T5") === 20, "Q-T5 manhattan");
+  console.assert(sortedQ.map(p => p.id).join(",") === "T1,T2,T3,T4,T5,T6", "Q neighbour order");
+  console.assert(sortedQ.slice(0, 3).map(p => p.sq).join(",") === "2,5,8", "Q squared distances in order");
+  console.assert(round2(Math.sqrt(sortedQ[2].sq)) === 2.83 && round2(Math.sqrt(sortedQ[0].sq)) === 1.41, "3rd / 1st neighbour distance");
+  console.assert(sortedQ[0].c === 1, "k=1 prediction");
+  const v3 = vote(sortedQ.slice(0, 3));
+  console.assert(v3[1] === 1 && v3[2] === 2, "k=3 vote");
+  const sortedQ2 = byDist(Q2, TRAIN);
+  console.assert(sortedQ2.slice(0, 4).map(p => p.id).join(",") === "T1,T2,T3,T5", "Q2 nearest four");
+  console.assert(sortedQ2.slice(0, 4).map(p => p.sq).join(",") === "1,2,13,17", "Q2 squared distances");
+  const v4 = vote(sortedQ2.slice(0, 4));
+  console.assert(v4[1] === 2 && v4[2] === 2 && sortedQ2[0].c === 1, "k=4 tie -> nearest class");
+  const stdSq = s => distSq(zA(QS.a), zB(QS.b), zA(s.a), zB(s.b));
+  console.assert(zA(QS.a) === 1.5 && zB(QS.b) === 1 && zA(36) === 1 && zB(80) === 3 && zA(48) === 4 && zB(65) === 1.5, "standardized z values");
+  console.assert(stdSq(STD_TRAIN[0]) === 4.25 && stdSq(STD_TRAIN[1]) === 6.5 && STD_TRAIN[0].c === 2, "standardized nearest is S1 class 2");
+  console.assert(distSq(QS.a, QS.b, 36, 80) === 404 && distSq(QS.a, QS.b, 48, 65) === 125 && STD_TRAIN[1].c === 1, "raw nearest would be S2 class 1");
+}
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 2, 2.0, 02 and 1.5, 1.50 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+(function renderTrain(){
+  const head = el("tr", {},
+    el("th", {}, "学習データ"), el("th", { className: "num" }, "x"), el("th", { className: "num" }, "y"),
+    el("th", { className: "num" }, "クラス"));
+  const rows = TRAIN.map(p => el("tr", {},
+    el("td", {}, p.id), el("td", { className: "num" }, String(p.x)),
+    el("td", { className: "num" }, String(p.y)), el("td", { className: "num" }, String(p.c))));
+  $("trainTable").append(el("caption", {}, "学習データ（近傍の候補）"), el("thead", {}, head), el("tbody", {}, ...rows));
+  const qhead = el("tr", {},
+    el("th", {}, "クエリ"), el("th", { className: "num" }, "x"), el("th", { className: "num" }, "y"),
+    el("th", {}, "ラベル"));
+  const qrows = [["Q", Q], ["Q2", Q2]].map(([label, q]) => el("tr", {},
+    el("td", {}, label), el("td", { className: "num" }, String(q.x)),
+    el("td", { className: "num" }, String(q.y)), el("td", {}, "なし（テスト）")));
+  $("queryTable").append(el("caption", {}, "クエリ（テストデータ）"), el("thead", {}, qhead), el("tbody", {}, ...qrows));
+})();
+(function renderStd(){
+  const head = el("tr", {},
+    el("th", {}, "データ"), el("th", { className: "num" }, "特徴量A"), el("th", { className: "num" }, "特徴量B"),
+    el("th", { className: "num" }, "クラス"));
+  const rows = STD_TRAIN.map(p => el("tr", {},
+    el("td", {}, p.id), el("td", { className: "num" }, String(p.a)),
+    el("td", { className: "num" }, String(p.b)), el("td", { className: "num" }, String(p.c))));
+  rows.push(el("tr", {},
+    el("td", {}, "QS"), el("td", { className: "num" }, String(QS.a)),
+    el("td", { className: "num" }, String(QS.b)), el("td", {}, "なし（テスト）")));
+  $("stdTable").append(el("caption", {}, "標準化の問題の学習データとクエリ"), el("thead", {}, head), el("tbody", {}, ...rows));
+})();
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

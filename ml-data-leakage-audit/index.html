@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>データ漏えい（リーク）監査</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f0883e;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim);font-size:12px}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:var(--accent);background:#2d1d12;box-shadow:inset 0 0 0 1px var(--accent)}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:var(--accent);font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:var(--accent);width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>データ漏えい（リーク）監査 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 機械学習の手順メモを監査して、前処理のfitの対象と順序、予測時点で使える情報かどうか、同じ人・注文・行の重なり、テストデータでの調整、時系列の未来の混入、交差検証内のfit、リークが見つかった後の直し方を選別できます。</p>
+      <p><strong>前提知識:</strong> 前提教材 ml-split（学習・検証・テストの役割と交差検証）と ml-feature-scale（学習データで決めた平均・標準偏差などを新しい値に適用すること）の確認が前提です。<strong>fit</strong> とは変換の値を決めることです（平均・標準偏差の計算、欠損の埋め方、使う特徴量の選択、カテゴリごとの目的変数の平均など）。fit は学習用データだけで行い、検証用・テスト用データは fit 済みの値で変換するだけにします。</p>
+      <p><strong>進め方:</strong> 各問では監査メモと手順の選択肢が示されます。該当するものをすべて選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ文ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。教材に出てくるデータ・手順・名前はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>問題（8問。該当するものをすべて選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>リーク監査の早見表</summary>
+      <p><strong>fitの対象:</strong> 平均・標準偏差・最小値・最大値、欠損の埋め方、特徴量の選択、target encoding は学習用データだけで決め、テスト用データには適用だけをします</p>
+      <p><strong>予測時点:</strong> 予測日より後の情報や、結果の後に分かる情報は特徴量にできません。「直近」の集計期間が予測日より前かどうかを確認します</p>
+      <p><strong>重なり:</strong> 同じ患者・同じ注文・同じ行が学習用とテスト用の両方に入らないよう、グループや行の単位をそろえて分けます</p>
+      <p><strong>テストの使い方:</strong> モデルやしきい値の選択は検証用データか学習用内の交差検証で行い、テスト用データは最後に一度だけ評価に使います</p>
+      <p><strong>時系列と交差検証:</strong> 時系列は過去で学習し未来で評価します。交差検証では各フォールドの学習側だけで fit し直し、全体 fit を先に済ませません</p>
+      <p><strong>見つけたとき:</strong> 手順を作り直し、調整に使ってしまったテスト用データではなく未使用のテストデータで評価し直します</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"scaler-imputer-fit-before-split", multiple:true, accept:["a","c","d"], reject:["a","a,c","a,c,d,e"],
+    prompt:"次の手順のうち、データ漏えい（リーク）にあたるものをすべて選ぶ",
+    material:["架空の顧客データで、学習用とテスト用に分ける前後の一連の手順を監査します。","数値の例：新しい値40について、学習用だけで平均32・母標準偏差4を求めると変換値は (40−32)÷4=2 です。全体で平均40・母標準偏差10を求めると変換値は (40−40)÷10=0 になり、変換の結果が変わります。"],
+    hint:"fit（変換の値を決めること）がいつ・どのデータで行われたかを見ます。平均だけでなく標準偏差も、学習用データだけで決める必要があります。テスト用データを変換すること自体はリークではありません。",
+    explanation:"正解は a、c、d です。分割前に全体で平均・標準偏差を求めるとテスト用データの分布が変換に入ります。標準偏差だけ全体で求めても同じです。分割後に学習用とテスト用を合わせて求め直す手順もリークです。一方、学習用データだけで求めた値でテスト用データを変換するだけなら、テストの情報は fit に入っていません。",
+    choices:[
+      { key:"a", text:"分割する前に、全体データで平均・標準偏差を求めて標準化する", why:"テスト用データを含む全体で fit しているため、テストの分布が学習前の変換に入ります。" },
+      { key:"b", text:"分割後に、学習用データだけで平均・標準偏差を求め、その値で学習用とテスト用を変換する", why:"fit は学習用データだけで行い、テスト用データは適用だけなので、リークではありません。" },
+      { key:"c", text:"分割後に平均は学習用データだけで求めるが、標準偏差は全体で求める", why:"標準偏差だけでも全体で求めればテスト用データのばらつきが変換に入ります。" },
+      { key:"d", text:"分割後に、学習用とテスト用を合わせて平均・標準偏差を求め直す", why:"分割後でも、学習前にテスト用データを含めて fit すればリークになります。" },
+      { key:"e", text:"学習用データだけで求めた平均・標準偏差を使って、テスト用データを変換する", why:"fit は学習用データだけで済ませてあり、テスト用データへの適用だけなのでリークではありません。" },
+      { key:"f", text:"学習後に、テスト用データでモデルを評価する", why:"学習と調整が終わったあとの最後の評価だけなら、リークにはなりません。" } ] },
+  { id:"future-info-in-features", multiple:true, accept:["b","c","e"], reject:["b","b,c","b,c,e,f"],
+    prompt:"予測時点では使えない特徴量をすべて選ぶ",
+    material:["架空の解約予測：月末の時点で、翌月の解約を予測します。特徴量は月末時点までに分かる情報だけから作ります。"],
+    hint:"各特徴量が、月末時点の時点で本当に得られるかを確認します。翌月に分かる情報や、解約の結果の後に発生する情報は使えません。",
+    explanation:"正解は b、c、e です。翌月の解約手続きの有無は予測したい結果そのもので、解約後に送られたメールの開封も予測時点では分かりません。翌月7日までの利用回数を「直近」と称しても、予測日より後の情報を含みます。月末以前の利用回数や問い合わせ件数は使えます。",
+    choices:[
+      { key:"a", text:"月末時点までに記録された利用回数", why:"月末時点までに得られる情報なので、予測時点では使えます。" },
+      { key:"b", text:"翌月に発生した解約手続きの有無", why:"予測したい翌月の解約そのものなので、月末時点では使えません。" },
+      { key:"c", text:"解約後に送られた引き止めメールの開封有無", why:"解約の後に発生する情報なので、予測時点では得られません。" },
+      { key:"d", text:"月末時点までに届いた問い合わせ件数", why:"月末時点までに分かる情報なので、使えます。" },
+      { key:"e", text:"翌月7日までの利用回数を「直近の利用回数」として使う", why:"予測日より後の期間を含んでいるため、月末時点では使えません。" },
+      { key:"f", text:"月末以前30日間の利用回数", why:"予測日より前の期間だけから作るので、使えます。" } ] },
+  { id:"group-and-duplicate-split", multiple:true, accept:["a","c","f"], reject:["a","a,c","a,c,f,b"],
+    prompt:"リークになる分割・データの使い方をすべて選ぶ",
+    material:["架空の医療記録と注文記録を扱います。1人の患者には複数回の受診記録があり、1つの注文には複数行あるものとします。"],
+    hint:"同じ人・同じ注文・同じ行が、学習用とテスト用の両方に入っていないかを見ます。学習用データ内部だけの操作は、テストへのリークにはなりません。",
+    explanation:"正解は a、c、f です。同じ患者の記録をランダムに分けると、見たことのある患者の傾向を学習してテストに使えてしまいます。テスト行のコピーを学習に入れるのも直接のリークです。同じ注文をまたぐ分割も同様です。患者IDごとに分ける、重複行を除く、分割後に学習用内部だけで行を複製する操作は、テストへのリークではありません。",
+    choices:[
+      { key:"a", text:"同じ患者の複数回の受診記録を、患者ごとにまとめずランダムに学習用とテスト用へ分ける", why:"同じ患者の記録が両方に入ると、患者固有の傾向がテストに漏れます。" },
+      { key:"b", text:"患者IDごとに学習用とテスト用を分け、同じ患者が両方に入らないようにする", why:"同じ患者が両方に入らないので、この分割自体はリークではありません。" },
+      { key:"c", text:"テスト用データの行をコピーして学習用データに入れる", why:"評価に使う行そのものが学習に入るため、直接のリークです。" },
+      { key:"d", text:"まったく同じ記録の重複行を取り除いてから、学習用とテスト用に分ける", why:"重複行を取り除いてから分けるので、同一行が両方に入る問題は避けられます。" },
+      { key:"e", text:"分割した後に、学習用データ内部だけで少数クラスの行を複製する", why:"テスト用データには触れていないため、テストへのリークではありません。" },
+      { key:"f", text:"同じ注文の複数の行を、注文番号でまとめずに学習用とテスト用へ分ける", why:"同じ注文の行が両方に入ると、注文固有の情報がテストに漏れます。" } ] },
+  { id:"test-set-tuning-audit", multiple:true, accept:["b","c","f"], reject:["b","b,c","b,c,f,d"],
+    prompt:"テストデータの独立性を失う手順をすべて選ぶ",
+    material:["架空の分類モデルで、学習用・検証用・テスト用に分けています。学習は学習用、調整は検証用、最後の評価はテスト用という役割で監査します。"],
+    hint:"テスト用データの結果を見て、何かを決めたかどうかを見ます。結果を見て選んだ時点で、テスト用データは未使用の最終評価ではなくなります。",
+    explanation:"正解は b、c、f です。テスト精度を見ながらしきい値を調整したり、テストで最も良い設定を選んだり、試した設定の中で最高のテスト精度を最終結果として報告したりすると、テスト用データが調整に使われてしまいます。設定を決めたあとにテストで一度だけ評価する手順や、検証用データ・学習用内の交差検証で調整する手順は問題ありません。",
+    choices:[
+      { key:"a", text:"学習用データでモデルを学習し、検証用データでしきい値を決める", why:"調整には検証用データを使っているので、テストの独立性は保たれます。" },
+      { key:"b", text:"テスト用データの精度を見ながら、しきい値を繰り返し調整する", why:"テスト結果を見て調整するため、テスト用データが調整に使われて独立性を失います。" },
+      { key:"c", text:"テスト用データの結果が最も良いモデル設定を、最終モデルとして選ぶ", why:"テスト結果でモデルを選ぶと、テスト用データは最終評価ではなく選択に使われます。" },
+      { key:"d", text:"設定をすべて決めた後に、テスト用データで一度だけ評価する", why:"最後に一度だけ評価する使い方なら、テストの独立性は保たれます。" },
+      { key:"e", text:"学習用データ内の交差検証でハイパーパラメータを選ぶ", why:"テスト用データには触れずに学習用データ内部で選ぶので、問題ありません。" },
+      { key:"f", text:"いくつもの設定をテスト用データで試し、最高のテスト精度を最終結果として報告する", why:"テストで試した中での最高値を最終結果とすると、テストに合わせて選んだ結果になります。" } ] },
+  { id:"selection-encoding-fit-on-all", multiple:true, accept:["a","c","e"], reject:["a","a,c","a,c,e,b"],
+    prompt:"テストの情報を含む全体でfitしてしまうリークをすべて選ぶ",
+    material:["架空の表データで、使う特徴量の選択、欠損の埋め方、カテゴリごとの目的変数の平均（target encoding）を前処理として監査します。"],
+    hint:"平均や標準偏差だけでなく、特徴量の選択や欠損の埋め方、target encoding も fit です。ラベル（目的変数）を使う処理を全体で行うと、テストのラベルが漏れます。",
+    explanation:"正解は a、c、e です。全体でラベルとの相関を見て特徴量を選ぶと、テスト用データのラベルが選択に入ります。全体で target encoding を作る、全体で欠損を埋める平均を求める手順も、テスト用データを含めて fit しています。同じ処理を学習用データだけで行い、テスト用データに適用するだけならリークではありません。",
+    choices:[
+      { key:"a", text:"全体データでラベルとの相関を見て、使う特徴量を選ぶ", why:"テスト用データのラベルも含めて特徴量を選ぶため、ラベル情報が漏れます。" },
+      { key:"b", text:"学習用データだけでラベルとの相関を見て、使う特徴量を選ぶ", why:"選択は学習用データだけで行うので、テストのラベルは漏れません。" },
+      { key:"c", text:"全体データでカテゴリごとの目的変数の平均（target encoding）を作る", why:"テスト用データの目的変数も含めて平均を作るため、ラベル情報が漏れます。" },
+      { key:"d", text:"学習用データだけで target encoding を作り、テスト用データに適用する", why:"作るのは学習用データだけで、テスト用データは適用だけなのでリークではありません。" },
+      { key:"e", text:"全体データで欠損値を埋める平均を求める", why:"テスト用データを含む全体で平均を求めるため、テストの分布が前処理に入ります。" },
+      { key:"f", text:"学習用データで求めた平均で、欠損値を埋める", why:"平均は学習用データだけで求めるので、リークではありません。" } ] },
+  { id:"future-rows-in-training", multiple:true, accept:["a","c","e"], reject:["a","a,c","a,c,e,b"],
+    prompt:"未来の情報が学習や前処理に入る手順をすべて選ぶ",
+    material:["架空の時系列データで、ある日を予測日として、それ以降の値を予測します。過去のデータで学習し、未来のデータで評価する監査です。"],
+    hint:"時間の向きを確認します。予測日より後の行が学習に入ったり、未来の期間で特徴量や変換の値を作ったりしていないかを見ます。",
+    explanation:"正解は a、c、e です。日付を無視してランダムに分けると未来の月が学習に入り、過去の評価になってしまいます。予測日以降を含む期間で「直近」を作る、全期間で平均・標準偏差を求める手順も未来の情報を使います。日付順の分割、予測日より前だけの集計、学習期間だけで求める変換は問題ありません。",
+    choices:[
+      { key:"a", text:"日付でランダムに分け、未来の月を学習用に、過去の月をテスト用に入れる", why:"未来のデータで学習して過去を評価するため、未来の情報が学習に入ります。" },
+      { key:"b", text:"日付順に過去を学習用に、未来をテスト用に入れる", why:"過去で学習し未来で評価するので、時間の向きは正しく、リークではありません。" },
+      { key:"c", text:"予測日以降の売上を含む期間で「直近の売上」を作る", why:"予測日より後の情報を含むため、予測時点では使えません。" },
+      { key:"d", text:"予測日より前の30日間だけで「直近の売上」を作る", why:"予測日より前だけから作るので、使えます。" },
+      { key:"e", text:"全期間で平均・標準偏差を求めて、データを標準化する", why:"未来の期間も含めて変換の値を決めるため、未来の分布が前処理に入ります。" },
+      { key:"f", text:"学習期間だけで平均・標準偏差を求める", why:"変換の値は学習期間だけで決めるので、未来は含まれません。" } ] },
+  { id:"pipeline-inside-cross-validation", multiple:true, accept:["a","b","f"], reject:["a,b","a,c","c,d,e"],
+    prompt:"正しい交差検証の手順をすべて選ぶ",
+    material:["架空のデータで5分割交差検証を行います。各回は1フォールドを評価用にし、残り4フォールドを学習用にします。前処理には標準化と特徴量の選択を含みます。"],
+    hint:"各フォールドで「学習用」の範囲が変わることに注目します。全体で先に済ませた前処理は、評価用フォールドの情報も含んでしまいます。",
+    explanation:"正解は a、b、f です。各フォールドで学習側だけで前処理を fit し、評価側に適用する手順が正しく、特徴量の選択も学習側だけで毎回行います。全体で標準化や特徴量選択を先に済ませると評価側の情報が入ります。評価側で fit し直すと変換が学習側と食い違い、評価側の情報も使ってしまいます。fit した前処理を新しいデータにも同じ値で使うのは正しい使い方です。",
+    choices:[
+      { key:"a", text:"各フォールドで学習側だけで前処理をfitし、評価側に適用する", why:"フォールドごとに学習側だけで fit するので、評価側の情報は漏れません。" },
+      { key:"b", text:"各フォールドで学習側だけで使う特徴量を選ぶ", why:"特徴量の選択も学習側だけで行うので、評価側のラベルは漏れません。" },
+      { key:"c", text:"最初に全体で標準化してから5分割する", why:"全体で fit してから分けるため、その回の評価用フォールドの情報が変換に入ります。" },
+      { key:"d", text:"最初に全体で特徴量を選んでから5分割する", why:"全体で選ぶと評価用フォールドのラベル情報が選択に入ります。" },
+      { key:"e", text:"評価側データで前処理をfitし直してから評価する", why:"評価側で fit し直すと変換が学習側と異なり、評価側の情報も使ってしまいます。" },
+      { key:"f", text:"fitした前処理を、新しいデータの変換にもそのまま使う", why:"学習用データで fit した値を新しいデータにも適用するのが正しい使い方です。" } ] },
+  { id:"remediation-after-leakage-found", multiple:true, accept:["a","b","c"], reject:["a,b","a,c","a,b,c,d"],
+    prompt:"リークを直すために適切な処置をすべて選ぶ",
+    material:["架空のプロジェクトで、全体データで標準化を行い、テスト用データでしきい値を調整してから精度を報告していたことが監査で分かりました。"],
+    hint:"リークした結果をそのまま使うかどうかだけでなく、テスト用データが調整に使われてしまったことをどう扱うかを見ます。",
+    explanation:"正解は a、b、c です。分割後に学習用だけで fit する手順に作り直し、調整は検証用データや学習用内の交差検証で行い、テスト用データは最後に一度だけ使います。一度調整に使ったテスト用データは最終評価として再利用できないため、未使用のテストデータで評価し直します。精度が高かったことを理由に結果をそのまま報告したり、影響は小さいはずとして全体 fit を続けたり、テスト用データを学習に入れたりしてもリークは解消しません。",
+    choices:[
+      { key:"a", text:"手順を作り直し、分割後に学習用データだけでfitする仕組みにする", why:"fit の対象と順序を直すことで、テストの情報が前処理に入らなくなります。" },
+      { key:"b", text:"しきい値やモデル設定は検証用データか学習用内の交差検証で決め、テスト用データは最後に一度だけ使う", why:"調整を検証側で行い、テスト用データは最後の評価にだけ使う形に戻せます。" },
+      { key:"c", text:"テスト用データで調整した結果は最終評価として使わず、未使用のテストデータで評価し直す", why:"調整に使ったテスト用データは独立性を失っているため、未使用のデータで評価し直します。" },
+      { key:"d", text:"テスト精度が高かったので、リークした結果をそのまま最終結果として報告する", why:"精度が高くても、テストで調整した結果は偏りのない最終評価にはなりません。" },
+      { key:"e", text:"全体でfitしても平均への影響は小さいはずなので、標準化の手順はそのままにする", why:"影響が小さいという推測ではリークは解消せず、手順自体を直す必要があります。" },
+      { key:"f", text:"テスト用データを学習用にも入れてデータ量を増やせば、リークは解消する", why:"テスト用データを学習に入れるとさらに混ざるため、リークは解消しません。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection, every reject is wrong,
+// and (for multiple-choice) no other subset of the choices is accepted.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const subsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    const mine = (task.multiple ? subset : subset.slice(-1));
+    if (subset.length === (task.multiple ? subset.length : 1) && sameKeys(mine, task.accept)) subsets.push(subset.join(","));
+  }
+  console.assert(subsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+// Numeric example in the first task: fit on train only vs fit on all changes the transform.
+console.assert((40 - 32) / 4 === 2, "train-only standardization example");
+console.assert((40 - 40) / 10 === 0, "fit-on-all standardization example");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "該当するものをすべて選ぶ" : "該当するものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "資料: "), task.material.join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

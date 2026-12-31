@@ -37,7 +37,10 @@
 
 - 基本情報の第 2 弾 5 本（`fe-schedule`、`fe-sort`、`fe-network`、`fe-normalize`、`fe-float`）を公開し、教材は 16 本になった。
 - 候補の `fe-transmission` は `fe-network` に、`fe-project-calc` は `fe-schedule` に含めて作ったので、候補から外す。
-- 第 1 四半期の 3 本（`intro-units`、`intro-spreadsheet`、`intro-csv`）と、第 2 四半期の `stats-summary` を前倒しして作成中（`docs/proposals/batch3-intro.yaml`）。
+- 第 1 四半期の 3 本（`intro-units`、`intro-spreadsheet`、`intro-csv`）と `stats-summary` を公開した。
+- 第 2 四半期の `data-csv-select`、`data-aggregate`（表計算の FILTER・SORT・SUMIFS などで作成。`docs/proposals/batch4-data.yaml`）を作成した。
+- 第 3〜5 四半期から value 型の 7 本（`stats-bayes`、`stats-correlation`、`stats-regression`、`ml-confusion`、`ml-error-metrics`、`fe-os-scheduling`、`net-ipv6`）を前倒しで作成した（`docs/proposals/batch5.yaml`）。教材は 29 本。
+- 次の候補: `py-pandas-filter`、`sec-acl`、`sec-log-correlation`、`cloud-size`、`choice` 型の仕様案と `llm-safe-request` の試作。
 
 ## 1. 目的と対象者
 

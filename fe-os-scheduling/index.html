@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OSのスケジューリングと仮想記憶</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#db6d28;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  .gwrap{margin-top:8px;min-width:0;overflow:hidden}
+  .gtitle{font-size:11px;color:var(--dim);margin-bottom:4px}
+  .gantt{display:flex;width:100%;border:1px solid var(--line);border-radius:5px;overflow:hidden;background:#0b0f16}
+  .gseg{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;font-family:Consolas,monospace;font-size:12px;font-weight:600;color:#10131a;padding:5px 1px;border-right:1px solid #0f1218}
+  .gseg:last-child{border-right:none}
+  .gtimes{display:flex;justify-content:space-between;font-family:Consolas,monospace;font-size:11px;color:var(--dim);margin-top:2px}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>OSのスケジューリングと仮想記憶 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> FCFS・SJF・ラウンドロビンでの平均待ち時間と終了時刻、FIFO・LRUでのページフォールト回数、ページ表を使った論理アドレスから物理アドレスへの変換を、数値で確かめて解けるようになります。</p>
+      <p><strong>前提知識:</strong> キュー（先入れ先出し）の動きと、整数の割り算（商とあまり）が分かることを確認してください。プロセスはCPUバースト（実行に必要な時間）を持ち、CPUは1台で、待ち行列で順番を待つものとして扱います。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。スケジューリングの問題では、正解したあと（または解答を見たあと）に、その実行順を示すガントチャート（横バー）が解説の下に表示されます。</p>
+      <p><strong>用語の決め方（この教材での定義）:</strong> スケジューリングの問題はすべて、プロセスの到着時刻は0で、CPUがアイドルになる場面はありません。FCFSは示された順に実行し、SJFは非プリエンプティブ（途中で止めない）で最も短いCPUバーストから順に実行します。ラウンドロビンはタイムクオンタムごとに区切り、未完了のプロセスは待ち行列の後ろに戻します。FCFS・SJFの待ち時間は「実行開始時刻−到着時刻」で、ラウンドロビンの待ち時間の合計は「終了時刻−到着時刻−CPUバースト」です。終了時刻は最後に実行し終わる時刻です。ページフォールトは、フレームにないページを参照したときに1回数え、最初にフレームへロードするときも数えます。FIFOは最も長くフレームにあったページを、LRUは最も長く使われていないページを入れ替えます（LRUではヒットしたときも使われた時刻が新しくなります）。論理アドレス変換では、ページ番号は「論理アドレス÷ページサイズ」の切り捨て、オフセットは「論理アドレス−ページ番号×ページサイズ」、物理アドレスは「フレーム番号×ページサイズ＋オフセット」で求めます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください（数値だけ）。同じ値は同じ扱いです（例: 5と5.0、4.5と4.50は同じ値として判定します）。すべての答えは整数か小数で正確に表せます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（10問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>用語と公式の早見表</summary>
+      <p class="mono">FCFS: 到着順に実行（途中で止めない）</p>
+      <p class="mono">SJF: 短いバースト順に実行（非プリエンプティブ）</p>
+      <p class="mono">ラウンドロビン: クオンタムごとに区切り、未完了は行列の後ろへ</p>
+      <p class="mono">待ち時間 = 実行開始時刻 − 到着時刻（FCFS・SJF）</p>
+      <p class="mono">平均待ち時間 = 待ち時間の合計 ÷ プロセス数</p>
+      <p class="mono">RRの待ち時間合計 = 終了時刻 − 到着時刻 − バースト</p>
+      <p class="mono">終了時刻 = 実行開始時刻 + バースト（止めない場合）</p>
+      <p class="mono">FIFO: 最も長くいたページを入れ替え / LRU: 最も使われていないページを入れ替え</p>
+      <p class="mono">ページ番号 = 論理アドレス ÷ ページサイズ（切り捨て）</p>
+      <p class="mono">物理アドレス = フレーム番号 × ページサイズ + オフセット</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"fcfs-average-wait", format:"decimal",
+    prompt:"プロセスP1、P2、P3はすべて時刻0に到着し、CPUバーストはP1=6、P2=3、P3=3です。実行順はP1、P2、P3で、FCFS（到着順に実行し、途中で止めない）で実行したときの平均待ち時間を求めます。待ち時間は実行開始時刻−到着時刻です",
+    hint:"まず各プロセスの実行開始時刻を求めます。P1が始まる時刻、P2が始まる時刻、P3が始まる時刻の順に累計を取るだけです。最後に3つを平均します。",
+    wrong:"終了時刻の平均（平均ターンアラウンド）や最後のプロセスの終了時刻になっていませんか。待ち時間は開始時刻で、終了時刻からバーストを引いたものではありません。",
+    explanation:"実行はP1が0〜6、P2が6〜9、P3が9〜12です。待ち時間はP1=0、P2=6、P3=9で、平均は(0+6+9)÷3=5です。",
+    gantt:[{label:"P1",from:0,to:6},{label:"P2",from:6,to:9},{label:"P3",from:9,to:12}],
+    accept:["5"], reject:["9","12"] },
+  { id:"fcfs-completion-p3", format:"decimal",
+    prompt:"プロセスP1、P2、P3はすべて時刻0に到着し、CPUバーストはP1=4、P2=7、P3=5です。FCFSでP1、P2、P3の順に実行したとき、P3の終了時刻を求めます",
+    hint:"P1のバースト、次にP2のバーストを足すとP3の開始時刻になります。そこへP3のバーストを足すと終了時刻です。",
+    wrong:"P3の開始時刻（待ち時間）やP3のバーストそのものになっていませんか。終了時刻は開始時刻にP3のバースト5を足した時刻です。",
+    explanation:"実行はP1が0〜4、P2が4〜11、P3が11〜16です。P3は時刻16に終わるので、終了時刻は16です。",
+    gantt:[{label:"P1",from:0,to:4},{label:"P2",from:4,to:11},{label:"P3",from:11,to:16}],
+    accept:["16"], reject:["11","5"] },
+  { id:"sjf-average-wait", format:"decimal",
+    prompt:"プロセスP1、P2、P3、P4はすべて時刻0に到着し、CPUバーストはP1=6、P2=2、P3=7、P4=3です。SJF（非プリエンプティブ：最も短いバーストから順に実行し、途中で止めない）で実行したときの平均待ち時間を求めます。待ち時間は実行開始時刻−到着時刻です",
+    hint:"バーストの小さい順に並べ替えてから、各プロセスの開始時刻を累計します。並べ替える前の順（FCFS）とは平均が変わります。",
+    wrong:"並べ替える前の順序で計算した平均や、最も長く待つプロセスの待ち時間になっていませんか。SJFではまず実行順を並べ替えてください。",
+    explanation:"SJFの実行順はP2(2)、P4(3)、P1(6)、P3(7)です。実行区間はP2が0〜2、P4が2〜5、P1が5〜11、P3が11〜18で、待ち時間は0、2、5、11です。平均は(0+2+5+11)÷4=4.5です。",
+    gantt:[{label:"P2",from:0,to:2},{label:"P4",from:2,to:5},{label:"P1",from:5,to:11},{label:"P3",from:11,to:18}],
+    accept:["4.5"], reject:["7.25","11"] },
+  { id:"sjf-completion-p1", format:"decimal",
+    prompt:"プロセスP1、P2、P3、P4はすべて時刻0に到着し、CPUバーストはP1=6、P2=2、P3=7、P4=3です。SJF（非プリエンプティブ：最も短いバーストから順に実行し、途中で止めない）で実行したとき、P1の終了時刻を求めます",
+    hint:"SJFの実行順を決めてから、P1が何番目に実行され、いつ始まるかを求めます。終了時刻は開始時刻にP1のバーストを足した時刻です。",
+    wrong:"P1の待ち時間（開始時刻）やバーストそのものになっていませんか。終了時刻は、P1の開始にバースト6を足した時刻です。",
+    explanation:"SJFの実行順はP2(2)、P4(3)、P1(6)、P3(7)です。P1は時刻5に始まりバースト6なので、終了時刻は5+6=11です。",
+    gantt:[{label:"P2",from:0,to:2},{label:"P4",from:2,to:5},{label:"P1",from:5,to:11},{label:"P3",from:11,to:18}],
+    accept:["11"], reject:["5","6"] },
+  { id:"rr-average-wait", format:"decimal",
+    prompt:"プロセスP1、P2、P3、P4はすべて時刻0に到着し、CPUバーストはP1=3、P2=2、P3=4、P4=3です。ラウンドロビン（タイムクオンタム2で、未完了のプロセスは待ち行列の後ろに戻す）で実行したときの平均待ち時間を求めます。初期の待ち行列はP1、P2、P3、P4の順です。ラウンドロビンでは、各プロセスの待ち時間の合計は終了時刻−到着時刻−CPUバーストで求めます",
+    hint:"クオンタム2ずつ区切って実行順を並べ、各プロセスがいつ終わるかを先に求めます。待ち時間は終了時刻からバーストを引いた値です（到着時刻は0）。",
+    wrong:"止めないで順に実行したとき（FCFS）の平均や、最も長く待つプロセスの待ち時間になっていませんか。クオンタムで区切る順序で、終了時刻を先に求めてください。",
+    explanation:"実行区間はP1(0〜2)、P2(2〜4で終了)、P3(4〜6)、P4(6〜8)、P1(8〜9で終了)、P3(9〜11で終了)、P4(11〜12で終了)です。終了時刻はP1=9、P2=4、P3=11、P4=12で、待ち時間は終了−バーストで6、2、7、9です。平均は(6+2+7+9)÷4=6です。",
+    gantt:[{label:"P1",from:0,to:2},{label:"P2",from:2,to:4},{label:"P3",from:4,to:6},{label:"P4",from:6,to:8},{label:"P1",from:8,to:9},{label:"P3",from:9,to:11},{label:"P4",from:11,to:12}],
+    accept:["6"], reject:["4.25","9"] },
+  { id:"rr-completion-p3", format:"decimal",
+    prompt:"プロセスP1、P2、P3、P4はすべて時刻0に到着し、CPUバーストはP1=3、P2=2、P3=4、P4=3です。ラウンドロビン（タイムクオンタム2で、未完了のプロセスは待ち行列の後ろに戻す）で実行したとき、P3の終了時刻を求めます。初期の待ち行列はP1、P2、P3、P4の順です",
+    hint:"P3は1回目のクオンタムでは終わりません。もう一度割り当てられる時刻まで、他のプロセスの区間も数えてください。",
+    wrong:"P3の1回目の区間の終わりや、P3の待ち時間の合計になっていませんか。P3は2回目に実行されて終わります。終了時刻は2回目の区間の終わりです。",
+    explanation:"実行区間はP1(0〜2)、P2(2〜4で終了)、P3(4〜6)、P4(6〜8)、P1(8〜9で終了)、P3(9〜11で終了)、P4(11〜12で終了)です。P3は2回目が時刻9〜11なので、終了時刻は11です。",
+    gantt:[{label:"P1",from:0,to:2},{label:"P2",from:2,to:4},{label:"P3",from:4,to:6},{label:"P4",from:6,to:8},{label:"P1",from:8,to:9},{label:"P3",from:9,to:11},{label:"P4",from:11,to:12}],
+    accept:["11"], reject:["7","6"] },
+  { id:"fifo-page-faults", format:"decimal",
+    prompt:"フレーム数は3で、最初は空です。ページ参照列 7、0、1、2、0、3、0、4、2、3、0、3、2、1、2、0、1、7、0、1 に対して、FIFO（最も長くフレームにあったページから入れ替える）でページフォールトの回数を求めます。フレームにないページを参照したときが1回のページフォールトで、最初にロードするときも数えます",
+    hint:"参照を左から順に追い、フレームの中にページがあるか（ヒットか）を確かめます。フォールトのたびに、最も古く入れたページを入れ替えます。ヒットしても順序は変わりません。",
+    wrong:"LRU（最も長く使われていないページを入れ替える）の回数や、ヒットの回数になっていませんか。FIFOではヒットで順序が更新されず、入れた順に追い出します。",
+    explanation:"フォールトする参照は左から7、0、1、2、3、0、4、2、3、0、1、2、7、0、1の15回です（ヒットは5回）。したがってFIFOのページフォールトは15回です。",
+    accept:["15"], reject:["12","5"] },
+  { id:"lru-page-faults", format:"decimal",
+    prompt:"フレーム数は3で、最初は空です。ページ参照列 7、0、1、2、0、3、0、4、2、3、0、3、2、1、2、0、1、7、0、1 に対して、LRU（最も長く使われていないページから入れ替える）でページフォールトの回数を求めます。ヒットしたときも、そのページを使った時刻が最新になります。フレームにないページを参照したときが1回のページフォールトで、最初にロードするときも数えます",
+    hint:"各ページについて「最後に使われたのはいつか」をメモしながら左から追います。ヒットしたらその時刻を現在に更新し、フォールトのときに最も古い時刻のページを入れ替えます。",
+    wrong:"FIFO（入れた順に入れ替える）の回数や、ヒットの回数になっていませんか。LRUではヒットしたページは新しくなり、追い出されにくくなります。",
+    explanation:"フォールトする参照は左から7、0、1、2、3、4、2、3、0、1、0、7の12回です（ヒットは8回）。したがってLRUのページフォールトは12回です。",
+    accept:["12"], reject:["15","8"] },
+  { id:"address-conversion-3750", format:"decimal",
+    prompt:"ページサイズは1024バイトで、ページ表はページ0→フレーム2、ページ1→フレーム5、ページ2→フレーム1、ページ3→フレーム4です。論理アドレス3750の物理アドレスを求めます。ページ番号は論理アドレス÷1024の切り捨て、オフセットは論理アドレス−ページ番号×1024、物理アドレスはフレーム番号×1024+オフセットです",
+    hint:"まず3750が1024の何倍かでページ番号を求め、余りがオフセットです。次にそのページのフレーム番号をページ表で引いて、フレーム番号×1024にオフセットを足します。",
+    wrong:"論理アドレスそのものや、フレーム番号に1024を掛け忘れた値になっていませんか。物理アドレスはフレーム番号×1024+オフセットです。",
+    explanation:"3750÷1024=3あまり678なので、ページ番号は3、オフセットは678です。ページ3はフレーム4なので、物理アドレスは4×1024+678=4774です。",
+    accept:["4774"], reject:["3750","682"] },
+  { id:"address-conversion-1239", format:"decimal",
+    prompt:"ページサイズは1024バイトで、ページ表はページ0→フレーム2、ページ1→フレーム5、ページ2→フレーム1、ページ3→フレーム4です。論理アドレス1239の物理アドレスを求めます。ページ番号は論理アドレス÷1024の切り捨て、オフセットは論理アドレス−ページ番号×1024、物理アドレスはフレーム番号×1024+オフセットです",
+    hint:"1239は1024を1回だけ超えます。ページ番号とオフセットを求めてから、対応するフレーム番号をページ表で引いてください。",
+    wrong:"論理アドレスそのものや、フレーム番号に1024を掛け忘れた値になっていませんか。物理アドレスはフレーム番号×1024+オフセットです。",
+    explanation:"1239÷1024=1あまり215なので、ページ番号は1、オフセットは215です。ページ1はフレーム5なので、物理アドレスは5×1024+215=5335です。",
+    accept:["5335"], reject:["1239","220"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 4.5）";
+const PLACEHOLDER = "例: 4.5";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 5, 5.0, 05 and 4.50, 4.5 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent simulators used as arithmetic self-checks for the answers above.
+function simulateOrder(order){
+  let t = 0;
+  const seg = [], wait = {};
+  for (const [label, burst] of order){ seg.push({ label, from:t, to:t + burst }); wait[label] = t; t += burst; }
+  const avgWait = Object.values(wait).reduce((a, b) => a + b, 0) / order.length;
+  return { seg, wait, avgWait, completion: Object.fromEntries(seg.map(s => [s.label, s.to])) };
+}
+function simulateSJF(procs){
+  return simulateOrder([...procs].sort((a, b) => a[1] - b[1]));
+}
+function simulateRR(procs, quantum){
+  const remain = new Map(procs), queue = procs.map(p => p[0]), seg = [];
+  let t = 0;
+  while (queue.length){
+    const label = queue.shift();
+    const run = Math.min(quantum, remain.get(label));
+    seg.push({ label, from:t, to:t + run });
+    t += run;
+    remain.set(label, remain.get(label) - run);
+    if (remain.get(label) > 0) queue.push(label);
+  }
+  const completion = {}, wait = {};
+  for (const s of seg) completion[s.label] = s.to;
+  for (const [label, burst] of procs) wait[label] = completion[label] - burst;
+  const avgWait = Object.values(wait).reduce((a, b) => a + b, 0) / procs.length;
+  return { seg, wait, avgWait, completion };
+}
+function countFaults(refs, framesN, mode){
+  const frames = [];
+  let faults = 0;
+  for (const r of refs){
+    const i = frames.indexOf(r);
+    if (i >= 0){
+      if (mode === "lru"){ frames.splice(i, 1); frames.push(r); }
+      continue;
+    }
+    faults++;
+    if (frames.length >= framesN) frames.shift();
+    frames.push(r);
+  }
+  return faults;
+}
+function physicalAddress(logical, pageSize, table){
+  const page = Math.floor(logical / pageSize);
+  const offset = logical - page * pageSize;
+  return table[page] * pageSize + offset;
+}
+const sameSeg = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const fcfs1 = simulateOrder([["P1",6],["P2",3],["P3",3]]);
+console.assert(fcfs1.avgWait === 5 && sameSeg(fcfs1.seg, TASKS[0].gantt), "fcfs average wait");
+const fcfs2 = simulateOrder([["P1",4],["P2",7],["P3",5]]);
+console.assert(fcfs2.completion.P3 === 16 && sameSeg(fcfs2.seg, TASKS[1].gantt), "fcfs completion");
+const sjfProcs = [["P1",6],["P2",2],["P3",7],["P4",3]];
+const sjf = simulateSJF(sjfProcs);
+console.assert(sjf.avgWait === 4.5 && sjf.completion.P1 === 11 && sameSeg(sjf.seg, TASKS[2].gantt), "sjf");
+const rrProcs = [["P1",3],["P2",2],["P3",4],["P4",3]];
+const rr = simulateRR(rrProcs, 2);
+console.assert(rr.avgWait === 6 && rr.completion.P3 === 11 && sameSeg(rr.seg, TASKS[4].gantt), "rr");
+const refs = [7,0,1,2,0,3,0,4,2,3,0,3,2,1,2,0,1,7,0,1];
+console.assert(countFaults(refs, 3, "fifo") === 15, "fifo faults");
+console.assert(countFaults(refs, 3, "lru") === 12, "lru faults");
+const pageTable = [2,5,1,4];
+console.assert(physicalAddress(3750, 1024, pageTable) === 4774, "address 3750");
+console.assert(physicalAddress(1239, 1024, pageTable) === 5335, "address 1239");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const PROC_COLORS = ["#f0883e", "#58a6ff", "#4cc38a", "#e3b341", "#db61a2"];
+
+// Gantt bar shown in the explanation after a correct answer (or after peeking).
+function ganttEl(segs){
+  const bar = el("div", { className:"gantt" });
+  for (const s of segs){
+    const cell = el("div", { className:"gseg", title: s.label + " " + s.from + "-" + s.to }, s.label);
+    const n = Number(s.label.replace(/\D/g, "")) || 1;
+    cell.style.background = PROC_COLORS[(n - 1) % PROC_COLORS.length];
+    cell.style.flexGrow = String(s.to - s.from);
+    cell.style.flexBasis = "0";
+    bar.append(cell);
+  }
+  const times = el("div", { className:"gtimes" }, el("span", {}, "0"), el("span", {}, String(segs[segs.length - 1].to)));
+  return el("div", { className:"gwrap" },
+    el("div", { className:"gtitle" }, "ガントチャート（横バーは実行区間、数字は時刻）"), bar, times);
+}
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.replaceChildren();
+    if (showExpl){
+      row.expl.append(document.createTextNode(row.task.explanation));
+      if (row.task.gantt) row.expl.append(ganttEl(row.task.gantt));
+    }
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>混同行列と評価指標</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f0883e;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>混同行列と評価指標 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 混同行列から TP・FP・FN・TN を読み取り、正解率（accuracy）・適合率（precision）・再現率（recall）・特異度（specificity）・F値（F1）を計算できます。陽性のデータが少ない場面で正解率だけが高く見える理由や、しきい値を下げたときに再現率と適合率がどう変わるかも説明できます。</p>
+      <p><strong>前提知識:</strong> ここで「陽性」は本当に該当する側、「陰性」は本当に該当しない側を指し、予測は分類器が出した側です。分数と割合（例: 36÷48=0.75）の計算だけ確認してください。混同行列は行が実際、列が予測で、左上＝実際に陽性・予測も陽性（TP）、右上＝実際陽性・予測陰性（FN）、左下＝実際陰性・予測陽性（FP）、右下＝実際陰性・予測も陰性（TN）です。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位や%は書かず、割合は小数で書いてください（例: 75%ではなく0.75）。同じ値は同じ扱いです（例: 0.80と0.8、10と10.0）。すべての答えは整数か小数で正確に表せます。「精度」という言葉は正解率（accuracy）と適合率（precision）の両方に使われることがあるため、この教材では問題文に英語を併記して区別します。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（10問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>混同行列と公式の早見表</summary>
+      <p class="mono">行=実際、列=予測：左上=TP、右上=FN、左下=FP、右下=TN</p>
+      <p class="mono">TP=実際は陽性で予測も陽性、FN=実際は陽性だが予測は陰性</p>
+      <p class="mono">FP=実際は陰性だが予測は陽性、TN=実際は陰性で予測も陰性</p>
+      <p class="mono">合計 = TP+FP+FN+TN</p>
+      <p class="mono">正解率（accuracy）= (TP+TN) ÷ 合計</p>
+      <p class="mono">適合率（precision）= TP ÷ (TP+FP)</p>
+      <p class="mono">再現率（recall）= TP ÷ (TP+FN)</p>
+      <p class="mono">特異度（specificity）= TN ÷ (TN+FP)</p>
+      <p class="mono">F値（F1）= 2×TP ÷ (2×TP+FP+FN)</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"fp-reading", format:"decimal",
+    prompt:"混同行列（行=実際、列=予測）で、実際陽性・予測陽性35、実際陽性・予測陰性5、実際陰性・予測陽性15、実際陰性・予測陰性45 のとき、FP（False Positive、偽陽性）はいくつか",
+    hint:"FPは「実際は陰性なのに陽性と予測した」件数です。実際が陰性の行で、予測が陽性の列を選びます。",
+    wrong:"TP=35やTN=45と取り違えていませんか。FPは実際陰性・予測陽性のセルです。",
+    explanation:"FPは実際陰性・予測陽性の15です（TP=35、FN=5、TN=45と区別してください）。",
+    accept:["15"], reject:["35","45"] },
+  { id:"accuracy-basic", format:"decimal",
+    prompt:"混同行列（行=実際、列=予測）で、実際陽性・予測陽性45、実際陽性・予測陰性5、実際陰性・予測陽性15、実際陰性・予測陰性35 のとき、正解率（accuracy）を求める",
+    hint:"まず合計を求め、正しく予測できた TP と TN の合計を割ります。間違いの FP と FN は分子に入れません。",
+    wrong:"適合率（precision）の0.75や再現率（recall）の0.9と取り違えていませんか。正解率（accuracy）の分子はTP+TN、分母は全体です。",
+    explanation:"合計は45+5+15+35=100で、正解はTP+TN=45+35=80です。正解率（accuracy）は80÷100=0.8です。",
+    accept:["0.8"], reject:["0.75","0.9"] },
+  { id:"precision-basic", format:"decimal",
+    prompt:"混同行列（行=実際、列=予測）で、実際陽性・予測陽性36、実際陽性・予測陰性4、実際陰性・予測陽性12、実際陰性・予測陰性48 のとき、適合率（precision）を求める",
+    hint:"適合率（precision）は、予測で陽性としたもののうち本当に陽性だった割合です。分子はTP、分母はTP+FPです。",
+    wrong:"再現率（recall）の0.9や正解率（accuracy）の0.84と取り違えていませんか。予測が陽性の列（TP+FP）で割ってください。",
+    explanation:"TP=36、FP=12なので、適合率（precision）は36÷(36+12)=36÷48=0.75です。",
+    accept:["0.75"], reject:["0.9","0.84"] },
+  { id:"recall-basic", format:"decimal",
+    prompt:"混同行列（行=実際、列=予測）で、実際陽性・予測陽性42、実際陽性・予測陰性8、実際陰性・予測陽性18、実際陰性・予測陰性32 のとき、再現率（recall）を求める",
+    hint:"再現率（recall）は、実際は陽性だったもののうち正しく陽性と予測できた割合です。分子はTP、分母はTP+FNです。",
+    wrong:"適合率（precision）の0.7や正解率（accuracy）の0.74と取り違えていませんか。実際が陽性の行（TP+FN）で割ってください。",
+    explanation:"TP=42、FN=8なので、再現率（recall）は42÷(42+8)=42÷50=0.84です。",
+    accept:["0.84"], reject:["0.7","0.74"] },
+  { id:"specificity-basic", format:"decimal",
+    prompt:"混同行列（行=実際、列=予測）で、実際陽性・予測陽性30、実際陽性・予測陰性20、実際陰性・予測陽性10、実際陰性・予測陰性40 のとき、特異度（specificity）を求める",
+    hint:"特異度（specificity）は、実際は陰性だったもののうち正しく陰性と予測できた割合です。分子はTN、分母はTN+FPです。",
+    wrong:"適合率（precision）の0.75や正解率（accuracy）の0.7と取り違えていませんか。実際が陰性の行（TN+FP）で割ってください。",
+    explanation:"TN=40、FP=10なので、特異度（specificity）は40÷(40+10)=40÷50=0.8です。",
+    accept:["0.8"], reject:["0.75","0.7"] },
+  { id:"f1-basic", format:"decimal",
+    prompt:"混同行列（行=実際、列=予測）で、実際陽性・予測陽性60、実際陽性・予測陰性10、実際陰性・予測陽性20、実際陰性・予測陰性10 のとき、F値（F1）を求める",
+    hint:"F値（F1）は適合率（precision）と再現率（recall）のバランスを取る指標で、2×TP÷(2×TP+FP+FN) で求めます。TPは実際陽性・予測陽性です。",
+    wrong:"適合率（precision）の0.75や正解率（accuracy）の0.7と取り違えていませんか。F値（F1）の式2×TP÷(2×TP+FP+FN)にTP・FP・FNを入れてください。",
+    explanation:"TP=60、FP=20、FN=10なので、F値（F1）は2×60÷(2×60+20+10)=120÷150=0.8です。",
+    accept:["0.8"], reject:["0.75","0.7"] },
+  { id:"imbalance-accuracy", format:"decimal",
+    prompt:"1000件中、実際陽性10件・実際陰性990件で、分類器はすべて陰性と予測した（TP=0、FP=0、FN=10、TN=990）。この分類器の正解率（accuracy）を求める",
+    hint:"正しく予測できたのは TN だけです。分子はTN、分母は全体の1000件です。陽性を1件も見つけていないことと、正解率の高さは分けて考えます。",
+    wrong:"分母を1000件でなく別の数にしていませんか。あわせて、再現率（recall）の0と取り違えないでください。正解率は(TP+TN)÷合計です。",
+    explanation:"正解はTN=990件で、合計は1000件です。正解率（accuracy）は990÷1000=0.99ですが、陽性は1件も見つけていません。",
+    accept:["0.99"], reject:["0.9","0"] },
+  { id:"imbalance-recall", format:"decimal",
+    prompt:"1000件中、実際陽性10件・実際陰性990件で、分類器はすべて陰性と予測した（TP=0、FP=0、FN=10、TN=990）。この分類器の再現率（recall）を求める",
+    hint:"再現率（recall）の分子はTP、分母はTP+FNです。今回TPは0件です。",
+    wrong:"正解率（accuracy）の0.99や、陽性の割合10÷1000=0.01と取り違えていませんか。再現率（recall）はTP÷(TP+FN)です。",
+    explanation:"TP=0、FN=10なので、再現率（recall）は0÷(0+10)=0です。正解率（accuracy）は0.99でも、陽性をまったく見つけられていません。なお予測陽性が0件のため適合率（precision）は0で割る形となり定義できません。",
+    accept:["0"], reject:["0.99","0.01"] },
+  { id:"threshold-recall", format:"decimal",
+    prompt:"同じ100件（実際陽性40件、実際陰性60件）で、しきい値0.5ではTP=24、FP=4、FN=16、TN=56、しきい値0.3ではTP=36、FP=12、FN=4、TN=48だった。しきい値0.3のときの再現率（recall）を求める",
+    hint:"しきい値を下げた側（0.3）の TP と FN を使います。再現率（recall）はTP÷(TP+FN)です。",
+    wrong:"しきい値0.5のときの再現率（recall）の0.6や、しきい値0.3の適合率（precision）の0.75と取り違えていませんか。0.3のTPとFNで計算してください。",
+    explanation:"しきい値0.3ではTP=36、FN=4です。再現率（recall）は36÷(36+4)=36÷40=0.9です。FPは4件から12件へ増えましたが、取りこぼし（FN）は16件から4件へ減りました。",
+    accept:["0.9"], reject:["0.6","0.75"] },
+  { id:"threshold-precision", format:"decimal",
+    prompt:"同じ100件（実際陽性40件、実際陰性60件）で、しきい値0.5ではTP=24、FP=4、FN=16、TN=56、しきい値0.3ではTP=36、FP=12、FN=4、TN=48だった。しきい値0.3のときの適合率（precision）を求める",
+    hint:"しきい値を下げた側（0.3）の TP と FP を使います。適合率（precision）はTP÷(TP+FP)です。",
+    wrong:"しきい値0.5のときの適合率（precision）は約0.86で、しきい値0.3の再現率（recall）は0.9です。それらと取り違えていませんか。0.3のTPとFPで計算してください。",
+    explanation:"しきい値0.3ではTP=36、FP=12なので、適合率（precision）は36÷(36+12)=36÷48=0.75です。しきい値0.5の適合率（precision）24÷28は約0.86だったので、しきい値を下げると再現率（recall）が上がる一方で適合率（precision）は下がることがあります。",
+    accept:["0.75"], reject:["0.86","0.9"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 0.75、10）。単位や%は不要です";
+const PLACEHOLDER = "例: 0.75";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 8, 8.0, 08 and 6.50, 6.5 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(15 === 15 && 35 + 5 + 15 + 45 === 100, "fp reading");
+console.assert((45 + 35) / 100 === 0.8 && 45 / (45 + 15) === 0.75 && 45 / (45 + 5) === 0.9, "accuracy");
+console.assert(36 / (36 + 12) === 0.75 && 36 / (36 + 4) === 0.9 && (36 + 48) / 100 === 0.84, "precision");
+console.assert(42 / (42 + 8) === 0.84 && 42 / (42 + 18) === 0.7 && (42 + 32) / 100 === 0.74, "recall");
+console.assert(40 / (40 + 10) === 0.8 && 30 / (30 + 10) === 0.75 && (30 + 40) / 100 === 0.7, "specificity");
+console.assert((2 * 60) / (2 * 60 + 20 + 10) === 0.8, "F1");
+console.assert(990 / 1000 === 0.99 && 0 / (0 + 10) === 0 && 10 / 1000 === 0.01, "imbalance");
+console.assert(36 / (36 + 4) === 0.9 && 24 / (24 + 16) === 0.6, "threshold recall");
+console.assert(36 / (36 + 12) === 0.75 && Math.round((24 / (24 + 4)) * 100) / 100 === 0.86, "threshold precision");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

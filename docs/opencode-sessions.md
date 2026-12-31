@@ -25,3 +25,12 @@
 | `ses_intro-spreadsheet` | `intro-spreadsheet/` | 完成 v1.0.0（2026-12-31） |
 | `ses_intro-csv` | `intro-csv/` | 完成 v1.0.0（2026-12-31） |
 | `ses_stats-summary` | `stats-summary/` | 完成 v1.0.0（2026-12-31） |
+| `ses_data-csv-select` | `data-csv-select/` | 完成 v1.0.0（2026-12-31） |
+| `ses_data-aggregate` | `data-aggregate/` | 完成 v1.0.0（2026-12-31） |
+| `ses_stats-bayes` | `stats-bayes/` | 完成 v1.0.0（2026-12-31） |
+| `ses_stats-correlation` | `stats-correlation/` | 完成 v1.0.0（2026-12-31） |
+| `ses_stats-regression` | `stats-regression/` | 完成 v1.0.0（2026-12-31） |
+| `ses_ml-confusion` | `ml-confusion/` | 完成 v1.0.0（2026-12-31） |
+| `ses_ml-error-metrics` | `ml-error-metrics/` | 完成 v1.0.0（2026-12-31） |
+| `ses_fe-os-scheduling` | `fe-os-scheduling/` | 完成 v1.0.0（2026-12-31） |
+| `ses_net-ipv6` | `net-ipv6/` | 完成 v1.0.0（2026-12-31） |

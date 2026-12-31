@@ -1,0 +1,958 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>表の絞り込みと並べ替え</title>
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2430;--line:#2d3a4a;--text:#dbe4f0;--dim:#93a1b5;--accent:#58a6ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341;--mono:Consolas,"Courier New",monospace}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.55}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:820px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary.g{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary.g{cursor:pointer}
+  .guide ul{margin:4px 0 8px;padding-left:18px}
+  .guide li{margin:2px 0}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .formularow{display:flex;gap:6px;align-items:stretch}
+  #formula{flex:1 1 auto;min-width:0;background:#0b1626;border:1px solid #2b4a73;border-radius:5px;color:#dceeff;padding:7px 9px;font-family:var(--mono);font-size:13px}
+  #formula.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  #formula:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  #err{color:var(--bad);font-size:12px;min-height:1.2em;margin-top:4px;word-break:break-word}
+  #err:empty{display:none}
+  #status{font-size:12.5px;margin:4px 0 0;min-height:1.2em;color:var(--dim);word-break:break-word}
+  #status.ok{color:var(--ok)}
+  .result{font-family:var(--mono);font-size:13px;background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:8px 10px;margin-top:6px;min-height:2.4em;overflow-x:auto}
+  .empty{color:var(--dim);padding:6px 0}
+  .tablewrap{overflow-x:auto;margin:0 0 4px}
+  table{border-collapse:collapse;font-family:var(--mono);font-size:12px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 8px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600;text-align:center}
+  td.num,th.num{text-align:right}
+  td.errcell{color:var(--bad);font-weight:700}
+  ul.tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:var(--panel2)}
+  ul.tasks li.done{border-color:var(--ok);box-shadow:inset 3px 0 0 var(--ok)}
+  .mark{font-weight:700;color:var(--ok);min-height:1em}
+  .mark:empty{display:none}
+  .prompt{font-size:12.5px;line-height:1.45;margin-top:2px;overflow-wrap:anywhere}
+  .btns{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+  .hint,.answerbox{margin-top:6px;color:var(--dim);font-size:12px;word-break:break-word}
+  .hint[hidden],.answerbox[hidden]{display:none}
+  .answerbox{color:var(--text);background:#121a26;border:1px solid var(--line);border-radius:5px;padding:7px 9px}
+  .answerbox code{display:block;font-family:var(--mono);font-size:12px;color:#9fd0ff;white-space:pre-wrap;word-break:break-word;margin-bottom:5px}
+  .answerbox p{margin:0}
+  .mono{font-family:var(--mono);overflow-wrap:anywhere}
+  .ref p{margin:6px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .ref .mono{color:var(--text)}
+  #count{font-size:12px;color:var(--dim)}
+  #resMeta{font-size:12px;color:var(--dim);font-weight:400}
+</style>
+</head>
+<body>
+<header>
+  <h1>表の絞り込みと並べ替え <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count">達成 0 / 8</span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<main>
+  <div class="col">
+    <details class="card guide" open>
+      <summary class="g">はじめに（この教材でできるようになること・進め方）</summary>
+      <ul>
+        <li>できるようになること: <span class="mono">FILTER</span>（条件に合う行だけを取り出す）・<span class="mono">SORT</span>（列番号で並べ替える）・<span class="mono">SORTBY</span>（別の列をキーに複数条件で並べ替える）・<span class="mono">UNIQUE</span>（重複を取り除く）・<span class="mono">XLOOKUP</span>（値を探して対応する値を返す）・<span class="mono">CHOOSECOLS</span>（列を選ぶ）を使えるようになります。式1つで結果が複数セルに広がることを「スピル」と呼びます。</li>
+        <li>表の置き場所: 注文表は A1:F21（A=注文ID、B=日付、C=顧客、D=地域、E=商品、F=金額）。G列は空きで、顧客表は H1:I9（H=顧客、I=会員ランク）です。下の表の行番号と列文字でセルを指します。</li>
+        <li>前提知識: セル参照（D2）と範囲（D2:D21）、比較式（D2:D21="関東" のように文字列はダブルクォートで囲む）、前教材の関数（SUM など）が使えること。条件の式は、範囲とくらべた結果の「TRUE / FALSE の並び」になります。</li>
+        <li>進め方: 右のタスクを1つ選び、下の実行欄に式を1つ書いて「実行」ボタン（または Enter）を押します。スピルした結果の表と使った関数が表示され、条件を満たしたタスクに「○ 達成」が付きます。判定は結果の表（行・列・順序）がお題と一致し、かつ問題文で指定された関数を使ったときに行います。たとえば地域を取り出すのに CHOOSECOLS を使わず直接範囲を書いても、CHOOSECOLS を指定したタスクは達成になりません。</li>
+        <li>入力の決まり: 先頭の = は省略できます。関数名とセル参照の大文字小文字は区別しません（=filter(...) でも構いません）。全角の英数字と記号は半角にそろえます。前後の空白は無視し、式の中の空白（文字列の中は除く）も読み飛ばします。対応していない関数や書き方は、赤いエラーで出し、実行は止まりません。</li>
+        <li>Excel のエラー表示: FILTER で条件に合う行が1件もないとき、第3引数（見つからなかったときの値）がなければ Excel は <span class="mono">#CALC!</span> を返します。この教材でも結果に #CALC! と表示します。XLOOKUP で探す値が見つからないときも、第4引数がなければ <span class="mono">#N/A</span> です。</li>
+        <li>並び順の決まり: FILTER と UNIQUE は元の表の順序（UNIQUE は初出の順序）を保ちます。SORT / SORTBY は数値なら数値の順、文字列なら五十音順（カタカナはその読みの順）で並べます。順序も判定に含まれます。</li>
+        <li>解く順番: 順不同。どのタスクから始めてもよく、式は何度でも書き直せます。一度付いた「○ 達成」はリセットするまで消えません。解答を表示してから達成したタスクは、達成数の中で区別して数えます。</li>
+        <li>進捗は保存されない。再読み込みすると最初に戻る。最初からやり直すときは右上の「リセット」を押す。</li>
+      </ul>
+    </details>
+
+    <section>
+      <h2>表（データ）</h2>
+      <p class="note">注文表 A1:F21（見出し+20行）と、顧客表 H1:I9。G列は空きです。H2:I9 が顧客名と会員ランクの一覧です。</p>
+      <div class="tablewrap"><table id="ordersSheet"></table></div>
+      <div class="tablewrap"><table id="customersSheet"></table></div>
+    </section>
+
+    <section>
+      <h2>式を実行する</h2>
+      <label for="formula" class="note" style="display:block">式を1つ入力する（例: =FILTER(A2:F21,D2:D21="関東")）</label>
+      <div class="formularow">
+        <input id="formula" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder='=FILTER(A2:F21,D2:D21="関東")'>
+        <button id="run" type="button">実行</button>
+        <button id="clear" type="button">クリア</button>
+      </div>
+      <div id="err"></div>
+      <p id="status" role="status"></p>
+      <div class="result" id="resultBox"><div class="empty">式を実行すると、スピルした結果の表と使った関数がここに表示されます。</div></div>
+      <p id="resMeta"></p>
+    </section>
+  </div>
+
+  <div class="col">
+    <section>
+      <h2>タスク</h2>
+      <ul class="tasks" id="tasks"></ul>
+    </section>
+    <details class="card ref">
+      <summary class="g">動的配列関数の早見表</summary>
+      <p class="mono">FILTER(範囲,条件,[見つからないときの値]) 条件に合う行だけ返す</p>
+      <p class="mono">SORT(範囲,[列番号],[順序],[列で並べるか]) 順序 1=昇順 -1=降順</p>
+      <p class="mono">SORTBY(範囲,キー1,順序1,キー2,順序2) キーの列で並べる</p>
+      <p class="mono">UNIQUE(範囲,[列で見るか],[1回だけか]) 重複を取り除く</p>
+      <p class="mono">XLOOKUP(探す値,探す列,返回す列,[見つからないときの値])</p>
+      <p class="mono">CHOOSECOLS(範囲,列番号,...) 列を選ぶ（負数は右から数える）</p>
+      <p>条件の組み合わせ: <span class="mono">(条件1)*(条件2)</span> は AND（両方）、<span class="mono">(条件1)+(条件2)</span> は OR（どちらか）。TRUE は 1、FALSE は 0 として計算され、0 でない行が残ります。</p>
+      <p>結果が1つの式から複数行・複数列に広がるのがスピルです。FILTER の結果は元の行順、UNIQUE の結果は初出の順序になります。</p>
+    </details>
+  </div>
+</main>
+<script>
+(function(){
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); for (const k of kids) { if (k === null || k === undefined) continue; e.append(k.nodeType ? k : document.createTextNode(String(k))); } return e; };
+
+  // ---- dataset -------------------------------------------------------------
+  // Orders A1:F21 (header + 20 rows), G blank, customers H1:I9.
+  const COLS = ["A", "B", "C", "D", "E", "F", "G", "H", "I"];
+  const GRID = [
+    ["注文ID", "日付", "顧客", "地域", "商品", "金額", null, "顧客", "会員ランク"],
+    [1001, "2026-01-05", "田中商店", "関東", "ノートPC", 8800, null, "田中商店", "ゴールド"],
+    [1002, "2026-01-08", "佐藤商事", "関西", "タブレット", 3400, null, "佐藤商事", "シルバー"],
+    [1003, "2026-01-12", "鈴木電器", "北海道", "ワイヤレスイヤホン", 1500, null, "鈴木電器", "ブロンズ"],
+    [1004, "2026-01-15", "高橋書店", "九州", "ノートPC", 8000, null, "高橋書店", "プラチナ"],
+    [1005, "2026-01-19", "伊藤文具", "関東", "タブレット", 2600, null, "伊藤文具", "シルバー"],
+    [1006, "2026-01-22", "渡辺電器", "関西", "ノートPC", 6300, null, "渡辺電器", "ブロンズ"],
+    [1007, "2026-01-26", "山本薬局", "北海道", "タブレット", 3200, null, "山本薬局", "ゴールド"],
+    [1008, "2026-01-29", "中村印刷", "九州", "タブレット", 3000, null, "中村印刷", "通常"],
+    [1009, "2026-02-02", "田中商店", "関東", "ワイヤレスイヤホン", 800, null, null, null],
+    [1010, "2026-02-05", "佐藤商事", "関西", "ワイヤレスイヤホン", 1200, null, null, null],
+    [1011, "2026-02-09", "鈴木電器", "北海道", "ノートPC", 9200, null, null, null],
+    [1012, "2026-02-12", "高橋書店", "九州", "ワイヤレスイヤホン", 1000, null, null, null],
+    [1013, "2026-02-16", "伊藤文具", "関東", "ノートPC", 7200, null, null, null],
+    [1014, "2026-02-19", "渡辺電器", "関西", "タブレット", 4600, null, null, null],
+    [1015, "2026-02-23", "山本薬局", "北海道", "ワイヤレスイヤホン", 900, null, null, null],
+    [1016, "2026-02-26", "中村印刷", "九州", "ノートPC", 7600, null, null, null],
+    [1017, "2026-03-02", "田中商店", "関東", "タブレット", 4900, null, null, null],
+    [1018, "2026-03-05", "佐藤商事", "関西", "ノートPC", 5400, null, null, null],
+    [1019, "2026-03-09", "鈴木電器", "北海道", "タブレット", 4100, null, null, null],
+    [1020, "2026-03-12", "高橋書店", "九州", "タブレット", 4800, null, null, null]
+  ];
+  const colIndex = letters => {
+    let n = 0;
+    for (const ch of letters.toUpperCase()) n = n * 26 + (ch.charCodeAt(0) - 64);
+    return n; // A=1
+  };
+  function colLetters(n){
+    let s = "";
+    while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); }
+    return s || "?";
+  }
+  function cellValue(col, row){
+    if (!Number.isInteger(col) || !Number.isInteger(row) || col < 1 || col > COLS.length || row < 1 || row > GRID.length) {
+      throw new Error("セル参照が表の範囲外です: " + colLetters(col) + row + "（使えるのは A1:I21 です）");
+    }
+    return GRID[row - 1][col - 1];
+  }
+
+  // ---- tokenizer -----------------------------------------------------------
+  function tokenize(src){
+    const tokens = [];
+    let i = 0;
+    while (i < src.length) {
+      const c = src[i];
+      if (/\s/.test(c)) { i++; continue; }
+      if (/[0-9]/.test(c) || (c === "." && /[0-9]/.test(src[i + 1] || ""))) {
+        const m = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(src.slice(i));
+        tokens.push({ type: "number", value: Number(m[0]) }); i += m[0].length; continue;
+      }
+      if (c === '"') {
+        let j = i + 1, val = "";
+        for (;;) {
+          if (j >= src.length) throw new Error('文字列の終わりの " がありません');
+          if (src[j] === '"') { if (src[j + 1] === '"') { val += '"'; j += 2; continue; } break; }
+          val += src[j]; j++;
+        }
+        tokens.push({ type: "string", value: val }); i = j + 1; continue;
+      }
+      if (c === "$" || /[A-Za-z]/.test(c)) {
+        const m = /^(\$?)([A-Za-z]+)(\$?)(\d*)/.exec(src.slice(i));
+        const colAbs = m[1] === "$", letters = m[2].toUpperCase(), rowAbs = m[3] === "$", digits = m[4];
+        if (digits) {
+          tokens.push({ type: "ref", col: colIndex(letters), row: Number(digits), colAbs, rowAbs, text: letters + digits });
+        } else {
+          if (colAbs || rowAbs) throw new Error("$ の後にセル参照（例: $G$2）が必要です: " + m[0]);
+          tokens.push({ type: "ident", value: letters });
+        }
+        i += m[0].length; continue;
+      }
+      const two = src.slice(i, i + 2);
+      if ([">=", "<=", "<>", "!="].includes(two)) { tokens.push({ type: "op", value: two }); i += 2; continue; }
+      if ("(),:+-*/%<>=".includes(c)) { tokens.push({ type: "op", value: c }); i++; continue; }
+      throw new Error("使えない文字があります: " + c + "（使える記号は + - * / % ( ) , : と比較演算子です）");
+    }
+    tokens.push({ type: "eof", value: "" });
+    return tokens;
+  }
+
+  // ---- parser --------------------------------------------------------------
+  class Parser {
+    constructor(tokens){ this.toks = tokens; this.pos = 0; }
+    peek(){ return this.toks[this.pos]; }
+    next(){ return this.toks[this.pos++]; }
+    atPunct(ch){ const t = this.peek(); return t.type === "op" && t.value === ch; }
+    eatPunct(ch){ if (this.atPunct(ch)) { this.pos++; return true; } return false; }
+    expectPunct(ch, ctx){
+      if (!this.eatPunct(ch)) throw new Error((ctx || ("'" + ch + "'")) + " が必要です（付近: " + (this.peek().value || "式の終わり") + "）");
+    }
+    parseExpr(){ return this.parseComparison(); }
+    parseComparison(){
+      let left = this.parseAdd();
+      for (;;) {
+        const t = this.peek();
+        if (t.type === "op" && [">=", "<=", "<>", "!=", "=", ">", "<"].includes(t.value)) {
+          this.pos++;
+          left = { kind: "cmp", op: t.value === "!=" ? "<>" : t.value, left, right: this.parseAdd() };
+        } else break;
+      }
+      return left;
+    }
+    parseAdd(){
+      let left = this.parseMul();
+      while (this.atPunct("+") || this.atPunct("-")) {
+        const op = this.next().value;
+        left = { kind: "bin", op, left, right: this.parseMul() };
+      }
+      return left;
+    }
+    parseMul(){
+      let left = this.parseUnary();
+      while (this.atPunct("*") || this.atPunct("/")) {
+        const op = this.next().value;
+        left = { kind: "bin", op, left, right: this.parseUnary() };
+      }
+      return left;
+    }
+    parseUnary(){
+      if (this.atPunct("-")) { this.pos++; return { kind: "unary", op: "-", arg: this.parseUnary() }; }
+      if (this.atPunct("+")) { this.pos++; return this.parseUnary(); }
+      return this.parsePostfix();
+    }
+    parsePostfix(){
+      let node = this.parsePrimary();
+      while (this.atPunct("%")) { this.pos++; node = { kind: "percent", arg: node }; }
+      return node;
+    }
+    parsePrimary(){
+      const t = this.peek();
+      if (this.eatPunct("(")) {
+        const e = this.parseExpr();
+        this.expectPunct(")", "閉じかっこ");
+        return e;
+      }
+      if (t.type === "number") { this.pos++; return { kind: "lit", value: t.value }; }
+      if (t.type === "string") { this.pos++; return { kind: "lit", value: t.value }; }
+      if (t.type === "ref") {
+        this.pos++;
+        const from = { kind: "ref", col: t.col, row: t.row, colAbs: t.colAbs, rowAbs: t.rowAbs, text: t.text };
+        if (this.eatPunct(":")) {
+          const t2 = this.peek();
+          if (t2.type !== "ref") throw new Error("範囲の終わりのセル参照が必要です（付近: " + (t2.value || "式の終わり") + "）");
+          this.pos++;
+          const to = { kind: "ref", col: t2.col, row: t2.row, colAbs: t2.colAbs, rowAbs: t2.rowAbs, text: t2.text };
+          return { kind: "range", from, to };
+        }
+        return from;
+      }
+      if (t.type === "ident") {
+        const name = t.value;
+        this.pos++;
+        if (this.atPunct("(")) {
+          this.pos++;
+          const args = [];
+          if (!this.atPunct(")")) {
+            for (;;) {
+              args.push(this.parseExpr());
+              if (!this.eatPunct(",")) break;
+            }
+          }
+          this.expectPunct(")", name + " の閉じかっこ");
+          return { kind: "call", name, args };
+        }
+        if (name === "TRUE") return { kind: "lit", value: true };
+        if (name === "FALSE") return { kind: "lit", value: false };
+        throw new Error(name + " は関数名かセル参照です（関数なら名前の後に (式) と書きます）");
+      }
+      throw new Error("式が読めません（付近: " + (t.value === "" ? "式の終わり" : t.value) + "）");
+    }
+    parseTop(){
+      const e = this.parseExpr();
+      if (this.peek().type !== "eof") throw new Error("式の終わり近くで余分な入力があります（付近: " + this.peek().value + "）。関数のカッコやカンマの数を確認してください");
+      return e;
+    }
+  }
+  function parseFormula(src){
+    let s = String(src || "").trim();
+    if (s.startsWith("=")) s = s.slice(1);
+    if (!s.trim()) throw new Error("= の後に式が必要です");
+    return new Parser(tokenize(s)).parseTop();
+  }
+
+  // ---- values: scalar, 2D array, or Excel error object ----------------------
+  // Arrays are JS arrays of rows. An Excel error that Excel shows in a cell
+  // (#CALC! from FILTER with no match, #N/A from XLOOKUP with no match) is a
+  // value { __err: "#CALC!" }, displayed in the result instead of thrown.
+  function isErr(v){ return v !== null && typeof v === "object" && !Array.isArray(v) && typeof v.__err === "string"; }
+  function errVal(code){ return { __err: code }; }
+  function isArr(v){ return Array.isArray(v); }
+  function needArray(v){ return isArr(v) ? v : [[v]]; }
+  function shapeOf(v){ const a = needArray(v); return { rows: a.length, cols: a.length ? a[0].length : 0 }; }
+  function flattenValues(v){
+    if (!isArr(v)) return [v];
+    const out = [];
+    for (const row of v) for (const c of row) out.push(c);
+    return out;
+  }
+  function cloneRows(a){ return a.map(r => r.slice()); }
+  function transpose(a){
+    const cols = a.length ? a[0].length : 0;
+    const out = [];
+    for (let c = 0; c < cols; c++) { const row = []; for (let r = 0; r < a.length; r++) row.push(a[r][c]); out.push(row); }
+    return out;
+  }
+
+  function rangeRefs(node){
+    if (node.kind === "ref") return [{ col: node.col, row: node.row }];
+    if (node.kind !== "range") throw new Error("セル参照か範囲（例: D2:D21）が必要です");
+    const c1 = Math.min(node.from.col, node.to.col), c2 = Math.max(node.from.col, node.to.col);
+    const r1 = Math.min(node.from.row, node.to.row), r2 = Math.max(node.from.row, node.to.row);
+    const out = [];
+    for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) out.push({ col: c, row: r });
+    return out;
+  }
+  function rangeArray(node){
+    const refs = rangeRefs(node);
+    const width = Math.max(...refs.map(p => p.col)) - Math.min(...refs.map(p => p.col)) + 1;
+    const out = [];
+    for (let i = 0; i < refs.length; i += width) out.push(refs.slice(i, i + width).map(p => cellValue(p.col, p.row)));
+    return out;
+  }
+  function toNumber(v, what){
+    if (isErr(v)) throw new Error(v.__err + " " + (what || "式") + "の中にエラーがあります");
+    if (typeof v === "number") { if (!Number.isFinite(v)) throw new Error("数値が大きすぎます"); return v; }
+    if (v === null || v === undefined) return 0;
+    if (typeof v === "boolean") return v ? 1 : 0;
+    if (typeof v === "string" && /^-?\d+(?:\.\d*)?$|^-?\.\d+$/.test(v.trim())) return Number(v.trim());
+    throw new Error("#VALUE! " + (what || "式") + "に数値でないものがあります: " + String(v));
+  }
+  function evalScalar(node){
+    const v = evalNode(node);
+    if (isArr(v)) {
+      if (v.length === 1 && v[0].length === 1) { if (isErr(v[0][0])) throw new Error(v[0][0].__err); return v[0][0]; }
+      throw new Error("範囲は関数の引数に使ってください（例: SUM(F2:F21)）。1つの値が必要な場所に複数セルの範囲があります");
+    }
+    if (isErr(v)) throw new Error(v.__err);
+    return v;
+  }
+  function compareVals(a, b){
+    if (isErr(a)) return 1;
+    if (isErr(b)) return -1;
+    if (a === null || a === undefined) a = (typeof b === "string") ? "" : 0;
+    if (b === null || b === undefined) b = (typeof a === "string") ? "" : 0;
+    const cat = v => typeof v === "number" ? 0 : typeof v === "string" ? 1 : 2;
+    const ca = cat(a), cb = cat(b);
+    if (ca !== cb) return ca - cb;
+    if (ca === 0) return a < b ? -1 : a > b ? 1 : 0;
+    if (ca === 2) return a === b ? 0 : (a ? 1 : -1);
+    const x = String(a).toLowerCase(), y = String(b).toLowerCase();
+    return x < y ? -1 : x > y ? 1 : 0;
+  }
+  // Excel text ordering for SORT/SORTBY: Japanese kana in gojuon order.
+  function sortCompare(a, b){
+    if (typeof a === "string" && typeof b === "string") {
+      const c = a.localeCompare(b, "ja");
+      return c < 0 ? -1 : c > 0 ? 1 : 0;
+    }
+    return compareVals(a, b);
+  }
+  function truthyVal(v){
+    if (isErr(v)) throw new Error(v.__err);
+    if (v === true) return true;
+    if (v === false || v === null || v === undefined) return false;
+    if (typeof v === "number") return v !== 0;
+    throw new Error("#VALUE! 条件には TRUE / FALSE か数値を使います");
+  }
+  function broadcast(a, b, fn, what){
+    if (!isArr(a) && !isArr(b)) return fn(a, b);
+    const A = needArray(a), B = needArray(b);
+    const sa = shapeOf(A), sb = shapeOf(B);
+    const rows = Math.max(sa.rows, sb.rows), cols = Math.max(sa.cols, sb.cols);
+    if (!((sa.rows === rows || sa.rows === 1) && (sb.rows === rows || sb.rows === 1) && (sa.cols === cols || sa.cols === 1) && (sb.cols === cols || sb.cols === 1))) {
+      throw new Error("#VALUE! " + (what || "式") + "の範囲の形が合いません（行数・列数をそろえてください）");
+    }
+    const pick = (arr, s, r, c) => arr[s.rows === 1 ? 0 : r][s.cols === 1 ? 0 : c];
+    const out = [];
+    for (let r = 0; r < rows; r++) { const row = []; for (let c = 0; c < cols; c++) row.push(fn(pick(A, sa, r, c), pick(B, sb, r, c))); out.push(row); }
+    return out;
+  }
+  function mapVal(v, fn){
+    if (!isArr(v)) return fn(v);
+    return v.map(row => row.map(fn));
+  }
+
+  const SUPPORTED = "この教材では FILTER、SORT、SORTBY、UNIQUE、XLOOKUP、CHOOSECOLS と、SUM、AVERAGE、MAX、MIN、COUNT、COUNTIF、SUMIF、IF、ROUND に対応しています";
+  function numericValues(args){
+    const out = [];
+    for (const a of args) for (const v of flattenValues(evalNode(a))) if (typeof v === "number" && Number.isFinite(v)) out.push(v);
+    return out;
+  }
+  function wildcardMatch(text, pattern){
+    const re = "^" + pattern.split("").map(ch => ch === "*" ? ".*" : ch === "?" ? "." : ch.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("") + "$";
+    return new RegExp(re, "i").test(text);
+  }
+  function matchCriteria(cell, criteria){
+    if (typeof criteria === "string") {
+      const m = /^(>=|<=|<>|>|<|=)([\s\S]*)$/.exec(criteria);
+      if (m && m[2] !== "") {
+        const rest = m[2].trim();
+        const cmp = /^-?\d+(?:\.\d*)?$|^-?\.\d+$/.test(rest) ? compareVals(cell, Number(rest)) : compareVals(cell, rest);
+        if (m[1] === ">=") return cmp >= 0;
+        if (m[1] === "<=") return cmp <= 0;
+        if (m[1] === "<>") return cmp !== 0;
+        if (m[1] === ">") return cmp > 0;
+        if (m[1] === "<") return cmp < 0;
+        return cmp === 0;
+      }
+      if (/[*?]/.test(criteria)) return typeof cell === "string" && wildcardMatch(cell, criteria);
+      if (/^-?\d+(?:\.\d*)?$|^-?\.\d+$/.test(criteria.trim()) && typeof cell === "number") return cell === Number(criteria.trim());
+      return cell !== null && cell !== undefined && String(cell).toLowerCase() === criteria.toLowerCase();
+    }
+    if (typeof criteria === "number") return typeof cell === "number" && cell === criteria;
+    if (typeof criteria === "boolean") return cell === criteria;
+    return false;
+  }
+
+  function asVector(v, fn){
+    const a = needArray(v);
+    const s = shapeOf(a);
+    if (s.cols === 1) return { values: a.map(r => r[0]), horizontal: false };
+    if (s.rows === 1) return { values: a[0].slice(), horizontal: true };
+    throw new Error("#VALUE! " + fn + ": 1列か1行の範囲が必要です");
+  }
+  function sortRowsByKeys(rows, keySpecs){
+    // keySpecs: [{ values: per-row keys, order: 1|-1 }]
+    const decorated = rows.map((row, i) => ({ row, i }));
+    decorated.sort((x, y) => {
+      for (const ks of keySpecs) {
+        let c = sortCompare(ks.values[x.i], ks.values[y.i]);
+        if (c !== 0) return ks.order === -1 ? -c : c;
+      }
+      return x.i - y.i;
+    });
+    return decorated.map(d => d.row.slice());
+  }
+  function intArg(node, fn, label){
+    const n = toNumber(evalScalar(node), fn + ": ");
+    if (!Number.isInteger(n)) throw new Error(fn + ": " + label + "には整数を使います");
+    return n;
+  }
+
+  function evalCall(node){
+    const fn = node.name;
+    const argc = node.args.length;
+    const need = (min, max, label) => {
+      if (argc < min || argc > max) throw new Error(fn + ": 引数の数が違います（" + label + "）");
+    };
+    if (fn === "TRUE") { need(0, 0, "引数は不要です"); return true; }
+    if (fn === "FALSE") { need(0, 0, "引数は不要です"); return false; }
+    if (fn === "IF") {
+      need(2, 3, "IF(条件,真のとき,偽のとき) の形で書きます");
+      const cond = evalNode(node.args[0]);
+      if (!isArr(cond)) {
+        const truth = truthyVal(cond);
+        if (truth) return evalNode(node.args[1]);
+        return argc === 3 ? evalNode(node.args[2]) : false;
+      }
+      const tVal = evalNode(node.args[1]);
+      const fVal = argc === 3 ? evalNode(node.args[2]) : false;
+      const s = shapeOf(cond);
+      const pick3 = (v, r, c) => { const a = needArray(v); const sv = shapeOf(a); return a[sv.rows === 1 ? 0 : r][sv.cols === 1 ? 0 : c]; };
+      const out = [];
+      for (let r = 0; r < s.rows; r++) { const row = []; for (let c = 0; c < s.cols; c++) row.push(truthyVal(cond[r][c]) ? pick3(tVal, r, c) : pick3(fVal, r, c)); out.push(row); }
+      return out;
+    }
+    if (fn === "SUM" || fn === "AVERAGE" || fn === "MAX" || fn === "MIN" || fn === "COUNT") {
+      need(1, 30, "範囲か数値を1つ以上渡します（例: " + fn + "(F2:F21)）");
+      const nums = numericValues(node.args);
+      if (fn === "COUNT") return nums.length;
+      if (fn === "SUM") return nums.reduce((s, v) => s + v, 0);
+      if (fn === "AVERAGE") {
+        if (!nums.length) throw new Error("#DIV/0! AVERAGE: 平均する数値がありません");
+        return nums.reduce((s, v) => s + v, 0) / nums.length;
+      }
+      if (!nums.length) return 0;
+      return fn === "MAX" ? Math.max(...nums) : Math.min(...nums);
+    }
+    if (fn === "COUNTIF") {
+      need(2, 2, "COUNTIF(範囲,条件) の形で書きます");
+      const cells = flattenValues(evalNode(node.args[0]));
+      const criteria = evalScalar(node.args[1]);
+      return cells.filter(c => matchCriteria(c, criteria)).length;
+    }
+    if (fn === "SUMIF") {
+      need(2, 3, "SUMIF(条件範囲,条件,合計範囲) の形で書きます");
+      const critCells = flattenValues(evalNode(node.args[0]));
+      const criteria = evalScalar(node.args[1]);
+      let sumCells;
+      if (argc === 3) {
+        const provided = flattenValues(evalNode(node.args[2]));
+        if (provided.length >= critCells.length) sumCells = provided;
+        else if (node.args[2].kind === "ref" || node.args[2].kind === "range") {
+          const start = rangeRefs(node.args[2])[0];
+          const critRefs = (node.args[0].kind === "ref" || node.args[0].kind === "range") ? rangeRefs(node.args[0]) : refsFromLength(critCells.length);
+          const cols = Math.max(...critRefs.map(p => p.col)) - Math.min(...critRefs.map(p => p.col)) + 1;
+          sumCells = critCells.map((_, i) => {
+            const dc = i % cols, dr = Math.floor(i / cols);
+            return cellValue(start.col + dc, start.row + dr);
+          });
+        } else sumCells = provided;
+      } else sumCells = critCells;
+      let total = 0;
+      for (let i = 0; i < critCells.length; i++) {
+        if (matchCriteria(critCells[i], criteria) && typeof sumCells[i] === "number") total += sumCells[i];
+      }
+      return total;
+    }
+    if (fn === "ROUND") {
+      need(2, 2, "ROUND(数値,桁数) の形で書きます");
+      const digits = Math.trunc(toNumber(evalScalar(node.args[1]), "ROUND: "));
+      if (Math.abs(digits) > 30) throw new Error("ROUND: 桁数が大きすぎます");
+      const f = 10 ** digits;
+      const roundOne = v => { const x = toNumber(v, "ROUND: "); return Math.sign(x) * Math.floor(Math.abs(x) * f + 0.5 + 1e-9) / f; };
+      return mapVal(evalNode(node.args[0]), roundOne);
+    }
+    if (fn === "FILTER") {
+      need(2, 3, "FILTER(範囲,条件,[見つからないときの値]) の形で書きます");
+      const arr = cloneRows(needArray(evalNode(node.args[0])));
+      const s = shapeOf(arr);
+      const incVal = evalNode(node.args[1]);
+      let conds;
+      if (!isArr(incVal)) conds = arr.map(() => incVal);
+      else {
+        const si = shapeOf(incVal);
+        if (si.cols === 1 && si.rows === s.rows) conds = incVal.map(r => r[0]);
+        else if (si.rows === 1 && si.cols === s.rows) conds = incVal[0].slice();
+        else throw new Error("#VALUE! FILTER: 条件の行数が範囲と合いません（条件は範囲と同じ行数の1列にします。例: D2:D21=\"関東\"）");
+      }
+      const out = arr.filter((_, i) => truthyVal(conds[i]));
+      if (!out.length) {
+        if (argc === 3) return evalNode(node.args[2]);
+        return errVal("#CALC!");
+      }
+      return out;
+    }
+    if (fn === "SORT") {
+      need(1, 4, "SORT(範囲,[列番号],[順序],[列で並べるか]) の形で書きます");
+      const arr = cloneRows(needArray(evalNode(node.args[0])));
+      const s = shapeOf(arr);
+      const idx = argc >= 2 ? intArg(node.args[1], fn, "列番号") : 1;
+      const order = argc >= 3 ? intArg(node.args[2], fn, "順序") : 1;
+      if (order !== 1 && order !== -1) throw new Error("SORT: 順序には 1（昇順）か -1（降順）を指定します");
+      const byCol = argc >= 4 ? truthyVal(evalScalar(node.args[3])) : false;
+      if (!byCol) {
+        if (idx < 1 || idx > s.cols) throw new Error("SORT: 列番号は 1 から " + s.cols + " の範囲で指定します");
+        return sortRowsByKeys(arr, [{ values: arr.map(r => r[idx - 1]), order }]);
+      }
+      if (idx < 1 || idx > s.rows) throw new Error("SORT: 列で並べるときの番号は 1 から " + s.rows + " の範囲で指定します");
+      const t = transpose(arr);
+      const sortedT = sortRowsByKeys(t, [{ values: t.map(r => r[idx - 1]), order }]);
+      return transpose(sortedT);
+    }
+    if (fn === "SORTBY") {
+      need(2, 30, "SORTBY(範囲,キー1,[順序1],キー2,[順序2],...) の形で書きます");
+      const arr = cloneRows(needArray(evalNode(node.args[0])));
+      const s = shapeOf(arr);
+      const specs = [];
+      let i = 1;
+      while (i < argc) {
+        const vec = asVector(evalNode(node.args[i]), "SORTBY");
+        if (vec.horizontal || vec.values.length !== s.rows) {
+          throw new Error("#VALUE! SORTBY: キーの行数が範囲と合いません（キーには範囲と同じ行数の1列を渡します）");
+        }
+        let order = 1;
+        if (i + 1 < argc) {
+          const nextVal = evalNode(node.args[i + 1]);
+          if (!isArr(nextVal)) {
+            order = intArg(node.args[i + 1], fn, "順序");
+            i++;
+          }
+        }
+        if (order !== 1 && order !== -1) throw new Error("SORTBY: 順序には 1（昇順）か -1（降順）を指定します");
+        specs.push({ values: vec.values, order });
+        i++;
+      }
+      if (!specs.length) throw new Error("SORTBY: キーの列を1つ以上渡します");
+      return sortRowsByKeys(arr, specs);
+    }
+    if (fn === "UNIQUE") {
+      need(1, 3, "UNIQUE(範囲,[列で見るか],[1回だけか]) の形で書きます");
+      const arr = cloneRows(needArray(evalNode(node.args[0])));
+      const byCol = argc >= 2 ? truthyVal(evalScalar(node.args[1])) : false;
+      const exactlyOnce = argc >= 3 ? truthyVal(evalScalar(node.args[2])) : false;
+      const items = byCol ? transpose(arr) : arr;
+      const keyOf = row => JSON.stringify(row.map(v => isErr(v) ? v.__err : (v === undefined ? null : v)));
+      const seen = new Map();
+      for (const row of items) {
+        const k = keyOf(row);
+        if (!seen.has(k)) seen.set(k, { row, count: 0 });
+        seen.get(k).count++;
+      }
+      const kept = [...seen.values()].filter(e => exactlyOnce ? e.count === 1 : e.count >= 1).map(e => e.row.slice());
+      return byCol ? transpose(kept) : kept;
+    }
+    if (fn === "CHOOSECOLS") {
+      need(2, 30, "CHOOSECOLS(範囲,列番号,...) の形で書きます");
+      const arr = needArray(evalNode(node.args[0]));
+      const s = shapeOf(arr);
+      const picks = [];
+      for (let i = 1; i < argc; i++) {
+        const raw = intArg(node.args[i], fn, "列番号");
+        if (raw === 0 || Math.abs(raw) > s.cols) throw new Error("CHOOSECOLS: 列番号は 1 から " + s.cols + " の範囲で指定します（負数は右から数えます）");
+        picks.push(raw > 0 ? raw - 1 : s.cols + raw);
+      }
+      return arr.map(r => picks.map(c => r[c]));
+    }
+    if (fn === "XLOOKUP") {
+      need(3, 6, "XLOOKUP(探す値,探す列,返回す列,[見つからないときの値]) の形で書きます");
+      const lookupVal = evalScalar(node.args[0]);
+      const vec = asVector(evalNode(node.args[1]), "XLOOKUP");
+      const ret = needArray(evalNode(node.args[2]));
+      const retShape = shapeOf(ret);
+      const matchMode = argc >= 5 ? intArg(node.args[4], fn, "検索方法") : 0;
+      const searchMode = argc >= 6 ? intArg(node.args[5], fn, "検索方向") : 1;
+      if (![0, -1, 1, 2].includes(matchMode)) throw new Error("XLOOKUP: 検索方法（第5引数）は 0、-1、1、2 のいずれかです");
+      if (![1, -1].includes(searchMode)) throw new Error("XLOOKUP: 検索方向（第6引数）は 1 か -1 です");
+      const orderIdx = vec.values.map((_, i) => i);
+      if (searchMode === -1) orderIdx.reverse();
+      let found = -1;
+      if (matchMode === 0 || matchMode === 2) {
+        for (const i of orderIdx) {
+          const cell = vec.values[i];
+          const hit = matchMode === 2 && typeof lookupVal === "string" && typeof cell === "string"
+            ? wildcardMatch(cell, lookupVal)
+            : compareVals(cell, lookupVal) === 0;
+          if (hit) { found = i; break; }
+        }
+      } else {
+        let best = null;
+        for (const i of orderIdx) {
+          const cell = vec.values[i];
+          const c = compareVals(cell, lookupVal);
+          if (matchMode === -1 && c <= 0) { if (best === null || compareVals(cell, vec.values[best]) > 0) best = i; }
+          if (matchMode === 1 && c >= 0) { if (best === null || compareVals(cell, vec.values[best]) < 0) best = i; }
+        }
+        found = best === null ? -1 : best;
+      }
+      if (found === -1) {
+        if (argc >= 4) return evalNode(node.args[3]);
+        return errVal("#N/A");
+      }
+      if (!vec.horizontal) {
+        if (retShape.rows !== vec.values.length && retShape.rows !== 1) throw new Error("#VALUE! XLOOKUP: 返回す列の行数が探す列と合いません");
+        const ri = retShape.rows === 1 ? 0 : found;
+        if (retShape.cols === 1) return ret[ri][0];
+        return [ret[ri].slice()];
+      }
+      if (retShape.cols !== vec.values.length && retShape.cols !== 1) throw new Error("#VALUE! XLOOKUP: 返回す範囲の列数が探す範囲と合いません");
+      const ci = retShape.cols === 1 ? 0 : found;
+      if (retShape.rows === 1) return ret[0][ci];
+      return ret.map(r => [r[ci]]);
+    }
+    throw new Error("未対応の関数です: " + fn + "（" + SUPPORTED + "）");
+  }
+  function refsFromLength(n){
+    const out = [];
+    for (let r = 1; r <= n; r++) out.push({ col: 1, row: r });
+    return out;
+  }
+  function evalNode(node){
+    switch (node.kind) {
+      case "lit": return node.value;
+      case "ref": return cellValue(node.col, node.row);
+      case "range": return rangeArray(node);
+      case "unary": return mapVal(evalNode(node.arg), v => -toNumber(v));
+      case "percent": return mapVal(evalNode(node.arg), v => toNumber(v) / 100);
+      case "bin": {
+        const calc = (a, b) => {
+          if (isErr(a)) throw new Error(a.__err);
+          if (isErr(b)) throw new Error(b.__err);
+          const x = toNumber(a), y = toNumber(b);
+          if (node.op === "+") return x + y;
+          if (node.op === "-") return x - y;
+          if (node.op === "*") return x * y;
+          if (y === 0) throw new Error("#DIV/0! 0で割ることはできません");
+          return x / y;
+        };
+        return broadcast(evalNode(node.left), evalNode(node.right), calc, "式");
+      }
+      case "cmp": {
+        const calc = (a, b) => {
+          if (isErr(a)) throw new Error(a.__err);
+          if (isErr(b)) throw new Error(b.__err);
+          const c = compareVals(a, b);
+          if (node.op === "=") return c === 0;
+          if (node.op === "<>") return c !== 0;
+          if (node.op === ">") return c > 0;
+          if (node.op === "<") return c < 0;
+          if (node.op === ">=") return c >= 0;
+          return c <= 0;
+        };
+        return broadcast(evalNode(node.left), evalNode(node.right), calc, "比較");
+      }
+      case "call": return evalCall(node);
+      default: throw new Error("解釈できない式です");
+    }
+  }
+  function walk(node, visit){
+    if (!node || typeof node !== "object") return;
+    visit(node);
+    for (const v of Object.values(node)) {
+      if (Array.isArray(v)) v.forEach(x => walk(x, visit));
+      else if (v && typeof v === "object") walk(v, visit);
+    }
+  }
+  function runFormula(src){
+    const ast = parseFormula(src);
+    const functions = new Set();
+    const refs = [];
+    walk(ast, n => {
+      if (n.kind === "call") functions.add(n.name);
+      if (n.kind === "ref") refs.push(n);
+    });
+    return { value: evalNode(ast), functions, refs, ast };
+  }
+  function resultRows(v){ return isArr(v) ? cloneRows(v) : [[v]]; }
+  function normCell(v){
+    if (isErr(v)) return v.__err;
+    if (typeof v === "number") return Math.round(v * 1e6) / 1e6;
+    return v === undefined ? null : v;
+  }
+  function signature(v){ return JSON.stringify(resultRows(v).map(r => r.map(normCell))); }
+
+  // ---- tasks ---------------------------------------------------------------
+  // Judging: the spilled result (rows, columns, order) must match exactly
+  // AND every required function must be used.
+  const TASKS = [
+    { id: "filter-region", required: ["FILTER"],
+      prompt: "FILTER関数を使って地域が「関東」の注文をすべて表示する",
+      hint: "FILTERは（範囲,条件）の順に書きます。条件は地域の列 D2:D21 が「関東」と等しいかどうかの比較式で、文字列はダブルクォートで囲みます。結果は元の順序のままスピルします。",
+      ref: '=FILTER(A2:F21,D2:D21="関東")',
+      answer: "関東は注文ID 1001・1005・1009・1013・1017 の5件（金額は8800・2600・800・7200・4900円）です。FILTERは条件に合う行だけを元の順序で返します。" },
+    { id: "filter-and-or", required: ["FILTER"],
+      prompt: "FILTER関数と * と + を使って、地域が「関東」または「関西」で、金額が5000円以上の注文を表示する",
+      hint: "「関東または関西」は (D2:D21=\"関東\")+(D2:D21=\"関西\") のように + でつなぎます（TRUEは1として計算され、どちらか一方でも1以上になります）。次に金額の条件 (F2:F21>=5000) と * で掛けると両方を満たす行だけが残ります。* がAND、+ がORです。",
+      ref: '=FILTER(A2:F21,((D2:D21="関東")+(D2:D21="関西"))*(F2:F21>=5000))',
+      answer: "条件を満たすのは 1001（関東・8800円）、1006（関西・6300円）、1013（関東・7200円）、1018（関西・5400円）の4件です。関東の1017（4900円）は金額が5000円未満なので含まれません。" },
+    { id: "filter-empty", required: ["FILTER"],
+      prompt: "FILTER関数を使って地域が「東北」の注文を表示する。1件もないときは「該当なし」と表示させる（第3引数を使う）",
+      hint: "FILTERの第3引数に、見つからなかったときの値を書きます。文字列なのでダブルクォートで囲みます。第3引数がない式では Excel は #CALC! を返します。",
+      ref: '=FILTER(A2:F21,D2:D21="東北","該当なし")',
+      answer: "東北の注文は0件です。第3引数があるので #CALC! ではなく「該当なし」と1セルに表示されます。第3引数を省略すると #CALC! になります（この教材でもそのまま表示されます）。" },
+    { id: "sort-filter-desc", required: ["FILTER", "SORT"],
+      prompt: "FILTER関数とSORT関数を使って、地域が「関東」の注文を金額の高い順に表示する",
+      hint: "先に FILTER で関東だけに絞り、その結果を SORT に渡します。SORTの第2引数は並べる列の番号（金額は6列目）、第3引数は -1 で降順（高い順）、1 で昇順です。",
+      ref: '=SORT(FILTER(A2:F21,D2:D21="関東"),6,-1)',
+      answer: "関東5件を金額降順にすると 8800円（1001）、7200円（1013）、4900円（1017）、2600円（1005）、800円（1009）の順です。SORTだけでは全20件が対象になるため、先に FILTER で絞ります。" },
+    { id: "sortby-product-amount", required: ["SORTBY"],
+      prompt: "SORTBY関数を使って、全注文を商品の順（タブレット→ノートPC→ワイヤレスイヤホン）にならべ、同じ商品の中では金額の高い順に表示する",
+      hint: "SORTBYは（並べる表,キー1,順序1,キー2,順序2…）の形です。キー1は商品の列 E2:E21 で昇順（1）、キー2は金額の列 F2:F21 で降順（-1）にします。商品名はカタカナの五十音順に並びます。",
+      ref: '=SORTBY(A2:F21,E2:E21,1,F2:F21,-1)',
+      answer: "タブレット8件（4900・4800・4600・4100・3400・3200・3000・2600円の順）、ノートPC7件（9200円の1011から降順）、ワイヤレスイヤホン5件（1500円から降順）の計20件です。キー1が同じ行はキー2で決まります。" },
+    { id: "unique-regions", required: ["UNIQUE", "CHOOSECOLS"],
+      prompt: "UNIQUE関数とCHOOSECOLS関数を使って、地域の列だけを取り出して重複を取り除き、ある地域だけを表示する",
+      hint: "CHOOSECOLS(表,4) で4列目（地域）だけを取り出し、それを UNIQUE に渡します。UNIQUEは元の表に現れた順序で重複を取り除きます（並べ替えはしません）。",
+      ref: '=UNIQUE(CHOOSECOLS(A2:F21,4))',
+      answer: "地域は上から 関東・関西・北海道・九州 の順に初出するので、その順の4件です。SORTで並べ替えたわけではないため五十音順（関西・関東・九州・北海道）にはなりません。" },
+    { id: "xlookup-rank", required: ["XLOOKUP"],
+      prompt: "XLOOKUP関数を使って顧客「高橋書店」の会員ランクを求める（顧客表は H2:I9、H列が顧客名、I列が会員ランク）",
+      hint: "XLOOKUPは（探す値,探す列,返回す列）の順です。探す値は文字列なのでダブルクォートで囲み、顧客名の列 H2:H9 とランクの列 I2:I9 を渡します。",
+      ref: '=XLOOKUP("高橋書店",H2:H9,I2:I9)',
+      answer: "顧客表で高橋書店は5行目（H5）にあり、対応する I5 が「プラチナ」です。見つかった行のランクだけが1セルに返ります。" },
+    { id: "xlookup-not-found", required: ["XLOOKUP"],
+      prompt: "XLOOKUP関数を使って顧客表にない「未登録商事」の会員ランクを求める。見つからないときは「不明」と表示させる",
+      hint: "XLOOKUPの第4引数に、見つからなかったときの値を書きます。第4引数がないと Excel は #N/A を返します。",
+      ref: '=XLOOKUP("未登録商事",H2:H9,I2:I9,"不明")',
+      answer: "「未登録商事」は顧客表にないので、第4引数の「不明」が返ります。第4引数を省略した式では #N/A になります（この教材でも #N/A と表示されます）。" }
+  ];
+  function taskSatisfied(task, res){
+    if (signature(res.value) !== task.refSig) return false;
+    for (const fn of task.required) if (!res.functions.has(fn)) return false;
+    return true;
+  }
+  for (const t of TASKS) {
+    const res = runFormula(t.ref);
+    t.refSig = signature(res.value);
+    t.refOk = taskSatisfied(t, res);
+  }
+  console.assert(TASKS.every(t => t.refOk), "data-csv-select: reference formulas satisfy their tasks");
+  console.assert(new Set(TASKS.map(t => t.refSig)).size === TASKS.length, "data-csv-select: distinct signatures");
+
+  // ---- rendering -----------------------------------------------------------
+  const errEl = $("err"), statusEl = $("status"), countEl = $("count"), formulaInput = $("formula"), resultEl = $("resultBox"), resMetaEl = $("resMeta");
+  const RESULT_PLACEHOLDER = "式を実行すると、スピルした結果の表と使った関数がここに表示されます。";
+
+  function renderSheetTable(tableId, caption, colIdxs, rowFrom, rowTo){
+    const headCells = el("tr", {}, el("th", {}), ...colIdxs.map(c => el("th", {}, COLS[c - 1])));
+    const body = [];
+    for (let r = rowFrom; r <= rowTo; r++) {
+      body.push(el("tr", {},
+        el("th", {}, String(r)),
+        ...colIdxs.map(c => {
+          const v = cellValue(c, r);
+          if (v === null || v === undefined) return el("td", {});
+          const cls = typeof v === "number" ? "num" : "";
+          return el("td", cls ? { className: cls } : {}, String(v));
+        })));
+    }
+    $(tableId).append(el("caption", {}, caption), el("thead", {}, headCells), el("tbody", {}, ...body));
+  }
+  renderSheetTable("ordersSheet", "注文表 A1:F21（行番号と列文字でセルを指します）", [1, 2, 3, 4, 5, 6], 1, 21);
+  renderSheetTable("customersSheet", "顧客表 H1:I9（H=顧客、I=会員ランク）", [8, 9], 1, 9);
+
+  function fmtCell(v){
+    if (isErr(v)) return v.__err;
+    if (v === null || v === undefined) return "";
+    if (typeof v === "boolean") return v ? "TRUE" : "FALSE";
+    if (typeof v === "number") return Number.isInteger(v) ? String(v) : String(parseFloat(v.toFixed(4)));
+    return String(v);
+  }
+  function renderResult(res){
+    resultEl.replaceChildren();
+    resMetaEl.textContent = "";
+    if (!res) { resultEl.append(el("div", { className: "empty" }, RESULT_PLACEHOLDER)); return; }
+    const rows = resultRows(res.value);
+    const fns = [...res.functions].sort();
+    const body = rows.map(r => el("tr", {}, ...r.map(v => {
+      const cls = isErr(v) ? "errcell" : (typeof v === "number" ? "num" : "");
+      return el("td", cls ? { className: cls } : {}, fmtCell(v));
+    })));
+    resultEl.append(el("table", {}, el("tbody", {}, ...body)));
+    resMetaEl.textContent = rows.length + " 行 × " + (rows[0] ? rows[0].length : 0) + " 列にスピル　使った関数: " + (fns.length ? fns.join(", ") : "なし");
+  }
+
+  const taskStates = TASKS.map(t => {
+    const mark = el("div", { className: "mark" });
+    const hintBox = el("div", { className: "hint", hidden: true }, t.hint);
+    const answerBox = el("div", { className: "answerbox", hidden: true },
+      el("code", {}, t.ref), el("p", {}, t.answer));
+    const hintBtn = el("button", { type: "button" }, "ヒント");
+    const ansBtn = el("button", { type: "button" }, "解答を見る");
+    const state = { task: t, mark, hintBox, answerBox, hintBtn, ansBtn, achieved: false, seenBeforeAnswer: false, seenBeforeAchieved: false };
+    hintBtn.addEventListener("click", () => {
+      hintBox.hidden = !hintBox.hidden;
+      hintBtn.textContent = hintBox.hidden ? "ヒント" : "ヒントを隠す";
+    });
+    ansBtn.addEventListener("click", () => {
+      const opening = answerBox.hidden;
+      answerBox.hidden = !opening;
+      if (opening && !state.achieved) state.seenBeforeAnswer = true;
+      ansBtn.textContent = opening ? "解答を隠す" : "解答を見る";
+    });
+    const li = el("li", {},
+      mark,
+      el("div", { className: "prompt" }, t.prompt),
+      el("div", { className: "btns" }, hintBtn, ansBtn),
+      hintBox, answerBox);
+    state.li = li;
+    $("tasks").append(li);
+    return state;
+  });
+
+  function setStatus(text, ok){
+    statusEl.textContent = text || "";
+    statusEl.className = ok ? "ok" : "";
+  }
+  function updateTasks(){
+    let done = 0, seenDone = 0;
+    for (const s of taskStates) {
+      s.li.classList.toggle("done", s.achieved);
+      s.mark.textContent = s.achieved ? (s.seenBeforeAchieved ? "○ 達成（解答を見て達成）" : "○ 達成") : "";
+      if (s.achieved) { done++; if (s.seenBeforeAchieved) seenDone++; }
+    }
+    countEl.textContent = "達成 " + done + " / " + TASKS.length + (seenDone ? "（うち解答を見て達成 " + seenDone + "）" : "");
+  }
+
+  function applyFormula(raw){
+    const q = String(raw || "").normalize("NFKC").trim();
+    if (!q) {
+      errEl.textContent = "";
+      formulaInput.classList.remove("bad");
+      setStatus("式を入力して「実行」を押してください。");
+      return;
+    }
+    try {
+      const res = runFormula(q);
+      errEl.textContent = "";
+      formulaInput.classList.remove("bad");
+      renderResult(res);
+      const newly = [];
+      for (const s of taskStates) {
+        if (!s.achieved && taskSatisfied(s.task, res)) newly.push(s);
+      }
+      for (const s of newly) {
+        s.achieved = true;
+        s.seenBeforeAchieved = s.seenBeforeAnswer;
+        s.answerBox.hidden = false;
+        s.ansBtn.textContent = "解答を隠す";
+      }
+      updateTasks();
+      if (newly.length) setStatus("○ 達成: " + newly.map(s => s.task.prompt).join(" / "), true);
+      else setStatus("新しい達成はありませんでした。結果の表（行・列・順序）だけでなく、タスクで指定された関数を使っているかも確認してください。");
+    } catch (e) {
+      errEl.textContent = "式エラー: " + (e && e.message ? e.message : String(e));
+      formulaInput.classList.add("bad");
+      setStatus("実行できませんでした。エラーのメッセージを見て、書き直して再実行してください。");
+    }
+  }
+
+  $("run").addEventListener("click", () => applyFormula(formulaInput.value));
+  $("clear").addEventListener("click", () => { formulaInput.value = ""; formulaInput.focus(); });
+  formulaInput.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); applyFormula(formulaInput.value); }
+  });
+  $("reset").addEventListener("click", () => {
+    formulaInput.value = "";
+    formulaInput.classList.remove("bad");
+    errEl.textContent = "";
+    setStatus("");
+    renderResult(null);
+    document.querySelector("details.guide").open = true;
+    for (const s of taskStates) {
+      s.achieved = false; s.seenBeforeAnswer = false; s.seenBeforeAchieved = false;
+      s.hintBox.hidden = true; s.hintBtn.textContent = "ヒント";
+      s.answerBox.hidden = true; s.ansBtn.textContent = "解答を見る";
+    }
+    updateTasks();
+    formulaInput.focus();
+  });
+
+  renderResult(null);
+  updateTasks();
+})();
+</script>
+</body>
+</html>

@@ -40,6 +40,21 @@
 
 分野の一覧（表示名・色）はカタログとは別にルートの `tracks.json` に、コース（基本情報コース・AI 入門コース）の順番はルートの `courses.json` に置きます。トップページは `tracks.json` の順に分野ごとへ教材を並べ、`courses.json` のコースへリンクします。
 
+### 問題の型（`tasks[].type`）
+
+`spec.yaml` の各タスクは次の 4 型のいずれかです（決まりは `common-spec.yaml` の `spec_fields`・`answering`・`dom` が正）。HTML では各タスクの容器に `data-task="<id>"`、判定結果の要素に `data-result` を付け、ブラウザテストはその形で操作します。
+
+| 型 | 答え方 | `accept` / `reject` |
+| --- | --- | --- |
+| `value` | 値を 1 つ入力して「回答」 | 回答の文字列 |
+| `command` | コマンドや式を実行 | 実行する文字列 |
+| `choice` | 選択肢を選んで「回答」ボタンで判定 | 正解・不正解の選び方。複数選択は `"a,c"` のように key をカンマ区切りで 1 要素にし、順不同で判定します |
+| `scenario` | 場面を順に進めます（途中で戻れず、進めた経路は履歴として画面に残ります） | 正解・不正解の経路（選択肢 id を `>` でつないだ文字列）。`required` をすべて含み `forbidden` を含まない経路が「○ 達成」、そうでなければ「✕ 未達成」です |
+
+- `choice` の欄: `choices`（各要素は `key`（a〜の英字）・`text`・理由の `why`）、`multiple`（true/false）。不正解のときは、選んだ選択肢ごとに `why` を 1 行出します。`multiple` が false のとき `accept` は 1 要素・key 1 つだけです。
+- `scenario` の欄: `steps`（各段階の `id`・状況文の `text`・`options`。選択肢ごとに `next`（次の段階の id か `end`）・状態変化の `effects`（影響範囲・復旧・証拠保全などの数値や真偽）・`why`）、`required`（最後までに必ずとる行動の選択肢 id）、`forbidden`（とってはいけない行動の id）。選べる要素は `data-choice="<key>"`（choice）と `data-option="<id>"`（scenario）で示します。未達成のときは、欠けた必須行動ととってしまった禁止行動を文字で出します。
+- どちらの型も、未選択・未回答では判定せず、ヒントは最初閉じて答えを書かず、正解と解説は正解したあとか「解答を見る」を押したときに出します。`role="status"` はページに 1 か所だけです。
+
 ### 教材の追加方法
 
 1. `common-spec.yaml` に従い、単一の `index.html` と `spec.yaml` を入れたフォルダを置く。HTML は外部ファイルやネットワークに依存しない 1 ファイルにする。
@@ -52,7 +67,7 @@
 
 - 全教材：カタログの必須項目と重複、ファイルの有無、単一 HTML、サイズ（100KB 超は警告）、`version` が `catalog.jsonl`・`spec.yaml`・HTML の `data-version` で一致すること。
 - 分野・コース：`track` が `tracks.json` の id であること、`level` が 1〜3、`minutes` が正の整数であること、`prereq` が実在する id の配列で循環がないこと、`tasks` が `spec.yaml` の問題数と一致すること、`courses.json` の `lessons` が実在し重複がないこと（`tracks.json`・`courses.json` 自体の形式も検査します）。
-- 新規教材：上記に加えて、`spec.yaml` の `spec_fields`（`case_sensitive`、各タスクの `id`・`type`・`accept`・`reject`）と、HTML の `role="status"` が 1 か所だけであること。
+- 新規教材：上記に加えて、`spec.yaml` の `spec_fields`（`case_sensitive`、各タスクの `id`・`type`・`accept`・`reject`、choice 型の `choices`・`multiple`、scenario 型の `steps`・`required`・`forbidden`）を検査します。choice は key の重複がないこと・`accept` と `reject` の key が `choices` にあること・`multiple` が false なら `accept` が 1 要素で key 1 つであること、scenario は `steps` の `next` が段階 id か `end` で到達できない段階がないこと・`required` と `forbidden` の id が実在すること・`accept` の経路が実際にたどれて必須を満たし禁止を含まず、`reject` の経路はたどれて条件を満たさないことを確かめます。HTML の `role="status"` が 1 か所だけであることも確認します。
 - `common-spec.yaml` の `scope.legacy.lessons` にある既存教材は、カタログの `id` で判定します。仕様に合わせて直したら、この一覧から外してください。
 
 エラーがあれば終了コード 1、警告だけなら 0 で終了します。`--strict` を付けると警告もエラーとして扱います。
@@ -73,7 +88,7 @@ npm run verify                                 # check → 版上げ検査 → b
 
 - `npm run build` の公開対象はフォルダの走査ではなく `catalog.jsonl` から決まります。ルートの `index.html`・`catalog.jsonl`・`tracks.json`・`courses.json`・`404.html`・`common-spec.yaml` と、カタログの各行の `path` + `file` と `path` + `spec.yaml` を `dist/` に集め、そこへ生成物（コースページ `dist/courses/<id>/index.html` と、まとめてダウンロードの `dist/downloads/edu-sim-all.zip`・`dist/downloads/<track>.zip`。zip の中身は各教材を `<id>.html` としたもので、無圧縮 stored 形式で Node 標準機能だけで作ります）を加えます。カタログ・`tracks.json`・`courses.json` と新着バッジの基準日（ビルド日のUTC日付）は `dist/index.html` とコースページに埋め込むので、`dist/index.html` は `file://` で開いても一覧が出ます（HTTP では今までどおり JSON を読み、失敗したら埋め込みデータに切り替えます）。新着・更新の印は、ビルド日から14日以内に更新された教材のうち、カタログの後ろの行（新しく足した順）から最大8本までに付けます。カタログにあってファイルが無い教材があればビルドは失敗し、カタログに無いフォルダは公開されません。最後に許可リスト検査で、公開対象外のファイルが `dist/` に入っていないことも確かめます。
 - 版上げ検査（`scripts/check-version-bump.mjs`）は基準コミットと比べ、教材の `index.html` か `spec.yaml` が変わったのに `version` が上がっていなければエラー、版を上げたのにカタログの `updated` が変わっていなければエラーにします。基準コミットが無い場合（初回など）はスキップします。CI では push 前のコミット（`github.event.before`）を基準にします。
-- ブラウザテスト（`tests/browser.spec.mjs`、要 `npm run build`）は `dist/` を `file://` で開き（オフライン動作の確認）、カタログの全教材についてコンソールエラーがないことと、幅 375px で横にはみ出さないことを確かめます。`common-spec.yaml` の legacy 以外の教材は `spec.yaml` の `tasks` を読み、value 型は各 `accept` が「○ 正解」・各 `reject` が「✕ 不正解」になること、command 型は `accept` で対象タスクが「○ 達成」・`reject` で対象タスクが達成されないことを確かめます。トップページとコースページのテスト（`tests/site.spec.mjs`）は、`file://` と HTTP の両方で一覧・コースが出ること、分野の絞り込みと検索で件数が変わること、375px ではみ出さないこと、コンソールエラーがないこと、zip の中身の件数がカタログと一致することを確かめます。
+- ブラウザテスト（`tests/browser.spec.mjs`、要 `npm run build`）は `dist/` を `file://` で開き（オフライン動作の確認）、カタログの全教材についてコンソールエラーがないことと、幅 375px で横にはみ出さないことを確かめます。`common-spec.yaml` の legacy 以外の教材は `spec.yaml` の `tasks` を読み、value 型は各 `accept` が「○ 正解」・各 `reject` が「✕ 不正解」になること、command 型は `accept` で対象タスクが「○ 達成」・`reject` で対象タスクが達成されないことを確かめます。choice 型は `accept` の選び方で「○ 正解」・`reject` で「✕ 不正解」に、scenario 型は `accept` の経路をたどって「○ 達成」・`reject` の経路で「✕ 未達成」になることも確かめます。トップページとコースページのテスト（`tests/site.spec.mjs`）は、`file://` と HTTP の両方で一覧・コースが出ること、分野の絞り込みと検索で件数が変わること、375px ではみ出さないこと、コンソールエラーがないこと、zip の中身の件数がカタログと一致することを確かめます。
 - 手元では Blood Browser（127.0.0.1:9222 の CDP）が動いていれば、`npm run test:browser` が自動でそれにつなぎます（CI ではつながず、同梱の Chromium を使います）。同梱の Chromium を強制したいときは `PW_CDP_ENDPOINT=off`、別の接続先は `PW_CDP_ENDPOINT=<URL>` を指定します。テストごとに新しい context を作って閉じるので、Blood Browser の既存のタブには触りません。
 - `npm install` で git の pre-push フック（`.githooks/pre-push`）が有効になり、push の前に `npm run verify` が自動で動きます。失敗すると push を止めます（緊急時のみ `git push --no-verify`）。
 - Lightpanda（`http://127.0.0.1:9223`）は `file://` とレイアウト計測に対応していないため、このテストには使わないでください。

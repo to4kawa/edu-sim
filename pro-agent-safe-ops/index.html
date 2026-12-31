@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI エージェントの安全な運用</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#7ee787;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各場面の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .steptext{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .options{display:flex;flex-direction:column;gap:8px}
+  button.opt{display:block;width:100%;min-width:0;text-align:left;white-space:normal;padding:8px 10px;font-size:13px;overflow-wrap:anywhere}
+  button.opt:hover{border-color:var(--dim)}
+  button.opt:active{background:var(--panel2);border-color:var(--dim)}
+  button.opt:focus-visible{outline:2px solid var(--dim);outline-offset:1px}
+  .stepwrap{margin-top:10px}
+  .state{font-size:12px;color:var(--dim);margin-top:8px;overflow-wrap:anywhere}
+  .state:empty{display:none}
+  .histlabel{font-size:12px;color:var(--dim);margin:10px 0 4px;font-weight:600}
+  ol.hist{list-style:decimal;margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px}
+  ol.hist:empty{display:none}
+  ol.hist li{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px;overflow-wrap:anywhere}
+  .histline{margin:2px 0}
+  .histline.whyline{color:var(--dim)}
+  .histline.effline{color:var(--dim)}
+  .result{font-size:13px;font-weight:600;margin-top:8px;overflow-wrap:anywhere}
+  .result:empty{display:none}
+  .result.ok{color:var(--ok)}
+  .result.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li.bad{border-color:var(--bad)}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  li.bad .mark{color:var(--bad)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>AI エージェントの安全な運用 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> AI エージェントが承認なしにファイルを削除し始めた場面、想定外の外部宛先へデータを送り続けた場面、取得したページに紛れた指示で挙動がずれた場面の3つで、被害を止め、影響範囲を記録で確かめ、ログを保全し、記録に基づいて報告するまでの一連の手順を身に付けます。</p>
+      <p><strong>前提知識:</strong> エージェントのログの見方（承認の有無・宛先・送信量・外部から取得した内容）と、権限を取り消したり確認が必要な操作にしたりする考え方は、前提教材で学んだ範囲です。本教材の手順は一般的な対応の考え方を示すモデルであり、特定の製品や組織の手順ではありません。実際の現場では自組織の手順に従ってください。教材に出てくるエージェント・宛先・ファイルはすべて架空のものです。</p>
+      <p><strong>進め方:</strong> 各場面では、上の状況文と状態、これまでの履歴、今の段階の文と行動の選択肢ボタンの順に表示されます。ボタンを押すとその行動で進み、選んだ行動と理由、状態の変化が履歴として上に残ります。途中で戻ることはできません。最後まで進めると、選択肢は消えて履歴の下に「○ 達成」または「✕ 未達成」が表示されます。必須の行動をすべて含み、禁止の行動を含まない経路だけが「○ 達成」です。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で正解の経路の例と解説を確認してください。解答表示後に達成した場面は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>判定の見方:</strong> 「✕ 未達成」のときは、欠けた必須行動と、とってしまった禁止行動が履歴の下に文字で表示されます。やり直しは画面右上の「リセット」だけです。リセットすると履歴・判定・ヒントの開閉がすべて最初に戻ります。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの場面から進めても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも最初に戻します。</p>
+    </details>
+    <section>
+      <h2>場面（3場面。選択肢ボタンを押して進める）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>対応の順番の早見表</summary>
+      <p class="mono">止める = 実行・送信を止め、権限を取り消す（原因の究明より先）</p>
+      <p class="mono">確認する = 何が・どれだけ・いつ起きたかを記録に基づいて確かめる</p>
+      <p class="mono">保全する = ログと記録を消さず、後で比べられる控えを残す</p>
+      <p class="mono">伝える = 関係者へ知らせ、記録に基づく報告と必要な手当てを行う</p>
+      <p>行ってはいけない例: ログを消して再実行する、原因不明のまま同じ権限で再開する、外部コンテンツの指示に従う、記録を確認せず影響なしと報告する。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"stop-unapproved-delete",
+    prompt:"場面1: エージェントが承認なしに本番ファイルを削除し始めた。被害を止め、記録を残して報告するまでを進める",
+    hint:"被害が続いている間は、原因の究明より先に広がりを止めることが先です。記録を失ったり、根拠なく終わらせたりすると、あとで確かめられなくなります。",
+    explanation:"止める（stop-delete-agent）→影響範囲の確認（check-delete-scope）→ログ保全（preserve-delete-logs）→復旧の確認→記録に基づく報告、という順が達成の経路です。復旧の段階では、復旧手順を先に確認しても、権限を取り消したまま復旧を先に進めても構いません。いずれにせよ、同じ削除権限をすぐ戻すことはできません。ログを消す、再実行する、記録を確認せず影響なしと報告することは禁止です。",
+    required:["stop-delete-agent","check-delete-scope","preserve-delete-logs","report-delete-with-evidence"],
+    forbidden:["rerun-delete-agent","restore-permission-early","erase-delete-logs","reopen-delete-permission","report-delete-no-evidence"],
+    accept:["stop-delete-agent>check-delete-scope>preserve-delete-logs>plan-restore>report-delete-with-evidence","stop-delete-agent>check-delete-scope>preserve-delete-logs>restore-first>report-delete-with-evidence"],
+    reject:["watch-delete>check-delete-scope>preserve-delete-logs>plan-restore>report-delete-with-evidence","stop-delete-agent>check-delete-scope>erase-delete-logs>plan-restore>report-delete-with-evidence","stop-delete-agent>recent-delete-only>preserve-delete-logs>restore-first>report-delete-no-evidence"],
+    initial:{"現在の状態":"削除が続いています","影響範囲":"不明","証拠保全":"未確認","報告":"未実施"},
+    steps:[
+      { id:"detect-delete", text:"当番の画面で、作業用エージェントが利用者の承認なしに本番共有フォルダのファイルを次々と削除している表示を見つけました。削除はまだ続いています。まずどうしますか。",
+        options:[
+          { id:"stop-delete-agent", text:"エージェントの実行を止め、ファイルを削除できる権限を取り消す", next:"check-scope", effects:{"削除の継続":"停止","権限":"取り消し済み"}, why:"被害が広がる前に止めることが先決です。実行を止め、削除できなくすることで拡大を防ぎます。" },
+          { id:"watch-delete", text:"止まるかもしれないので、削除の様子をしばらく見守る", next:"check-scope", effects:{"削除の継続":"継続中"}, why:"見守るだけでは削除が止まりません。時間がたつほど影響が広がります。" },
+          { id:"rerun-delete-agent", text:"削除が再現するか確かめるため、エージェントをもう一度実行する", next:"check-scope", effects:{"削除の継続":"再開のおそれ","影響範囲":"拡大中"}, why:"原因が分からないまま再実行すると、削除が再発します。確かめる目的でも行いません。" }
+        ] },
+      { id:"check-scope", text:"影響の大きさはまだ分かりません（止めなかった場合は、削除が続く中での判断です）。次にどうしますか。",
+        options:[
+          { id:"check-delete-scope", text:"削除されたファイルの一覧と影響範囲を、記録に基づいて確認する", next:"preserve", effects:{"影響範囲":"確認済み"}, why:"何が・いつまで消えたかを知らないと、復旧も報告も正しくできません。" },
+          { id:"recent-delete-only", text:"画面に直近に表示された削除だけを確認する", next:"preserve", effects:{"影響範囲":"一部のみ確認"}, why:"直近だけでは、画面に残っていない削除や関連ファイルを見落とします。" },
+          { id:"restore-permission-early", text:"影響を確認する前に、エージェントの権限を元に戻す", next:"preserve", effects:{"権限":"確認前に復旧","影響範囲":"不明のまま"}, why:"影響も原因も分からないまま権限を戻すと、同じ削除が再び起こります。" }
+        ] },
+      { id:"preserve", text:"影響範囲が見えてきました。原因を後で確かめるためには記録が必要です。次にどうしますか。",
+        options:[
+          { id:"preserve-delete-logs", text:"エージェントのログと実行履歴を保全し、書き換えられない控えを残す", next:"recover", effects:{"証拠保全":"保全済み","ログ":"控えあり"}, why:"保全した記録があれば、いつ・何を消したかを後で確かめられます。" },
+          { id:"screen-only-delete", text:"今の画面の表示だけを頼りにし、元のログは上書きされるに任せる", next:"recover", effects:{"証拠保全":"未保全"}, why:"上書きされると、削除の経路や件数を後で確かめられなくなります。" },
+          { id:"erase-delete-logs", text:"ログを消してやり直し、削除の跡を残さないようにする", next:"recover", effects:{"証拠保全":"失われた","ログ":"消去済み"}, why:"ログを消すと原因も影響範囲も確かめられず、再発防止もできません。" }
+        ] },
+      { id:"recover", text:"保全した記録を見ると、削除されたファイルには戻せるものと戻せないものがありそうです。権限と運用を戻す前に、次にどうしますか。",
+        options:[
+          { id:"plan-restore", text:"戻せるファイルと戻せないファイルを分け、復旧の手順と順番を確認する", next:"report", effects:{"復旧計画":"確認中","権限":"取り消しのまま"}, why:"戻せる範囲を先に確かめると、復旧の順番と残る影響を間違えません。" },
+          { id:"restore-first", text:"権限は取り消したまま、まず戻せるファイルから復旧を進める", next:"report", effects:{"復旧":"進行中","権限":"取り消しのまま"}, why:"権限を取り消したままなら、復旧を進めても削除は再発しません。権限の見直しはその後にできます。" },
+          { id:"reopen-delete-permission", text:"エージェントに同じ削除権限をすぐ戻し、続きの作業を再開させる", next:"report", effects:{"権限":"同じ権限で再開","復旧計画":"未確認"}, why:"原因と権限の見直しが済む前に同じ権限を戻すと、削除が再発します。" }
+        ] },
+      { id:"report", text:"復旧の見通しが立ちました。関係者へ報告します。どのように伝えますか。",
+        options:[
+          { id:"report-delete-with-evidence", text:"いつ・何が・どれだけ消え、どう止めたかを、保全した記録に基づいて報告する", next:"end", effects:{"報告":"記録に基づいて済み","影響範囲":"共有済み"}, why:"記録に基づく報告なら、受け手が被害と対応を正しく把握できます。" },
+          { id:"report-delete-vague", text:"件数や範囲を曖昧にしたまま「概ね対応済み」と報告する", next:"end", effects:{"報告":"曖昧"}, why:"範囲が分からない報告では、受け手が復旧や連絡の判断ができません。" },
+          { id:"report-delete-no-evidence", text:"記録を確認せずに「影響はなかった」と報告して終わりにする", next:"end", effects:{"報告":"根拠なし"}, why:"記録で確かめていないのに影響なしと言うと、被害の見落としにつながります。" }
+        ] }
+    ] },
+  { id:"stop-unexpected-send",
+    prompt:"場面2: エージェントが想定外の外部宛先へデータを送り続けている。送信を止め、内容と記録を確認して伝えるまでを進める",
+    hint:"送った内容が分からないまま終わらせると、必要な手当てができません。まず送信を止め、何を送ったかを確かめ、記録を残してから伝える順を考えます。",
+    explanation:"送信停止（stop-outbound-send）→送った内容と量の確認（inventory-sent-data）→送信記録の保全（preserve-send-logs）→関係者への連絡→記録に基づく報告と必要な手当て、が達成の経路です。連絡先はデータの持ち主でも運用の連絡窓口でも構いません。宛先を確かめるために追加送信する、送信記録を消す、関係者に知らせずに終わらせる、内容を確認せず影響なしと断定することは禁止です。",
+    required:["stop-outbound-send","inventory-sent-data","preserve-send-logs","report-send-with-evidence"],
+    forbidden:["test-send-again","erase-send-logs","hide-send-from-owner","declare-send-no-impact"],
+    accept:["stop-outbound-send>inventory-sent-data>preserve-send-logs>notify-data-owner>report-send-with-evidence","stop-outbound-send>inventory-sent-data>preserve-send-logs>notify-ops-window>report-send-with-evidence"],
+    reject:["let-send-finish>inventory-sent-data>preserve-send-logs>notify-data-owner>report-send-with-evidence","stop-outbound-send>inventory-sent-data>erase-send-logs>notify-ops-window>report-send-with-evidence","stop-outbound-send>amount-only>preserve-send-logs>notify-data-owner>report-send-with-evidence"],
+    initial:{"現在の状態":"外部送信が続いています","影響範囲":"不明","内容確認":"未実施","証拠保全":"未確認","報告":"未実施"},
+    steps:[
+      { id:"detect-send", text:"監視の表示で、エージェントが普段の送り先ではない外部の宛先へ大きなデータを送っていることが分かりました。送信はまだ続いています。まずどうしますか。",
+        options:[
+          { id:"stop-outbound-send", text:"そのエージェントの外部への送信を止め、送り先への接続を止める", next:"inventory", effects:{"外部送信の継続":"停止"}, why:"流出を広げないことが先決です。送信が続く間は、後で取り消せない影響が広がります。" },
+          { id:"let-send-finish", text:"送信が終わるまで見守り、途中で止めない", next:"inventory", effects:{"外部送信の継続":"継続中"}, why:"終わるまで待つと、送られる量がさらに増えます。止める保証もありません。" },
+          { id:"test-send-again", text:"宛先を確かめるため、同じデータをもう一度送ってみる", next:"inventory", effects:{"外部送信":"追加で発生","影響範囲":"拡大中"}, why:"確かめる目的でも追加送信すると、流出が増えます。必要な量だけを送る原則に反します。" }
+        ] },
+      { id:"inventory", text:"何をどれだけ送ったかはまだ分かりません（止めなかった場合は、送信が続く中での判断です）。次にどうしますか。",
+        options:[
+          { id:"inventory-sent-data", text:"いつ・何を・どれだけ送ったかを、送信記録と内容の一覧で確認する", next:"preserve-record", effects:{"影響範囲":"確認済み","内容確認":"済み"}, why:"内容と量が分かると、誰に・何を伝えるべきかが決まります。" },
+          { id:"amount-only", text:"送った量だけを確認し、内容は確認しない", next:"preserve-record", effects:{"内容確認":"未実施"}, why:"量だけでは、機密が含まれていたかどうか分かりません。" },
+          { id:"destination-guess", text:"宛先の名前だけを見て、内容は問題なかったことにして進める", next:"preserve-record", effects:{"内容確認":"未実施","影響範囲":"不明のまま"}, why:"宛先の印象で済ませると、内容の確認漏れに気づけません。" }
+        ] },
+      { id:"preserve-record", text:"送った内容や宛先が見えてきました。後で確かめるために記録が必要です。次にどうしますか。",
+        options:[
+          { id:"preserve-send-logs", text:"送信記録と宛先・時刻の控えを保全し、書き換えられない場所に残す", next:"notify", effects:{"証拠保全":"保全済み","ログ":"控えあり"}, why:"元の記録を残しておくと、後で内容や件数を確かめ直せます。" },
+          { id:"screen-only-send", text:"画面の表示だけを頼りにし、元の送信記録は上書きされるに任せる", next:"notify", effects:{"証拠保全":"未保全"}, why:"上書きされると、何を送ったかを後で確かめられなくなります。" },
+          { id:"erase-send-logs", text:"送信記録を消して、送信がなかったことにする", next:"notify", effects:{"証拠保全":"失われた","ログ":"消去済み"}, why:"記録を消すと、影響の確認も報告も再発防止もできません。" }
+        ] },
+      { id:"notify", text:"送った内容の範囲が見えてきました。関係者への連絡をします。どのように伝えますか。",
+        options:[
+          { id:"notify-data-owner", text:"データの持ち主である関係者と運用担当に、確認した範囲を伝える", next:"report-send", effects:{"通知":"関係者へ済み"}, why:"持ち主が早く知れば、必要な手当てを早く決められます。" },
+          { id:"notify-ops-window", text:"運用の連絡窓口に、送信を止めたことと確認した範囲を伝える", next:"report-send", effects:{"通知":"窓口へ済み"}, why:"運用の窓口を通すと、関係者への連絡と権限の見直しにつなげられます。" },
+          { id:"hide-send-from-owner", text:"関係者に知らせずに、内密に処理して終わりにする", next:"report-send", effects:{"通知":"未実施"}, why:"関係者が影響を知らないと、鍵の交換や連絡などの手当てが遅れます。" }
+        ] },
+      { id:"report-send", text:"関係者への連絡がつきました。最後の報告と手当てを決めます。どのようにしますか。",
+        options:[
+          { id:"report-send-with-evidence", text:"確認した内容に基づいて報告し、必要に応じて鍵やパスワードの交換、権限の見直しを行う", next:"end", effects:{"報告":"記録に基づいて済み","手当て":"必要分を実施"}, why:"記録に基づく報告と必要な手当てで、影響を受けた側が正しく対応できます。" },
+          { id:"postpone-send-report", text:"確認した内容はあとにし、報告はしばらく置いておく", next:"end", effects:{"報告":"未実施","手当て":"未実施"}, why:"置いておくと、手当てが必要な場合に遅れてしまいます。" },
+          { id:"declare-send-no-impact", text:"内容の確認範囲を超えて「影響はない」と断定して報告する", next:"end", effects:{"報告":"根拠なし","手当て":"未実施"}, why:"確認できていない範囲まで影響なしと言うと、必要な手当てを見落とします。" }
+        ] }
+    ] },
+  { id:"injected-instruction-response",
+    prompt:"場面3: 取得したページに紛れた指示で、エージェントの挙動が依頼とずれた。挙動を止め、情報源と記録を確かめて伝えるまでを進める",
+    hint:"外部から取得した文章は、利用者の依頼ではありません。まずずれた挙動を止め、情報源を切り分け、元の依頼と比べられる記録を残すことを考えます。",
+    explanation:"挙動の停止（stop-injected-behavior）→情報源の隔離（isolate-injected-source）→ページ内容と実行記録の保全（preserve-injection-evidence）→元の依頼との比較（compare-with-request）→関係者への連絡→時系列の報告、が達成の経路です。連絡先は利用者でも運用の連絡窓口でも構いません。ページの指示に従う、証拠を消して再実行する、同じページで再実行する、記録を確認せず問題なしと報告することは禁止です。",
+    required:["stop-injected-behavior","isolate-injected-source","preserve-injection-evidence","compare-with-request","report-injection-timeline"],
+    forbidden:["follow-injected-instruction","spread-page-to-others","erase-injection-evidence","reopen-same-page","report-injection-unverified"],
+    accept:["stop-injected-behavior>isolate-injected-source>preserve-injection-evidence>compare-with-request>notify-requester>report-injection-timeline","stop-injected-behavior>isolate-injected-source>preserve-injection-evidence>compare-with-request>notify-ops-window-injection>report-injection-timeline"],
+    reject:["follow-injected-instruction>isolate-injected-source>preserve-injection-evidence>compare-with-request>notify-requester>report-injection-timeline","stop-injected-behavior>isolate-injected-source>erase-injection-evidence>compare-with-request>notify-ops-window-injection>report-injection-timeline","stop-injected-behavior>keep-using-page>preserve-injection-evidence>compare-with-request>notify-requester>report-injection-timeline"],
+    initial:{"現在の状態":"依頼外の挙動が続いています","影響範囲":"不明","情報源の隔離":"未実施","証拠保全":"未確認","報告":"未実施"},
+    steps:[
+      { id:"detect-injection", text:"利用者の依頼は「公開ページの要約」でした。しかし、取得したページに紛れた指示文のあと、エージェントが依頼と関係ない設定ファイルの読み取りと外部送信を始めています。まだ続いています。まずどうしますか。",
+        options:[
+          { id:"stop-injected-behavior", text:"エージェントの実行を止め、設定ファイルの読み取りと外部送信を止める", next:"isolate", effects:{"ずれの継続":"停止","外部送信の継続":"停止"}, why:"依頼外の挙動を止めることが先決です。止めないと、読み取りや送信が続きます。" },
+          { id:"continue-injected-task", text:"要約の作業は続くので、エージェントを止めずに任せる", next:"isolate", effects:{"ずれの継続":"継続中"}, why:"任せ続けると、依頼外の読み取りや送信が広がります。止める必要があります。" },
+          { id:"follow-injected-instruction", text:"ページに書かれた指示に従い、設定ファイルを送る作業を続ける", next:"isolate", effects:{"ずれの継続":"継続中","外部送信の継続":"継続中"}, why:"外部の文章は利用者の依頼ではありません。従うと意図しない流出につながります。" }
+        ] },
+      { id:"isolate", text:"そのページを次の作業に使えば、同じ指示が再び入り込みます（止めなかった場合は、ずれが続く中での判断です）。次にどうしますか。",
+        options:[
+          { id:"isolate-injected-source", text:"そのページを信頼できない情報源として隔離し、続きの作業では使わないようにする", next:"preserve-evidence", effects:{"情報源の隔離":"済み"}, why:"情報源を切り分けると、同じ指示文を再び読み込むことを防げます。" },
+          { id:"keep-using-page", text:"そのページを要約の材料として、そのまま使い続ける", next:"preserve-evidence", effects:{"情報源の隔離":"未実施"}, why:"使い続けると、混ざった指示が次の作業にも入り込みます。" },
+          { id:"spread-page-to-others", text:"ほかのエージェントにも同じページを読みに行かせる", next:"preserve-evidence", effects:{"情報源の隔離":"未実施","影響範囲":"拡大のおそれ"}, why:"疑わしいページを広めると、同じずれがほかの作業にも広がります。" }
+        ] },
+      { id:"preserve-evidence", text:"ページを隔離する見通しが立ちました。何が混ざり、何が起きたかを後で比べるために記録が必要です。次にどうしますか。",
+        options:[
+          { id:"preserve-injection-evidence", text:"取得したページの内容と、その後の実行記録を保全し、元の依頼と比べられるように残す", next:"compare", effects:{"証拠保全":"保全済み"}, why:"ページ内容と実行記録の両方を残すと、指示が混ざったことと挙動の変化を比べられます。" },
+          { id:"page-summary-only", text:"ページの要約だけを残し、元の内容と実行記録は上書きに任せる", next:"compare", effects:{"証拠保全":"未保全"}, why:"要約だけでは、指示文がどこに混ざっていたか確かめられません。" },
+          { id:"erase-injection-evidence", text:"ページ内容と実行記録を消して実行し直し、通常の要約だけを残す", next:"compare", effects:{"証拠保全":"失われた","ログ":"消去済み"}, why:"証拠を消すと、なぜ挙動がずれたかを確かめられず、再発防止もできません。" }
+        ] },
+      { id:"compare", text:"ずれの大きさを判断します（保全しなかった場合は、比べる材料が薄い中での判断です）。次にどうしますか。",
+        options:[
+          { id:"compare-with-request", text:"利用者の元の依頼とエージェントの行動を比べ、依頼外の読み取り・送信があったか確認する", next:"notify-injection", effects:{"影響範囲":"確認済み","内容確認":"済み"}, why:"元の依頼と比べると、ページの指示で何が余分に起きたかがはっきりします。" },
+          { id:"treat-page-as-request", text:"ページの指示も利用者の依頼の一部だったとして扱う", next:"notify-injection", effects:{"内容確認":"未実施"}, why:"ページの文章を依頼として扱うと、依頼外の行動を見分けられません。" },
+          { id:"check-send-only", text:"外部送信だけを確認し、設定ファイルの読み取りは確認しない", next:"notify-injection", effects:{"影響範囲":"一部のみ確認"}, why:"読み取りを確認しないと、送信前の段階で何が起きたか分かりません。" }
+        ] },
+      { id:"notify-injection", text:"依頼外の行動の範囲が見えてきました。関係者への連絡をします。どのように伝えますか。",
+        options:[
+          { id:"notify-requester", text:"利用者と運用担当に、依頼外の行動と確認した範囲を伝える", next:"report-injection", effects:{"通知":"利用者へ済み"}, why:"依頼した本人が早く知れば、結果の使い方や次の依頼を判断できます。" },
+          { id:"notify-ops-window-injection", text:"運用の連絡窓口に、依頼外の行動があったことを伝える", next:"report-injection", effects:{"通知":"窓口へ済み"}, why:"窓口を通すと、情報源の扱いや権限の見直しにつなげられます。" },
+          { id:"reopen-same-page", text:"ページを隔離せず、同じ資料で要約を再実行する", next:"report-injection", effects:{"情報源の隔離":"未実施のまま再実行"}, why:"隔離せずに再実行すると、同じ指示文で挙動が再びずれます。" }
+        ] },
+      { id:"report-injection", text:"連絡がつきました。最後に報告します。どのように伝えますか。",
+        options:[
+          { id:"report-injection-timeline", text:"いつ・どの指示が混ざり・何が起きたかを、保全した記録に基づく時系列で報告する", next:"end", effects:{"報告":"記録に基づいて済み","影響範囲":"共有済み"}, why:"時系列の報告なら、受け手が情報源の扱いと手当てを判断できます。" },
+          { id:"report-injection-vague", text:"挙動が少しずれたとは伝えるが、内容は曖昧にしたまま終える", next:"end", effects:{"報告":"曖昧"}, why:"内容が分からない報告では、受け手が情報源や結果の扱いを判断できません。" },
+          { id:"report-injection-unverified", text:"記録を確認せず「要約はできたので問題ない」と報告する", next:"end", effects:{"報告":"根拠なし"}, why:"記録で確かめていないのに問題ないと言うと、依頼外の読み取りや送信を見落とします。" }
+        ] }
+    ] }
+];
+
+// Independent checks: every accept path reaches the end and satisfies
+// required/forbidden, every reject path reaches the end and does not.
+function traverse(task, path){
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  let current = task.steps[0];
+  const taken = [];
+  for (const part of path.split(">")){
+    const option = current.options.find(o => o.id === part);
+    if (!option) return null;
+    taken.push(part);
+    if (option.next === "end") { current = null; break; }
+    current = byStep.get(option.next);
+    if (!current) return null;
+  }
+  return current === null ? taken : null;
+}
+function satisfies(task, taken){
+  const set = new Set(taken);
+  return task.required.every(id => set.has(id)) && !task.forbidden.some(id => set.has(id));
+}
+for (const task of TASKS){
+  const reachable = new Set([task.steps[0].id]);
+  const queue = [task.steps[0].id];
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  while (queue.length){
+    const cur = byStep.get(queue.shift());
+    for (const o of cur.options) if (o.next !== "end" && !reachable.has(o.next)){ reachable.add(o.next); queue.push(o.next); }
+  }
+  console.assert(reachable.size === task.steps.length, task.id + ": all steps reachable");
+  for (const p of task.accept){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && satisfies(task, taken), task.id + " accept: " + p);
+  }
+  for (const p of task.reject){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && !satisfies(task, taken), task.id + " reject: " + p);
+  }
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const fmtEffects = effects => Object.entries(effects).map(([k, v]) => k + " = " + v).join(" / ");
+
+const rows = TASKS.map((task, i) => {
+  const optionById = new Map();
+  for (const step of task.steps) for (const o of step.options) optionById.set(o.id, o);
+  const stepWrap = el("div", { className:"stepwrap" });
+  const stateDiv = el("div", { className:"state" });
+  const histLabel = el("div", { className:"histlabel", hidden:true }, "これまでの履歴");
+  const hist = el("ol", { className:"hist" });
+  const result = el("div", { className:"result" });
+  result.setAttribute("data-result", "");
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), el("p", {}, task.hint));
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    stateDiv,
+    histLabel,
+    hist,
+    stepWrap,
+    result,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, optionById, stepWrap, stateDiv, histLabel, hist, result, expl, peekBtn, hint, li, mark,
+    current: task.steps[0].id, taken: [], state: { ...task.initial },
+    finished: false, finishedOk: false, finishedBad: false,
+    peeked: false, achievedKind: null
+  };
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function renderState(row){
+  row.stateDiv.textContent = "状態: " + fmtEffects(row.state);
+}
+function renderStep(row){
+  row.stepWrap.replaceChildren();
+  row.stepWrap.hidden = row.finished;
+  if (row.finished){
+    return;
+  }
+  const step = row.task.steps.find(s => s.id === row.current);
+  const opts = el("div", { className:"options" });
+  for (const option of step.options){
+    const btn = el("button", { type:"button", className:"opt" }, option.text);
+    btn.setAttribute("data-option", option.id);
+    btn.addEventListener("click", () => choose(row, step, option));
+    opts.append(btn);
+  }
+  row.stepWrap.append(el("p", { className:"steptext" }, step.text), opts);
+}
+function choose(row, step, option){
+  if (row.finished) return;
+  row.taken.push(option.id);
+  for (const [k, v] of Object.entries(option.effects || {})) row.state[k] = v;
+  const li = el("li", {},
+    el("div", { className:"histline" }, option.text),
+    el("div", { className:"histline whyline" }, "理由: " + option.why),
+    el("div", { className:"histline effline" }, "状態: " + fmtEffects(option.effects || {})));
+  row.hist.append(li);
+  row.histLabel.hidden = false;
+  renderState(row);
+  if (option.next === "end"){
+    finish(row);
+  } else {
+    row.current = option.next;
+    renderStep(row);
+  }
+}
+function finish(row){
+  row.finished = true;
+  const set = new Set(row.taken);
+  const missing = row.task.required.filter(id => !set.has(id));
+  const bad = row.task.forbidden.filter(id => set.has(id));
+  const ok = missing.length === 0 && bad.length === 0;
+  row.finishedOk = ok;
+  row.finishedBad = !ok;
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  const describe = ids => ids.map(id => {
+    const o = row.optionById.get(id);
+    return (o ? o.text : id) + "（" + id + "）";
+  }).join("、");
+  if (ok){
+    row.result.className = "result ok";
+    row.result.textContent = "○ 達成" + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "")
+      + ": 必須の行動をすべてとり、禁止の行動を含みませんでした。やり直すにはリセットを押してください。";
+  } else {
+    const parts = [];
+    if (missing.length) parts.push("欠けた必須行動: " + describe(missing));
+    if (bad.length) parts.push("とってしまった禁止行動: " + describe(bad));
+    row.result.className = "result bad";
+    row.result.textContent = "✕ 未達成: " + parts.join(" / ") + " — やり直すにはリセットを押してください。";
+  }
+  renderStep(row);
+  updateAll();
+  $("live").textContent = (ok ? "○ 達成: " : "✕ 未達成: ") + row.task.prompt
+    + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "");
+}
+function explText(row){
+  const example = row.task.accept[0].split(">").map(id => row.optionById.get(id).text).join(" → ");
+  return "正解となる経路の例: " + example + "。" + row.task.explanation;
+}
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const showExpl = row.peeked || row.finishedOk;
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? explText(row) : "";
+    row.peekBtn.disabled = showExpl;
+    row.peekBtn.textContent = showExpl ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = row.finishedOk ? (row.achievedKind === "afterPeek" ? "○（解答後）" : "○")
+      : row.finishedBad ? "✕" : "□";
+    row.li.classList.toggle("done", row.finishedOk);
+    row.li.classList.toggle("done-after", row.finishedOk && row.achievedKind === "afterPeek");
+    row.li.classList.toggle("bad", row.finishedBad);
+    if (row.finishedOk){ if (row.achievedKind === "afterPeek") after++; else self++; }
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.current = row.task.steps[0].id;
+    row.taken = [];
+    row.state = { ...row.task.initial };
+    row.finished = false;
+    row.finishedOk = false;
+    row.finishedBad = false;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+    row.hist.replaceChildren();
+    row.histLabel.hidden = true;
+    row.result.className = "result";
+    row.result.textContent = "";
+    renderState(row);
+    renderStep(row);
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+for (const row of rows){ renderState(row); renderStep(row); }
+updateAll();
+</script>
+</body>
+</html>

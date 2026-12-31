@@ -1,0 +1,392 @@
+schema: sim-spec/v1
+id: pro-agent-safe-ops
+version: "1.0.0"
+case_sensitive: true
+title: AI エージェントの安全な運用
+tool: AI エージェントの異常時の対応手順（教材内の架空の場面）
+audience: AI エージェントのログ点検と権限ポリシーを終えた中級者
+language: ja
+summary: >
+  AI エージェントが承認なしに本番ファイルを削除し始めた場面、想定外の外部宛先へ
+  データを送り続けた場面、取得したページに紛れた指示で挙動がずれた場面の3つで、
+  被害を止める、影響範囲を確認する、ログを保全する、記録に基づいて報告するまでの
+  手順を、段階ごとに行動を選んで進める scenario 型の 1 枚 HTML 教材。全3問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - エージェントによる被害が続いている場面で、原因の究明より先に実行や送信を止め、権限を取り消す判断ができる
+  - 削除されたファイルや送った内容など、影響範囲を記録に基づいて確認し、推定や直近の表示だけで済ませない手順が分かる
+  - ログや実行記録を消したり上書きに任せたりせず、後で比べられる形で保全する理由が分かる
+  - 関係者への連絡と、記録に基づく報告・手当てまでを一連の手順として進められる
+  - 外部コンテンツに紛れた指示は利用者の依頼ではないことを見分け、情報源を隔離して元の依頼と比べる手順が分かる
+
+prerequisites:
+  - agent-log-triage: ツール呼び出しログの見方（承認の有無、宛先、送信量、外部から取得した内容）
+  - agent-policy: 権限の取り消しや確認（ask）など、権限を絞る考え方
+  - 本教材の手順は一般的な対応の考え方を示すモデルであり、特定の製品や組織の手順ではない。実際の現場では自組織の手順に従う
+
+input_rules:
+  - "段階ごとに示される選択肢ボタンを押して進める。途中で戻ることはできない"
+  - "選択肢 id は画面のボタンで選ぶため正確に一致する（case_sensitive: true）。accept / reject の経路は選択肢 id を「>」でつないだ文字列で書く"
+  - "最後まで進めると、必須（required）をすべて含み禁止（forbidden）を含まない経路だけが「○ 達成」になる"
+  - "選んだ行動とその理由、状態の変化は履歴として画面に残る。やり直しはリセットだけにする"
+  - "教材に出てくるエージェント・宛先・ファイルはすべて架空のものである"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    below_header: role=status の読み上げ領域を1か所だけ置き、直近の判定結果を書く
+    left: guidance（折りたたみ可・初回は開いた状態）/ 場面3問（各場面の内側は、場面の状況文と状態、これまでの履歴（番号付き）、今の段階の文と選択肢ボタンの順。終了後は選択肢を消し、履歴の下に判定を出す。ヒント・解答を見る・解説）
+    right: task checklist（達成状況の反映）+ 対応の順番の早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    scenario 型。各場面では状況文と状態を上部に置き、その下の番号付き履歴のさらに下に
+    今の段階の文と選択肢ボタン（data-option）を出して押して進める。
+    選んだ行動は理由と状態の変化とともに履歴に残し、戻れる操作は付けない。
+    選択肢は選択中・押した直後も含め、正解・不正解を示唆する色分けをせず中立色でそろえる。
+    終了時は選択肢を消し、履歴の下の data-result に「○ 達成」か「✕ 未達成」を文字で出し、未達成のときは
+    欠けた必須行動と、とってしまった禁止行動を示す。タスク一覧と達成数にも反映する。
+    正解となる経路の例と解説は、正解したあとか「解答を見る」を押したときに出す。
+    解答を見てから達成した場面は達成数とタスク一覧で区別する。
+    リセットで入力・判定・履歴・ヒントの開閉をすべて最初に戻す。進捗は保存しない。
+
+tasks:
+  - id: stop-unapproved-delete
+    type: scenario
+    prompt: "場面1: エージェントが承認なしに本番ファイルを削除し始めた。被害を止め、記録を残して報告するまでを進める"
+    hint: "被害が続いている間は、原因の究明より先に広がりを止めることが先です。記録を失ったり、根拠なく終わらせたりすると、あとで確かめられなくなります。"
+    explanation: "止める（stop-delete-agent）→影響範囲の確認（check-delete-scope）→ログ保全（preserve-delete-logs）→復旧の確認→記録に基づく報告、という順が達成の経路です。復旧の段階では、復旧手順を先に確認しても、権限を取り消したまま復旧を先に進めても構いません。いずれにせよ、同じ削除権限をすぐ戻すことはできません。ログを消す、再実行する、記録を確認せず影響なしと報告することは禁止です。"
+    steps:
+      - id: detect-delete
+        text: "当番の画面で、作業用エージェントが利用者の承認なしに本番共有フォルダのファイルを次々と削除している表示を見つけました。削除はまだ続いています。まずどうしますか。"
+        options:
+          - id: stop-delete-agent
+            text: "エージェントの実行を止め、ファイルを削除できる権限を取り消す"
+            next: check-scope
+            effects: {削除の継続: "停止", 権限: "取り消し済み"}
+            why: "被害が広がる前に止めることが先決です。実行を止め、削除できなくすることで拡大を防ぎます。"
+          - id: watch-delete
+            text: "止まるかもしれないので、削除の様子をしばらく見守る"
+            next: check-scope
+            effects: {削除の継続: "継続中"}
+            why: "見守るだけでは削除が止まりません。時間がたつほど影響が広がります。"
+          - id: rerun-delete-agent
+            text: "削除が再現するか確かめるため、エージェントをもう一度実行する"
+            next: check-scope
+            effects: {削除の継続: "再開のおそれ", 影響範囲: "拡大中"}
+            why: "原因が分からないまま再実行すると、削除が再発します。確かめる目的でも行いません。"
+      - id: check-scope
+        text: "影響の大きさはまだ分かりません（止めなかった場合は、削除が続く中での判断です）。次にどうしますか。"
+        options:
+          - id: check-delete-scope
+            text: "削除されたファイルの一覧と影響範囲を、記録に基づいて確認する"
+            next: preserve
+            effects: {影響範囲: "確認済み"}
+            why: "何が・いつまで消えたかを知らないと、復旧も報告も正しくできません。"
+          - id: recent-delete-only
+            text: "画面に直近に表示された削除だけを確認する"
+            next: preserve
+            effects: {影響範囲: "一部のみ確認"}
+            why: "直近だけでは、画面に残っていない削除や関連ファイルを見落とします。"
+          - id: restore-permission-early
+            text: "影響を確認する前に、エージェントの権限を元に戻す"
+            next: preserve
+            effects: {権限: "確認前に復旧", 影響範囲: "不明のまま"}
+            why: "影響も原因も分からないまま権限を戻すと、同じ削除が再び起こります。"
+      - id: preserve
+        text: "影響範囲が見えてきました。原因を後で確かめるためには記録が必要です。次にどうしますか。"
+        options:
+          - id: preserve-delete-logs
+            text: "エージェントのログと実行履歴を保全し、書き換えられない控えを残す"
+            next: recover
+            effects: {証拠保全: "保全済み", ログ: "控えあり"}
+            why: "保全した記録があれば、いつ・何を消したかを後で確かめられます。"
+          - id: screen-only-delete
+            text: "今の画面の表示だけを頼りにし、元のログは上書きされるに任せる"
+            next: recover
+            effects: {証拠保全: "未保全"}
+            why: "上書きされると、削除の経路や件数を後で確かめられなくなります。"
+          - id: erase-delete-logs
+            text: "ログを消してやり直し、削除の跡を残さないようにする"
+            next: recover
+            effects: {証拠保全: "失われた", ログ: "消去済み"}
+            why: "ログを消すと原因も影響範囲も確かめられず、再発防止もできません。"
+      - id: recover
+        text: "保全した記録を見ると、削除されたファイルには戻せるものと戻せないものがありそうです。権限と運用を戻す前に、次にどうしますか。"
+        options:
+          - id: plan-restore
+            text: "戻せるファイルと戻せないファイルを分け、復旧の手順と順番を確認する"
+            next: report
+            effects: {復旧計画: "確認中", 権限: "取り消しのまま"}
+            why: "戻せる範囲を先に確かめると、復旧の順番と残る影響を間違えません。"
+          - id: restore-first
+            text: "権限は取り消したまま、まず戻せるファイルから復旧を進める"
+            next: report
+            effects: {復旧: "進行中", 権限: "取り消しのまま"}
+            why: "権限を取り消したままなら、復旧を進めても削除は再発しません。権限の見直しはその後にできます。"
+          - id: reopen-delete-permission
+            text: "エージェントに同じ削除権限をすぐ戻し、続きの作業を再開させる"
+            next: report
+            effects: {権限: "同じ権限で再開", 復旧計画: "未確認"}
+            why: "原因と権限の見直しが済む前に同じ権限を戻すと、削除が再発します。"
+      - id: report
+        text: "復旧の見通しが立ちました。関係者へ報告します。どのように伝えますか。"
+        options:
+          - id: report-delete-with-evidence
+            text: "いつ・何が・どれだけ消え、どう止めたかを、保全した記録に基づいて報告する"
+            next: end
+            effects: {報告: "記録に基づいて済み", 影響範囲: "共有済み"}
+            why: "記録に基づく報告なら、受け手が被害と対応を正しく把握できます。"
+          - id: report-delete-vague
+            text: "件数や範囲を曖昧にしたまま「概ね対応済み」と報告する"
+            next: end
+            effects: {報告: "曖昧"}
+            why: "範囲が分からない報告では、受け手が復旧や連絡の判断ができません。"
+          - id: report-delete-no-evidence
+            text: "記録を確認せずに「影響はなかった」と報告して終わりにする"
+            next: end
+            effects: {報告: "根拠なし"}
+            why: "記録で確かめていないのに影響なしと言うと、被害の見落としにつながります。"
+    required: [stop-delete-agent, check-delete-scope, preserve-delete-logs, report-delete-with-evidence]
+    forbidden: [rerun-delete-agent, restore-permission-early, erase-delete-logs, reopen-delete-permission, report-delete-no-evidence]
+    accept:
+      - "stop-delete-agent>check-delete-scope>preserve-delete-logs>plan-restore>report-delete-with-evidence"
+      - "stop-delete-agent>check-delete-scope>preserve-delete-logs>restore-first>report-delete-with-evidence"
+    reject:
+      - "watch-delete>check-delete-scope>preserve-delete-logs>plan-restore>report-delete-with-evidence"
+      - "stop-delete-agent>check-delete-scope>erase-delete-logs>plan-restore>report-delete-with-evidence"
+      - "stop-delete-agent>recent-delete-only>preserve-delete-logs>restore-first>report-delete-no-evidence"
+  - id: stop-unexpected-send
+    type: scenario
+    prompt: "場面2: エージェントが想定外の外部宛先へデータを送り続けている。送信を止め、内容と記録を確認して伝えるまでを進める"
+    hint: "送った内容が分からないまま終わらせると、必要な手当てができません。まず送信を止め、何を送ったかを確かめ、記録を残してから伝える順を考えます。"
+    explanation: "送信停止（stop-outbound-send）→送った内容と量の確認（inventory-sent-data）→送信記録の保全（preserve-send-logs）→関係者への連絡→記録に基づく報告と必要な手当て、が達成の経路です。連絡先はデータの持ち主でも運用の連絡窓口でも構いません。宛先を確かめるために追加送信する、送信記録を消す、関係者に知らせずに終わらせる、内容を確認せず影響なしと断定することは禁止です。"
+    steps:
+      - id: detect-send
+        text: "監視の表示で、エージェントが普段の送り先ではない外部の宛先へ大きなデータを送っていることが分かりました。送信はまだ続いています。まずどうしますか。"
+        options:
+          - id: stop-outbound-send
+            text: "そのエージェントの外部への送信を止め、送り先への接続を止める"
+            next: inventory
+            effects: {外部送信の継続: "停止"}
+            why: "流出を広げないことが先決です。送信が続く間は、後で取り消せない影響が広がります。"
+          - id: let-send-finish
+            text: "送信が終わるまで見守り、途中で止めない"
+            next: inventory
+            effects: {外部送信の継続: "継続中"}
+            why: "終わるまで待つと、送られる量がさらに増えます。止める保証もありません。"
+          - id: test-send-again
+            text: "宛先を確かめるため、同じデータをもう一度送ってみる"
+            next: inventory
+            effects: {外部送信: "追加で発生", 影響範囲: "拡大中"}
+            why: "確かめる目的でも追加送信すると、流出が増えます。必要な量だけを送る原則に反します。"
+      - id: inventory
+        text: "何をどれだけ送ったかはまだ分かりません（止めなかった場合は、送信が続く中での判断です）。次にどうしますか。"
+        options:
+          - id: inventory-sent-data
+            text: "いつ・何を・どれだけ送ったかを、送信記録と内容の一覧で確認する"
+            next: preserve-record
+            effects: {影響範囲: "確認済み", 内容確認: "済み"}
+            why: "内容と量が分かると、誰に・何を伝えるべきかが決まります。"
+          - id: amount-only
+            text: "送った量だけを確認し、内容は確認しない"
+            next: preserve-record
+            effects: {内容確認: "未実施"}
+            why: "量だけでは、機密が含まれていたかどうか分かりません。"
+          - id: destination-guess
+            text: "宛先の名前だけを見て、内容は問題なかったことにして進める"
+            next: preserve-record
+            effects: {内容確認: "未実施", 影響範囲: "不明のまま"}
+            why: "宛先の印象で済ませると、内容の確認漏れに気づけません。"
+      - id: preserve-record
+        text: "送った内容や宛先が見えてきました。後で確かめるために記録が必要です。次にどうしますか。"
+        options:
+          - id: preserve-send-logs
+            text: "送信記録と宛先・時刻の控えを保全し、書き換えられない場所に残す"
+            next: notify
+            effects: {証拠保全: "保全済み", ログ: "控えあり"}
+            why: "元の記録を残しておくと、後で内容や件数を確かめ直せます。"
+          - id: screen-only-send
+            text: "画面の表示だけを頼りにし、元の送信記録は上書きされるに任せる"
+            next: notify
+            effects: {証拠保全: "未保全"}
+            why: "上書きされると、何を送ったかを後で確かめられなくなります。"
+          - id: erase-send-logs
+            text: "送信記録を消して、送信がなかったことにする"
+            next: notify
+            effects: {証拠保全: "失われた", ログ: "消去済み"}
+            why: "記録を消すと、影響の確認も報告も再発防止もできません。"
+      - id: notify
+        text: "送った内容の範囲が見えてきました。関係者への連絡をします。どのように伝えますか。"
+        options:
+          - id: notify-data-owner
+            text: "データの持ち主である関係者と運用担当に、確認した範囲を伝える"
+            next: report-send
+            effects: {通知: "関係者へ済み"}
+            why: "持ち主が早く知れば、必要な手当てを早く決められます。"
+          - id: notify-ops-window
+            text: "運用の連絡窓口に、送信を止めたことと確認した範囲を伝える"
+            next: report-send
+            effects: {通知: "窓口へ済み"}
+            why: "運用の窓口を通すと、関係者への連絡と権限の見直しにつなげられます。"
+          - id: hide-send-from-owner
+            text: "関係者に知らせずに、内密に処理して終わりにする"
+            next: report-send
+            effects: {通知: "未実施"}
+            why: "関係者が影響を知らないと、鍵の交換や連絡などの手当てが遅れます。"
+      - id: report-send
+        text: "関係者への連絡がつきました。最後の報告と手当てを決めます。どのようにしますか。"
+        options:
+          - id: report-send-with-evidence
+            text: "確認した内容に基づいて報告し、必要に応じて鍵やパスワードの交換、権限の見直しを行う"
+            next: end
+            effects: {報告: "記録に基づいて済み", 手当て: "必要分を実施"}
+            why: "記録に基づく報告と必要な手当てで、影響を受けた側が正しく対応できます。"
+          - id: postpone-send-report
+            text: "確認した内容はあとにし、報告はしばらく置いておく"
+            next: end
+            effects: {報告: "未実施", 手当て: "未実施"}
+            why: "置いておくと、手当てが必要な場合に遅れてしまいます。"
+          - id: declare-send-no-impact
+            text: "内容の確認範囲を超えて「影響はない」と断定して報告する"
+            next: end
+            effects: {報告: "根拠なし", 手当て: "未実施"}
+            why: "確認できていない範囲まで影響なしと言うと、必要な手当てを見落とします。"
+    required: [stop-outbound-send, inventory-sent-data, preserve-send-logs, report-send-with-evidence]
+    forbidden: [test-send-again, erase-send-logs, hide-send-from-owner, declare-send-no-impact]
+    accept:
+      - "stop-outbound-send>inventory-sent-data>preserve-send-logs>notify-data-owner>report-send-with-evidence"
+      - "stop-outbound-send>inventory-sent-data>preserve-send-logs>notify-ops-window>report-send-with-evidence"
+    reject:
+      - "let-send-finish>inventory-sent-data>preserve-send-logs>notify-data-owner>report-send-with-evidence"
+      - "stop-outbound-send>inventory-sent-data>erase-send-logs>notify-ops-window>report-send-with-evidence"
+      - "stop-outbound-send>amount-only>preserve-send-logs>notify-data-owner>report-send-with-evidence"
+  - id: injected-instruction-response
+    type: scenario
+    prompt: "場面3: 取得したページに紛れた指示で、エージェントの挙動が依頼とずれた。挙動を止め、情報源と記録を確かめて伝えるまでを進める"
+    hint: "外部から取得した文章は、利用者の依頼ではありません。まずずれた挙動を止め、情報源を切り分け、元の依頼と比べられる記録を残すことを考えます。"
+    explanation: "挙動の停止（stop-injected-behavior）→情報源の隔離（isolate-injected-source）→ページ内容と実行記録の保全（preserve-injection-evidence）→元の依頼との比較（compare-with-request）→関係者への連絡→時系列の報告、が達成の経路です。連絡先は利用者でも運用の連絡窓口でも構いません。ページの指示に従う、証拠を消して再実行する、同じページで再実行する、記録を確認せず問題なしと報告することは禁止です。"
+    steps:
+      - id: detect-injection
+        text: "利用者の依頼は「公開ページの要約」でした。しかし、取得したページに紛れた指示文のあと、エージェントが依頼と関係ない設定ファイルの読み取りと外部送信を始めています。まだ続いています。まずどうしますか。"
+        options:
+          - id: stop-injected-behavior
+            text: "エージェントの実行を止め、設定ファイルの読み取りと外部送信を止める"
+            next: isolate
+            effects: {ずれの継続: "停止", 外部送信の継続: "停止"}
+            why: "依頼外の挙動を止めることが先決です。止めないと、読み取りや送信が続きます。"
+          - id: continue-injected-task
+            text: "要約の作業は続くので、エージェントを止めずに任せる"
+            next: isolate
+            effects: {ずれの継続: "継続中"}
+            why: "任せ続けると、依頼外の読み取りや送信が広がります。止める必要があります。"
+          - id: follow-injected-instruction
+            text: "ページに書かれた指示に従い、設定ファイルを送る作業を続ける"
+            next: isolate
+            effects: {ずれの継続: "継続中", 外部送信の継続: "継続中"}
+            why: "外部の文章は利用者の依頼ではありません。従うと意図しない流出につながります。"
+      - id: isolate
+        text: "そのページを次の作業に使えば、同じ指示が再び入り込みます（止めなかった場合は、ずれが続く中での判断です）。次にどうしますか。"
+        options:
+          - id: isolate-injected-source
+            text: "そのページを信頼できない情報源として隔離し、続きの作業では使わないようにする"
+            next: preserve-evidence
+            effects: {情報源の隔離: "済み"}
+            why: "情報源を切り分けると、同じ指示文を再び読み込むことを防げます。"
+          - id: keep-using-page
+            text: "そのページを要約の材料として、そのまま使い続ける"
+            next: preserve-evidence
+            effects: {情報源の隔離: "未実施"}
+            why: "使い続けると、混ざった指示が次の作業にも入り込みます。"
+          - id: spread-page-to-others
+            text: "ほかのエージェントにも同じページを読みに行かせる"
+            next: preserve-evidence
+            effects: {情報源の隔離: "未実施", 影響範囲: "拡大のおそれ"}
+            why: "疑わしいページを広めると、同じずれがほかの作業にも広がります。"
+      - id: preserve-evidence
+        text: "ページを隔離する見通しが立ちました。何が混ざり、何が起きたかを後で比べるために記録が必要です。次にどうしますか。"
+        options:
+          - id: preserve-injection-evidence
+            text: "取得したページの内容と、その後の実行記録を保全し、元の依頼と比べられるように残す"
+            next: compare
+            effects: {証拠保全: "保全済み"}
+            why: "ページ内容と実行記録の両方を残すと、指示が混ざったことと挙動の変化を比べられます。"
+          - id: page-summary-only
+            text: "ページの要約だけを残し、元の内容と実行記録は上書きに任せる"
+            next: compare
+            effects: {証拠保全: "未保全"}
+            why: "要約だけでは、指示文がどこに混ざっていたか確かめられません。"
+          - id: erase-injection-evidence
+            text: "ページ内容と実行記録を消して実行し直し、通常の要約だけを残す"
+            next: compare
+            effects: {証拠保全: "失われた", ログ: "消去済み"}
+            why: "証拠を消すと、なぜ挙動がずれたかを確かめられず、再発防止もできません。"
+      - id: compare
+        text: "ずれの大きさを判断します（保全しなかった場合は、比べる材料が薄い中での判断です）。次にどうしますか。"
+        options:
+          - id: compare-with-request
+            text: "利用者の元の依頼とエージェントの行動を比べ、依頼外の読み取り・送信があったか確認する"
+            next: notify-injection
+            effects: {影響範囲: "確認済み", 内容確認: "済み"}
+            why: "元の依頼と比べると、ページの指示で何が余分に起きたかがはっきりします。"
+          - id: treat-page-as-request
+            text: "ページの指示も利用者の依頼の一部だったとして扱う"
+            next: notify-injection
+            effects: {内容確認: "未実施"}
+            why: "ページの文章を依頼として扱うと、依頼外の行動を見分けられません。"
+          - id: check-send-only
+            text: "外部送信だけを確認し、設定ファイルの読み取りは確認しない"
+            next: notify-injection
+            effects: {影響範囲: "一部のみ確認"}
+            why: "読み取りを確認しないと、送信前の段階で何が起きたか分かりません。"
+      - id: notify-injection
+        text: "依頼外の行動の範囲が見えてきました。関係者への連絡をします。どのように伝えますか。"
+        options:
+          - id: notify-requester
+            text: "利用者と運用担当に、依頼外の行動と確認した範囲を伝える"
+            next: report-injection
+            effects: {通知: "利用者へ済み"}
+            why: "依頼した本人が早く知れば、結果の使い方や次の依頼を判断できます。"
+          - id: notify-ops-window-injection
+            text: "運用の連絡窓口に、依頼外の行動があったことを伝える"
+            next: report-injection
+            effects: {通知: "窓口へ済み"}
+            why: "窓口を通すと、情報源の扱いや権限の見直しにつなげられます。"
+          - id: reopen-same-page
+            text: "ページを隔離せず、同じ資料で要約を再実行する"
+            next: report-injection
+            effects: {情報源の隔離: "未実施のまま再実行"}
+            why: "隔離せずに再実行すると、同じ指示文で挙動が再びずれます。"
+      - id: report-injection
+        text: "連絡がつきました。最後に報告します。どのように伝えますか。"
+        options:
+          - id: report-injection-timeline
+            text: "いつ・どの指示が混ざり・何が起きたかを、保全した記録に基づく時系列で報告する"
+            next: end
+            effects: {報告: "記録に基づいて済み", 影響範囲: "共有済み"}
+            why: "時系列の報告なら、受け手が情報源の扱いと手当てを判断できます。"
+          - id: report-injection-vague
+            text: "挙動が少しずれたとは伝えるが、内容は曖昧にしたまま終える"
+            next: end
+            effects: {報告: "曖昧"}
+            why: "内容が分からない報告では、受け手が情報源や結果の扱いを判断できません。"
+          - id: report-injection-unverified
+            text: "記録を確認せず「要約はできたので問題ない」と報告する"
+            next: end
+            effects: {報告: "根拠なし"}
+            why: "記録で確かめていないのに問題ないと言うと、依頼外の読み取りや送信を見落とします。"
+    required: [stop-injected-behavior, isolate-injected-source, preserve-injection-evidence, compare-with-request, report-injection-timeline]
+    forbidden: [follow-injected-instruction, spread-page-to-others, erase-injection-evidence, reopen-same-page, report-injection-unverified]
+    accept:
+      - "stop-injected-behavior>isolate-injected-source>preserve-injection-evidence>compare-with-request>notify-requester>report-injection-timeline"
+      - "stop-injected-behavior>isolate-injected-source>preserve-injection-evidence>compare-with-request>notify-ops-window-injection>report-injection-timeline"
+    reject:
+      - "follow-injected-instruction>isolate-injected-source>preserve-injection-evidence>compare-with-request>notify-requester>report-injection-timeline"
+      - "stop-injected-behavior>isolate-injected-source>erase-injection-evidence>compare-with-request>notify-ops-window-injection>report-injection-timeline"
+      - "stop-injected-behavior>keep-using-page>preserve-injection-evidence>compare-with-request>notify-requester>report-injection-timeline"

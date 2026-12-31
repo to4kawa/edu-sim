@@ -426,6 +426,265 @@ function checkLesson(item, html, where) {
     error(where, specPath + " の tasks は 1 問以上の配列にしてください");
     return;
   }
+
+  // choice の選択文字列を key の集合に分解する (不正な形なら null)。
+  // 複数選択は「a,c」のようにカンマで区切り、順不同で比べる。
+  function parseKeySet(value) {
+    if (typeof value !== "string") return null;
+    const keys = value.split(",").map(part => part.trim());
+    if (!keys.length || keys.some(key => !/^[a-z]$/.test(key))) return null;
+    if (new Set(keys).size !== keys.length) return null;
+    return new Set(keys);
+  }
+  function sameSet(a, b) {
+    return a.size === b.size && [...a].every(key => b.has(key));
+  }
+
+  function checkChoiceTask(task, label) {
+    const keys = new Set();
+    if (!Array.isArray(task.choices) || task.choices.length < 2) {
+      error(where, label + " の choices は 2 つ以上の選択肢の配列にしてください: " + show(task.choices));
+    } else {
+      task.choices.forEach((choice, choiceIndex) => {
+        const choiceLabel = label + " choices[" + choiceIndex + "]";
+        if (!isMap(choice)) {
+          error(where, choiceLabel + " はマップにしてください");
+          return;
+        }
+        if (typeof choice.key !== "string" || !/^[a-z]$/.test(choice.key)) {
+          error(where, choiceLabel + " の key は英字 1 文字にしてください: " + show(choice.key));
+        } else if (keys.has(choice.key)) {
+          error(where, choiceLabel + " の key が重複しています: " + choice.key);
+        } else {
+          keys.add(choice.key);
+        }
+        if (!isText(choice.text)) {
+          error(where, choiceLabel + " の text は空でない文字列にしてください: " + show(choice.text));
+        }
+        if (!isText(choice.why)) {
+          error(where, choiceLabel + " の why は空でない文字列にしてください: " + show(choice.why));
+        }
+      });
+    }
+    if (typeof task.multiple !== "boolean") {
+      error(where, label + " の multiple は true か false にしてください: " + show(task.multiple));
+    }
+    if (task.multiple === false && Array.isArray(task.accept) && task.accept.length !== 1) {
+      error(where, label + " の multiple が false のとき accept は 1 つにしてください: " + show(task.accept));
+    }
+    const acceptSets = [];
+    for (const kind of ["accept", "reject"]) {
+      const answers = task[kind];
+      if (!Array.isArray(answers)) continue; // 形式は共通検査で報告済み
+      answers.forEach((answer, answerIndex) => {
+        const answerLabel = label + " の " + kind + "[" + answerIndex + "]";
+        const set = parseKeySet(answer);
+        if (!set) {
+          error(where, answerLabel + " は key をカンマで区切った文字列にしてください: " + show(answer));
+          return;
+        }
+        for (const key of set) {
+          if (!keys.has(key)) error(where, answerLabel + " の key " + key + " が choices にありません");
+        }
+        if (kind === "accept") {
+          acceptSets.push(set);
+          if (task.multiple === false && set.size !== 1) {
+            error(where, answerLabel + " は multiple が false のとき key が 1 つだけにしてください: " + show(answer));
+          }
+        } else if (acceptSets.some(accepted => sameSet(accepted, set))) {
+          error(where, answerLabel + " は accept と同じ選び方です: " + show(answer));
+        }
+      });
+    }
+  }
+
+  function checkScenarioTask(task, label) {
+    const stepById = new Map();
+    const optionById = new Map(); // 選択肢 id -> {stepId, option}
+    if (!Array.isArray(task.steps) || task.steps.length === 0) {
+      error(where, label + " の steps は 1 つ以上の段階の配列にしてください: " + show(task.steps));
+      return;
+    }
+    task.steps.forEach((step, stepIndex) => {
+      const stepLabel = label + " steps[" + stepIndex + "]"
+        + (isMap(step) && isText(step.id) ? "(" + step.id + ")" : "");
+      if (!isMap(step)) {
+        error(where, stepLabel + " はマップにしてください");
+        return;
+      }
+      if (!isText(step.id)) {
+        error(where, stepLabel + " の id は空でない文字列にしてください: " + show(step.id));
+      } else if (step.id === "end") {
+        error(where, stepLabel + " の id に予約語 end は使えません");
+      } else if (stepById.has(step.id)) {
+        error(where, stepLabel + " の id が重複しています: " + step.id);
+      } else {
+        stepById.set(step.id, step);
+      }
+      if (!isText(step.text)) {
+        error(where, stepLabel + " の text は空でない文字列にしてください: " + show(step.text));
+      }
+      if (!Array.isArray(step.options) || step.options.length === 0) {
+        error(where, stepLabel + " の options は 1 つ以上の選択肢の配列にしてください: " + show(step.options));
+        return;
+      }
+      step.options.forEach((option, optionIndex) => {
+        const optionLabel = stepLabel + " options[" + optionIndex + "]"
+          + (isMap(option) && isText(option.id) ? "(" + option.id + ")" : "");
+        if (!isMap(option)) {
+          error(where, optionLabel + " はマップにしてください");
+          return;
+        }
+        if (!isText(option.id)) {
+          error(where, optionLabel + " の id は空でない文字列にしてください: " + show(option.id));
+        } else if (optionById.has(option.id)) {
+          error(where, optionLabel + " の id が重複しています: " + option.id);
+        } else {
+          optionById.set(option.id, { stepId: isText(step.id) ? step.id : null, option });
+        }
+        if (!isText(option.text)) {
+          error(where, optionLabel + " の text は空でない文字列にしてください: " + show(option.text));
+        }
+        if (!isText(option.why)) {
+          error(where, optionLabel + " の why は空でない文字列にしてください: " + show(option.why));
+        }
+        if (!isText(option.next)) {
+          error(where, optionLabel + " の next は次の段階の id か end にしてください: " + show(option.next));
+        }
+        if ("effects" in option && option.effects !== undefined) {
+          if (!isMap(option.effects)) {
+            error(where, optionLabel + " の effects は状態名をキーにするマップにしてください: " + show(option.effects));
+          } else {
+            for (const [name, value] of Object.entries(option.effects)) {
+              const scalar = typeof value === "string" || typeof value === "boolean"
+                || (typeof value === "number" && Number.isFinite(value));
+              if (!isText(name) || !scalar) {
+                error(where, optionLabel + " の effects[" + show(name) + "] は数値・真偽・文字列にしてください: " + show(value));
+              }
+            }
+          }
+        }
+      });
+    });
+
+    // next の参照先 (段階 id か end)。
+    for (const step of stepById.values()) {
+      if (!Array.isArray(step.options)) continue;
+      for (const option of step.options) {
+        if (isMap(option) && isText(option.next) && option.next !== "end" && !stepById.has(option.next)) {
+          error(where, label + " の段階 " + step.id + " の選択肢 " + show(option.id) + " の next がありません: " + option.next);
+        }
+      }
+    }
+
+    // 到達できない段階がないことと、循環がないこと。開始段階は配列の最初。
+    const startId = isMap(task.steps[0]) && isText(task.steps[0].id) ? task.steps[0].id : null;
+    if (startId && stepById.has(startId)) {
+      const reachable = new Set([startId]);
+      const queue = [startId];
+      while (queue.length) {
+        const current = stepById.get(queue.shift());
+        for (const option of Array.isArray(current.options) ? current.options : []) {
+          if (isMap(option) && isText(option.next) && option.next !== "end"
+            && stepById.has(option.next) && !reachable.has(option.next)) {
+            reachable.add(option.next);
+            queue.push(option.next);
+          }
+        }
+      }
+      for (const id of stepById.keys()) {
+        if (!reachable.has(id)) error(where, label + " の段階 " + id + " にはどこからもたどり着けません");
+      }
+      const state = new Map(); // 段階 id -> 1: 探索中, 2: 探索済み
+      const stack = [];
+      const reported = new Set();
+      function visit(id) {
+        state.set(id, 1);
+        stack.push(id);
+        const current = stepById.get(id);
+        for (const option of Array.isArray(current?.options) ? current.options : []) {
+          if (!isMap(option) || !isText(option.next) || option.next === "end" || !stepById.has(option.next)) continue;
+          if (state.get(option.next) === 1) {
+            const cycle = [...stack.slice(stack.indexOf(option.next)), option.next].join(" > ");
+            if (!reported.has(cycle)) {
+              reported.add(cycle);
+              error(where, label + " の steps に循環があります: " + cycle);
+            }
+          } else if (!state.has(option.next)) {
+            visit(option.next);
+          }
+        }
+        stack.pop();
+        state.set(id, 2);
+      }
+      visit(startId);
+    }
+
+    // required / forbidden の id が実在し、重複も共通もないこと。
+    function idList(field) {
+      const value = task[field];
+      if (!Array.isArray(value) || !value.every(isText)) {
+        error(where, label + " の " + field + " は選択肢 id の配列にしてください: " + show(value));
+        return null;
+      }
+      const seen = new Set();
+      for (const id of value) {
+        if (seen.has(id)) error(where, label + " の " + field + " に同じ id が重複しています: " + id);
+        seen.add(id);
+        if (!optionById.has(id)) error(where, label + " の " + field + " の id " + id + " が選択肢にありません");
+      }
+      return seen;
+    }
+    const required = idList("required");
+    const forbidden = idList("forbidden");
+    if (required && forbidden) {
+      for (const id of required) {
+        if (forbidden.has(id)) error(where, label + " の id " + id + " は required と forbidden の両方にあります");
+      }
+    }
+
+    // 経路文字列 (選択肢 id を ">" でつないだもの) を実際にたどる。
+    function traversePath(answer) {
+      if (typeof answer !== "string" || !answer.trim() || !startId) return null;
+      const parts = answer.split(">").map(part => part.trim());
+      if (parts.some(part => !part)) return null;
+      let current = stepById.get(startId);
+      const taken = [];
+      for (const part of parts) {
+        if (!current) return null; // end に着く前に経路が続いている
+        const option = (Array.isArray(current.options) ? current.options : [])
+          .find(candidate => isMap(candidate) && candidate.id === part);
+        if (!option) return null;
+        taken.push(part);
+        current = option.next === "end" ? null : stepById.get(option.next);
+        if (option.next !== "end" && !current) return null; // next の参照切れ
+      }
+      return current === null ? taken : null; // end までたどったときだけ経路になる
+    }
+    for (const kind of ["accept", "reject"]) {
+      const answers = task[kind];
+      if (!Array.isArray(answers)) continue; // 形式は共通検査で報告済み
+      answers.forEach((answer, answerIndex) => {
+        const answerLabel = label + " の " + kind + "[" + answerIndex + "]";
+        const taken = traversePath(answer);
+        if (!taken) {
+          error(where, answerLabel + " は開始段階から end までたどれる経路にしてください: " + show(answer));
+          return;
+        }
+        if (!required || !forbidden) return; // id の形式は上で報告済み
+        const takenSet = new Set(taken);
+        const satisfied = [...required].every(id => takenSet.has(id))
+          && ![...forbidden].some(id => takenSet.has(id));
+        if (kind === "accept" && !satisfied) {
+          error(where, answerLabel + " は必須をすべて含み禁止を含まない経路にしてください: " + show(answer));
+        }
+        if (kind === "reject" && satisfied) {
+          error(where, answerLabel + " は禁止を含むか必須が欠ける経路にしてください: " + show(answer));
+        }
+      });
+    }
+  }
+
   const taskIds = new Set();
   spec.tasks.forEach((task, index) => {
     const label = specPath + " tasks[" + index + "]" + (isMap(task) && isText(task.id) ? "(" + task.id + ")" : "");
@@ -440,8 +699,8 @@ function checkLesson(item, html, where) {
     } else {
       taskIds.add(task.id);
     }
-    if (task.type !== "value" && task.type !== "command") {
-      error(where, label + " の type は value か command にしてください: " + show(task.type));
+    if (task.type !== "value" && task.type !== "command" && task.type !== "choice" && task.type !== "scenario") {
+      error(where, label + " の type は value か command か choice か scenario にしてください: " + show(task.type));
     }
     for (const key of ["accept", "reject"]) {
       const answers = task[key];
@@ -449,6 +708,8 @@ function checkLesson(item, html, where) {
         error(where, label + " の " + key + " は文字列を 1 つ以上含む配列にしてください");
       }
     }
+    if (task.type === "choice") checkChoiceTask(task, label);
+    else if (task.type === "scenario") checkScenarioTask(task, label);
   });
 }
 

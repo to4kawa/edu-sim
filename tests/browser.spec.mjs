@@ -17,6 +17,14 @@
 //              different task's expected result and achieve that other
 //              task; command grading in these lessons is by execution
 //              result, so only the target task is asserted.)
+//   - choice:  each accept selection must show "○ 正解" in the task's
+//              data-result element, each reject selection "✕ 不正解".
+//              The task is operated via common-spec.yaml's dom promise:
+//              [data-task="<id>"] container, [data-choice="<key>"] controls
+//              and its 「回答」 button.
+//   - scenario: each accept path (option ids joined by ">") must end with
+//              "○ 達成" in data-result, each reject path with "✕ 未達成".
+//              Options are the [data-option="<id>"] buttons in data-task.
 //
 // Lesson DOMs differ (verdict element is .msg in most value lessons but
 // .verdict in fe-availability; inputs/buttons are generated per lesson),
@@ -110,12 +118,26 @@ function readSpec(entry) {
     throw new Error(`${entry.path}spec.yaml に tasks がありません`);
   }
   for (const task of spec.tasks) {
-    if (task.type !== 'value' && task.type !== 'command') {
-      throw new Error(`${entry.path}spec.yaml task ${task.id}: type が value/command ではありません: ${JSON.stringify(task.type)}`);
+    if (!['value', 'command', 'choice', 'scenario'].includes(task.type)) {
+      throw new Error(`${entry.path}spec.yaml task ${task.id}: type が value/command/choice/scenario ではありません: ${JSON.stringify(task.type)}`);
     }
     for (const key of ['accept', 'reject']) {
       if (!Array.isArray(task[key]) || task[key].length === 0) {
         throw new Error(`${entry.path}spec.yaml task ${task.id}: ${key} が空です`);
+      }
+    }
+    if (task.type === 'choice') {
+      if (!Array.isArray(task.choices) || task.choices.length < 2
+        || !task.choices.every(c => c && typeof c.key === 'string' && typeof c.text === 'string')) {
+        throw new Error(`${entry.path}spec.yaml task ${task.id}: choices が不正です`);
+      }
+      if (typeof task.multiple !== 'boolean') {
+        throw new Error(`${entry.path}spec.yaml task ${task.id}: multiple が真偽ではありません`);
+      }
+    } else if (task.type === 'scenario') {
+      if (!Array.isArray(task.steps) || task.steps.length === 0
+        || !Array.isArray(task.required) || !Array.isArray(task.forbidden)) {
+        throw new Error(`${entry.path}spec.yaml task ${task.id}: steps / required / forbidden が不正です`);
       }
     }
   }
@@ -166,7 +188,7 @@ const VALUE_CARD_XPATH = 'xpath=ancestor::*['
   + '][1]';
 
 async function answerValueTask(page, taskIndex, answer) {
-  const inputs = page.locator('input:not([type="checkbox"]):not([type="hidden"])');
+  const inputs = page.locator('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])');
   const input = inputs.nth(taskIndex);
   const card = input.locator(VALUE_CARD_XPATH);
   expect(await card.count(), `task #${taskIndex + 1}: 「回答」ボタンと判定欄を持つカードが見つかりません`).toBe(1);
@@ -175,6 +197,40 @@ async function answerValueTask(page, taskIndex, answer) {
   const verdict = card.locator('.msg, .verdict');
   expect(await verdict.count(), `task #${taskIndex + 1}: .msg/.verdict 判定欄が 1 つではありません`).toBe(1);
   return verdict;
+}
+
+// choice / scenario tasks follow the dom promise in common-spec.yaml:
+// the task container is [data-task="<id>"], choices are [data-choice] /
+// [data-option] controls inside it, and the verdict is [data-result].
+function taskCard(page, taskId) {
+  return page.locator(`[data-task="${taskId}"]`);
+}
+
+async function answerChoiceTask(page, task, answer) {
+  const card = taskCard(page, task.id);
+  expect(await card.count(), `task ${task.id}: data-task の容器が 1 つではありません`).toBe(1);
+  for (const key of answer.split(',').map(part => part.trim()).filter(Boolean)) {
+    const choice = card.locator(`[data-choice="${key}"]`);
+    expect(await choice.count(), `task ${task.id}: data-choice="${key}" が 1 つではありません`).toBe(1);
+    await choice.click();
+  }
+  await card.getByRole('button', { name: '回答', exact: true }).click();
+  const result = card.locator('[data-result]');
+  expect(await result.count(), `task ${task.id}: data-result が 1 つではありません`).toBe(1);
+  return result;
+}
+
+async function answerScenarioTask(page, task, path) {
+  const card = taskCard(page, task.id);
+  expect(await card.count(), `task ${task.id}: data-task の容器が 1 つではありません`).toBe(1);
+  for (const optionId of path.split('>').map(part => part.trim()).filter(Boolean)) {
+    const option = card.locator(`[data-option="${optionId}"]`);
+    expect(await option.count(), `task ${task.id}: data-option="${optionId}" が 1 つではありません`).toBe(1);
+    await option.click();
+  }
+  const result = card.locator('[data-result]');
+  expect(await result.count(), `task ${task.id}: data-result が 1 つではありません`).toBe(1);
+  return result;
 }
 
 // The single query box + run button of a command lesson. fe-sql uses
@@ -237,8 +293,9 @@ for (const entry of catalog) {
     test(`spec.yaml の tasks (${spec.tasks.length}: ${inputsDescription})`, async ({ page }) => {
       const tracked = await openOffline(page, url);
       if (spec.tasks.some(t => t.type === 'value')) {
-        const count = await page.locator('input:not([type="checkbox"]):not([type="hidden"])').count();
-        expect(count, '回答入力欄の数が spec.yaml の tasks 数と一致しません').toBe(spec.tasks.length);
+        const count = await page.locator('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])').count();
+        const valueCount = spec.tasks.filter(t => t.type === 'value').length;
+        expect(count, '回答入力欄の数が value 型タスクの数と一致しません').toBe(valueCount);
       }
       expectClean(tracked, entry);
     });
@@ -249,13 +306,32 @@ for (const entry of catalog) {
           test(`${task.type} ${task.id} ${kind}: ${JSON.stringify(answer)}`, async ({ page }) => {
             const tracked = await openOffline(page, url);
             if (task.type === 'value') {
-              const verdict = await answerValueTask(page, taskIndex, answer);
+              const valueOrdinal = spec.tasks.slice(0, taskIndex).filter(t => t.type === 'value').length;
+              const verdict = await answerValueTask(page, valueOrdinal, answer);
               if (kind === 'accept') {
                 await expect(verdict).toContainText('○ 正解');
                 await expect(verdict).not.toContainText('✕ 不正解');
               } else {
                 await expect(verdict).toContainText('✕ 不正解');
                 await expect(verdict).not.toContainText('○ 正解');
+              }
+            } else if (task.type === 'choice') {
+              const result = await answerChoiceTask(page, task, answer);
+              if (kind === 'accept') {
+                await expect(result).toContainText('○ 正解');
+                await expect(result).not.toContainText('✕ 不正解');
+              } else {
+                await expect(result).toContainText('✕ 不正解');
+                await expect(result).not.toContainText('○ 正解');
+              }
+            } else if (task.type === 'scenario') {
+              const result = await answerScenarioTask(page, task, answer);
+              if (kind === 'accept') {
+                await expect(result).toContainText('○ 達成');
+                await expect(result).not.toContainText('未達成');
+              } else {
+                await expect(result).toContainText('✕ 未達成');
+                await expect(result).not.toContainText('○ 達成');
               }
             } else {
               const { input, run } = await commandControls(page);

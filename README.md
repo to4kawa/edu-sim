@@ -54,3 +54,5 @@
 配布: https://edu-sim.to4kawa.dev/
 
 デプロイ: GitHub Actions が `npm run build`（`scripts/build-dist.mjs`）で公開対象だけを `dist/` に集めてから Cloudflare Pages へデプロイします。公開対象はトップページ・`catalog.jsonl`・`404.html`・`common-spec.yaml`・各教材の `index.html` と `spec.yaml` のみです（`.assetsignore` は Pages デプロイでは効かないため、許可リスト方式にしています）。
+
+注意: 削除したファイルが Pages の保持コピーとして最大7日間カスタムドメインで残ることがあります（ゾーンキャッシュのpurgeでは消えません）。急ぐ場合はWAFカスタムルールで該当パスをBlockしてください。また、GitHub Actionsデプロイとの二重化を避けるため、PagesのGit連携のAutomatic deploymentsは切った状態を維持してください。

@@ -4,5 +4,5 @@
 - 1 教材 = 1 フォルダ（`index.html` と `spec.yaml`）。HTML は外部依存なし、100KB 以下、版は "1.0.0"。
 - `catalog.jsonl` と `docs/` は担当セッション以外で編集しない（並行作業の衝突防止）。
 - 担当フォルダの外のファイルは変更しない。opencode のセッションは commit/push しない（人の指示による commit は対象外）。
-- 完成したら `node scripts/check-catalog.mjs` を実行して結果を報告する。
+- 完成したら `npm run verify` を実行し、結果（件数とエラー）を報告する。人に実行を頼まない。
 - セッション管理は `docs/opencode-sessions.md` を参照する。

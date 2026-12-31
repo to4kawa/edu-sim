@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>部分相関の計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#db61a2;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>部分相関の計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 第三変数Zの影響を取り除いて、XとYの直線的な関係の強さと向きを表す部分相関を、3つの単相関から計算できます。分子と分母に分けて計算し、単相関があっても部分相関が消える例や、符号が逆転する例も数値で確かめます。</p>
+      <p><strong>前提知識:</strong> 2つの変数の相関係数r（「共分散と相関係数」で扱った単相関）が分かれば解けます。「単回帰分析」の残差（残差は「実際の値 − 予測値」）が分かると、最後の問題の見方が分かりやすくなります。各問題で、r_xyをXとYの相関、r_xzをXとZの相関、r_yzをYとZの相関として、使う式を問題文に書いてあります。</p>
+      <p><strong>式の読み方:</strong> Zを除いたXとYの部分相関は、(r_xy - r_xz×r_yz) ÷ √((1-r_xz²)×(1-r_yz²)) で求めます。分子は単相関r_xyから、Zを介した分 r_xz×r_yz を引いたもの、分母は√((1-r_xz²)×(1-r_yz²)) です。分子が0なら部分相関も0になります。部分相関は残差同士、つまりZで予測して取り除いたあとの残差同士の相関係数にも等しくなります。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください（数値だけ）。同じ値は同じ扱いです（例: 0.5と0.50、1と1.0は同じ値として判定します）。計算問題の答えはすべて正確に表せる数値なので、丸める必要はありません。分子だけ・分母だけを求める問題では、その量だけを答えます。</p>
+      <p><strong>注意:</strong> 部分相関は、Zを直線で取り除いたあとに残る関係を見ています。部分相関が消えても「XとYに関係がない」とは限らず、残っても「XがYの原因である」とは言えません。相関を見るときは因果と区別してください。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。各問題は、その問題文だけで解けます。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">r_xy: XとYの相関、r_xz: XとZの相関、r_yz: YとZの相関</p>
+      <p class="mono">部分相関 r_xy·z = (r_xy - r_xz×r_yz) ÷ √((1-r_xz²)×(1-r_yz²))</p>
+      <p class="mono">分子 = r_xy - r_xz×r_yz、分母 = √((1-r_xz²)×(1-r_yz²))</p>
+      <p class="mono">分子が0なら部分相関は0。符号は分子で決まる</p>
+      <p class="mono">部分相関 = Zで取り除いた残差同士の相関係数</p>
+      <p class="mono">注意: 部分相関があっても因果とは言えない。取り除くのはZの直線的な影響だけ</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"partial-basic", format:"decimal",
+    prompt:"XとYの相関係数r_xy=0.68、XとZの相関係数r_xz=0.6、YとZの相関係数r_yz=0.6である。Zを除いたXとYの部分相関r_xy·zを求める。部分相関は (r_xy - r_xz×r_yz) ÷ √((1-r_xz²)×(1-r_yz²)) で求める。",
+    hint:"分子は 0.68 - 0.6×0.6、分母は √((1-0.6²)×(1-0.6²)) です。分子と分母を先に求めてから割ります。",
+    wrong:"単相関r_xy=0.68そのものや、分子だけの0.32で止まっていませんか。部分相関は分子を分母で割ります。",
+    explanation:"分子は0.68-0.36=0.32、分母は√(0.64×0.64)=0.64です。部分相関は0.32÷0.64=0.5です。Zを除いても、XとYには中程度の正の直線関係が残ります。",
+    accept:["0.5"], reject:["0.68","0.32"] },
+  { id:"partial-sign-flip", format:"decimal",
+    prompt:"XとYの相関係数r_xy=0.24、XとZの相関係数r_xz=0.6、YとZの相関係数r_yz=0.8である。Zを除いたXとYの部分相関r_xy·zを求める。部分相関は (r_xy - r_xz×r_yz) ÷ √((1-r_xz²)×(1-r_yz²)) で求める。",
+    hint:"分子は 0.24 - 0.6×0.8、分母は √((1-0.6²)×(1-0.8²)) です。分子の符号がどうなるかを先に確かめます。",
+    wrong:"単相関r_xy=0.24のままや、符号を落とした0.5としていませんか。分子は0.24-0.48=-0.24なので、部分相関は負になります。",
+    explanation:"分子は0.24-0.48=-0.24、分母は√(0.64×0.36)=0.48です。部分相関は-0.24÷0.48=-0.5です。単相関は正でも、Zと一緒に動く成分を取り除くと残りは負の関係になります。",
+    accept:["-0.5"], reject:["0.24","0.5"] },
+  { id:"partial-vanishes", format:"decimal",
+    prompt:"XとYの相関係数r_xy=0.64、XとZの相関係数r_xz=0.8、YとZの相関係数r_yz=0.8である。Zを除いたXとYの部分相関r_xy·zを求める。部分相関は (r_xy - r_xz×r_yz) ÷ √((1-r_xz²)×(1-r_yz²)) で求める。",
+    hint:"分子は 0.64 - 0.8×0.8 です。0.8×0.8 がいくつになるか確かめます。分母は 0.36 になります。",
+    wrong:"単相関0.64そのものや、r_xz=0.8で止まっていませんか。分子が0.64-0.64=0になるため、部分相関も0です。",
+    explanation:"分子は0.64-0.64=0、分母は√((1-0.64)×(1-0.64))=0.36です。部分相関は0÷0.36=0です。XとYの単相関はZを通して一緒に動く成分で説明でき、Zを除くと直線関係は残りません。",
+    accept:["0"], reject:["0.64","0.8"] },
+  { id:"partial-numerator", format:"decimal",
+    prompt:"XとYの相関係数r_xy=0.82、XとZの相関係数r_xz=0.8、YとZの相関係数r_yz=0.8である。Zを除いたXとYの部分相関r_xy·z = (r_xy - r_xz×r_yz) ÷ √((1-r_xz²)×(1-r_yz²)) の分子 (r_xy - r_xz×r_yz) を求める。分母で割る前の量である。",
+    hint:"分子は r_xy - r_xz×r_yz = 0.82 - 0.8×0.8 です。この問では分母の平方根は求めません。",
+    wrong:"分母まで割った部分相関0.5そのものや、単相関0.82で止まっていませんか。この問で求めるのは、割る前の分子です。",
+    explanation:"分子は0.82-0.64=0.18です。分母√((1-0.64)×(1-0.64))=0.36で割ると部分相関は0.5になりますが、この問の答えは分子の0.18です。",
+    accept:["0.18"], reject:["0.5","0.82"] },
+  { id:"partial-denominator", format:"decimal",
+    prompt:"XとYの相関係数r_xy=-0.24、XとZの相関係数r_xz=-0.6、YとZの相関係数r_yz=0.8である。Zを除いたXとYの部分相関r_xy·z = (r_xy - r_xz×r_yz) ÷ √((1-r_xz²)×(1-r_yz²)) の分母 √((1-r_xz²)×(1-r_yz²)) を求める。分子で割る前の量である。",
+    hint:"r_xz²=(-0.6)²=0.36、r_yz²=0.8²=0.64です。2乗するので、r_xzの負の符号は消えます。",
+    wrong:"途中の一つ1-r_xz²=0.64そのものや、分母まで割った部分相関0.5と取り違えていませんか。分母は2つの項の積の平方根です。",
+    explanation:"分母は√((1-0.36)×(1-0.64))=√(0.64×0.36)=√0.2304=0.48です。負の符号は2乗で消えるため、r_xz=-0.6でも分母は正になります。",
+    accept:["0.48"], reject:["0.64","0.5"] },
+  { id:"partial-negative-control", format:"decimal",
+    prompt:"XとYの相関係数r_xy=-0.24、XとZの相関係数r_xz=-0.6、YとZの相関係数r_yz=0.8である。Zを除いたXとYの部分相関r_xy·zを求める。部分相関は (r_xy - r_xz×r_yz) ÷ √((1-r_xz²)×(1-r_yz²)) で求める。",
+    hint:"積 r_xz×r_yz = (-0.6)×0.8 = -0.48 です。分子は r_xy - (積) = -0.24 - (-0.48) になります。",
+    wrong:"単相関-0.24のままや、負の積の引き算を間違えて-0.5になっていませんか。負の数を引くので分子は正になります。",
+    explanation:"分子は-0.24-(-0.48)=0.24、分母は√((1-0.36)×(1-0.64))=0.48です。部分相関は0.24÷0.48=0.5です。単相関が負でも、Zとの関係の符号次第で部分相関は正になりえます。",
+    accept:["0.5"], reject:["-0.24","-0.5"] },
+  { id:"simple-from-zero-partial", format:"decimal",
+    prompt:"XとZの相関係数r_xz=0.6、YとZの相関係数r_yz=0.8である。Zを除いたXとYの部分相関r_xy·z = (r_xy - r_xz×r_yz) ÷ √((1-r_xz²)×(1-r_yz²)) が0になるのは、分子が0のときである。部分相関が0になる単相関r_xyを求める。",
+    hint:"分子が0になる条件を考えます。r_xy - r_xz×r_yz = 0 を、r_xz=0.6、r_yz=0.8として解きます。",
+    wrong:"部分相関そのもの0や、r_xz-r_yz=-0.2と引き算で求めた値と取り違えていませんか。分子の積0.6×0.8が鍵です。",
+    explanation:"分子が0なら r_xy = r_xz×r_yz = 0.6×0.8 = 0.48です。単相関が0.48あっても、Zを除いた部分相関は0になります。",
+    accept:["0.48"], reject:["0","-0.2"] },
+  { id:"residual-correlation", format:"decimal",
+    prompt:"ZでXを予測した残差をX側、ZでYを予測した残差をY側として、その組が (-2, -1)、(-1, -2)、(0, 1)、(1, 2)、(2, 0) である。Zを除いたXとYの部分相関は、残差同士の相関係数に等しい。この残差組の相関係数（部分相関）を求める。相関係数は、平均からの差の積の合計を、差の2乗の合計の平方根の積で割って求める。",
+    hint:"残差の平均はどちらも0なので、差は残差そのものです。差の積を足し、差の2乗をそれぞれ足してから割ります。",
+    wrong:"差の積の合計6そのものや、符号を落とした-0.6としていませんか。最後に、両方の2乗合計の平方根で割ります。",
+    explanation:"平均は0で、差の積の合計は(-2)×(-1)+(-1)×(-2)+0×1+1×2+2×0=6、差の2乗の合計はどちらも10です。相関係数は6÷√(10×10)=6÷10=0.6です。これがZを除いた部分相関にあたります。",
+    accept:["0.6"], reject:["6","-0.6"] }
+];
+
+function formatExample(format){
+  return "数値だけを書いてください（例: 0.5、-0.5）。単位は不要です";
+}
+const PLACEHOLDER = "例: 0.5";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 0.5, 0.50 and 1, 1.0 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(format, raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+function partialOf(rxy, rxz, ryz){
+  return (rxy - rxz * ryz) / Math.sqrt((1 - rxz ** 2) * (1 - ryz ** 2));
+}
+function corrOf(pairs){
+  const n = pairs.length;
+  const mx = pairs.reduce((s, p) => s + p[0], 0) / n;
+  const my = pairs.reduce((s, p) => s + p[1], 0) / n;
+  let sxy = 0, sxx = 0, syy = 0;
+  for (const [x, y] of pairs) { sxy += (x - mx) * (y - my); sxx += (x - mx) ** 2; syy += (y - my) ** 2; }
+  return sxy / Math.sqrt(sxx * syy);
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(Math.abs(partialOf(0.68, 0.6, 0.6) - 0.5) < 1e-12, "partial basic");
+console.assert(Math.abs(partialOf(0.24, 0.6, 0.8) + 0.5) < 1e-12, "partial sign flip");
+console.assert(Math.abs(partialOf(0.64, 0.8, 0.8)) < 1e-12, "partial vanishes");
+console.assert(Math.abs((0.82 - 0.8 * 0.8) - 0.18) < 1e-12, "partial numerator");
+console.assert(Math.abs(Math.sqrt((1 - 0.36) * (1 - 0.64)) - 0.48) < 1e-12, "partial denominator");
+console.assert(Math.abs(partialOf(-0.24, -0.6, 0.8) - 0.5) < 1e-12, "partial negative control");
+console.assert(Math.abs(0.6 * 0.8 - 0.48) < 1e-12, "simple from zero partial");
+console.assert(corrOf([[-2,-1],[-1,-2],[0,1],[1,2],[2,0]]) === 0.6, "residual correlation");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const cardKids = [
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl];
+  const card = el("article", { className:"qcard" }, ...cardKids);
+  card.setAttribute("data-task", task.id);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(row.task.format, raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : formatExample(row.task.format));
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : formatExample(row.task.format));
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

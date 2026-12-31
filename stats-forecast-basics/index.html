@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>移動平均による予測</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#db61a2;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>移動平均による予測 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 時系列の直近数期の平均から次期を予測する移動平均予測を計算できるようになります。期間数を変えた単純移動平均、新しい期ほど重みを大きくする重み付き移動平均、直前の実績と直前の予測を合成する指数平滑、予測誤差と MAE による当てはまりの評価、新しい実績がないときの2期先予測まで練習します。</p>
+      <p><strong>前提知識:</strong> 平均（合計÷個数）だけを確認してください。前教材の「時系列データの集計」で扱った移動平均は、その期までの実績の平均（なめらかにする計算）でした。この教材では、求まった直前数期の平均を「次の期の予測値」として使います。また、予測誤差は「実績 − 予測値」とし、符号の向きは前教材の回帰の残差と同じです。各問題で使う求め方は問題文に書いてあります。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください（数値だけ）。同じ値は同じ扱いです（例: 25と25.0、39.60と39.6は同じ値として判定します）。すべての答えは整数か小数で正確に表せます（丸めは不要です）。予測誤差が負の数になるときは、マイナス符号を付けてください。</p>
+      <p><strong>解く順番:</strong> 順不同です。ただし、店Aの3期移動平均→4期移動平均→2期先予測、店Bの指数平滑1期目→2期目、店Cの予測誤差→MAEの順に進めると、前の問題の予測値や誤差を次の問題で使い回せます。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">単純移動平均予測 = 直前 k 期の実績の平均</p>
+      <p class="mono">重み付き移動平均予測 = (重み×実績) の合計（新しい期ほど重みを大きくすることが多い）</p>
+      <p class="mono">指数平滑: 次の予測 = α×直前の実績 ＋ (1−α)×直前の予測値</p>
+      <p class="mono">α は平滑定数（0〜1）。α が大きいほど直前の実績を強く反映します</p>
+      <p class="mono">予測誤差 = 実績 − 予測値（マイナスなら実績が予測を下回った）</p>
+      <p class="mono">MAE = 予測誤差の絶対値の平均</p>
+      <p class="mono">新しい実績が入るまで移動平均予測は変わりません（2期先予測も同じ値）</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"ma3-forecast-a", format:"decimal",
+    prompt:"店Aの月間売上（万円）は1月から順に14、20、17、23、26、20、26、29である。直前3期移動平均で第9月を予測する。予測値は「直前3期の実績の平均」である。",
+    hint:"使うのは最後の3期（6月から8月: 20、26、29）だけです。1月から全部平均しません。合計して3で割ります。",
+    wrong:"直前の実績29そのものや、全8期の平均21.875と取り違えていませんか。移動平均予測は直前3期だけの平均です。",
+    explanation:"直前3期は20、26、29なので、(20+26+29)÷3 = 75÷3 = 25です。第9月の予測は25万円です。",
+    accept:["25"], reject:["29","21.875"] },
+  { id:"ma4-forecast-a", format:"decimal",
+    prompt:"店Aの月間売上（万円）は1月から順に14、20、17、23、26、20、26、29である。直前4期移動平均で第9月を予測する。予測値は「直前4期の実績の平均」である。",
+    hint:"使うのは最後の4期（5月から8月: 26、20、26、29）です。3期のときより1期分多く取り、割る数も4になります。",
+    wrong:"3期移動平均の25や、直前の実績29と取り違えていませんか。期間数が変わると、使う実績と割る数の両方が変わります。",
+    explanation:"直前4期は26、20、26、29なので、(26+20+26+29)÷4 = 101÷4 = 25.25です。第9月の予測は25.25万円です。",
+    accept:["25.25"], reject:["25","29"] },
+  { id:"weighted-ma-b", format:"decimal",
+    prompt:"店Bの月間来客数（人）は1月から順に30、36、33、39、36、42である。直前3期の重み付き移動平均で第7月を予測する。重みは新しい順に6月が0.5、5月が0.3、4月が0.2であり、予測値は「0.5×6月の実績 ＋ 0.3×5月の実績 ＋ 0.2×4月の実績」である。",
+    hint:"重みは新しい月ほど大きい順に並べます。6月の42に0.5、5月の36に0.3、4月の39に0.2を掛けて足します。",
+    wrong:"重みのない単純平均39や、6月の実績42そのものと取り違えていませんか。新しい期ほど重みを大きくするのが重み付き移動平均です。",
+    explanation:"予測値は0.5×42 ＋ 0.3×36 ＋ 0.2×39 = 21 ＋ 10.8 ＋ 7.8 = 39.6です。第7月の予測は39.6人です（予測値に端数が出てもそのまま使います）。",
+    accept:["39.6"], reject:["39","42"] },
+  { id:"exp-smoothing-step1-b", format:"decimal",
+    prompt:"店Bの平滑定数αは0.5である。第6月の予測値は38人だったが、実績は42人だった。指数平滑では次の予測を「α×直前の実績 ＋ (1−α)×直前の予測値」で求める。第7月の予測値を求める。",
+    hint:"直前の予測値とは第6月の予測値38で、直前の実績とは第6月の実績42です。α=0.5なので、両方に0.5を掛けて足します。",
+    wrong:"実績42そのものや、前の予測38のままと取り違えていませんか。指数平滑の次の予測は、実績と前の予測の重み付きの合成です。",
+    explanation:"第7月の予測値は0.5×42 ＋ 0.5×38 = 21 ＋ 19 = 40です。実績42が予測38を上回った分が半分だけ予測に織り込まれています。",
+    accept:["40"], reject:["42","38"] },
+  { id:"exp-smoothing-step2-b", format:"decimal",
+    prompt:"店Bの第7月の予測値は40人で、実績は44人だった。平滑定数αは0.5のままである。指数平滑では次の予測を「α×直前の実績 ＋ (1−α)×直前の予測値」で求める。第8月の予測値を求める。",
+    hint:"直前の予測値は第7月の予測値40、直前の実績は第7月の実績44です。第6月の予測38はもう使いません。",
+    wrong:"実績44そのものや、第7月の予測40のままと取り違えていませんか。1期ずつ、直前の実績と直前の予測から次の予測を作ります。",
+    explanation:"第8月の予測値は0.5×44 ＋ 0.5×40 = 22 ＋ 20 = 42です。予測は期ごとに更新されていきます。",
+    accept:["42"], reject:["44","40"] },
+  { id:"forecast-error-c", format:"decimal",
+    prompt:"店Cの第6月の予測値は22万円で、実績は20万円だった。予測誤差を求める。予測誤差は「実績 − 予測値」である。",
+    hint:"実績から予測値を引く順序で計算します。予測値そのものではなく、実際の値との差が予測誤差です。",
+    wrong:"符号を逆にして2になっていませんか。また、予測値22そのものでもありません。実績20が予測22を2下回っているので、予測誤差は負になります。",
+    explanation:"予測誤差は20 − 22 = -2です。実際の売上が予測より2万円低かったことを表します。",
+    accept:["-2"], reject:["2","22"] },
+  { id:"mae-c", format:"decimal",
+    prompt:"店Cの月間売上（万円）は1月から順に12、15、18、21、24、18である。第4月から第6月は直前3期移動平均で予測し、予測値は順に15、18、21だった。第4月から第6月のMAEを求める。予測誤差は「実績 − 予測値」であり、MAEは「すべての予測誤差の絶対値の平均」である。",
+    hint:"まず予測誤差を順に求めます（21−15、24−18、18−21）。絶対値を取ってから3つを平均します。符号付きのまま平均すると、プラスの誤差とマイナスの誤差が打ち消してしまいます。",
+    wrong:"絶対値を取らずに平均した3や、1期分の誤差6と取り違えていませんか。MAEでは符号を外してから平均します。",
+    explanation:"予測誤差は順に6、6、-3です。絶対値は6、6、3で、合計15を3期で割るとMAEは5です。符号付きの平均3では、第6月の-3が前の誤差を打ち消して小さく見えてしまいます。",
+    accept:["5"], reject:["3","6"] },
+  { id:"ma-two-step-a", format:"decimal",
+    prompt:"店Aの月間売上（万円）は1月から順に14、20、17、23、26、20、26、29である。直前3期移動平均で第9月を予測したところ25万円になった。その後、新しい実績はまだ入っていない。第10月の予測値を求める。新しい実績が入るまでは、予測に使う直前3期は変わらない。",
+    hint:"第10月を予測するときも、使える最新の実績は第8月までで、使う3期は同じです。前の月との差を伸ばして増やしていくのではありません。",
+    wrong:"直前の実績の増え分を伸ばした28や、直前の実績29と取り違えていませんか。新しい実績が入るまで移動平均予測は変わりません（横ばいになります）。",
+    explanation:"第10月の予測も(20+26+29)÷3 = 25です。新しい実績が入って初めて窓がずれ、予測値も変わります。",
+    accept:["25"], reject:["28","29"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 6.5、-1.5）。単位は不要です";
+const PLACEHOLDER = "例: 6.5";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 8, 8.0, 08 and 6.50, 6.5 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+const near = (a, b) => Math.abs(a - b) < 1e-12;
+const A = [14, 20, 17, 23, 26, 20, 26, 29];
+const avg = xs => xs.reduce((s, x) => s + x, 0) / xs.length;
+console.assert(near(avg(A.slice(-3)), 25), "3MA forecast A");
+console.assert(near(avg(A.slice(-4)), 25.25), "4MA forecast A");
+console.assert(near(avg(A), 21.875), "overall mean A");
+console.assert(near(0.5 * 42 + 0.3 * 36 + 0.2 * 39, 39.6), "weighted MA B");
+console.assert(near(0.5 * 42 + 0.5 * 38, 40), "exp smoothing step1");
+console.assert(near(0.5 * 44 + 0.5 * 40, 42), "exp smoothing step2");
+console.assert(20 - 22 === -2, "forecast error C");
+const C = [12, 15, 18, 21, 24, 18];
+const cFc = [15, 18, 21];
+console.assert(cFc.every((f, i) => near(avg(C.slice(i, i + 3)), f)), "C forecasts are trailing 3MA");
+console.assert(near(avg([6, 6, 3].map(Math.abs)), 5) && near(avg([6, 6, -3]), 3), "MAE C");
+console.assert(near(avg(A.slice(-3)), 25), "two-step MA forecast stays flat");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>層化標本の設計計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#db61a2;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>層化標本の設計計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 母集団を層に分けて標本を取る「層化標本」の設計計算ができます。層の重みWh=Nh÷N、人数比で配分する比例配分、ばらつきの大きい層に多く割り当てるネイマン配分、費用の違いを反映した配分の目安、層ごとの標本平均を重み付けする層化推定、その分散と標準誤差、標本1人が何人を代表するかの設計ウェイト、有限母集団修正を入れた分散を求められます。機械学習のデータ分割でクラス比率を保つ層化抽出（ml-split）とは違い、こちらは調査の標本をどう配分するかを決める計算です。</p>
+      <p><strong>前提知識:</strong> 前教材 stats-summary（平均・標準偏差）と stats-sampling（標本平均の標準誤差 σ/√n）までを終えていること。この教材では層内標準偏差Shは既知として扱い（パイロット調査などで得た値として問題文に与えます）、費用を考慮した配分は「配分比率をNh×Sh÷√chに比例させる」という目安の決まりとして各問題に明記し、有限母集団修正を入れるかどうかも問題文に明記します。記号の意味は右の早見表にまとめています。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください（数値だけ）。同じ値は同じ扱いです（例: 4と4.0、0.25と0.250は同じ値として判定します）。すべての答えは、この教材の計算で正確に表せます（丸めは不要です）。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし、比例配分→ネイマン配分→層化平均→分散→標準誤差の順に進めると、考え方がつながります。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（9問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">層の重み Wh = Nh ÷ N（Nは母集団全体、Nhは層hの人数）</p>
+      <p class="mono">比例配分 nh = n × Nh ÷ N（nは合計標本サイズ）</p>
+      <p class="mono">ネイマン配分 nh = n × (Nh × Sh) ÷ Σ(Nk × Sk)（費用が同じ場合。Shは層内標準偏差）</p>
+      <p class="mono">費用を考慮した配分の目安 nh = n × (Nh × Sh ÷ √ch) ÷ Σ(Nk × Sk ÷ √ck)（chは1人あたり費用。この教材での決まり）</p>
+      <p class="mono">層化標本の母平均の推定値 = Σ(Wh × 層hの標本平均)</p>
+      <p class="mono">層化標本平均の分散 = Σ(Wh² × Sh² ÷ nh)（有限母集団修正なし。小さな²は「2回掛ける」）</p>
+      <p class="mono">標準誤差 = √(層化標本平均の分散)</p>
+      <p class="mono">設計ウェイト = Nh ÷ nh（標本1人が代表する人数。抽出率nh÷Nhの逆数）</p>
+      <p class="mono">有限母集団修正付きの分散 = Σ{Wh² × Sh² ÷ nh × (1 - nh ÷ Nh)}</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"stratum-weight", format:"decimal",
+    prompt:"母集団全体 N=2400人のうち、層hの人数 Nh=600人のとき、層の重み Wh=Nh÷N を求める。答えは小数で答える",
+    hint:"重みは層の人数が全体に占める割合です。600そのものや、全体からこの層を引いた割合ではありません。",
+    wrong:"層の人数Nhそのもの（600）や、残りの層の割合（0.75）と取り違えていませんか。WhはNh÷Nで、0から1の間の割合です。",
+    explanation:"600÷2400=0.25です。層hが母集団の25%を占めることを表します。",
+    accept:["0.25"], reject:["600","0.75"] },
+  { id:"proportional-allocation", format:"decimal",
+    prompt:"母集団 N=2000人、層hの人数 Nh=800人、合計標本サイズ n=250人のとき、比例配分で層hに割り当てる標本サイズ nh=n×Nh÷N を求める",
+    hint:"まず層hの割合Nh÷Nを求め、それに合計250を掛けます。割合そのもの（0.4）が求める人数ではありません。",
+    wrong:"層の割合0.4そのものや、層の人数800と取り違えていませんか。人数で答える問題なので、割合にn=250を掛けます。",
+    explanation:"800÷2000=0.4で、250×0.4=100人です。",
+    accept:["100"], reject:["0.4","800"] },
+  { id:"neyman-allocation", format:"decimal",
+    prompt:"2層について、層A: NA=200人・層内標準偏差 SA=10、層B: NB=300人・SB=20、合計標本サイズ n=80人。費用は層によらず同じとする。このときネイマン配分 nh=n×(Nh×Sh)÷Σ(Nk×Sk) で層Aに割り当てる標本サイズ nA を求める",
+    hint:"各層で人数×層内標準偏差を求めます（A: 200×10、B: 300×20）。分母はその合計です。比例配分（人数の割合で分ける）とは分ける量が変わります。",
+    wrong:"比例配分の32人と取り違えていませんか。ネイマン配分では人数に標準偏差を掛けた量で配分します。層内標準偏差の大きい層B（60人）とは逆の層を答えていませんか。",
+    explanation:"NA×SA=200×10=2000、NB×SB=300×20=6000で合計は8000です。nA=80×2000÷8000=20人です。ばらつきの大きい層B（60人）に多く割り当てられます。",
+    accept:["20"], reject:["32","60"] },
+  { id:"neyman-cost-allocation", format:"decimal",
+    prompt:"2層について、層A: NA=400人・SA=10・1人あたり費用 cA=1、層B: NB=200人・SB=20・cB=4、合計標本サイズ n=60人。この教材では、費用を考慮した配分の目安として配分比率は Nh×Sh÷√ch に比例させ、nh=n×(Nh×Sh÷√ch)÷Σ(Nk×Sk÷√ck) で求めるものとして、層Bに割り当てる標本サイズ nB を求める",
+    hint:"√4=2です。各層でNh×Sh÷√chを求めます（A: 400×10÷1、B: 200×20÷2）。費用の高い層Bは、同じ条件でも割り当てが小さくなります。",
+    wrong:"費用を無視したネイマン配分の30人と取り違えていませんか。費用が高い層ほど√chで割って割り当てを抑えます。層Aの割り当て40人とも取り違えないでください。",
+    explanation:"A: 400×10÷√1=4000、B: 200×20÷√4=2000で合計は6000です。nB=60×2000÷6000=20人です。",
+    accept:["20"], reject:["30","40"] },
+  { id:"stratified-mean", format:"decimal",
+    prompt:"層A: 重み WA=0.6・標本平均 50、層B: WB=0.4・標本平均 80のとき、層化標本の母平均の推定値 Σ(Wh×層hの標本平均) を求める",
+    hint:"各層の標本平均を、その層の重みで重み付けします。重みなしの単純平均（50と80の平均）とは違います。",
+    wrong:"重みなしの単純平均65と取り違えていませんか。層化推定では、各層の平均に層の重みWhを掛けて足します。",
+    explanation:"0.6×50=30と0.4×80=32を足して30+32=62です。",
+    accept:["62"], reject:["65","130"] },
+  { id:"stratified-variance", format:"decimal",
+    prompt:"層A: WA=0.5・SA=10・nA=25、層B: WB=0.5・SB=20・nB=50のとき、層化標本平均の分散 Σ(Wh²×Sh²÷nh) を求める。今回は有限母集団修正（1-nh÷Nh）は入れない",
+    hint:"各層でWh²×Sh²÷nhを求めて足します。Whは2乗します。Wh²を掛け忘れると値が大きくなります。",
+    wrong:"Wh²を掛け忘れた12になっていませんか。各層の項にWh²（0.25）を掛けてから足します。分散そのものが答えで、平方根は取りません。",
+    explanation:"項Aは0.25×100÷25=1、項Bは0.25×400÷50=2で、合計は1+2=3です。",
+    accept:["3"], reject:["12","1"] },
+  { id:"stratified-se", format:"decimal",
+    prompt:"層A: WA=0.6・SA=20・nA=36、層B: WB=0.4・SB=30・nB=12のとき、層化標本平均の標準誤差を求める。標準誤差は、層化標本平均の分散 Σ(Wh²×Sh²÷nh) の平方根とし、有限母集団修正は入れない",
+    hint:"まず分散Σ(Wh²×Sh²÷nh)を求め（項Aと項Bの合計）、最後に平方根を取ります。分散そのものが答えではありません。",
+    wrong:"分散16そのものや、1つの層の項だけの平方根（2）と取り違えていませんか。2つの層の項を足して分散16にしてから平方根を取ります。",
+    explanation:"項Aは0.36×400÷36=4、項Bは0.16×900÷12=12で、分散は16です。標準誤差は√16=4です。",
+    accept:["4"], reject:["16","2"] },
+  { id:"design-weight", format:"decimal",
+    prompt:"層hの人数 Nh=800人から標本 nh=40人を抽出したとき、この層の設計ウェイト（拡大係数）Nh÷nh を求める。標本1人が母集団の何人を代表するかを表す",
+    hint:"設計ウェイトは「標本1人が何人を代表するか」です。抽出率（40÷800）の逆数です。抽出率そのものが答えではありません。",
+    wrong:"抽出率0.05（逆数）と取り違えていませんか。設計ウェイトはNh÷nhで、標本1人が代表する人数になります。標本サイズ40そのものでもありません。",
+    explanation:"800÷40=20です。標本1人がこの層の20人を代表します。",
+    accept:["20"], reject:["0.05","40"] },
+  { id:"stratified-variance-fpc", format:"decimal",
+    prompt:"層A: WA=0.5・SA=20・nA=25・NA=500人、層B: WB=0.5・SB=10・nB=25・NB=250人のとき、有限母集団修正を入れた層化標本平均の分散 Σ{Wh²×Sh²÷nh×(1-nh÷Nh)} を求める",
+    hint:"まず修正を入れない項Wh²×Sh²÷nhを求めます（AとB）。次に各項へ（1-nh÷Nh）を掛けます。Aは25÷500、Bは25÷250です。",
+    wrong:"有限母集団修正を入れ忘れた5になっていませんか。抽出率が高い層ほど（1-nh÷Nh）が小さくなって分散が下がります。",
+    explanation:"修正なしの項はAが0.25×400÷25=4、Bが0.25×100÷25=1です。抽出率はAが25÷500=0.05、Bが25÷250=0.1なので、分散は4×0.95+1×0.9=3.8+0.9=4.7です。",
+    accept:["4.7"], reject:["5","3.8"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 6.5、-1.5）。単位は不要です";
+const PLACEHOLDER = "例: 6.5";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 8, 8.0, 08 and 6.50, 6.5 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(600/2400 === 0.25, "stratum weight");
+console.assert(250*800/2000 === 100, "proportional allocation");
+console.assert(80*(200*10)/(200*10+300*20) === 20, "Neyman allocation (equal cost)");
+console.assert(Math.abs(60*(200*20/Math.sqrt(4))/((400*10/Math.sqrt(1))+(200*20/Math.sqrt(4))) - 20) < 1e-12, "cost-adjusted allocation");
+console.assert(Math.abs(0.6*50+0.4*80 - 62) < 1e-12, "stratified mean");
+console.assert(Math.abs(0.5**2*10**2/25 + 0.5**2*20**2/50 - 3) < 1e-12, "stratified variance");
+console.assert(Math.abs(Math.sqrt(0.6**2*20**2/36 + 0.4**2*30**2/12) - 4) < 1e-12, "stratified standard error");
+console.assert(800/40 === 20, "design weight");
+console.assert(Math.abs(0.5**2*20**2/25*(1-25/500) + 0.5**2*10**2/25*(1-25/250) - 4.7) < 1e-12, "variance with finite population correction");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

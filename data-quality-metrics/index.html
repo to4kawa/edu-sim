@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>データ品質の指標計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#58a6ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 2px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 12px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  td.empty{color:var(--warn)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>データ品質の指標計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 1つの表から、欠損セルの件数、セル基準・行基準・列ごとの完全性、ID の一意性と重複する ID の種類数、有効な行の割合を計算できます。前教材で見つけた欠損・重複・型違いなどを、今度は割合（%）の指標として表すのがこの教材です。</p>
+      <p><strong>前提知識:</strong> 前教材「汚れたデータの点検」（data-dirty）で欠損値・重複行・型違い・表記ゆれ・範囲外・日付形式違いの種類を確認し、「pandas のデータ整形」（py-pandas-clean）で欠損を数える考え方を確認していることを前提にします。この教材では、下の会員名簿の表（データ行は1〜20行目、見出し行は除きます）を使います。行番号とは、見出しを除いて数えたデータ行の番号です。</p>
+      <p><strong>指標の定義:</strong> セル基準の完全性は「欠損でないセル ÷ 全セル（20行 × 5列 = 100セル）× 100」、完全な行率は「欠損のあるセルが1つもない行 ÷ 全行（20行）× 100」、列ごとの完全性は「その列で欠損でないセル ÷ その列のセル数（20セル）× 100」、ID の一意性は「異なる ID の種類数 ÷ 全行（20行）× 100」、有効性は「あるべき形をすべて満たす行 ÷ 全行（20行）× 100」です。詳しくは右の早見表を見てください。</p>
+      <p><strong>表の決まり（あるべき形）:</strong> IDは半角の英数字（A001の形）、名前は空欄でないこと、地域は「東京都」「大阪府」のように都・府・県・道を付けた形、年齢は0〜120の半角整数、登録日は「2026-04-01」のような YYYY-MM-DD 形式でそろっているはずです。有効性はこれらすべてを満たす行の割合で、重複 ID かどうかは有効性に入れません（重複は一意性で見ます）。一意性では、9行目の全角の「Ａ００９」も表示された文字列どおり1種類として数えます。</p>
+      <p><strong>進め方:</strong> 下の表を見ながら、各問の入力欄に答えを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 答えは数字だけを1つ書きます。百分率でも「94%」ではなく「94」と書き、% 記号や単位は付けません。空白は無視し、全角の英数字と記号は半角にそろえます。94 と 94.0 のような同じ値は同じ扱いです。すべての答えは丸めなしで正確に表せます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし、セル基準・行基準・列ごとの完全性は分母と分子が違うため、問題文の定義どおりに分母（全セル・全行・その列のセル数）を確かめてください。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>会員名簿の表（データ行1〜20行目）</h2>
+      <p class="note">最後の問題を除くすべての問題でこの20行を使います。行番号は見出しを除く上からの番号です。「（空欄）」は、その列が空（欠損値）であることを表します。</p>
+      <div class="tablewrap"><table id="dataTable"></table></div>
+    </section>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>指標の定義とあるべき形の早見表</summary>
+      <p class="mono">行番号 = 見出しを除いたデータ行の番号（1〜20）</p>
+      <p class="mono">全セル = 20行 × 5列 = 100セル</p>
+      <p class="mono">セル基準の完全性 = 欠損でないセル ÷ 全セル × 100</p>
+      <p class="mono">完全な行率 = 欠損のあるセルが1つもない行 ÷ 全行 × 100</p>
+      <p class="mono">列ごとの完全性 = その列で欠損でないセル ÷ その列のセル数 × 100</p>
+      <p class="mono">ID の一意性 = 異なる ID の種類数 ÷ 全行 × 100（全角の「Ａ００９」も表示どおり1種類）</p>
+      <p class="mono">有効性 = あるべき形をすべて満たす行 ÷ 全行 × 100（重複 ID は入れない）</p>
+      <p class="mono">ID: 半角の英数字（例: A001）</p>
+      <p class="mono">名前: 空欄でないこと</p>
+      <p class="mono">地域: 東京都・大阪府のように都・府・県・道を付けた形で統一</p>
+      <p class="mono">年齢: 0〜120の半角整数（文字や空欄は不可）</p>
+      <p class="mono">登録日: YYYY-MM-DD 形式（例: 2026-04-01）</p>
+      <p>百分率の答えは % 記号を付けず数字だけを書きます。欠損率（欠損 ÷ 全体 × 100）は完全性とは逆の向きです。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"missing-cells-count", format:"decimal", placeholder:"数字だけを入力", formatExample:"数字だけを書いてください（例: 42）",
+    prompt:"表全体（20行 × 5列）で、空欄セルは何個か。数字だけを書く",
+    hint:"列ごとに上から見て、空になっているセルを1個ずつ数えます。18行目は3列が空欄です。欠損のある行の数ではなく、欠損セルの個数を数えます。",
+    wrong:"欠損のある行数（4行）と取り違えていませんか。18行目は空欄セルが3個あるため、行数より多くなります。セルを1個ずつ数えてください。",
+    explanation:"空欄は3行目の地域、12行目の年齢、17行目の登録日、18行目の名前・地域・年齢の計6個です。欠損のある行は4行ですが、空欄セルは6個です。",
+    accept:["6"], reject:["4","16"] },
+  { id:"cell-completeness-percent", format:"decimal", placeholder:"数字だけを入力", formatExample:"% 記号や単位は付けず、数字だけを書いてください（例: 42.5）",
+    prompt:"表全体の完全性（欠損でないセルの割合を % で表した数値）を求める。完全性 = 欠損でないセル数 ÷ 全セル数 × 100 で求め、% 記号は付けず数字だけを書く",
+    hint:"全セルは20行 × 5列 = 100個です。分子は欠損セルではなく、欠損でないセルの数です。まず欠損セルが何個か数えます。",
+    wrong:"欠損率（6）や、行単位で数えた完全な行率（80）と取り違えていませんか。表全体の完全性は、欠損でないセルを全セル（100個）で割って100倍したものです。",
+    explanation:"欠損セルは6個なので、欠損でないセルは100-6 = 94個です。完全性は94÷100×100 = 94です。欠損率の6とは逆の見方です。",
+    accept:["94"], reject:["6","80"] },
+  { id:"complete-rows-percent", format:"decimal", placeholder:"数字だけを入力", formatExample:"% 記号や単位は付けず、数字だけを書いてください（例: 42.5）",
+    prompt:"欠損のあるセルが1つもない行の割合（% で表した数値）を求める。完全な行数 ÷ 全行数 × 100 で求め、% 記号は付けず数字だけを書く",
+    hint:"今度はセルではなく行を単位にします。欠損のある行は3・12・17・18行目の4行です。18行目は空欄が3個あっても、行としては1行だけです。",
+    wrong:"セル基準の完全性（94）と取り違えていませんか。行単位では、空欄が3個ある18行目も「欠損のある行」として1行だけを数えます。",
+    explanation:"欠損のある行は3・12・17・18行目の4行なので、完全な行は20-4 = 16行です。割合は16÷20×100 = 80です。セルの完全性94とは、数える単位が違います。",
+    accept:["80"], reject:["94","16"] },
+  { id:"age-column-completeness-percent", format:"decimal", placeholder:"数字だけを入力", formatExample:"% 記号や単位は付けず、数字だけを書いてください（例: 42.5）",
+    prompt:"年齢の列だけの完全性（欠損でないセルの割合を % で表した数値）を求める。その列の完全性 = その列で欠損でないセル数 ÷ その列のセル数 × 100 で求め、% 記号は付けず数字だけを書く",
+    hint:"表全体ではなく、年齢の列だけを見ます。年齢の列は20セルあり、その中で空欄は12行目と18行目の2個です。",
+    wrong:"表全体の完全性（94）や、完全な行率（80）と取り違えていませんか。この問題は年齢の列だけの20セルが分母です。",
+    explanation:"年齢が空欄なのは12行目と18行目の2個なので、欠損でないセルは20-2 = 18個です。年齢列の完全性は18÷20×100 = 90です。",
+    accept:["90"], reject:["94","80"] },
+  { id:"id-uniqueness-percent", format:"decimal", placeholder:"数字だけを入力", formatExample:"% 記号や単位は付けず、数字だけを書いてください（例: 42.5）",
+    prompt:"ID の列の一意性（異なる ID の種類数の割合を % で表した数値）を求める。一意性 = 異なる ID の種類数 ÷ 全行数 × 100 で求め、% 記号は付けず数字だけを書く",
+    hint:"ID を上から見て、初めて現れた ID だけを数えます。A002 は2回、A012 は3回現れます。9行目の全角の「Ａ００９」も、表示された文字列としては1種類として数えます。",
+    wrong:"異なる ID の種類数そのもの（17）や、セルの完全性と取り違えていませんか。一意性は種類数を全行数（20行）で割って100倍したものです。",
+    explanation:"異なる ID は17種類（A001〜A017に当たるもので、全角のＡ００９も1種類に数えます）です。一意性は17÷20×100 = 85です。2回目以降の行は11・16・19行目の3行です。",
+    accept:["85"], reject:["17","80"] },
+  { id:"duplicated-id-kinds", format:"decimal", placeholder:"数字だけを入力", formatExample:"数字だけを書いてください（例: 42）",
+    prompt:"2回以上現れる ID は何種類か。数字だけを書く",
+    hint:"ID ごとに出現回数を見ます。A002 は2回、A012 は3回現れます。回数の合計ではなく、種類の数を数えます。",
+    wrong:"2回目以降の行の件数（3行）と取り違えていませんか。A012 は3回現れても種類としては1種類です。重複している ID の種類だけを数えてください。",
+    explanation:"2回以上現れる ID は A002（2回）と A012（3回）の2種類です。2回目以降の余分な行は3行（11・16・19行目）ですが、種類数は2です。",
+    accept:["2"], reject:["3","17"] },
+  { id:"validity-percent", format:"decimal", placeholder:"数字だけを入力", formatExample:"% 記号や単位は付けず、数字だけを書いてください（例: 42.5）",
+    prompt:"あるべき形をすべて満たす行の割合（% で表した数値）を求める。有効性 = 有効な行数 ÷ 全行数 × 100 で求め、% 記号は付けず数字だけを書く。あるべき形は、ID が半角英数字、名前が空欄でないこと、地域が都・府・県・道を付けた形、年齢が 0〜120 の半角整数、登録日が YYYY-MM-DD 形式であること。重複 ID かどうかは有効性に入れない",
+    hint:"有効性は欠損だけではなく、表記・型・範囲・日付形式も含みます。1つでも満たさなければ有効でない行です。逆に、重複 ID の行（11・16・19行目）は、形式がそろえば有効な行に入れます。",
+    wrong:"欠損がない行の割合（80）や、表全体の完全性（94）と取り違えていませんか。「東京」の表記ゆれ、「三十」という型違い、150 という範囲外、スラッシュ区切りの日付、全角の ID、漢字の日付も有効でない行になります。",
+    explanation:"有効でない行は3・5・6・7・8・9・12・13・17・18行目の10行です（欠損、表記ゆれ、型違い、日付形式違い、範囲外、全角 ID）。有効な行は10行なので、有効性は10÷20×100 = 50です。欠損がない行は16行あっても、そのうち6行は形式の面で有効でないため、完全性より低くなります。",
+    accept:["50"], reject:["80","10"] },
+  { id:"email-column-completeness-percent", format:"decimal", placeholder:"数字だけを入力", formatExample:"% 記号や単位は付けず、数字だけを書いてください（例: 42.5）",
+    prompt:"別の表のメールアドレス列は40件あり、そのうち空欄が5件だった。この列の完全性（欠損でないセルの割合を % で表した数値）を求める。列の完全性 = 欠損でないセル数 ÷ その列のセル数 × 100 で求め、% 記号は付けず数字だけを書く",
+    hint:"分子は空欄の5件ではなく、欠損でないセルの数です。分母はその列のセル数40です。表が変わっても、公式は同じです。",
+    wrong:"欠損でない件数そのもの（35）や、欠損率（12.5）と取り違えていませんか。答えは、欠損でないセルを40で割って100倍した数値です。",
+    explanation:"欠損でないセルは40-5 = 35件です。完全性は35÷40×100 = 87.5です。欠損だけの割合は5÷40×100 = 12.5で、完全性とは逆の向きです。",
+    accept:["87.5"], reject:["12.5","35"] }
+];
+
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// 会員名簿: [ID, 名前, 地域, 年齢, 登録日]。空文字は空セル（欠損値）。
+const DATA = [
+  ["A001","佐藤花子","東京都","34","2026-04-01"],
+  ["A002","鈴木次郎","大阪府","41","2026-04-02"],
+  ["A003","田中美咲","","28","2026-04-03"],
+  ["A004","高橋健","北海道","39","2026-04-04"],
+  ["A005","伊藤翔","東京","52","2026-04-05"],
+  ["A006","渡辺葵","京都府","三十","2026-04-06"],
+  ["A007","山本蓮","福岡県","23","2026/04/07"],
+  ["A008","中村凛","沖縄県","150","2026-04-08"],
+  ["Ａ００９","小林空","宮城県","46","2026-04-09"],
+  ["A010","加藤結衣","東京都","31","2026-04-10"],
+  ["A002","鈴木次郎","大阪府","41","2026-04-02"],
+  ["A011","吉田悠","神奈川県","","2026-04-12"],
+  ["A012","岡田凛香","埼玉県","27","2026年4月13日"],
+  ["A013","長谷川陸","千葉県","58","2026-04-14"],
+  ["A014","森美月","青森県","29","2026-04-15"],
+  ["A012","岡田凛香","埼玉県","27","2026-04-13"],
+  ["A015","高木大翔","岩手県","44",""],
+  ["A016","","","","2026-04-18"],
+  ["A012","岡田凛香","埼玉県","27","2026-04-19"],
+  ["A017","林ゆい","栃木県","26","2026-04-20"]
+];
+
+// Independent checks: recompute every answer from the table itself.
+{
+  const totalCells = DATA.length * 5;
+  let missingCells = 0;
+  const missingRows = [];
+  let ageMissing = 0;
+  DATA.forEach((r, i) => {
+    const m = r.filter(c => c === "").length;
+    if (m) { missingCells += m; missingRows.push(i + 1); }
+    if (r[3] === "") ageMissing++;
+  });
+  const ids = DATA.map(r => r[0]);
+  const distinctIds = new Set(ids).size;
+  const seen = new Set();
+  const extraDupRows = [];
+  const dupKinds = new Set();
+  ids.forEach((id, i) => {
+    if (seen.has(id)) { extraDupRows.push(i + 1); dupKinds.add(id); }
+    else seen.add(id);
+  });
+  const isValid = r =>
+    /^[A-Za-z0-9]+$/.test(r[0]) && r[0] === r[0].normalize("NFKC") &&
+    r[1] !== "" && /[都道府県]$/.test(r[2]) &&
+    /^[0-9]+$/.test(r[3]) && Number(r[3]) >= 0 && Number(r[3]) <= 120 &&
+    /^\d{4}-\d{2}-\d{2}$/.test(r[4]);
+  const validRows = DATA.map((r, i) => isValid(r) ? i + 1 : null).filter(Boolean);
+  console.assert(DATA.length === 20 && totalCells === 100, "20 rows, 100 cells");
+  console.assert(missingCells === 6, "missing cells are 6");
+  console.assert(missingRows.join(",") === "3,12,17,18", "rows with missing cells are 3,12,17,18");
+  console.assert(DATA[17].filter(c => c === "").length === 3, "row 18 has 3 missing cells");
+  console.assert((totalCells - missingCells) / totalCells * 100 === 94, "cell completeness is 94");
+  console.assert((DATA.length - missingRows.length) / DATA.length * 100 === 80, "complete rows rate is 80");
+  console.assert(ageMissing === 2 && (DATA.length - ageMissing) / DATA.length * 100 === 90, "age completeness is 90");
+  console.assert(distinctIds === 17 && distinctIds / DATA.length * 100 === 85, "ID uniqueness is 85");
+  console.assert(extraDupRows.join(",") === "11,16,19", "extra duplicate rows are 11,16,19");
+  console.assert(dupKinds.size === 2 && dupKinds.has("A002") && dupKinds.has("A012"), "duplicated ID kinds are A002 and A012");
+  console.assert(validRows.join(",") === "1,2,4,10,11,14,15,16,19,20", "valid rows exclude duplicate-only rows from invalidity");
+  console.assert(validRows.length / DATA.length * 100 === 50, "validity is 50");
+  console.assert((40 - 5) / 40 * 100 === 87.5, "email column completeness is 87.5");
+}
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace, lowercase.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "").toLowerCase();
+}
+// Numeric equality: 94, 94.0, 094 are the same value.
+function normalizeNumber(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function normalizeAnswer(raw, task){
+  return normalizeNumber(raw);
+}
+function formatOk(raw, task){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+console.assert(normalizeNumber("94.0") === "94" && normalizeNumber("87.50") === "87.5", "number normalization");
+console.assert(!formatOk("94%", TASKS[0]) && formatOk("９４", TASKS[0]), "percent sign is a format error, fullwidth digits are ok");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+(function renderData(){
+  const head = el("tr", {},
+    el("th", { className: "num" }, "行"),
+    el("th", {}, "ID"), el("th", {}, "名前"), el("th", {}, "地域"), el("th", { className: "num" }, "年齢"), el("th", {}, "登録日"));
+  const cell = (text, cls) => text === "" ? el("td", { className: "empty" }, "（空欄）") : el("td", { className: cls || "" }, text);
+  const body = DATA.map((r, i) => el("tr", {},
+    el("td", { className: "num" }, String(i + 1)),
+    cell(r[0]), cell(r[1]), cell(r[2]), cell(r[3], "num"), cell(r[4])));
+  $("dataTable").append(el("caption", {}, "会員名簿（20行）"), el("thead", {}, head), el("tbody", {}, ...body));
+})();
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a, task)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw, row.task))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw, row.task) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : row.task.formatExample);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned, row.task));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : row.task.formatExample);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

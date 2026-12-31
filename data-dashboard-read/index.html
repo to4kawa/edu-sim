@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ダッシュボードの異常検出（表示の読み）</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>ダッシュボードの異常検出（表示の読み） <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空の通販サイト・カフェのダッシュボード表示（棒グラフ・折れ線・月別合計・購入率・平均注文額・累計・二重軸）を1画面ずつ読み、軸の切り取り、曜日パターン、部分期間、欠損と0、分母の変化、平均と中央値、累計と日次、二重軸の取り違えを見分け、誤った結論をすべて選べるようになります。</p>
+      <p><strong>前提知識:</strong> 前提教材 data-time-series（時系列データの集計）と stats-summary（代表値とばらつき）を確認しておくと読み進めやすくなります。本教材は集計を計算する教材ではなく、集計済みの数値がどう表示され、どこを誤って異常と結論づけやすいかを読む教材です。根拠は各問の資料（表示された数値・軸・対象期間・注記）だけにし、一般知識で補わないでください。</p>
+      <p><strong>進め方:</strong> 各問では1つのダッシュボード表示とレポートの結論が示されます。誤っている結論をすべて選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。サイト・店舗・数値・レポート文はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>ダッシュボードの見方</h2>
+      <div class="docsec">
+        <h3>§1 表示の基本（軸・期間・累計）</h3>
+        <p><strong>軸の始まりと範囲:</strong> 棒グラフの縦軸が0から始まらないと、棒の高さの比は実際の値の比になりません。二重軸では左右の軸で単位と範囲が違うため、線の重なりは値が等しいことを意味しません。</p>
+        <p><strong>対象期間:</strong> 月別・週別の合計は、対象日数がそろっているときにだけ直接比べられます。期間の途中までしか含まない合計は部分期間として扱い、1日あたりに直すか同じ日数同士で比べます。</p>
+        <p><strong>累計と日次:</strong> 累計は日次の足し算なので、売上が続く限り右肩上がりになります。伸びの変化を見るには、日次の値や累計の1日ごとの増分を見ます。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 異常とみなす前に確かめる観点</h3>
+        <p><strong>曜日パターン:</strong> 日次データを全部の平均でまとめず、曜日ごとに比べます。毎週繰り返す曜日パターンは異常ではなく、曜日パターンから外れた1日が確かめる対象になります。</p>
+        <p><strong>欠損と0:</strong> データ収集が止まった日は記録なし（欠損）であり、0件が確定した日とは違います。欠損日を0として平均に入れず、記録のある日で出すか欠損として示します。</p>
+        <p><strong>率の分母:</strong> 購入率などの率は分子（購入件数）と分母（セッション数）で決まります。分母が増えれば分子が変わらなくても率が下がるため、件数とあわせて見ます。</p>
+        <p><strong>平均と中央値:</strong> 1件の大きな値（まとめ買いなど）は平均を引っ張りますが、中央値は動きにくいため、平均と中央値を併記すると全体の傾向と1件の影響を区別できます。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>表示の見方の早見表</summary>
+      <p><strong>軸:</strong> 棒グラフは軸の下限を引いた高さで見え、値の比ではありません。二重軸は左右で単位と範囲が違うため、線の重なりで値の大きさを判断しません。</p>
+      <p><strong>期間:</strong> 合計は対象日数がそろったときにだけ比べます。部分期間の合計は1日あたりに直すか、同じ日数同士で比べます。</p>
+      <p><strong>累計:</strong> 累計は日次の足し算であり、常に増え続けます。伸びの変化は日次の値や1日ごとの増分で見ます。</p>
+      <p><strong>曜日:</strong> 日次は曜日ごとに比べます。毎週繰り返すパターンは異常ではなく、パターンから外れた日が確かめる対象です。</p>
+      <p><strong>欠損と0:</strong> 収集が止まった日は記録なしであり、0件とは違います。平均に入れず、記録のある日で出すか欠損として示します。</p>
+      <p><strong>率の分母:</strong> 率の変化は、分子と分母のどちらが変わったかを分解して見ます。分母の増加で率が下がることがあります。</p>
+      <p><strong>平均と中央値:</strong> 大きな1件は平均を引っ張ります。中央値を併記すると、典型的な値と1件の影響を区別できます。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"truncated-axis-bar", multiple:true, accept:["b","d","f"], reject:["b,d","b,d,e"],
+    prompt:"ダッシュボードの読み方で誤っているものをすべて選ぶ",
+    material:["架空の通販サイトのダッシュボードです。直近5日の日次売上（千円）の棒グラフで、縦軸の範囲は90〜120千円です（0千円から始まっていません）。","月曜100千円、火曜102千円、水曜105千円、木曜108千円、金曜110千円です。","レポートの見出し: 「金曜の売上は月曜の約2倍に急増。異常な伸びを調査せよ」"],
+    hint:"棒の長さが値そのものに比例するのは、軸が0から始まる場合です。90千円を引いた高さで比べるとどうなるか計算します。",
+    explanation:"正解は b・d・f です。金曜110千円は月曜100千円より110÷100−1=+10%高いだけです。軸が90千円から始まるため、棒の高さは月曜10・金曜20の目盛り幅に見え、見た目の比は2倍になりますが、実際の売上の比ではありません。5日とも100〜110千円の範囲であり、約2倍になったという見出しは成り立ちません。棒の高さの比を異常の大きさに使うこともできません。",
+    choices:[
+      { key:"a", text:"金曜110千円は月曜100千円より10%高い", why:"110÷100−1=+10%で、数値は事実です。誤った結論ではありません。" },
+      { key:"b", text:"棒の見た目の高さ（金曜20・月曜10の目盛り幅）から、金曜の売上は月曜の約2倍である", why:"軸の下限90千円を引いた高さは20対10で2倍に見えますが、実際の売上は110対100千円で約1.1倍（+10%）です。" },
+      { key:"c", text:"5日とも100〜110千円の範囲で、値自体は大きく跳ねていない", why:"5日間の値は100、102、105、108、110千円で、事実です。誤った結論ではありません。" },
+      { key:"d", text:"「5日で売上は約2倍になった」という見出しは、このグラフの数値からそのまま言える", why:"実際の増加は100千円から110千円で+10%であり、約2倍とはいえません。" },
+      { key:"e", text:"軸が90千円から始まるため、10千円の差が目盛り全体30千円幅の約1/3に見える", why:"差は110−100=10千円で、表示範囲120−90=30千円の約1/3です。事実です。誤った結論ではありません。" },
+      { key:"f", text:"棒の高さの比そのものを、売上の比としてそのまま異常の大きさに使ってよい", why:"軸が0から始まらない棒グラフでは、高さの比は売上の比になりません。" } ] },
+  { id:"weekday-pattern", multiple:true, accept:["a","c","e"], reject:["a,c","a,c,b"],
+    prompt:"ダッシュボードの読み方で誤っているものをすべて選ぶ",
+    material:["架空のカフェの来客数（人）の折れ線ダッシュボードです。4週間（月曜始まり）の曜日別の値です。","1週目: 月85・火82・水88・木90・金95・土128・日122","2週目: 月84・火80・水86・木92・金96・土132・日125","3週目: 月87・火25・水90・木91・金94・土130・日124","4週目: 月86・火83・水89・木93・金95・土129・日123","レポート: 「土曜に来客数が急増する異常が毎週ある。火曜の25人は通常範囲なので調査不要」とまとめました。"],
+    hint:"曜日ごとに比べます。土曜の120人台後半は毎週あるか、火曜25人は他の火曜（80人台）と比べたときにどうかを確かめます。",
+    explanation:"正解は a・c・e です。土曜は128・132・130・129人と4週連続で120人台後半であり、曜日パターンとして繰り返しています。一方、火曜は82・80・25・83人で、3週目の25人だけが他の火曜80〜83人を大きく下回ります。平日は3週目火曜を除いて80〜96人の範囲です。全部の日の平均だけで見ると、曜日パターンを異常と取り違え、逆に本当に外れた火曜を見落とします。",
+    choices:[
+      { key:"a", text:"土曜の急増は毎週ある異常として、毎週調査の対象にすべきである", why:"土曜の120人台後半は4週連続で繰り返す曜日パターンであり、毎週の異常とはいえません。" },
+      { key:"b", text:"土曜は128人・132人・130人・129人と、4週とも120人台後半で繰り返している", why:"4週の土曜の値が120人台後半で並ぶのは事実です。誤った結論ではありません。" },
+      { key:"c", text:"3週目の火曜25人は他の火曜と同じ通常範囲なので、調査しなくてよい", why:"他の火曜は82人・80人・83人で、25人は大きく下回るため通常範囲とはいえません。" },
+      { key:"d", text:"他の火曜は80〜83人で、3週目の25人だけが大きく下回る", why:"火曜の値は82人・80人・25人・83人で、25人だけが外れるのは事実です。誤った結論ではありません。" },
+      { key:"e", text:"全部の日の平均だけで比べれば、曜日ごとの繰り返しを確認しなくてよい", why:"平日80〜96人と土曜128〜132人の違いを平均でまとめると、曜日パターンを異常と取り違えます。" },
+      { key:"f", text:"平日は3週目火曜を除いて80〜96人の範囲にあり、土曜の高さは曜日パターンとして繰り返している", why:"平日の値と土曜の繰り返しは資料のとおりであり、事実です。誤った結論ではありません。" } ] },
+  { id:"partial-period-month", multiple:true, accept:["a","d","f"], reject:["a,d","a,d,b"],
+    prompt:"ダッシュボードの読み方で誤っているものをすべて選ぶ",
+    material:["架空の通販サイトの月別売上合計（千円）の棒グラフです。4月800千円・5月840千円・6月420千円と表示されています。","ダッシュボードを更新したのは6月15日で、6月の数値は6月1日〜15日の15日分だけを含みます。4月は30日分、5月は31日分です。","レポート: 「6月は前月から半分に落ち込んだ異常。売上が半減した原因を調査せよ」"],
+    hint:"月ごとの合計だけでなく、対象日数を比べます。1日あたりに直す（合計÷日数）とどうなるか計算します。",
+    explanation:"正解は a・d・f です。6月の420千円は840千円の半分ですが、15日分と31日分なので1日あたりは半分になっていません。1日あたりは4月800÷30≒26.7千円、5月840÷31≒27.1千円、6月420÷15=28.0千円で、落ち込んでいません。対象日数が違う月の合計をそのまま比べることはできず、客数が半分になったともいえません。比べるなら同じ日数同士にするか、1日あたりに直します。",
+    choices:[
+      { key:"a", text:"6月は前月（5月）のちょうど半分なので、1日の売上も半分になった", why:"420千円は840千円の半分ですが、15日分と31日分であり、1日あたりは半分になっていません。" },
+      { key:"b", text:"6月の420千円は15日分で、4月の30日分・5月の31日分とは対象期間が異なる", why:"対象日数の違いは資料のとおりです。誤った結論ではありません。" },
+      { key:"c", text:"1日あたりは4月約26.7千円・5月約27.1千円・6月28.0千円で、落ち込んでいない", why:"800÷30≒26.7千円、840÷31≒27.1千円、420÷15=28.0千円で、数値は事実です。誤った結論ではありません。" },
+      { key:"d", text:"月の合計が半分になったので、客数も半分になったとそのまま言える", why:"合計の違いは対象日数の違いで説明でき、この資料には客数のデータもありません。" },
+      { key:"e", text:"比べるなら、同じ日数（1日〜15日）同士にするか、1日あたりに直す", why:"対象期間をそろえて比べる方法であり、事実です。誤った結論ではありません。" },
+      { key:"f", text:"期間の長さが違っても、月の合計をそのまま比べれば十分である", why:"15日分と31日分の合計をそのまま比べると、期間の違いを落ち込みと取り違えます。" } ] },
+  { id:"missing-vs-zero", multiple:true, accept:["a","c","f"], reject:["a,c","a,c,b"],
+    prompt:"ダッシュボードの読み方で誤っているものをすべて選ぶ",
+    material:["架空の通販サイトの注文件数のダッシュボード（1週間の日次）です。月118件・火122件・水115件・木125件・金130件・土128件・日0件と表示されています。","日曜は午前中にシステム点検があり、データ収集が停止して記録がありませんでした。注文がなかったことが確認できた日ではありません。","翌週月曜は120件です。レポートは「日曜に注文件数が100%減の異常な落ち込み」とまとめました。"],
+    hint:"0件と記録なしは違います。記録がない日を0として数えた平均と、記録のある6日だけの平均を比べます。",
+    explanation:"正解は a・c・f です。日曜の0件は収集停止で記録がなかった欠損であり、注文が本当に0件だったとは確認されていません。記録のある6日の合計は738件、平均は738÷6=123.0件です。欠損日を0として7日平均（約105.4件）に入れると実態より低くなります。翌週月曜120件は他の日の115〜130件の範囲に戻っており、異常として扱う根拠はありません。欠損した日は0件の実績としてではなく、記録なしとして扱います。",
+    choices:[
+      { key:"a", text:"日曜は注文が本当に0件だったので、前週比100%減の異常な落ち込みである", why:"日曜は記録がなく、注文が0件だったことは確認されていません。" },
+      { key:"b", text:"日曜の0件は、点検でデータ収集が止まり記録がなかったことを示す", why:"点検で収集が止まり記録がなかったことは資料のとおりです。誤った結論ではありません。" },
+      { key:"c", text:"欠損した日曜を0件として7日平均に入れても、平均は実態を表す", why:"記録がない日を0として入れると平均は約105.4件まで下がり、記録のある日の水準123.0件を表しません。" },
+      { key:"d", text:"記録のある6日の平均は123.0件で、0を含めた7日平均（約105.4件）より実際の水準に近い", why:"6日合計738件÷6=123.0件、÷7≒105.4件で、数値は事実です。誤った結論ではありません。" },
+      { key:"e", text:"グラフの谷は、需要の落ち込みではなくデータ収集の停止として扱うべきである", why:"谷の原因が収集停止であることは資料のとおりです。誤った結論ではありません。" },
+      { key:"f", text:"翌週月曜120件も異常として、欠損した日曜と一緒に調査すべきである", why:"翌週月曜120件は他の日の115〜130件の範囲にあり、通常に戻っています。" } ] },
+  { id:"denominator-change", multiple:true, accept:["a","d","e"], reject:["a,d","a,d,b"],
+    prompt:"ダッシュボードの読み方で誤っているものをすべて選ぶ",
+    material:["架空の通販サイトの購入率（購入件数÷セッション数）のダッシュボードです。通常は1日あたりセッション1,000人・購入100件で、購入率は10.0%です。","キャンペーン開始後の3日間は、1日あたりセッション2,000人・購入100件で、購入率は5.0%でした。キャンペーンはSNSから初めて訪れる人が多い流入でした。","レポート: 「購入率が半分になった。購入が半減した異常が起きている」"],
+    hint:"率の分母と分子をそれぞれ見ます。購入件数そのものが変わったかどうか、セッション数がどう変わったかを確かめます。",
+    explanation:"正解は a・d・e です。通常は100件÷1,000人=10.0%、キャンペーン後は100件÷2,000人=5.0%です。率が半分になったのは分母のセッション数が1,000人から2,000人に増えたためであり、分子の購入件数は100件のままです。購入が半減したわけではなく、率だけから購入意欲が半分になったことも証明できません。率とあわせて購入件数とセッション数を併せて見る必要があります。",
+    choices:[
+      { key:"a", text:"購入率が半分になったので、購入件数も半分（1日50件程度）になった", why:"購入件数は1日100件のままで半分になっていません。変わったのは分母のセッション数です。" },
+      { key:"b", text:"キャンペーン後の購入率は100件÷2,000人=5.0%で、通常の100件÷1,000人=10.0%の半分である", why:"率の計算は資料のとおりです。誤った結論ではありません。" },
+      { key:"c", text:"分母のセッション数が1,000人から2,000人に増えたことが、率が下がった要因の一つである", why:"セッション数の増加は資料のとおりであり、率低下の要因の一つです。誤った結論ではありません。" },
+      { key:"d", text:"購入件数が減ったことが、この購入率低下の原因である", why:"購入件数は通常もキャンペーン後も1日100件で、減っていません。" },
+      { key:"e", text:"率だけを見れば、購入意欲が半分になったことが証明できる", why:"率は分母の構成にも左右され、SNSから初めて訪れる人が増えた流入では意欲が半分になったとは証明できません。" },
+      { key:"f", text:"率とあわせて、購入件数とセッション数を併せて表示しないと、異常かどうか判断できない", why:"分子と分母を併せて見る必要があることは事実です。誤った結論ではありません。" } ] },
+  { id:"single-bulk-mean", multiple:true, accept:["b","c","f"], reject:["b,c","b,c,a"],
+    prompt:"ダッシュボードの読み方で誤っているものをすべて選ぶ",
+    material:["架空の通販サイトの平均注文額のダッシュボードです。通常の1日は100件で合計300,000円、平均3,000円、中央値3,000円です。","ある日は100件のうち99件の合計が297,000円（1件平均3,000円）で、残り1件が会社からのまとめ買いで200,000円でした。その日の合計は497,000円、平均4,970円、中央値は3,000円でした。","レポート: 「平均注文額が約66%増えた。すべての顧客が約66%多く買う異常な変化が起きている」"],
+    hint:"平均と中央値を比べます。100件の平均4,970円のうち、1件の200,000円が占める割合を計算します。",
+    explanation:"正解は b・c・f です。その日の合計は297,000+200,000=497,000円、平均は497,000÷100=4,970円で、通常の平均3,000円から約66%増えました。しかし99件は1件平均3,000円のままで、増えたのはまとめ買いの1件です。中央値は3,000円のままで、典型的な注文は大きくなっていません。まとめ買いの200,000円は合計の約40%を占めるため、通常の注文の変化とみなすことはできません。平均と中央値を併記し、まとめ買いは分けて示す必要があります。",
+    choices:[
+      { key:"a", text:"99件は合計297,000円で1件平均3,000円と、通常どおりである", why:"99件の合計と1件平均は資料のとおりです。誤った結論ではありません。" },
+      { key:"b", text:"すべての顧客が約66%多く買ったので、客単価全体が異常に上がった", why:"増えたのはまとめ買いの1件で、他の99件は1件平均3,000円のままでした。" },
+      { key:"c", text:"中央値も約66%上がったので、典型的な注文も大きくなった", why:"中央値は3,000円のままで、典型的な注文は大きくなっていません。" },
+      { key:"d", text:"平均4,970円は、1件200,000円のまとめ買いに引っ張られている", why:"まとめ買いの200,000円が合計497,000円の約40%を占め、平均を押し上げています。誤った結論ではありません。" },
+      { key:"e", text:"平均だけでなく中央値3,000円も併記し、まとめ買いは分けて示すと実態が分かる", why:"平均と中央値を併記する方法は事実です。誤った結論ではありません。" },
+      { key:"f", text:"まとめ買いの1件を通常の注文として、全体の傾向とみなしてよい", why:"合計の約40%を占める1件を通常客の変化とみなすと、全体の傾向を取り違えます。" } ] },
+  { id:"cumulative-vs-daily", multiple:true, accept:["a","d","f"], reject:["a,d","a,d,b"],
+    prompt:"ダッシュボードの読み方で誤っているものをすべて選ぶ",
+    material:["架空の店の累計売上のダッシュボードです。1日目から10日目までの累計売上（千円）は、50・102・150・201・250・303・353・405・453・504です。","1日の売上は、50・52・48・51・49・53・50・52・48・51千円でした。","レポート: 「累計が毎日増え続け、10日目には1日目の約10倍。売上が加速する異常な伸びが続いている」"],
+    hint:"累計は日次の足し算です。10日目の504千円が1日の売上なのか、これまでの合計なのかを確かめ、日ごとの増分（前日との差）を見ます。",
+    explanation:"正解は a・d・f です。1日の売上は48〜53千円の範囲でほぼ一定であり、累計はその足し算なので正の売上が続く限り増え続けます。10日目の504千円は1日目から10日目までの合計で、その日の1日の売上は51千円です。累計が右肩上がりなだけでは1日の売上が毎日増えていることにはならず、加速も判断できません。伸びの変化を見るには日次の値や累計の1日ごとの増分を見ます。",
+    choices:[
+      { key:"a", text:"累計が右肩上がりなのは、1日の売上が毎日増え続けている証拠である", why:"累計は足し算なので売上が続く限り増えますが、1日の売上は48〜53千円で一定でした。" },
+      { key:"b", text:"1日の売上は48〜53千円の範囲で、ほぼ一定である", why:"日次の値が48千円から53千円の範囲にあるのは資料のとおりです。誤った結論ではありません。" },
+      { key:"c", text:"10日目504千円は、1日目から10日目までの合計である", why:"累計の最終値は日次の合計504千円であり、事実です。誤った結論ではありません。" },
+      { key:"d", text:"10日目の累計504千円が、その日の1日の売上である", why:"10日の1日の売上は51千円で、504千円は10日間の合計です。" },
+      { key:"e", text:"日次の値（または累計の1日ごとの増分）を見ると、伸びの変化が分かる", why:"日次の値や増分で伸びの変化を見る方法は事実です。誤った結論ではありません。" },
+      { key:"f", text:"累計グラフだけから、売上の加速（伸びの拡大）が判断できる", why:"加速を見るには日次の増分が必要であり、日次は48〜53千円で伸びが拡大していません。" } ] },
+  { id:"dual-axis-scale", multiple:true, accept:["a","c","e"], reject:["a,c","a,c,b"],
+    prompt:"ダッシュボードの読み方で誤っているものをすべて選ぶ",
+    material:["架空の通販サイトのダッシュボードです。1つのグラフに2本の折れ線があり、左軸はセッション数（人、0〜2,000）、右軸は売上（千円、0〜200）です。","3日間のセッション数は1,000人・1,100人・1,200人、売上は100千円・110千円・120千円で、2本の線はほぼ重なって見えます。","レポート: 「売上とセッション数が同じ値で重なっているので、売上も1,000千円台である」"],
+    hint:"線の位置は軸の目盛りで決まります。左軸と右軸の単位と範囲（0〜2,000と0〜200）が違うことを確かめます。",
+    explanation:"正解は a・c・e です。セッション数は1,000〜1,200人、売上は100〜120千円で、実際の値は10倍違います。2本の線が重なって見えるのは、左軸の範囲が0〜2,000人、右軸の範囲が0〜200千円と10倍違うためです。右軸の値を左軸の目盛りで読むと売上が1,000千円台と10倍に取り違えます。軸ごとに単位を確認して読みます。",
+    choices:[
+      { key:"a", text:"2本の線が重なるので、売上とセッション数は同じ規模の値である", why:"セッションは1,000〜1,200人、売上は100〜120千円で10倍違い、重なりは軸の範囲の違いによるものです。" },
+      { key:"b", text:"左軸はセッション数（人、0〜2,000）、右軸は売上（千円、0〜200）で、単位と範囲が違う", why:"両軸の単位と範囲は資料のとおりです。誤った結論ではありません。" },
+      { key:"c", text:"売上はセッション数と同じ1,000千円台である", why:"売上は右軸（0〜200千円）で100〜120千円であり、1,000千円台ではありません。" },
+      { key:"d", text:"売上は100千円・110千円・120千円と表示されている", why:"売上の値は資料のとおりです。誤った結論ではありません。" },
+      { key:"e", text:"右軸の値を左軸の目盛りで読んでもよい", why:"右軸は0〜200千円、左軸は0〜2,000人のため、左軸で読むと10倍に取り違えます。" },
+      { key:"f", text:"軸ごとに単位を確認して読むと、セッション1,000〜1,200人と売上100〜120千円が分かる", why:"軸ごとの読み方は事実です。誤った結論ではありません。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "当てはまるものをすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "表示・資料: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

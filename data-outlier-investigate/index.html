@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>外れ値の調査と扱いの判断</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim);font-size:12px}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:var(--accent);background:#12233d;box-shadow:inset 0 0 0 1px var(--accent)}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:var(--accent);font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:var(--accent);width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>外れ値の調査と扱いの判断 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 四分位フェンスの外に出た値を、レシート・請求書・出荷票・機器の仕様書などの調査メモで確かめ、直して残す・そのまま残す・外すを判断できます。</p>
+      <p><strong>前提知識:</strong> 前提教材 stats-summary（代表値とばらつき）と data-dirty（汚れたデータの点検）の確認が前提です。四分位数は、データを小さい順に並べて中央値で前半と後半に分け、前半の中央値を第1四分位数、後半の中央値を第3四分位数として求めます。この教材の扱いの決まりは、出典で正しい値が分かる場合は直して残す、本物と確認できた極端値は残して中央値を併記する、誤りだが直せない値や対象外の記録はその記録だけ外して理由と件数を残す、です。</p>
+      <p><strong>進め方:</strong> 各問ではデータと調査メモが示され、選択肢はその値への扱いの文です。適切な扱いをすべて選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ文ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。教材に出てくるデータ・記録・名前・数値はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>問題（8問。適切な扱いをすべて選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>外れ値の扱いの早見表</summary>
+      <p><strong>フェンス:</strong> 下限＝第1四分位数−1.5×四分位範囲、上限＝第3四分位数＋1.5×四分位範囲。フェンスは調査の目印で、削除の自動判定ではありません</p>
+      <p><strong>直す:</strong> レシート・請求書・出荷票など出典で正しい値が分かる場合は、その値に直して残します</p>
+      <p><strong>残す:</strong> 本物と確認できた極端値はそのまま残します。平均だけでなく中央値も併記します</p>
+      <p><strong>外す:</strong> 正しい値が分からない誤り、テストアカウントの記録、実測値ではないエラーコードは、その記録だけ外し、件数と理由を残します</p>
+      <p><strong>推測しない:</strong> 中央値・平均・上限・下限への置き換えや丸めは、出典にならないため行いません</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"order-typo-and-bulk", multiple:true, accept:["a","b"], reject:["a","a,b,d"],
+    prompt:"調査メモと照らし、適切な扱いをすべて選ぶ",
+    material:["架空の店の注文金額13件（円）：260、280、300、320、340、360、380、400、420、440、460、2000、3200","四分位フェンスは下限100円・上限660円で、2000円と3200円が外にあります。","3200円の注文：レシートは320円で、入力時に0が1つ多く入りました。","2000円の注文：会社からのまとめ買いで、請求書も2000円でした。"],
+    hint:"3200円と2000円について、レシートと請求書を分けて確かめます。フェンスの外であることと、誤りであることは同じではありません。",
+    explanation:"正解は a と b です。中央値は380円、第1四分位数は310円、第3四分位数は450円で、四分位範囲は140円、フェンスは100〜660円です。3200円はレシートが320円なので直して残します。2000円は請求書で確認できたまとめ買いで本物です。フェンス外というだけで外したり、中央値に置き換えたりしません。",
+    choices:[
+      { key:"a", text:"3200円はレシートの320円に直して残す", why:"レシートの320円が正しい値として確認できているので、直して残します。" },
+      { key:"b", text:"2000円は本物のまとめ買いとしてそのまま残す", why:"請求書で2000円が確認できた本物のまとめ買いです。" },
+      { key:"c", text:"3200円は中央値の380円に置き換えて残す", why:"中央値380円はこの注文の値についての出典ではなく、置き換えの根拠がありません。" },
+      { key:"d", text:"2000円はフェンスの外なので、根拠なく外す", why:"請求書で確認できた値なので、フェンス外という理由だけでは外しません。" },
+      { key:"e", text:"3200円を入力どおりそのまま残す", why:"レシートと違う3200円をそのまま残すと、入力誤りを実績として集計します。" },
+      { key:"f", text:"2件とも外して11件だけで平均を出す", why:"直せる3200円と本物の2000円を両方外すと、確認できた記録まで捨てることになります。" } ] },
+  { id:"sensor-error-and-heat", multiple:true, accept:["a","b"], reject:["a","a,b,c"],
+    prompt:"調査メモと照らし、適切な扱いをすべて選ぶ",
+    material:["架空の作業場の13日間の気温の記録（℃）：21、22、22、23、24、24、25、25、26、27、28、85、-999","四分位フェンスは下限15.25℃・上限33.25℃で、85℃と-999が外にあります。","85℃の日：機械が過熱して停止し、作業日誌に85℃まで上がったと記録があり、別のセンサーでも84℃を示しました。","-999の日：故障したセンサーが出した値で、機器の仕様書には故障時は-999を出すとあり、その日の実測値はありません。"],
+    hint:"85℃は作業日誌と別のセンサー、-999は機器の仕様書を確認します。値の大きさだけでなく、その値が実測値かどうかを見ます。",
+    explanation:"正解は a と b です。中央値は24℃、第1四分位数は22℃、第3四分位数は26.5℃、四分位範囲は4.5℃で、フェンスは15.25〜33.25℃です。85℃は日誌と別センサーで裏付けられた本物の異常値です。-999は故障時のエラーコードで実測値ではなく、正しい気温は分からないので、その観測だけを外します。-999を含めると平均は約-49.8℃になってしまいます。85℃を上限に丸めたり、-999を0℃に直したりする出典はありません。",
+    choices:[
+      { key:"a", text:"85℃は本物の異常な高さとして残す", why:"作業日誌と別センサーで裏付けられた本物の異常値です。" },
+      { key:"b", text:"-999は実測値ではないので、その観測だけ外し、除外した1件と理由を記録に残す", why:"故障時のエラーコードで実測値ではなく、正しい気温が分からないため、その観測だけを外します。" },
+      { key:"c", text:"85℃を上限の33.25℃に丸めて残す", why:"上限33.25℃に丸める出典はなく、85℃という観測結果を変えてしまいます。" },
+      { key:"d", text:"-999を0℃に直して残す", why:"-999を0℃に直す出典はなく、正しい気温は分かりません。" },
+      { key:"e", text:"-999を実測値として平均に入れる", why:"エラーコードを気温として平均に入れると、平均が大きくゆがみます。" },
+      { key:"f", text:"85℃を外し、正常な日だけで平均を出す", why:"本物の異常値を外すと、機械の過熱という出来事自体が見えなくなります。" } ] },
+  { id:"decimal-point-fixes", multiple:true, accept:["a","b"], reject:["a","a,b,d"],
+    prompt:"調査メモと照らし、適切な扱いをすべて選ぶ",
+    material:["架空の荷物の重さ13件（kg）：48、49、50、51、52、54、55、56、57、58、59、480、5.5","四分位フェンスは下限37.5kg・上限69.5kgで、480kgと5.5kgが外にあります。","480kgの荷物：出荷票は48.0kgで、小数点の位置を間違えて入力しました。","5.5kgの荷物：出荷票は55kgで、小数点の位置を間違えて入力しました。"],
+    hint:"480kgと5.5kgは、元の出荷票の小数点の位置を確かめます。直せるかどうかは、推測できるかどうかではなく、出典で正しい値が分かるかどうかで決めます。",
+    explanation:"正解は a と b です。中央値は54kg、第1四分位数は49.5kg、第3四分位数は57.5kg、四分位範囲は8kg、フェンスは37.5〜69.5kgです。480kgは出荷票の48.0kg、5.5kgは出荷票の55kgが正しい値なので、どちらも直して残します。中央値に置き換えたり、除外したりする理由はありません。",
+    choices:[
+      { key:"a", text:"480kgは出荷票の48.0kgに直して残す", why:"出荷票の48.0kgに小数点の位置を直して残せます。" },
+      { key:"b", text:"5.5kgは出荷票の55kgに直して残す", why:"出荷票の55kgに直して残せます。" },
+      { key:"c", text:"2件とも中央値の54kgに置き換える", why:"中央値54kgは2件の荷物の値の出典ではなく、置き換えの根拠がありません。" },
+      { key:"d", text:"2件とも外す", why:"どちらも出荷票で正しい値が分かるので、除外せず直して残します。" },
+      { key:"e", text:"480kgだけ直し、5.5kgはそのまま残す", why:"5.5kgも出荷票の55kgで直せるのに、誤った値が残ります。" },
+      { key:"f", text:"5.5kgだけ直し、480kgはそのまま残す", why:"480kgも出荷票の48.0kgで直せるのに、誤った値が残ります。" } ] },
+  { id:"large-store-keep", multiple:true, accept:["a","b"], reject:["a","a,b,c"],
+    prompt:"調査メモと照らし、適切な扱いをすべて選ぶ",
+    material:["架空の13店舗の今月の売上（万円）：17、18、19、20、20、21、22、23、24、25、26、27、180","四分位フェンスは下限10.5万円・上限34.5万円で、180万円が外にあります。","180万円の店：旗艦店で、売上台帳の180万円と一致し、過去の月も毎月150〜200万円でした。他の12店は小さい店です。"],
+    hint:"180万円の店は、規模が他の店と違います。売上台帳と過去の月を確認し、本物の極端値が平均に与える影響を考えます。",
+    explanation:"正解は a と b です。中央値は22万円、第1四分位数は19.5万円、第3四分位数は25.5万円、四分位範囲は6万円、フェンスは10.5〜34.5万円です。13店の平均は442÷13=34万円ですが、180万円の旗艦店に引っ張られています。台帳で確認できた本物の売上なので残し、平均だけでなく中央値22万円も併記します。",
+    choices:[
+      { key:"a", text:"180万円は本物の売上として残す", why:"台帳と過去の月で確認できた本物の売上です。" },
+      { key:"b", text:"平均34万円だけでなく中央値22万円も併記する", why:"平均34万円は180万円に引っ張られるため、中央値22万円も併記します。" },
+      { key:"c", text:"180万円はフェンスの外なので外して平均だけ出す", why:"本物の売上をフェンス外という理由だけで外すと、旗艦店の実績が消えます。" },
+      { key:"d", text:"180万円を上限の34.5万円に丸める", why:"上限34.5万円に丸める出典はなく、180万円という台帳の値を変えます。" },
+      { key:"e", text:"180万円は桁が違うので20万円に直す", why:"桁が大きいだけでは誤入力と決められず、台帳の180万円を20万円にする根拠がありません。" },
+      { key:"f", text:"平均34万円だけを唯一の代表値として示す", why:"平均34万円だけでは分布の中心が分かりにくく、180万円の影響が見えなくなります。" } ] },
+  { id:"test-account-and-eve-study", multiple:true, accept:["a","b"], reject:["a","a,b,d"],
+    prompt:"調査メモと照らし、適切な扱いをすべて選ぶ",
+    material:["架空の学習アプリで、ある日の学習時間13人分（分）：28、30、32、34、36、38、40、42、44、46、48、5、95","四分位フェンスは下限10分・上限66分で、5分と95分が外にあります。","5分の記録：公開前に教師が操作したテストアカウントの記録で、学習者の記録ではありません。","95分の記録：試験前日に学習した人で、アプリの履歴でも95分の学習が確認できました。"],
+    hint:"5分と95分は、記録を作ったアカウントと学習の裏付けを分けて確かめます。テスト用の記録と学習者の記録は同じ扱いにしません。",
+    explanation:"正解は a と b です。中央値は38分、第1四分位数は31分、第3四分位数は45分、四分位範囲は14分、フェンスは10〜66分です。5分はテストアカウントの記録なので集計対象から外し、外した1件と理由を残します。95分は履歴で確認できた本人の学習なので残します。テスト記録を外した12件の中央値は39分です。",
+    choices:[
+      { key:"a", text:"5分のテストアカウントの記録は集計対象から外し、外した理由と1件を残す", why:"テストアカウントの記録は学習者の学習時間ではないので、対象から外し理由を残します。" },
+      { key:"b", text:"95分は本人の学習としてそのまま残す", why:"アプリの履歴で確認できた本人の学習時間です。" },
+      { key:"c", text:"5分を学習者の実績として残す", why:"テストアカウントの5分を学習者の実績として残すと、集計対象が混ざります。" },
+      { key:"d", text:"95分をフェンスの外なので外す", why:"履歴で確認できた95分をフェンス外という理由だけでは外しません。" },
+      { key:"e", text:"5分を0分に直して残す", why:"テスト記録を0分に直しても学習者の記録にはならず、対象外として外す方が扱いが明確です。" },
+      { key:"f", text:"95分を上限の66分に丸める", why:"上限66分に丸める出典はなく、95分という記録を変えてしまいます。" } ] },
+  { id:"unverifiable-sleep-exclude", multiple:true, accept:["a","b"], reject:["a","a,b,c"],
+    prompt:"調査メモと照らし、適切な扱いをすべて選ぶ",
+    material:["架空の13人の1日の睡眠時間（時間）：5.5、6、6.5、6.5、7、7、7.5、8、8、8.5、9、9.5、38","四分位フェンスは下限3.125時間・上限12.125時間で、38時間が外にあります。","38時間の記録がある人：1日の上限24時間を超えているため、その日の睡眠時間としてはあり得ません。本人のメモとアプリ履歴は消えており、3.8時間への転記ミスかどうかを確かめる出典はありません。"],
+    hint:"38時間は1日の上限24時間と比べます。ただし、3.8時間かもしれないという可能性だけでは直す出典にはなりません。本人のメモやアプリ履歴が残っているかも確認します。",
+    explanation:"正解は a と b です。中央値は7.5時間、第1四分位数は6.5時間、第3四分位数は8.75時間、四分位範囲は2.25時間、フェンスは3.125〜12.125時間です。38時間はあり得ない値ですが、3.8時間への転記ミスかどうかの出典がなく、直すことは確定できません。その1件だけを外し、理由を残します。残りの12件の平均は約7.4時間、中央値は7.25時間です。",
+    choices:[
+      { key:"a", text:"38時間は睡眠時間として扱わず、その1件だけ外し、除外した理由を残す", why:"24時間を超える値はその日の睡眠時間としては扱えず、正しい値も分からないため、その1件だけを外します。" },
+      { key:"b", text:"残りの12件はそのまま残す", why:"他の12件には異常な値がないので、そのまま残します。" },
+      { key:"c", text:"38時間を3.8時間に直して残す", why:"3.8時間という可能性はあっても、出典がなく転記ミスと確定できません。" },
+      { key:"d", text:"38時間を中央値の7.5時間に置き換えて残す", why:"中央値7.5時間はこの人の睡眠時間の出典ではなく、置き換えの根拠がありません。" },
+      { key:"e", text:"38時間をそのまま平均に入れる", why:"あり得ない38時間を平均に入れると、平均が約9.8時間まで上がります。" },
+      { key:"f", text:"38時間があるので全員分を除外する", why:"問題は38時間の1件だけなので、全員を除外する必要はありません。" } ] },
+  { id:"cold-snap-keep", multiple:true, accept:["a","b"], reject:["a","a,b,e"],
+    prompt:"調査メモと照らし、適切な扱いをすべて選ぶ",
+    material:["架空のある観測点の13日間の最低気温（℃）：-5、-4、-4、-3、-2、-1、0、0、1、2、3、4、-18","四分位フェンスは下限-12.25℃・上限9.75℃で、-18℃が外にあります。","-18℃の日：近くの観測点でも-17℃を記録し、強い寒気が来ており、センサーの確認でも異常はありませんでした。符号のミスではありません。"],
+    hint:"-18℃は符号のミスかどうかを、近くの観測点と機器の確認で確かめます。小さい値だからといって誤りとは決めません。",
+    explanation:"正解は a と b です。中央値は-1℃、第1四分位数は-4℃、第3四分位数は1.5℃、四分位範囲は5.5℃、フェンスは-12.25〜9.75℃です。-18℃は近くの観測点と機器の確認で裏付けられた本物の寒さです。13日間の平均は約-2.1℃ですが、-18℃に引っ張られるため、中央値-1℃も併記します。+18℃に直したり、下限に丸めたりする出典はありません。",
+    choices:[
+      { key:"a", text:"-18℃は本物の寒さとして残す", why:"近くの観測点と機器の確認で裏付けられた本物の寒さです。" },
+      { key:"b", text:"平均約-2.1℃だけでなく中央値-1℃も併記する", why:"平均約-2.1℃は-18℃に引っ張られるため、中央値-1℃も併記します。" },
+      { key:"c", text:"-18℃は符号ミスとして+18℃に直す", why:"符号ミスではないことが確認できているので、+18℃に直す根拠はありません。" },
+      { key:"d", text: "-18℃を下限の-12.25℃に丸める", why:"下限-12.25℃に丸める出典はなく、-18℃という観測結果を変えます。" },
+      { key:"e", text: "-18℃を外して平均を出す", why:"本物の寒波を外すと、その日の天候が見えなくなります。" },
+      { key:"f", text: "-18℃が疑わしいので、13日分の記録全体を削除する", why:"1件を確認できたとしても、記録全体を捨てる理由にはなりません。" } ] },
+  { id:"daily-sales-combined", multiple:true, accept:["a","b","c"], reject:["a,b","a,b,c,d"],
+    prompt:"調査メモと照らし、適切な扱いをすべて選ぶ",
+    material:["架空の店の13日間の売上（千円）：40、42、43、44、45、46、47、48、49、50、51、95、470","四分位フェンスは下限33千円・上限61千円で、95千円と470千円が外にあります。","470千円の日：レジシートの合計は47千円で、入力時に0が1つ多く入りました。","95千円の日：町のお祭りの日で、レジの記録でも95千円でした。"],
+    hint:"470千円はレジシート、95千円はその日の記録を確かめます。直した後に何が残るか、本物の値が平均にどう影響するかも見ます。",
+    explanation:"正解は a と b と c です。中央値は47千円、第1四分位数は43.5千円、第3四分位数は50.5千円、四分位範囲は7千円、フェンスは33〜61千円です。470千円はレシートの47千円に直して残し、95千円は記録で確認できた本物の売上として残します。直した後の平均は647÷13で約49.8千円になるため、中央値47千円も併記します。2件とも中央値に置き換える根拠はありません。",
+    choices:[
+      { key:"a", text:"470千円はレシートの47千円に直して残す", why:"レジシートの47千円に直して残せます。" },
+      { key:"b", text:"95千円は本物の売上としてそのまま残す", why:"レジの記録で確認できたお祭りの日の本物の売上です。" },
+      { key:"c", text:"直した後の平均約49.8千円だけでなく中央値47千円も併記する", why:"直した後の平均約49.8千円は95千円を含むため、中央値47千円も併記します。" },
+      { key:"d", text:"95千円をフェンスの外として外す", why:"記録で確認できた95千円をフェンス外という理由だけでは外しません。" },
+      { key:"e", text:"470千円をそのまま残す", why:"レシートと違う470千円をそのまま残すと、入力誤りを売上として集計します。" },
+      { key:"f", text:"2件とも中央値の47千円に置き換える", why:"47千円という出典がある値と、本物の95千円を同じ扱いで中央値に置き換える根拠はありません。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection, every reject is wrong,
+// and (for multiple-choice) no other subset of the choices is accepted.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const subsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    const mine = (task.multiple ? subset : subset.slice(-1));
+    if (subset.length === (task.multiple ? subset.length : 1) && sameKeys(mine, task.accept)) subsets.push(subset.join(","));
+  }
+  console.assert(subsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "適切な扱いをすべて選ぶ" : "適切な扱いを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "資料: "), task.material.join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

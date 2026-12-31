@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>クラスタリングの計算（k-means）</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f0883e;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 2px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 12px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>クラスタリングの計算（k-means） <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> k-means の1往復（割り当てと中心の更新）を手で追えます。各点から両中心までの2乗距離を比べて最近傍の群に割り当て、割り当てられた点の平均で中心を更新し、SSE（2乗距離の合計）が小さくなることと収束を確認できます。尺度の違う特徴量では標準化してから距離を取る必要があることも、数値で確かめられます。</p>
+      <p><strong>前提知識:</strong> 前教材「代表値とばらつき」（stats-summary）で平均（合計÷個数）を終えていること、「特徴量の標準化とクリッピング」（ml-feature-scale）で標準化（z値）と標準化した値でのユークリッド距離を終えていることを前提にします。教師なし学習であるため、正解ラベルは使わず、中心までの近さだけで割り当てます。</p>
+      <p><strong>進め方:</strong> 下の点と初期中心の表を見ながら、各問の入力欄に答えだけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください。同じ値は同じ扱いです（例: 2と2.0、2.5と2.50は同じ値として判定します）。「群番号」と書いた問題では1か2だけを入力してください（距離の値を書いても正解にはなりません）。「2乗距離」と書いた問題では平方根を取らずに答えてください。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし、距離→割り当て→中心の更新→SSE→更新後の割り当てという手順の流れで並んでいるので、上から順に解くと数え直しを省けます。最後の標準化の問題は、前の問題を終えてからがおすすめです。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>点と初期中心（k=2）</h2>
+      <p class="note">すべての割り当て・更新・SSEの問題でこの6点と2中心を使います。割り当てはユークリッド距離が最も小さい中心の群とし、2乗距離で比べても順序は同じになります。初回の割り当てで第1群に入るのはA・B・C、第2群はD・E・Fです。</p>
+      <div class="tablewrap"><table>
+        <caption>6点（x、y）</caption>
+        <thead><tr><th>点</th><th class="num">x</th><th class="num">y</th></tr></thead>
+        <tbody>
+          <tr><td>A</td><td class="num">1</td><td class="num">2</td></tr>
+          <tr><td>B</td><td class="num">2</td><td class="num">1</td></tr>
+          <tr><td>C</td><td class="num">3</td><td class="num">3</td></tr>
+          <tr><td>D</td><td class="num">7</td><td class="num">8</td></tr>
+          <tr><td>E</td><td class="num">8</td><td class="num">7</td></tr>
+          <tr><td>F</td><td class="num">9</td><td class="num">9</td></tr>
+        </tbody>
+      </table></div>
+      <div class="tablewrap"><table>
+        <caption>初期中心</caption>
+        <thead><tr><th>中心</th><th class="num">x</th><th class="num">y</th></tr></thead>
+        <tbody>
+          <tr><td>第1中心 G1</td><td class="num">1</td><td class="num">1</td></tr>
+          <tr><td>第2中心 G2</td><td class="num">9</td><td class="num">9</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+    <section>
+      <h2>標準化の問題で使う値</h2>
+      <p class="note">特徴量A（滞在時間、単位:分）は平均32・母標準偏差4、特徴量B（購入金額、単位:千円）は平均50・母標準偏差10です（「特徴量の標準化とクリッピング」で使ったパラメータです）。中心H1・H2と新しい利用者Pは元の値で示します。標準化の問題では、先にz値に変換してから距離を取ります。</p>
+      <div class="tablewrap"><table>
+        <caption>中心と新しい利用者P（元の値）</caption>
+        <thead><tr><th>点</th><th class="num">特徴量A</th><th class="num">特徴量B</th></tr></thead>
+        <tbody>
+          <tr><td>H1</td><td class="num">32</td><td class="num">50</td></tr>
+          <tr><td>H2</td><td class="num">44</td><td class="num">70</td></tr>
+          <tr><td>P</td><td class="num">42</td><td class="num">55</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">割り当て: ユークリッド距離が最も小さい中心の群（2乗距離で比べても同じ）</p>
+      <p class="mono">2乗距離 =（xの差）²＋（yの差）²（平方根は取らない）</p>
+      <p class="mono">中心の更新: 割り当てられた点の平均を座標ごとに取る</p>
+      <p class="mono">SSE = 割り当てられた中心までの2乗距離の合計（小さいほどよくまとまっている）</p>
+      <p class="mono">収束: 中心を更新しても割り当てが変わらなくなったら終了</p>
+      <p class="mono">標準化 z =（値−平均）÷母標準偏差（母標準偏差はnで割る）。距離はz値同士で取る</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"dist-c-to-center2", placeholder:"2乗距離を入力",
+    prompt:"点C（x=3、y=3）から第2中心G2（x=9、y=9）までのユークリッド距離の2乗を求める。ユークリッド距離の2乗は、各座標の差の2乗の合計で求める",
+    hint:"xの差とyの差をそれぞれ2乗して足します。最後に平方根は取りません。差を足すだけ（絶対値の和）でもありません。",
+    wrong:"近い方の中心G1（1、1）までの2乗距離（8）や、差の絶対値の和（12=6+6）になっていませんか。この問題は第2中心G2までの2乗距離です。各座標の差を2乗して足してください。",
+    explanation:"(3−9)²+(3−9)²=36+36=72です。参考までに、近い方のG1（1、1）までは(3−1)²+(3−1)²=8で、点Cは第1群に割り当てられます。",
+    accept:["72"], reject:["8","12"] },
+  { id:"assign-e-first", placeholder:"群番号を入力",
+    prompt:"点E（x=8、y=7）の初期割り当て（第1中心G1=(1,1)、第2中心G2=(9,9)）で入る群を求める。第1群を1、第2群を2として、群番号だけを入力する。割り当てはユークリッド距離が最も小さい中心の群とする（2乗距離で比べても同じ順序になる）",
+    hint:"点Eから両中心までの2乗距離を比べて、小さい方を選びます。距離そのものではなく群番号が答えです。",
+    wrong:"第1群（1）になっていませんか。G1までの2乗距離は85、G2までは5なので、近いのは第2群です。また、距離の値そのもの（5）を書いても群番号にはなりません。",
+    explanation:"G1までは(8−1)²+(7−1)²=49+36=85、G2までは(8−9)²+(7−9)²=1+4=5です。近いのは第2群なので答えは2です。",
+    accept:["2"], reject:["1","5"] },
+  { id:"center1-x-update", placeholder:"x座標を入力",
+    prompt:"初回の割り当てで第1群に入った点A（1、2）、B（2、1）、C（3、3）だけから、この群の新しい中心のx座標を求める。中心の更新は、割り当てられた点の平均（座標ごと）とする",
+    hint:"第1群の3点のx座標だけを足して、3で割ります。y座標は問いません。x座標の合計そのものが答えではありません。",
+    wrong:"x座標の合計（6）や、更新前の中心のx座標（1）になっていませんか。平均なので最後に群の人数（3）で割ります。",
+    explanation:"(1+2+3)÷3=2です。y座標の平均は(2+1+3)÷3=2なので、新しい第1中心は（2、2）です。",
+    accept:["2"], reject:["6","1"] },
+  { id:"center2-y-update", placeholder:"y座標を入力",
+    prompt:"初回の割り当てで第2群に入った点D（7、8）、E（8、7）、F（9、9）だけから、この群の新しい中心のy座標を求める。中心の更新は、割り当てられた点の平均（座標ごと）とする",
+    hint:"第2群の3点のy座標だけを足して、3で割ります。x座標は問いません。y座標の合計そのものが答えではありません。",
+    wrong:"y座標の合計（24）や、更新前の中心のy座標（9）になっていませんか。平均なので最後に群の人数（3）で割ります。",
+    explanation:"(8+7+9)÷3=8です。x座標の平均は(7+8+9)÷3=8なので、新しい第2中心は（8、8）です。",
+    accept:["8"], reject:["24","9"] },
+  { id:"sse-before-update", placeholder:"SSEを入力",
+    prompt:"初期中心G1（1、1）、G2（9、9）と初回の割り当てのまま、6点すべてについて、割り当てられた中心までのユークリッド距離の2乗の合計（SSE）を求める。第1群はA（1、2）、B（2、1）、C（3、3）、第2群はD（7、8）、E（8、7）、F（9、9）",
+    hint:"各点を自分の群の中心と結び、各点の2乗距離を出して6点分を足します。第1群分と第2群分を分けて足すと間違えにくくなります。",
+    wrong:"更新後のSSE（8）や、片方の群だけの合計（10）になっていませんか。この問題は更新前の中心で6点すべての合計です。",
+    explanation:"第1群はG1（1、1）までAが1、Bが1、Cが8で合計10、第2群はG2（9、9）までDが5、Eが5、Fが0で合計10です。全体のSSEは10+10=20です。",
+    accept:["20"], reject:["8","10"] },
+  { id:"sse-after-update", placeholder:"SSEを入力",
+    prompt:"中心を新しい第1中心（2、2）と第2中心（8、8）に更新した後も、割り当ては初回と同じとして、6点すべてについて、割り当てられた中心までのユークリッド距離の2乗の合計（SSE）を求める。第1群はA（1、2）、B（2、1）、C（3、3）、第2群はD（7、8）、E（8、7）、F（9、9）",
+    hint:"各点を更新後の自分の群の中心と結び、2乗距離を6点分足します。更新前より小さくなるはずです。",
+    wrong:"更新前のSSE（20）や、片方の群だけの合計（4）になっていませんか。中心を更新した後の値で、6点すべてを足します。",
+    explanation:"第1群は（2、2）までAが1、Bが1、Cが2で合計4、第2群は（8、8）までDが1、Eが1、Fが2で合計4です。全体のSSEは4+4=8です。中心を平均に更新するとSSEは20から8へ下がります（k-meansの目的はこのSSEを小さくすることです）。",
+    accept:["8"], reject:["20","4"] },
+  { id:"assign-c-second", placeholder:"群番号を入力",
+    prompt:"中心が第1中心（2、2）、第2中心（8、8）に更新された後、点C（3、3）はどちらの群に割り当てられるか。第1群を1、第2群を2として、群番号だけを入力する。割り当てはユークリッド距離が最も小さい中心の群とする",
+    hint:"更新後の両中心までの2乗距離を比べて、小さい方を選びます。距離そのものではなく群番号が答えです。",
+    wrong:"第2群（2）になっていませんか。更新後の第1中心までの2乗距離は2、第2中心までは50なので、近いのは第1群です。",
+    explanation:"第1中心（2、2）までは(3−2)²+(3−2)²=2、第2中心（8、8）までは(3−8)²+(3−8)²=25+25=50です。近いのは第1群で、初回と同じ割り当てです。実際には6点すべてで割り当てが変わらないため、この時点で収束し、中心（2、2）と（8、8）が最終結果になります。",
+    accept:["1"], reject:["2","50"] },
+  { id:"standardized-nearest-dist2", placeholder:"2乗距離を入力",
+    prompt:"新しい利用者P（特徴量A=42、特徴量B=55）について、特徴量A（平均32、母標準偏差4）と特徴量B（平均50、母標準偏差10）で各値をz値に変換してから、中心H1（特徴量A=32、B=50）とH2（特徴量A=44、B=70）のそれぞれについて、変換後の中心までのユークリッド距離の2乗を求め、近い方の中心までの2乗距離を答える。変換は（値−平均）÷母標準偏差で求め、母標準偏差はデータ数nで割るものとする。元の値のままの距離でなく、標準化した値で比べる",
+    hint:"まずP、H1、H2の3点をそれぞれ2特徴量ともz値に変換します。次にz値同士の差の2乗の和を両中心について求め、小さい方を答えます。",
+    wrong:"遠い方の中心までの値（6.5）や、標準化せず元の値で求めた距離の2乗（125）になっていませんか。先に両特徴量をz値に変換してから距離を取ります。",
+    explanation:"z値に変換するとPは（2.5、0.5）、H1は（0、0）、H2は（3、2）です。PからH1までは2.5²+0.5²=6.5、H2までは(2.5−3)²+(0.5−2)²=0.25+2.25=2.5です。近いのはH2で、その2乗距離は2.5です。元の値のままではH1までの2乗距離125の方が小さいため、標準化しないと別の中心が選ばれてしまいます。",
+    accept:["2.5"], reject:["6.5","125"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 72）。単位は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Points and initial centroids from the tables above.
+const POINTS = { A:[1,2], B:[2,1], C:[3,3], D:[7,8], E:[8,7], F:[9,9] };
+const G1 = [1,1], G2 = [9,9];
+const d2 = (p, c) => (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2;
+const meanOf = pts => pts.reduce((s, p) => [s[0] + p[0], s[1] + p[1]], [0,0]).map(v => v / pts.length);
+
+// Independent arithmetic self-checks for the answers above.
+{
+  const group1 = [POINTS.A, POINTS.B, POINTS.C];
+  const group2 = [POINTS.D, POINTS.E, POINTS.F];
+  console.assert(d2(POINTS.C, G2) === 72 && d2(POINTS.C, G1) === 8, "C squared distances");
+  console.assert(Math.abs(POINTS.C[0] - G2[0]) + Math.abs(POINTS.C[1] - G2[1]) === 12, "C manhattan reject");
+  console.assert(d2(POINTS.E, G1) === 85 && d2(POINTS.E, G2) === 5, "E squared distances");
+  const newG1 = meanOf(group1), newG2 = meanOf(group2);
+  console.assert(newG1[0] === 2 && newG1[1] === 2 && newG2[0] === 8 && newG2[1] === 8, "updated centroids");
+  const sse = (c1, c2) => group1.reduce((s, p) => s + d2(p, c1), 0) + group2.reduce((s, p) => s + d2(p, c2), 0);
+  console.assert(sse(G1, G2) === 20, "SSE before update");
+  console.assert(sse(newG1, newG2) === 8, "SSE after update");
+  console.assert(d2(POINTS.C, newG1) === 2 && d2(POINTS.C, newG2) === 50, "C after update");
+  for (const p of [...group1, ...group2]) {
+    const first = d2(p, G1) <= d2(p, G2) ? 1 : 2;
+    const second = d2(p, newG1) <= d2(p, newG2) ? 1 : 2;
+    console.assert(first === second, "assignment unchanged (converged)");
+  }
+  const z = (a, b) => [(a - 32) / 4, (b - 50) / 10];
+  const zd2 = (p, c) => d2(z(p[0], p[1]), z(c[0], c[1]));
+  const P = [42,55], H1 = [32,50], H2 = [44,70];
+  console.assert(zd2(P, H1) === 6.5 && zd2(P, H2) === 2.5, "standardized distances");
+  console.assert(d2(P, H1) === 125 && d2(P, H2) === 229, "raw distances pick the other center");
+}
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 2, 2.0, 02 and 2.5, 2.50 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

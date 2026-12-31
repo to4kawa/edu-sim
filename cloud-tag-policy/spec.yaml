@@ -1,0 +1,208 @@
+schema: sim-spec/v1
+id: cloud-tag-policy
+version: "1.0.0"
+case_sensitive: true
+title: タグ付け規約の判定
+tool: AWS CLI 風 ec2 コマンド（教材内の簡易実行環境、架空アカウント）
+audience: クラウドの基礎を学ぶ人（cloud-cli-sandbox と cloud-iam-policy を終えた人）
+language: ja
+summary: >
+  AWS CLI 風の ec2 コマンドを書いて実行し、タグ付け規約（必須タグ Name / Env / Owner /
+  CostCenter と値の検査）に照らして規約違反のインスタンスを見つけ、create-tags で直す
+  1 枚 HTML の教材。describe-instances の --filters / --query で対象を絞り込み、
+  タグなし（不足）・許可値でない値・CostCenter の形式違いを見分ける。架空のアカウント
+  （123456789012）で外部通信はしない。未対応の操作・オプションはエラー。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - タグ付け規約（必須タグと値の一覧）を読み、違反するインスタンスを見つけられる
+  - describe-instances を --filters（Name=tag:Env,Values=…、instance-state-name など）と --query（JMESPath の部分集合）で絞り込める
+  - タグなし（不足）と、許可値でない値・形式違いの値を見分けられる
+  - create-tags で不足タグの追加と、許可値でない値の上書き修正ができる
+  - terminated のインスタンスは規約の対象外で、タグ付けもできないことを説明できる
+
+prerequisites:
+  - cloud-cli-sandbox: s3 / ec2 のサービス名、describe-instances の --filters / --query、create-tags の書き方
+  - cloud-iam-policy: 条件（Condition）で許可範囲を決める考え方。タグの値も一覧どおりに正確に書くこと
+  - コマンド・オプション名・ID・タグ名とタグの値は大文字小文字を区別する（case_sensitive: true。Env=prod と Env=Prod は別物）
+
+dataset:
+  account_id: "123456789012"
+  ami: "ami-0a1b2c3d4e5f60718"
+  policy:
+    applies_to: "terminated を除くすべてのインスタンス"
+    required_tags: [Name, Env, Owner, CostCenter]
+    env_values: [prod, staging, dev]
+    owner_values: [web-team, api-team, data-team, ops-team]
+    costcenter_format: "cc- のあとに数字4桁（例: cc-1001）"
+    extra_tags: "任意（例: Backup=daily は違反ではない）"
+  instances:
+    - { id: "i-10000000000000001", state: running, tags: { Name: "web-prod", Env: "prod", Owner: "web-team", CostCenter: "cc-1001" } }
+    - { id: "i-10000000000000002", state: running, tags: { Name: "api-prod", Env: "prod", Owner: "api-team", CostCenter: "cc-1002" } }
+    - { id: "i-10000000000000003", state: running, tags: { Name: "db-prod", Env: "prod", Owner: "data-team", CostCenter: "cc-3001", Backup: "daily" } }
+    - { id: "i-10000000000000004", state: stopped, tags: { Name: "web-stg", Env: "staging", Owner: "web-team", CostCenter: "cc-1001" } }
+    - { id: "i-10000000000000005", state: running, tags: { Name: "batch-1", Env: "dev", Owner: "ops-team" } }
+    - { id: "i-10000000000000006", state: running, tags: { Name: "legacy-1", Env: "production", Owner: "ops-team", CostCenter: "cc-1002" } }
+    - { id: "i-10000000000000007", state: running, tags: { Name: "test-1", Env: "dev", CostCenter: "cc-2001" } }
+    - { id: "i-10000000000000008", state: running, tags: { Name: "worker-1", Env: "dev", Owner: "ops-team", CostCenter: "999" } }
+    - { id: "i-10000000000000009", state: running, tags: { Env: "prod", Owner: "data-team", CostCenter: "cc-3001" } }
+    - { id: "i-10000000000000010", state: running, tags: { Name: "queue-1", Env: "staging", Owner: "web", CostCenter: "cc-1001" } }
+    - { id: "i-10000000000000011", state: terminated, tags: { Name: "old-1", Env: "prod" } }
+  notes:
+    - "規約違反は6件: i-…005 は CostCenter なし、i-…006 は Env=production（許可値でない）、i-…007 は Owner なし、i-…008 は CostCenter=999（形式違い）、i-…009 は Name なし、i-…010 は Owner=web（許可値でない）"
+    - "i-…011 は terminated で Owner と CostCenter が無いが規約の対象外（タグ付けもできない）"
+    - "i-…003 の Backup=daily は任意タグなので違反ではない"
+    - "検査タスク（ID 一覧を出す3問）は、直すタスクを先に実行しても同じ ID 一覧になるよう対象を揃えてある（直す対象・値が検査の絞り込み条件に入らない）"
+
+cli_subset:
+  - "aws ec2 describe-instances [--instance-ids <id>…] [--filters Name=<名前>,Values=<値>[,<値>…] …] [--query <式>] [--output json]"
+  - "aws ec2 create-tags --resources <id>… --tags Key=<名前>,Value=<値>… [--query <式>] [--output json]（出力は空の JSON {}。同じ Key は上書きされる。terminated には付けられない）"
+  - "--filters の名前は instance-state-name / instance-id / tag:<タグ名> / tag-key（複数条件は AND、同じ条件の Values は OR）"
+  - "--query は JMESPath の部分集合（フィールドアクセス、[] と [*] の投影、[0] などの添字、[?フィールド=='値'] / [?フィールド!='値'] のフィルタ式）"
+  - "クォート: シングルクォート '…' とダブルクォート \"…\" が使える（閉じられていない引用符はエラー）。空行と # で始まる行は読み飛ばす"
+  - "エラー表示: 未対応の操作・オプション・フィルタ名・JMESPath 式、存在しないID、terminated へのタグ付けは赤いエラー行に出し、クラッシュしない。複数行の実行は途中のエラーで止まり、前の行は適用済み"
+
+judging:
+  type: command
+  semantics: >
+    実行した各行の結果（JSON 出力と実行後の状態）を全タスクと照らす。検査タスクの3問は
+    出力（--query で取り出した ID 一覧）が期待結果と完全一致し、かつタスク文で指定された
+    書き方（--filters、--query）を使っているときに達成する。それ以外のタスクは、対象の
+    タグが指定値になったときに達成する（複数行で分けて直した場合も、最後の行の実行時点で
+    判定する）。一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した
+    場合はその旨を表示する。
+  ordering_note: >
+    直すタスクの対象と値は、検査タスクの絞り込み条件（Env=prod かつ Owner=web-team、
+    Env=dev かつ running、Owner=ops-team かつ running）と重ならないため、解く順番に
+    よらず検査タスクは同じ ID 一覧で達成できる。すべての違反を直すと、terminated を
+    除く全インスタンスが規約どおりになる。
+
+input_rules:
+  - "コマンドは aws ec2 … の形で書く（1行に1コマンド。複数行は上から順に実行）"
+  - "コマンド・オプション名・ID・タグ名とタグの値は大文字小文字を区別する（case_sensitive: true）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ タグ付け規約の表 / 現在のインスタンス一覧（InstanceId・Name・状態・Env・Owner・CostCenter・その他のタグ）/ コマンド入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / JSON 出力（pre）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ コマンドの早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉と、ワールド（インスタンスのタグ）をすべて初期状態に戻す。
+
+tasks:
+  - id: list-prod-web-team-ids
+    type: command
+    prompt: "running かつ Env=prod かつ Owner=web-team のインスタンスIDだけを表示する（--filters で絞り込み、--query \"Reservations[].Instances[].InstanceId\" でIDだけにする）"
+    hint: "--filters に3条件を並べます（Name=instance-state-name,Values=running、Name=tag:Env,Values=prod、Name=tag:Owner,Values=web-team）。最後に --query \"Reservations[].Instances[].InstanceId\" を付けると ID の一覧だけになります。状態の条件は query の [?State.Name=='running'] でも同じ結果になります。"
+    required_markers: [filters, query]
+    accept:
+      - 'aws ec2 describe-instances --filters Name=instance-state-name,Values=running Name=tag:Env,Values=prod Name=tag:Owner,Values=web-team --query "Reservations[].Instances[].InstanceId"'
+      - 'aws ec2 describe-instances --filters Name=tag:Env,Values=prod Name=tag:Owner,Values=web-team --query "Reservations[].Instances[?State.Name==''running''].InstanceId"'
+    reject:
+      - "aws ec2 describe-instances --filters Name=instance-state-name,Values=running Name=tag:Env,Values=prod Name=tag:Owner,Values=web-team"
+      - 'aws ec2 describe-instances --filters Name=instance-state-name,Values=running Name=tag:Env,Values=prod Name=tag:Owner,Values=api-team --query "Reservations[].Instances[].InstanceId"'
+    reference_query: 'aws ec2 describe-instances --filters Name=instance-state-name,Values=running Name=tag:Env,Values=prod Name=tag:Owner,Values=web-team --query "Reservations[].Instances[].InstanceId"'
+    explanation: "出力は [\"i-10000000000000001\"] の1件だけになります（web-prod）。Env=prod だけでは prod の4件（i-…001〜003 と i-…009）になり、Owner=web-team を付けることで web-prod だけに絞れます。ID 一覧を出すので、他のタスクでタグを直した後でも同じ結果になります。"
+  - id: list-dev-running-ids
+    type: command
+    prompt: "running かつ Env=dev のインスタンスIDだけを表示する（--filters で絞り込み、--query \"Reservations[].Instances[].InstanceId\" でIDだけにする）"
+    hint: "--filters は Name=tag:Env,Values=dev と Name=instance-state-name,Values=running の2つです。--query \"Reservations[].Instances[].InstanceId\" で ID だけにします。状態の条件は query の [?State.Name=='running'] でも同じ結果になります。"
+    required_markers: [filters, query]
+    accept:
+      - 'aws ec2 describe-instances --filters Name=tag:Env,Values=dev Name=instance-state-name,Values=running --query "Reservations[].Instances[].InstanceId"'
+      - 'aws ec2 describe-instances --filters Name=tag:Env,Values=dev --query "Reservations[].Instances[?State.Name==''running''].InstanceId"'
+    reject:
+      - 'aws ec2 describe-instances --filters Name=tag:Env,Values=dev Name=instance-state-name,Values=stopped --query "Reservations[].Instances[].InstanceId"'
+      - 'aws ec2 describe-instances --filters Name=tag:Env,Values=staging Name=instance-state-name,Values=running --query "Reservations[].Instances[].InstanceId"'
+    reference_query: 'aws ec2 describe-instances --filters Name=tag:Env,Values=dev Name=instance-state-name,Values=running --query "Reservations[].Instances[].InstanceId"'
+    explanation: "出力は [\"i-10000000000000005\", \"i-10000000000000007\", \"i-10000000000000008\"] の3件です（batch-1、test-1、worker-1）。いずれも直すところのある dev のインスタンスですが、このタスクは Env と状態での絞り込みだけを見るので、直した後でも同じ ID 一覧になります。"
+  - id: fix-costcenter-violations
+    type: command
+    prompt: "CostCenter が無い、または値が cc-1234 の形式になっていないインスタンス（terminated は除く）を見つけてすべて直す（Key=CostCenter,Value=cc-2001 を付ける。複数リソースへまとめて付けても、2行に分けて書いてもよい）"
+    hint: "上の表で CostCenter 列が「—」の行と、cc-数字4桁の形式でない値（数字だけの値など）の行を探します。対象が terminated でないことを確認してください。--resources に ID を並べるとまとめて付けられます。"
+    required_markers: []
+    accept:
+      - "aws ec2 create-tags --resources i-10000000000000005 i-10000000000000008 --tags Key=CostCenter,Value=cc-2001"
+      - |-
+        aws ec2 create-tags --resources i-10000000000000005 --tags Key=CostCenter,Value=cc-2001
+        aws ec2 create-tags --resources i-10000000000000008 --tags Key=CostCenter,Value=cc-2001
+    reject:
+      - "aws ec2 create-tags --resources i-10000000000000005 --tags Key=CostCenter,Value=cc-2001"
+      - "aws ec2 create-tags --resources i-10000000000000005 i-10000000000000008 --tags Key=CostCenter,Value=cc-1001"
+    reference_query: "aws ec2 create-tags --resources i-10000000000000005 i-10000000000000008 --tags Key=CostCenter,Value=cc-2001"
+    explanation: "CostCenter が無かった batch-1（i-10000000000000005）と、値が 999 で形式違いだった worker-1（i-10000000000000008）の両方に CostCenter=cc-2001 が付きます。terminated の old-1（i-10000000000000011）にも CostCenter はありませんが、規約の対象外なので直しません（タグ付け自体がエラーになります）。"
+  - id: fix-legacy-env-value
+    type: command
+    prompt: "Env の値が許可値（prod / staging / dev）のどれでもないインスタンスを見つけて、Env=prod に直す"
+    hint: "上の表で Env 列が prod / staging / dev のどれでもない行を探します。同じ Key を create-tags で書き直すと上書きされます。値は小文字の prod です（Prod では別の値になります）。"
+    required_markers: []
+    accept:
+      - "aws ec2 create-tags --resources i-10000000000000006 --tags Key=Env,Value=prod"
+      - "aws ec2 create-tags --resources i-10000000000000006 --tags Key=Env,Value=prod --output json"
+    reject:
+      - "aws ec2 create-tags --resources i-10000000000000006 --tags Key=Env,Value=dev"
+      - "aws ec2 create-tags --resources i-10000000000000006 --tags Key=Env,Value=Prod"
+    reference_query: "aws ec2 create-tags --resources i-10000000000000006 --tags Key=Env,Value=prod"
+    explanation: "legacy-1（i-10000000000000006）の Env=production が Env=prod に上書きされます。production は許可値の prod とは別物です（大文字小文字も区別します）。似た言葉への置き換えではなく、許可値の一覧どおりの値に直すのが規約の検査です。"
+  - id: fix-missing-owner
+    type: command
+    prompt: "Owner タグが無いインスタンス（terminated は除く）を見つけて、Owner=data-team を付ける"
+    hint: "上の表で Owner 列が「—」の行を探します。terminated の行にも Owner はありませんが対象外です。見つけた ID に Key=Owner,Value=data-team を付けます。"
+    required_markers: []
+    accept:
+      - "aws ec2 create-tags --resources i-10000000000000007 --tags Key=Owner,Value=data-team"
+      - "aws ec2 create-tags --resources i-10000000000000007 --tags Key=Owner,Value=data-team --output json"
+    reject:
+      - "aws ec2 create-tags --resources i-10000000000000007 --tags Key=Owner,Value=ops-team"
+      - "aws ec2 create-tags --resources i-10000000000000007 --tags Key=Owner,Value=Data-Team"
+    reference_query: "aws ec2 create-tags --resources i-10000000000000007 --tags Key=Owner,Value=data-team"
+    explanation: "Owner が無かった test-1（i-10000000000000007）に Owner=data-team が付きます。terminated の old-1 にも Owner はありませんが規約の対象外です。値は data-team と小文字で正確に書きます（Data-Team では別の値になります）。"
+  - id: fix-missing-name
+    type: command
+    prompt: "Name タグが無いインスタンス（terminated は除く）を見つけて、Name=cache-1 を付ける"
+    hint: "上の表で Name 列が「—」の行を探します。terminated の行は Name があるので、条件に合うのは1行だけです。見つけた ID にタスクで指定された値を付けます。"
+    required_markers: []
+    accept:
+      - "aws ec2 create-tags --resources i-10000000000000009 --tags Key=Name,Value=cache-1"
+      - "aws ec2 create-tags --resources i-10000000000000009 --tags Key=Name,Value=cache-1 --output json"
+    reject:
+      - "aws ec2 create-tags --resources i-10000000000000009 --tags Key=Name,Value=cache"
+      - "aws ec2 create-tags --resources i-10000000000000003 --tags Key=Name,Value=cache-1"
+    reference_query: "aws ec2 create-tags --resources i-10000000000000009 --tags Key=Name,Value=cache-1"
+    explanation: "Name が無かった cache-1（i-10000000000000009）に Name=cache-1 が付きます。他のタグ（Env=prod、Owner=data-team、CostCenter=cc-3001）はそのまま残ります。Name も必須タグなので、付け忘れは規約違反になります。"
+  - id: fix-invalid-owner-value
+    type: command
+    prompt: "Owner の値が許可値（web-team / api-team / data-team / ops-team）のどれでもないインスタンスを見つけて、Owner=web-team に直す"
+    hint: "上の表で Owner 列の値が許可値の一覧に無い行を探します。web は web-team とは別物です。同じ Key を書き直して上書きします。"
+    required_markers: []
+    accept:
+      - "aws ec2 create-tags --resources i-10000000000000010 --tags Key=Owner,Value=web-team"
+      - "aws ec2 create-tags --resources i-10000000000000010 --tags Key=Owner,Value=web-team --output json"
+    reject:
+      - "aws ec2 create-tags --resources i-10000000000000010 --tags Key=Owner,Value=web"
+      - "aws ec2 create-tags --resources i-10000000000000010 --tags Key=Owner,Value=api-team"
+    reference_query: "aws ec2 create-tags --resources i-10000000000000010 --tags Key=Owner,Value=web-team"
+    explanation: "queue-1（i-10000000000000010）の Owner=web が Owner=web-team に上書きされます。web はチーム名として似ていますが許可値の一覧には無いため規約違反です。タグの値の検査では、似ているかどうかではなく一覧にあるかどうかで判定します。"
+  - id: list-ops-team-running-ids
+    type: command
+    prompt: "running かつ Owner=ops-team のインスタンスIDだけを表示する（--filters で絞り込み、--query \"Reservations[].Instances[].InstanceId\" でIDだけにする）"
+    hint: "--filters は Name=instance-state-name,Values=running と Name=tag:Owner,Values=ops-team の2つです。--query \"Reservations[].Instances[].InstanceId\" で ID だけにします。Owner を直すタスクで data-team を付けたインスタンスは、この一覧には入りません。"
+    required_markers: [filters, query]
+    accept:
+      - 'aws ec2 describe-instances --filters Name=instance-state-name,Values=running Name=tag:Owner,Values=ops-team --query "Reservations[].Instances[].InstanceId"'
+      - 'aws ec2 describe-instances --filters Name=tag:Owner,Values=ops-team --query "Reservations[].Instances[?State.Name==''running''].InstanceId"'
+    reject:
+      - "aws ec2 describe-instances --filters Name=instance-state-name,Values=running Name=tag:Owner,Values=ops-team"
+      - 'aws ec2 describe-instances --filters Name=instance-state-name,Values=running Name=tag:Owner,Values=data-team --query "Reservations[].Instances[].InstanceId"'
+    reference_query: 'aws ec2 describe-instances --filters Name=instance-state-name,Values=running Name=tag:Owner,Values=ops-team --query "Reservations[].Instances[].InstanceId"'
+    explanation: "出力は [\"i-10000000000000005\", \"i-10000000000000006\", \"i-10000000000000008\"] の3件です（batch-1、legacy-1、worker-1）。Owner が無かった test-1 は data-team を付けたので入りませんし、Owner=web を直した queue-1 は web-team になるので入りません。"

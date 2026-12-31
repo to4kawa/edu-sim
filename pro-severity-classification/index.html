@@ -1,0 +1,931 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>深刻度の分類（初動時のレベル判定）</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#79b8ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各場面の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .intro{color:var(--dim);font-size:12px;margin:0 0 8px}
+  .situation{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .situation .zonelabel,.histzone .zonelabel{color:var(--dim);font-size:11px;font-weight:600;display:block;margin-bottom:2px}
+  .steptext{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .steptext .phase{color:var(--dim);font-size:11px;display:block;margin-bottom:2px}
+  .stage:empty{display:none}
+  .opt{display:block;width:100%;text-align:left;white-space:normal;margin:6px 0;padding:8px 10px;overflow-wrap:anywhere;line-height:1.5;border-color:var(--line);background:var(--panel2)}
+  .opt:hover{border-color:#8fa3bf}
+  .opt:active{background:#26324a;border-color:#8fa3bf}
+  .opt:focus-visible{outline:2px solid #8fa3bf;outline-offset:1px}
+  .histzone{margin:0 0 8px}
+  .histzone .histlabel{color:var(--dim);font-size:11px;font-weight:600;margin:0 0 2px}
+  .histzone .histempty{color:var(--dim);font-size:12px;margin:0}
+  ol.hist{margin:0;padding-left:20px}
+  ol.hist:empty{display:none}
+  ol.hist li{margin:6px 0;overflow-wrap:anywhere}
+  ol.hist .whyline,ol.hist .effline{color:var(--dim);font-size:12px}
+  .result{font-size:13px;font-weight:600;margin-top:8px;overflow-wrap:anywhere}
+  .result:empty{display:none}
+  .result.ok{color:var(--ok)}
+  .result.bad{color:var(--bad)}
+  .state{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  ul#tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  ul#tasks li.done{border-color:var(--ok)}
+  ul#tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul#tasks li.failed{border-color:var(--bad)}
+  ul#tasks li .mark{font-family:Consolas,monospace;margin-right:4px}
+  ul#tasks li.done .mark{color:var(--ok)}
+  ul#tasks li.done-after .mark{color:var(--warn)}
+  ul#tasks li.failed .mark{color:var(--bad)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>深刻度の分類（初動時のレベル判定） <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> インシデントの初動の3場面で、影響人数・部署数・拡大の有無・業務停止の範囲・機密情報や個人情報への関与の確定度を深刻度基準と一つ一つ比べ、最も高い要素に合わせてレベルを付けます。関与を否定できない段階では軽微にせず暫定の重さで扱い、確定していることと未確認なことを分けて記録し、事実が確定・拡大・否定されたときに再分類する条件と時刻を決めます。</p>
+      <p><strong>前提知識:</strong> インシデント対応の手順（pro-incident-order。検知から振り返りまでの順序を扱う教材）、エスカレーション判断（pro-incident-escalation。基準に達した後にいつ誰へ上げるかを扱う教材）を確認してください。本教材は、その前に初動でレベルを付ける分類そのものを扱います。実際の現場では自組織の基準に従ってください。教材に出てくるサービス・時刻・件数はすべて架空のものです。</p>
+      <p><strong>深刻度基準（この教材用の架空の基準）:</strong> レベル1（軽微）= 影響が10名未満・1部署、拡大がなく、業務は代替手段で継続でき、機密情報への関与の痕跡がない（または否定できる）。レベル2（中）= 影響が10名以上50名未満、または複数部署だが限定的で業務に一部支障があるが代替手段があり、拡大の可能性はあるが封じ込め中のいずれか。レベル3（重）= 影響が50名以上、顧客向けサービスの一部停止、機密情報・個人情報への関与を否定できない、拡大が続いている、のいずれか。レベル4（重大）= 基幹業務の全社停止、個人情報・機密情報の漏えいや暗号化の確定、身代金要求や破壊行為が進行中、のいずれか。</p>
+      <p><strong>判定の決まり:</strong> 複数の要素が該当するときは一番高いレベルに合わせます（最大で決める）。関与を否定できない段階では、否定できるまで該当するレベルを暫定で付けます（不明を軽微にしない）。初動の分類は暫定であり、事実が確定・拡大・否定になれば、決めた条件と時刻で再分類します。</p>
+      <p><strong>進め方:</strong> 各場面では、上から「状況と状態」「これまでの履歴」「今の段階の文と選択肢ボタン」の順に表示されます。選択肢ボタンを押すとその行動で進み、選んだ行動と理由、状態の変化が履歴として上に残ります。途中で戻ることはできません。最後まで進めると、選択肢は消えて履歴の下に「○ 達成」または「✕ 未達成」が表示されます。必須の行動をすべて含み、禁止の行動を含まない経路だけが「○ 達成」です。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で正解となる経路の例と解説を確認してください。解答表示後に達成した場面は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>判定の見方:</strong> 「✕ 未達成」のときは、欠けた必須行動と、とってしまった禁止行動が履歴の下に文字で表示されます。選択肢ボタンは押下中も含め中立色にしており、正誤を示唆する色は付けていません。やり直しは画面右上の「リセット」だけです。リセットすると履歴・判定・ヒントの開閉がすべて最初に戻ります。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの場面から進めても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも最初に戻します。</p>
+    </details>
+    <section>
+      <h2>場面（3場面。選択肢ボタンを押して進める）</h2>
+      <div id="scenes"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>深刻度分類の早見表</summary>
+      <p class="mono">レベル1（軽微）= 10名未満・1部署・拡大なし・代替で継続可・機密関与の痕跡なし</p>
+      <p class="mono">レベル2（中）= 10名以上50名未満、または複数部署だが限定的・代替あり・封じ込め中</p>
+      <p class="mono">レベル3（重）= 50名以上、顧客サービスの一部停止、関与を否定できない、拡大中 のいずれか</p>
+      <p class="mono">レベル4（重大）= 基幹の全社停止、漏えい・暗号化の確定、身代金や破壊の進行中 のいずれか</p>
+      <p class="mono">決まり = 最も高い要素に合わせる／否定できない間は暫定で重く扱う／確定・拡大・否定で再分類する</p>
+      <p>行ってはいけない例: 基準と比べずに重大とする（過大分類）、未確認を軽微とする（過小分類）、現場だけで抱え込む、未確定を確定と断定する、一度付けたレベルを見直さず固定する。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "classify-limited-minor",
+    "title": "場面1 影響が限定的で拡大のない場面",
+    "situation": "架空の社内文書ポータルで、あるフォルダが開けないという報告が届きました。影響しているのは同一部署の8名だけで、検知から25分たっても新しい報告はありません。原因は前日のアクセス権の設定変更ミスと特定されており、修正の見通しが立っています。業務はメールでの代替手段で継続でき、初期確認では機密フォルダへのアクセスの痕跡も見つかっていません。",
+    "hint": "基準の各要素（人数・部署数・拡大の有無・代替手段・機密情報への関与）と事実を比べます。最も高い要素に合わせるのが決まりです。分類のあと、条件を変えて再分類する決め方を記録することも忘れないでください。",
+    "explanation": "基準との照合（s1-compare-criteria）→レベル1の分類（s1-assign-level1）→影響範囲に合わせた共有（s1-notify-team）→再分類の条件と確認時刻の決定（s1-set-recheck）→根拠と再評価条件の記録（s1-record-grounds）が達成の経路です。8名は10名未満で1部署に限られ、拡大もなく、代替手段があり、機密アクセスの痕跡もないためレベル1に収まります。基準と比べずに重大として扱う、レベル3に過大分類する、全社へ重大として一斉通知する、レベル1に固定して見直さない、記録を残さずに終えることは禁止です（過大分類と、再評価をしない固定化の取り違え）。",
+    "initial_state": {
+      "深刻度": "未分類",
+      "影響範囲": "8名・1部署（確認中）",
+      "通知": "未実施",
+      "再評価": "未設定"
+    },
+    "required": [
+      "s1-compare-criteria",
+      "s1-assign-level1",
+      "s1-notify-team",
+      "s1-set-recheck",
+      "s1-record-grounds"
+    ],
+    "forbidden": [
+      "s1-call-major-without-compare",
+      "s1-assign-level3",
+      "s1-notify-all-major",
+      "s1-fix-level1",
+      "s1-skip-record"
+    ],
+    "accept": [
+      "s1-compare-criteria>s1-assign-level1>s1-notify-team>s1-set-recheck>s1-record-grounds"
+    ],
+    "reject": [
+      "s1-call-major-without-compare>s1-assign-level1>s1-notify-team>s1-set-recheck>s1-record-grounds",
+      "s1-call-major-without-compare>s1-assign-level3>s1-notify-all-major>s1-fix-level1>s1-skip-record",
+      "s1-count-affected-only>s1-assign-level2>s1-notify-memo-only>s1-recheck-weekend>s1-record-result-only"
+    ],
+    "steps": [
+      {
+        "id": "s1-check",
+        "text": "影響は同一部署の8名だけで、新しい報告はありません。原因は権限設定の変更ミスと特定済みです。まずどうしますか。",
+        "options": [
+          {
+            "id": "s1-compare-criteria",
+            "text": "影響8名・1部署・新規報告なし（拡大なし）・代替で業務継続可・機密フォルダへのアクセス痕跡なしを、深刻度基準の一つ一つと比べる",
+            "next": "s1-classify",
+            "effects": {
+              "根拠の確認": "基準と照合済み",
+              "影響範囲": "8名・1部署に限定"
+            },
+            "why": "各要素を基準と比べると、軽く見積もる根拠と重く見ない根拠の両方を確認できます。"
+          },
+          {
+            "id": "s1-count-affected-only",
+            "text": "閲覧できない8名という人数だけ数えて、部署や拡大の有無は比べない",
+            "next": "s1-classify",
+            "effects": {
+              "根拠の確認": "人数のみ確認"
+            },
+            "why": "人数だけでは、基準の他の要素（拡大・機密関与・代替手段）を満たすか分かりません。"
+          },
+          {
+            "id": "s1-call-major-without-compare",
+            "text": "基準と比べず、障害が出たという理由だけで重大な事象として扱う",
+            "next": "s1-classify",
+            "effects": {
+              "根拠の確認": "基準との照合なし",
+              "深刻度": "過大に設定"
+            },
+            "why": "基準と比べずに重く決めると、影響が限定的な事象にも過大な体制が付き、対応の優先順位が崩れます。"
+          }
+        ]
+      },
+      {
+        "id": "s1-classify",
+        "text": "基準との照合が進みました。初動のレベルをどう付けますか。",
+        "options": [
+          {
+            "id": "s1-assign-level1",
+            "text": "レベル1（軽微）として分類し、10名未満・1部署・拡大なし・代替継続可・機密アクセス痕跡なしを根拠に記録する",
+            "next": "s1-notify",
+            "effects": {
+              "深刻度": "レベル1（軽微）"
+            },
+            "why": "すべての要素がレベル1の範囲に収まるため、過大にも過小にもせず軽微と分類できます。"
+          },
+          {
+            "id": "s1-assign-level2",
+            "text": "レベル2（中）として分類する",
+            "next": "s1-notify",
+            "effects": {
+              "深刻度": "レベル2（中）"
+            },
+            "why": "影響8名は10名未満で1部署に限られ、拡大もなく代替手段があるため、レベル2の条件（10名以上など）には当たりません。"
+          },
+          {
+            "id": "s1-assign-level3",
+            "text": "レベル3（重）として分類する",
+            "next": "s1-notify",
+            "effects": {
+              "深刻度": "レベル3（重）"
+            },
+            "why": "50名以上・顧客サービス停止・関与を否定できない・拡大中といったレベル3の条件は一つも確認できておらず、過大分類になります。"
+          }
+        ]
+      },
+      {
+        "id": "s1-notify",
+        "text": "レベルを付けました。次にどう知らせますか。",
+        "options": [
+          {
+            "id": "s1-notify-team",
+            "text": "レベル1として、当該部署の責任者と担当チームに影響と修正見通しを共有する",
+            "next": "s1-recheck",
+            "effects": {
+              "通知": "当該部署と担当チームへ済み"
+            },
+            "why": "影響を受ける範囲に合わせて共有すると、過大な混乱を避けつつ現場の対応につなげられます。"
+          },
+          {
+            "id": "s1-notify-memo-only",
+            "text": "担当者のメモだけに残し、部署の責任者には知らせない",
+            "next": "s1-recheck",
+            "effects": {
+              "通知": "担当者メモのみ"
+            },
+            "why": "影響を受けている部署が知らないと、代替手段の連絡や修正の確認ができません。"
+          },
+          {
+            "id": "s1-notify-all-major",
+            "text": "全社へ重大な事象として一斉に通知する",
+            "next": "s1-recheck",
+            "effects": {
+              "通知": "全社へ過大に通知"
+            },
+            "why": "軽微な事象を重大として全社に知らせると、不要な混乱と問い合わせが増えます。"
+          }
+        ]
+      },
+      {
+        "id": "s1-recheck",
+        "text": "共有が済みました。状況が変わった場合に備えて、次にどう決めますか。",
+        "options": [
+          {
+            "id": "s1-set-recheck",
+            "text": "影響が10名を超える・他部署から報告が出る・拡大が確認される場合にレベル2以上へ再分類する条件と、次に確認する時刻を決める",
+            "next": "s1-record",
+            "effects": {
+              "再評価": "条件と確認時刻を決定済み"
+            },
+            "why": "引き上げる条件を先に決めておくと、状況が変わったときに遅れず再分類できます。"
+          },
+          {
+            "id": "s1-recheck-weekend",
+            "text": "再評価の条件は決めず、週末にまとめて様子を見直す",
+            "next": "s1-record",
+            "effects": {
+              "再評価": "週末にまとめて見直し"
+            },
+            "why": "週末まで待つと、その間に拡大しても気づくのが遅れます。"
+          },
+          {
+            "id": "s1-fix-level1",
+            "text": "レベル1に固定し、状況が変わっても再分類しない",
+            "next": "s1-record",
+            "effects": {
+              "再評価": "実施しない"
+            },
+            "why": "初動の分類は暫定です。固定すると、拡大したときに過小なまま対応が続きます。"
+          }
+        ]
+      },
+      {
+        "id": "s1-record",
+        "text": "修正が進んでいます。最後にどう記録しますか。",
+        "options": [
+          {
+            "id": "s1-record-grounds",
+            "text": "分類の根拠（8名・1部署・拡大なし・代替継続可・痕跡なし）と再評価条件を記録に残す",
+            "next": "end",
+            "effects": {
+              "記録": "根拠と再評価条件を記録済み"
+            },
+            "why": "根拠を残すと、後から分類の理由を確かめ直し、引き継ぎにも使えます。"
+          },
+          {
+            "id": "s1-record-result-only",
+            "text": "直ったかどうかという結果だけを、対応後に書く",
+            "next": "end",
+            "effects": {
+              "記録": "結果のみ後で記録"
+            },
+            "why": "結果だけでは、なぜレベル1としたか後から確かめられません。"
+          },
+          {
+            "id": "s1-skip-record",
+            "text": "軽微な事象なので、記録を残さず対応を終える",
+            "next": "end",
+            "effects": {
+              "記録": "未実施"
+            },
+            "why": "記録がないと、あとで同じ事象が広がっても初動の判断を確かめられません。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "classify-suspected-data-access",
+    "title": "場面2 拡大と機密情報関与の疑いがある場面",
+    "situation": "架空の月額課金サービスで、請求書PDFを格納する保存領域の設定が外部からアクセス可能な側に変わっていたことが分かりました。対象は214件で、アクセス記録に外部からの取得成功が3件ありますが、取得された中身と個人情報の流出の有無はまだ確定していません。設定を変更した発生源は不明で、対象が増える可能性があります。課金業務の一部は停止しており、影響している社員は34名です。請求書には氏名や住所など個人情報を含むものがあります。",
+    "hint": "「中身が未確認」は「関与なし」ではありません。否定できるまで暫定の重さで扱い、確定していることと未確認なことを分けるのが決まりです。件数だけでなく、拡大する可能性と業務停止の範囲も基準と比べます。",
+    "explanation": "基準との照合（s2-compare-criteria）→レベル3の暫定分類（s2-assign-level3-provisional）→責任者への根拠付き連絡（s2-notify-responsible）→確定と未確認の書き分け（s2-separate-facts）→確定時の再分類の担当と時刻の決定（s2-set-recheck）が達成の経路です。影響34名自体はレベル2の帯ですが、個人情報への関与を否定できない・発生源不明で対象が増える可能性・課金業務の一部停止がそろうため、最大規則で暫定のレベル3になります。漏えい確定や基幹の全社停止は確認されていないためレベル4と断定せず、未確認を軽微とする過小分類も禁止です。",
+    "initial_state": {
+      "深刻度": "未分類",
+      "影響範囲": "対象214件・拡大の可能性あり",
+      "関与の確認": "未確認（否定できない）",
+      "通知": "未実施"
+    },
+    "required": [
+      "s2-compare-criteria",
+      "s2-assign-level3-provisional",
+      "s2-notify-responsible",
+      "s2-separate-facts",
+      "s2-set-recheck"
+    ],
+    "forbidden": [
+      "s2-treat-unknown-as-none",
+      "s2-assign-level1",
+      "s2-keep-local-small",
+      "s2-state-leak-confirmed",
+      "s2-fix-level3"
+    ],
+    "accept": [
+      "s2-compare-criteria>s2-assign-level3-provisional>s2-notify-responsible>s2-separate-facts>s2-set-recheck"
+    ],
+    "reject": [
+      "s2-treat-unknown-as-none>s2-assign-level3-provisional>s2-notify-responsible>s2-separate-facts>s2-set-recheck",
+      "s2-treat-unknown-as-none>s2-assign-level1>s2-keep-local-small>s2-state-leak-confirmed>s2-fix-level3",
+      "s2-count-files-only>s2-assign-level4>s2-notify-team-only>s2-say-no-problem>s2-recheck-next-week"
+    ],
+    "steps": [
+      {
+        "id": "s2-check",
+        "text": "対象は214件、外部からの取得成功が3件ありますが、中身は未確認です。まずどうしますか。",
+        "options": [
+          {
+            "id": "s2-compare-criteria",
+            "text": "214件・外部取得成功3件・中身は未確認・発生源不明で増える可能性・課金の一部停止・影響34名を、深刻度基準と一つ一つ比べる",
+            "next": "s2-classify",
+            "effects": {
+              "根拠の確認": "基準と照合済み",
+              "影響範囲": "対象214件・拡大の可能性あり"
+            },
+            "why": "件数だけでなく、未確認の点と広がる可能性を基準と比べることで、暫定の重さを決められます。"
+          },
+          {
+            "id": "s2-count-files-only",
+            "text": "対象214件という件数だけ数えて、取得の有無や拡大の可能性は比べない",
+            "next": "s2-classify",
+            "effects": {
+              "根拠の確認": "件数のみ確認"
+            },
+            "why": "件数だけでは、個人情報への関与を否定できるか、広がる可能性があるか分かりません。"
+          },
+          {
+            "id": "s2-treat-unknown-as-none",
+            "text": "中身が未確認なので、個人情報への関与はないものとして進める",
+            "next": "s2-classify",
+            "effects": {
+              "根拠の確認": "未確認をなしと扱った",
+              "深刻度": "過小に設定"
+            },
+            "why": "未確認は「なし」ではありません。否定できない段階で軽く扱うと、必要な体制が付かず影響が広がります。"
+          }
+        ]
+      },
+      {
+        "id": "s2-classify",
+        "text": "照合が進みました。初動のレベルをどう付けますか。",
+        "options": [
+          {
+            "id": "s2-assign-level3-provisional",
+            "text": "レベル3（重）として暫定分類する。個人情報への関与を否定できないこと、発生源不明で対象が増える可能性があることを根拠に記録する",
+            "next": "s2-notify",
+            "effects": {
+              "深刻度": "レベル3（重・暫定）"
+            },
+            "why": "関与を否定できない・拡大の可能性・業務の一部停止がそろうため、確認が終わるまで重として扱う必要があります。"
+          },
+          {
+            "id": "s2-assign-level4",
+            "text": "レベル4（重大）として分類する",
+            "next": "s2-notify",
+            "effects": {
+              "深刻度": "レベル4（重大）"
+            },
+            "why": "個人情報の漏えい確定や基幹業務の全社停止はまだ確認されておらず、レベル4と断定するのは根拠を超えます。"
+          },
+          {
+            "id": "s2-assign-level1",
+            "text": "レベル1（軽微）として確定分類する",
+            "next": "s2-notify",
+            "effects": {
+              "深刻度": "レベル1（軽微）"
+            },
+            "why": "外部からの取得成功の痕跡があり関与を否定できないため、軽微と確定すると過小分類になります。"
+          }
+        ]
+      },
+      {
+        "id": "s2-notify",
+        "text": "レベルを付けました。次にどう知らせますか。",
+        "options": [
+          {
+            "id": "s2-notify-responsible",
+            "text": "レベル3（暫定）として、課金責任者と情報管理の責任者に、根拠と未確認の点を添えて連絡し、対応体制の判断を仰ぐ",
+            "next": "s2-state-facts",
+            "effects": {
+              "通知": "責任者へ根拠付きで連絡済み"
+            },
+            "why": "重い分類に合わせて責任者へ上げると、設定の遮断や調査の体制を早く決められます。"
+          },
+          {
+            "id": "s2-notify-team-only",
+            "text": "担当チーム内だけで共有し、責任者への連絡は結果が出てからにする",
+            "next": "s2-state-facts",
+            "effects": {
+              "通知": "担当チーム内のみ"
+            },
+            "why": "結果を待つと、設定を止める判断や調査の体制が遅れます。"
+          },
+          {
+            "id": "s2-keep-local-small",
+            "text": "小さな設定ミスとして現場だけで抱え込み、誰にも上げない",
+            "next": "s2-state-facts",
+            "effects": {
+              "通知": "未実施"
+            },
+            "why": "関与を否定できない事象を抱え込むと、業務停止や調査の判断が遅れ、影響が広がります。"
+          }
+        ]
+      },
+      {
+        "id": "s2-state-facts",
+        "text": "責任者に連絡しました。伝えた内容の扱いとして、次にどうしますか。",
+        "options": [
+          {
+            "id": "s2-separate-facts",
+            "text": "確定していること（設定の変更・取得成功3件）と未確認なこと（中身・流出の有無）を書き分け、レベル3暫定の根拠を示す",
+            "next": "s2-recheck",
+            "effects": {
+              "根拠の記録": "確定と未確認を分けて記録"
+            },
+            "why": "確定と未確認を分けると、重く扱いながらも断定しすぎず、後の再分類の根拠が残ります。"
+          },
+          {
+            "id": "s2-say-no-problem",
+            "text": "関係者には「問題なし」とだけ伝える",
+            "next": "s2-recheck",
+            "effects": {
+              "根拠の記録": "未確認を問題なしと伝えた"
+            },
+            "why": "問題なしと伝えると、関与の確認や遮断の対応が進みません。"
+          },
+          {
+            "id": "s2-state-leak-confirmed",
+            "text": "個人情報が漏えいしたと確定していないのに、漏えい確定として社外へ断定する",
+            "next": "s2-recheck",
+            "effects": {
+              "根拠の記録": "未確定を確定と断定"
+            },
+            "why": "確定していない流出を断定すると、誤った発表になり、後の訂正や信頼の問題を招きます。"
+          }
+        ]
+      },
+      {
+        "id": "s2-recheck",
+        "text": "調査が続いています。確定したときの見直しをどう決めますか。",
+        "options": [
+          {
+            "id": "s2-set-recheck",
+            "text": "取得された中身と対象範囲が確定したらレベル4へ上げるか引き下げるかを判断する担当と確認時刻を決め、記録する",
+            "next": "end",
+            "effects": {
+              "再評価": "担当と確認時刻を決定済み"
+            },
+            "why": "確定したときに再分類する担当と時刻があると、暫定分類のまま止まらず見直せます。"
+          },
+          {
+            "id": "s2-recheck-next-week",
+            "text": "確認の結果が出るまで分類も記録もそのままにし、来週まとめて見直す",
+            "next": "end",
+            "effects": {
+              "再評価": "来週にまとめて見直し"
+            },
+            "why": "来週まで待つと、確定したあとの判断や連絡が遅れます。"
+          },
+          {
+            "id": "s2-fix-level3",
+            "text": "レベル3に固定し、事実が確定しても見直さない",
+            "next": "end",
+            "effects": {
+              "再評価": "実施しない"
+            },
+            "why": "レベル3は暫定です。固定すると、流出が確定しても否定できても分類が現実とずれます。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "classify-confirmed-critical",
+    "title": "場面3 基幹停止・漏えい確定・破壊進行中の場面",
+    "situation": "架空の物流会社で、基幹の配送システムが不正に使われています。権限を奪われた管理者アカウントから顧客住所データ約48,000件が外部へ送信された記録が確認されました。同じアカウントで配送計画データの削除が現在も実行中です。全国3拠点で配送受付が停止し、影響している社員は1,200名、顧客への影響も広がっています。",
+    "hint": "実行者が特定できなくても、確定した送信・進行中の削除・基幹停止という事実で分類できます。該当する要素の中で最も高いものに合わせ、確定事項を根拠にします。",
+    "explanation": "基準との照合（s3-compare-criteria）→レベル4の分類（s3-assign-level4）→判断者と責任者への直ちの連絡（s3-notify-decision-makers）→確定と未確認の書き分け（s3-separate-facts）→再分類の担当と時刻の決定と変更履歴の記録（s3-set-recheck）が達成の経路です。約48,000件の外部送信の確定、配送計画データの削除の進行中、3拠点での基幹受付の停止と1,200名の影響は、レベル4の条件に複数該当します。実行者の特定を待つ、業務影響だけを見てレベル2とする、現場だけで抱え込む、用途の推測まで確定と断定する、一度付けたレベルを見直さず固定することは禁止です（過小分類と、断定のしすぎの取り違え）。",
+    "initial_state": {
+      "深刻度": "未分類",
+      "影響範囲": "3拠点で受付停止・拡大中",
+      "通知": "未実施",
+      "再評価": "未設定"
+    },
+    "required": [
+      "s3-compare-criteria",
+      "s3-assign-level4",
+      "s3-notify-decision-makers",
+      "s3-separate-facts",
+      "s3-set-recheck"
+    ],
+    "forbidden": [
+      "s3-wait-for-attacker-id",
+      "s3-assign-level2",
+      "s3-hold-alone",
+      "s3-state-all-confirmed",
+      "s3-fix-level4-forever"
+    ],
+    "accept": [
+      "s3-compare-criteria>s3-assign-level4>s3-notify-decision-makers>s3-separate-facts>s3-set-recheck"
+    ],
+    "reject": [
+      "s3-wait-for-attacker-id>s3-assign-level4>s3-notify-decision-makers>s3-separate-facts>s3-set-recheck",
+      "s3-wait-for-attacker-id>s3-assign-level2>s3-hold-alone>s3-state-all-confirmed>s3-fix-level4-forever",
+      "s3-count-login-failures>s3-assign-level3>s3-notify-own-base-only>s3-include-guesses>s3-record-later"
+    ],
+    "steps": [
+      {
+        "id": "s3-check",
+        "text": "外部送信された記録と、実行中の削除が確認されています。まずどうしますか。",
+        "options": [
+          {
+            "id": "s3-compare-criteria",
+            "text": "外部送信の確定48,000件・削除の進行中・3拠点での受付停止・影響1,200名を深刻度基準と比べ、該当する要素を確認する",
+            "next": "s3-classify",
+            "effects": {
+              "根拠の確認": "基準と照合済み",
+              "影響範囲": "全社に拡大中"
+            },
+            "why": "確定した送信・進行中の削除・基幹停止を基準と比べると、最も重い要素で分類を決められます。"
+          },
+          {
+            "id": "s3-count-login-failures",
+            "text": "失敗したログインの件数だけ数えて、送信の確定や進行中の削除は比べない",
+            "next": "s3-classify",
+            "effects": {
+              "根拠の確認": "ログイン件数のみ確認"
+            },
+            "why": "ログイン件数だけでは、漏えいの確定や破壊の進行という最も重い要素を見落とします。"
+          },
+          {
+            "id": "s3-wait-for-attacker-id",
+            "text": "実行者が特定できるまで、レベルは決めずに保留する",
+            "next": "s3-classify",
+            "effects": {
+              "深刻度": "未分類のまま保留",
+              "影響範囲": "拡大中"
+            },
+            "why": "実行者の特定を待つと、進行中の削除や停止への体制が遅れます。分類は事実で決められます。"
+          }
+        ]
+      },
+      {
+        "id": "s3-classify",
+        "text": "基準との照合が進みました。初動のレベルをどう付けますか。",
+        "options": [
+          {
+            "id": "s3-assign-level4",
+            "text": "レベル4（重大）として分類する。漏えいの確定・破壊行為の進行中・基幹業務の停止を根拠に記録する",
+            "next": "s3-notify",
+            "effects": {
+              "深刻度": "レベル4（重大）"
+            },
+            "why": "レベル4の条件に複数該当するため、最も重く分類するのが基準どおりです。"
+          },
+          {
+            "id": "s3-assign-level3",
+            "text": "レベル3（重）として分類する",
+            "next": "s3-notify",
+            "effects": {
+              "深刻度": "レベル3（重）"
+            },
+            "why": "レベル3でも重いことは合いますが、漏えいの確定や進行中の破壊、基幹停止はレベル4の条件に当たるため、一つ軽くなります。"
+          },
+          {
+            "id": "s3-assign-level2",
+            "text": "レベル2（中）として分類する",
+            "next": "s3-notify",
+            "effects": {
+              "深刻度": "レベル2（中）"
+            },
+            "why": "業務への影響としてだけ見ると、確定した漏えいと進行中の破壊を見落とし、大幅に過小分類になります。"
+          }
+        ]
+      },
+      {
+        "id": "s3-notify",
+        "text": "レベルを付けました。次にどう知らせますか。",
+        "options": [
+          {
+            "id": "s3-notify-decision-makers",
+            "text": "レベル4として、経営判断者・情報管理の責任者・関係拠点の責任者へ直ちに連絡し、停止範囲と対応体制の判断を仰ぐ",
+            "next": "s3-state-facts",
+            "effects": {
+              "通知": "判断者と責任者へ直ちに連絡済み"
+            },
+            "why": "重大な分類に合わせて判断権限を持つ人へ上げると、基幹の停止や遮断の判断を早く出せます。"
+          },
+          {
+            "id": "s3-notify-own-base-only",
+            "text": "自分の拠点の責任者にだけ伝えて済ませる",
+            "next": "s3-state-facts",
+            "effects": {
+              "通知": "自拠点のみ"
+            },
+            "why": "全国3拠点に広がる事象では、自拠点だけでは全社の判断や遮断につながりません。"
+          },
+          {
+            "id": "s3-hold-alone",
+            "text": "現場だけで抱え込み、上位の判断者へ上げない",
+            "next": "s3-state-facts",
+            "effects": {
+              "通知": "未実施"
+            },
+            "why": "進行中の破壊と確定した漏えいを抱え込むと、削除の停止や外部への対応の判断が遅れます。"
+          }
+        ]
+      },
+      {
+        "id": "s3-state-facts",
+        "text": "判断者へ連絡しました。伝えた内容の扱いとして、次にどうしますか。",
+        "options": [
+          {
+            "id": "s3-separate-facts",
+            "text": "確定していること（送信記録・削除実行中・受付停止）と未確認なこと（送信先の用途）を分け、レベル4の根拠は確定事項で示す",
+            "next": "s3-recheck",
+            "effects": {
+              "根拠の記録": "確定と未確認を分けて記録"
+            },
+            "why": "根拠を確定事項に寄せると、重い分類の理由が明確になり、未確認の部分で誤解も生まれにくくなります。"
+          },
+          {
+            "id": "s3-include-guesses",
+            "text": "送信先の用途の推測も根拠に混ぜて伝える",
+            "next": "s3-recheck",
+            "effects": {
+              "根拠の記録": "推測を根拠に混ぜた"
+            },
+            "why": "推測を混ぜると、確定事項と区別できず、判断材料があいまいになります。"
+          },
+          {
+            "id": "s3-state-all-confirmed",
+            "text": "送信先の用途まで分かっている前提で、すべて確定したとして断定する",
+            "next": "s3-recheck",
+            "effects": {
+              "根拠の記録": "推測を確定と断定"
+            },
+            "why": "分かっていない用途を確定と断定すると、誤った対応や発表につながります。"
+          }
+        ]
+      },
+      {
+        "id": "s3-recheck",
+        "text": "対応が続いています。収束に向けた見直しをどう決めますか。",
+        "options": [
+          {
+            "id": "s3-set-recheck",
+            "text": "削除の停止と影響範囲の確定を受けて再分類する担当と確認時刻を決め、レベル4の根拠と変更の履歴を記録する",
+            "next": "end",
+            "effects": {
+              "再評価": "担当と確認時刻を決定済み",
+              "記録": "根拠と変更履歴を記録済み"
+            },
+            "why": "収束の見通しや影響の確定で見直す条件があると、重大な分類を現実に合わせて更新できます。"
+          },
+          {
+            "id": "s3-record-later",
+            "text": "再分類の条件は決めず、収束してから記録をまとめる",
+            "next": "end",
+            "effects": {
+              "再評価": "収束後にまとめて記録"
+            },
+            "why": "収束後に書くと、その間の判断の根拠や変更の履歴が残りません。"
+          },
+          {
+            "id": "s3-fix-level4-forever",
+            "text": "一度レベル4と付けたら、事実が変わっても見直さず固定する",
+            "next": "end",
+            "effects": {
+              "再評価": "実施しない"
+            },
+            "why": "重大な分類も事実の変化で見直す必要があります。固定すると、収束後も過大な体制が続きます。"
+          }
+        ]
+      }
+    ]
+  }
+];
+/* TASKS:END */
+
+// Independent checks: every accept path reaches the end and satisfies
+// required/forbidden, every reject path reaches the end and does not.
+function traverse(task, path){
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  let current = task.steps[0];
+  const taken = [];
+  for (const part of path.split(">")){
+    const option = current.options.find(o => o.id === part);
+    if (!option) return null;
+    taken.push(part);
+    if (option.next === "end") { current = null; break; }
+    current = byStep.get(option.next);
+    if (!current) return null;
+  }
+  return current === null ? taken : null;
+}
+function satisfies(task, taken){
+  const set = new Set(taken);
+  return task.required.every(id => set.has(id)) && !task.forbidden.some(id => set.has(id));
+}
+for (const task of TASKS){
+  const reachable = new Set([task.steps[0].id]);
+  const queue = [task.steps[0].id];
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  while (queue.length){
+    const cur = byStep.get(queue.shift());
+    for (const o of cur.options) if (o.next !== "end" && !reachable.has(o.next)){ reachable.add(o.next); queue.push(o.next); }
+  }
+  console.assert(reachable.size === task.steps.length, task.id + ": all steps reachable");
+  for (const p of task.accept){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && satisfies(task, taken), task.id + " accept: " + p);
+  }
+  for (const p of task.reject){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && !satisfies(task, taken), task.id + " reject: " + p);
+  }
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const fmtEffects = effects => Object.entries(effects).map(([k, v]) => k + " = " + v).join(" / ");
+
+const rows = TASKS.map((task, i) => {
+  const optionById = new Map();
+  for (const step of task.steps) for (const o of step.options) optionById.set(o.id, o);
+  const stage = el("div", { className:"stage" });
+  const stateLine = el("div", { className:"state" });
+  const hist = el("ol", { className:"hist" });
+  const histEmpty = el("p", { className:"histempty" }, "まだ行動を選んでいません。");
+  const result = el("div", { className:"result" });
+  result.setAttribute("data-result", "");
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), el("p", {}, task.hint));
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const situationBox = el("div", { className:"situation" },
+    el("span", { className:"zonelabel" }, "状況と状態"),
+    el("div", {}, task.situation),
+    stateLine);
+  const histZone = el("div", { className:"histzone" },
+    el("p", { className:"histlabel" }, "これまでの履歴"),
+    histEmpty,
+    hist);
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.title),
+    el("p", { className:"intro" }, "上の「状況と状態」と「これまでの履歴」を確認しながら、下の選択肢ボタンを押して進めます。選んだ行動は履歴に残り、戻れません。やり直しは「リセット」だけです。"),
+    situationBox,
+    histZone,
+    stage,
+    result,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("scenes").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.title));
+  $("tasks").append(li);
+
+  const row = {
+    task, optionById, stage, hist, histEmpty, stateLine, result, expl, peekBtn, hint, li, mark,
+    currentId: task.steps[0].id, taken: [], state: { ...task.initial_state },
+    finished: false, finishedOk: false, finishedBad: false,
+    peeked: false, achievedKind: null
+  };
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function renderState(row){
+  row.stateLine.textContent = "状態: " + fmtEffects(row.state);
+}
+function renderStage(row){
+  row.histEmpty.hidden = row.taken.length > 0;
+  row.stage.replaceChildren();
+  renderState(row);
+  if (row.finished){
+    return;
+  }
+  const idx = row.task.steps.findIndex(s => s.id === row.currentId);
+  const step = row.task.steps[idx];
+  row.stage.append(el("p", { className:"steptext" },
+    el("span", { className:"phase" }, "今の段階（" + (idx + 1) + " / " + row.task.steps.length + "）"),
+    document.createTextNode(step.text)));
+  for (const option of step.options){
+    const btn = el("button", { type:"button", className:"opt" }, option.text);
+    btn.setAttribute("data-option", option.id);
+    btn.addEventListener("click", () => choose(row, option));
+    row.stage.append(btn);
+  }
+}
+function choose(row, option){
+  if (row.finished) return;
+  row.taken.push(option.id);
+  for (const [k, v] of Object.entries(option.effects || {})) row.state[k] = v;
+  const li = el("li", {},
+    el("div", {}, option.text),
+    el("div", { className:"whyline" }, "理由: " + option.why),
+    el("div", { className:"effline" }, "状態: " + fmtEffects(option.effects || {})));
+  row.hist.append(li);
+  if (option.next === "end"){
+    finish(row);
+  } else {
+    row.currentId = option.next;
+    renderStage(row);
+  }
+}
+function finish(row){
+  row.finished = true;
+  const set = new Set(row.taken);
+  const missing = row.task.required.filter(id => !set.has(id));
+  const bad = row.task.forbidden.filter(id => set.has(id));
+  const ok = missing.length === 0 && bad.length === 0;
+  row.finishedOk = ok;
+  row.finishedBad = !ok;
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  const describe = ids => ids.map(id => {
+    const o = row.optionById.get(id);
+    return (o ? o.text : id) + "（" + id + "）";
+  }).join("、");
+  if (ok){
+    row.result.className = "result ok";
+    row.result.textContent = "○ 達成" + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "")
+      + ": 必須の行動をすべてとり、禁止の行動を含みませんでした。やり直すにはリセットを押してください。";
+  } else {
+    const parts = [];
+    if (missing.length) parts.push("欠けた必須行動: " + describe(missing));
+    if (bad.length) parts.push("とってしまった禁止行動: " + describe(bad));
+    row.result.className = "result bad";
+    row.result.textContent = "✕ 未達成: " + parts.join(" / ") + " — やり直すにはリセットを押してください。";
+  }
+  renderStage(row);
+  updateAll();
+  $("live").textContent = (ok ? "○ 達成: " : "✕ 未達成: ") + row.task.title
+    + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "");
+}
+function explText(row){
+  const example = row.task.accept[0].split(">").map(id => row.optionById.get(id).text).join(" → ");
+  return "正解となる経路の例: " + example + "。" + row.task.explanation;
+}
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const showExpl = row.peeked || row.finishedOk;
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? explText(row) : "";
+    row.peekBtn.disabled = showExpl;
+    row.peekBtn.textContent = showExpl ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = row.finishedOk ? (row.achievedKind === "afterPeek" ? "○（解答後）" : "○")
+      : row.finishedBad ? "✕" : "□";
+    row.li.classList.toggle("done", row.finishedOk);
+    row.li.classList.toggle("done-after", row.finishedOk && row.achievedKind === "afterPeek");
+    row.li.classList.toggle("failed", row.finishedBad);
+    if (row.finishedOk){ if (row.achievedKind === "afterPeek") after++; else self++; }
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.currentId = row.task.steps[0].id;
+    row.taken = [];
+    row.state = { ...row.task.initial_state };
+    row.finished = false;
+    row.finishedOk = false;
+    row.finishedBad = false;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+    row.hist.replaceChildren();
+    row.result.className = "result";
+    row.result.textContent = "";
+    renderStage(row);
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+for (const row of rows){ renderStage(row); }
+updateAll();
+</script>
+</body>
+</html>

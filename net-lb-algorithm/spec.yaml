@@ -1,0 +1,194 @@
+schema: sim-spec/v1
+id: net-lb-algorithm
+version: "1.0.0"
+case_sensitive: false
+title: ロードバランサの振り分け
+tool: ロードバランサの振り分け方式（教材独自の短い実行式・教材内の簡易シミュレータ。HAProxy の balance roundrobin / leastconn / source に対応する考え方を短く書く形）
+audience: ネットワーク初学者（cloud-healthcheck と net-routing を終えた人）
+language: ja
+summary: >
+  ロードバランサの後ろの 3 台のサーバに対して、12 件のリクエストを
+  ラウンドロビン・最小接続・IP ハッシュの 3 方式で振り分け、
+  ヘルスチェックで異常と判定したサーバを除外したときの変化を確認する
+  1 枚 HTML の教材。巡回の順序、接続数が同数のときの選び方、IP ハッシュの
+  余りの計算と台数が変わったときの再計算を練習する。全 8 問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - "lb algorithm=... down=... の実行式を書き、3 方式の振り分け表を確認できる"
+  - "ラウンドロビンでは正常なサーバを登録順に巡回し、接続数やクライアント IP は見ないことを確認できる"
+  - "最小接続では振分前の接続数が一番少ないサーバを選び、同数は登録順で先の方を選ぶことを、初期接続数の偏りから追える"
+  - "IP ハッシュでは同じクライアント IP が常に同じサーバへ行くことと、ハッシュの余りの求め方（合計 ÷ 正常台数）を確認できる"
+  - "異常と判定したサーバ（down）を除外すると、巡回の並び・最小接続の対象・ハッシュの余りがどう変わるかを説明できる"
+
+prerequisites:
+  - "cloud-healthcheck: ヘルスチェックで異常と判定したサーバは振り分けから外れること。この教材では down= で除外するサーバを 1 台まで指定する"
+  - "net-routing: ロードバランサ（VIP）に向いたパケットがバックエンドサーバへ転送される読み方。IP ハッシュでは転送後もクライアントの送信元 IP が見える前提で判定する"
+  - "IP アドレスの 4 つのオクテット（203.0.113.10 の 203・0・113・10）を足せること"
+
+dataset:
+  servers:
+    - { name: web1, ip: "10.0.0.11", initial_connections: 2 }
+    - { name: web2, ip: "10.0.0.12", initial_connections: 0 }
+    - { name: web3, ip: "10.0.0.13", initial_connections: 1 }
+  requests:
+    - { id: r01, client_ip: "203.0.113.10", octet_sum: 326 }
+    - { id: r02, client_ip: "203.0.113.11", octet_sum: 327 }
+    - { id: r03, client_ip: "203.0.113.12", octet_sum: 328 }
+    - { id: r04, client_ip: "203.0.113.10", octet_sum: 326 }
+    - { id: r05, client_ip: "203.0.113.13", octet_sum: 329 }
+    - { id: r06, client_ip: "203.0.113.11", octet_sum: 327 }
+    - { id: r07, client_ip: "203.0.113.14", octet_sum: 330 }
+    - { id: r08, client_ip: "203.0.113.10", octet_sum: 326 }
+    - { id: r09, client_ip: "203.0.113.15", octet_sum: 331 }
+    - { id: r10, client_ip: "203.0.113.12", octet_sum: 328 }
+    - { id: r11, client_ip: "203.0.113.16", octet_sum: 332 }
+    - { id: r12, client_ip: "203.0.113.11", octet_sum: 327 }
+  notes:
+    - "サーバの登録順は web1 → web2 → web3。接続数と巡回とハッシュの番号はこの順で数える"
+    - "初期接続数は最小接続の開始値だけに使う（web1=2、web2=0、web3=1）。ラウンドロビンと IP ハッシュでは使わない"
+    - "リクエストは r01 から r12 の順に 1 件ずつ振り分ける。振り分けの途中で接続が終わることはなく、最小接続の接続数は初期値に「この実行で割り当てた件数」を足したものとして数える"
+    - "クライアント IP は .10 / .11 / .12 が繰り返し現れる。同じ IP のリクエストが同じサーバに行くかどうかで IP ハッシュと他方式を見分けられる"
+    - "IP ハッシュの合計は 203+0+113+末尾 = 316+末尾。正常台数が 3 なら合計を 3 で割った余り、2 台なら 2 で割った余りを使う（余りの表は教材画面にも出す）"
+
+algorithm_subset:
+  - "書式は教材独自のもので、特定の製品の書式とは言わない。lb で始まる 1 行だけを書く"
+  - "lb algorithm=<roundrobin|leastconn|iphash> down=<none|web1|web2|web3>（2 つのキーをすべて書く。順序は自由）"
+  - "algorithm: roundrobin はラウンドロビン（巡回）、leastconn は最小接続、iphash は IP ハッシュ（HAProxy では balance roundrobin / balance leastconn / balance source に近い考え方）"
+  - "down: ヘルスチェックで異常と判定済みのサーバを 1 台だけ除外する。除外したサーバには 1 件も振り分けない。none は除外なし"
+  - "ラウンドロビン: 正常なサーバを登録順に巡回する。最初は正常な最初のサーバから。接続数とクライアント IP は見ない"
+  - "最小接続: いま接続数が一番少ない正常サーバを選ぶ（接続数 = 初期接続数 + この実行で割り当てた件数）。同数のときは登録順で先のサーバを選ぶ"
+  - "IP ハッシュ: クライアント IPv4 の 4 オクテットの合計を正常台数で割った余りで選ぶ（余り 0 → 正常な 1 番目、1 → 2 番目、2 → 3 番目。登録順は正常なサーバだけを順に並べたもの）。実際の製品のハッシュ式は製品ごとに違うが、この教材ではこの式で判定する"
+  - "キーワードと値の大文字小文字は区別しない（case_sensitive: false）。空行は読み飛ばすが、実行式が複数行になる場合はエラー"
+  - "エラー表示: 書式違い、未知・重複・不足のキー、使えない値は赤いエラー行に出し、クラッシュしない"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た振り分けの並び（r01 から r12 へ選んだサーバの順序と、サーバごとの割当件数）が
+    タスクの期待する並びと一致したときに達成する。一度達成したタスクの ○ はリセットまで消えない。
+    解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    割当件数だけでは区別できない組み合わせがある（例: web2 を除外したラウンドロビンと最小接続は
+    ともに web1・web3 へ 6 件ずつだが、始まるサーバが逆向きになる）。そのため並びの順序まで含めて照合する。
+    方式と除外の 12 通りの組み合わせは、並びがすべて異なることを node で検算済みである。
+
+input_rules:
+  - "実行式は入力欄に 1 行で書く（複数行の回答はエラー）"
+  - "キーワードと値の大文字小文字は区別しない（case_sensitive: false。小文字にそろえる）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。日本語入力の変換確定の Enter では実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ サーバとリクエストの表 / 実行式の入力欄と実行・クリアボタン・エラー行・role=status の判定文 / 振り分け表（リクエストごとの理由と振分先、サーバごとの割当件数）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ 振り分け方式の早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Enter（変換確定の Enter は除く）で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: roundrobin-cycle
+    type: command
+    prompt: "全台正常で、r01 から web1→web2→web3→web1… の順に巡回して 12 件を振り分け、3 台に 4 件ずつ割り当てる"
+    hint: "接続数もクライアント IP も見ず、正常なサーバを登録順（web1・web2・web3）に 1 つずつ回す方式です。最初は web1 です。初期接続数（web1=2・web2=0・web3=1）は巡回では使いません。"
+    accept:
+      - "lb algorithm=roundrobin down=none"
+      - "lb down=none algorithm=roundrobin"
+    reject:
+      - "lb algorithm=leastconn down=none"
+      - "lb algorithm=iphash down=none"
+    reference_query: "lb algorithm=roundrobin down=none"
+    explanation: "振り分けは web1・web2・web3 の巡回で、各台 4 件です。最小接続にすると初期接続数が一番少ない web2 から始まり並びがずれ、IP ハッシュにすると r01 の 203.0.113.10 は web3 になります。巡回・最小接続・ハッシュの取り違えに注意してください。"
+  - id: leastconn-initial-bias
+    type: command
+    prompt: "初期接続数 web1=2・web2=0・web3=1 から始め、毎回いま接続数が一番少ない正常サーバを選び（同数は web1→web2→web3 の順で先の方）、割当後にその接続数を 1 増やす。r01 は web2、r02 は web2、r03 は web3、r04 は web1 になる並びにする"
+    hint: "開始時の接続数は web1=2・web2=0・web3=1 です。r01 は 0 の web2、増やすと web2=1 で web3 と同数になり、同数のときは登録順で先の web2 をもう一度選びます。接続数は画面の表で 1 件ずつ追えます。"
+    accept:
+      - "lb algorithm=leastconn down=none"
+      - "lb down=none algorithm=leastconn"
+    reject:
+      - "lb algorithm=roundrobin down=none"
+      - "lb algorithm=leastconn down=web2"
+    reference_query: "lb algorithm=leastconn down=none"
+    explanation: "並びは web2・web2・web3・web1・web2・web3・web1・web2・web3・web1・web2・web3 です（割当件数は web1=3・web2=5・web3=4、初期接続数を足した最終接続数は 3 台とも 5 でそろいます）。ラウンドロビンでは r01 が web1 になり、web2 を除外すると web2 自体に振り分けられません。初期接続数の偏りをならすのが最小接続の動きです。"
+  - id: iphash-same-client
+    type: command
+    prompt: "同じクライアント IP は常に同じサーバへ送る。ハッシュは IP の 4 オクテット合計を正常台数 3 で割った余りとし、余り 0→web1・1→web2・2→web3 とする。203.0.113.10 は 3 回とも web3（r01・r04・r08）になる並びにする"
+    hint: "203.0.113.10 の合計は 203+0+113+10=326 で、326 を 3 で割った余りは 2 です。同じ IP は合計も余りも同じため、毎回同じサーバになります。.11 の合計 327 は余り 0 で web1 です。"
+    accept:
+      - "lb algorithm=iphash down=none"
+      - "lb down=none algorithm=iphash"
+    reject:
+      - "lb algorithm=roundrobin down=none"
+      - "lb algorithm=leastconn down=none"
+    reference_query: "lb algorithm=iphash down=none"
+    explanation: "並びは web3・web1・web2・web3・web3・web1・web1・web3・web2・web2・web3・web1 です（割当件数は web1=4・web2=3・web3=5）。203.0.113.10 は 3 回とも web3、.11 は web1、.12 は web2 です。ラウンドロビンでは同じ IP が回るたびに別サーバへ行き、最小接続では接続数で決まるため IP の同一性は保たれません。なお実際の製品のハッシュ式は製品ごとに違います。"
+  - id: roundrobin-exclude-web2
+    type: command
+    prompt: "web2 はヘルスチェックで異常と判定済みとして除外し（down=web2）、残りを r01 から web1→web3→web1… と巡回して 6 件ずつに割り当てる"
+    hint: "除外したサーバは巡回の輪から外れます。正常なのは web1 と web3 の 2 台なので、輪は web1→web3→web1… と 2 つで回ります。除外の指定は down=web2 です。"
+    accept:
+      - "lb algorithm=roundrobin down=web2"
+      - "lb down=web2 algorithm=roundrobin"
+    reject:
+      - "lb algorithm=roundrobin down=none"
+      - "lb algorithm=leastconn down=web2"
+    reference_query: "lb algorithm=roundrobin down=web2"
+    explanation: "並びは web1・web3 の交互で、各台 6 件です。除外しないと web2 にも 4 件振り分けられます。最小接続で web2 を除外した場合は件数こそ同じ 6 件ずつですが、初期接続数 web3=1 の方が小さいため web3 から始まり、並びが逆向きになります。件数だけでなく順序で確認してください。"
+  - id: leastconn-exclude-web2
+    type: command
+    prompt: "web2 を除外し、残り web1（初期接続数 2）・web3（初期接続数 1）で最小接続にする。同数は web1 の方を先に選ぶ。r01 は接続数が少ない web3 になり、web3→web1→web3… と交互になる並びにする"
+    hint: "除外後の候補は web1（2）と web3（1）です。r01 は小さい web3 を選んで接続数が 2 で並び、次は同数なので登録順で先の web1、その次は再び web3、と進みます。"
+    accept:
+      - "lb algorithm=leastconn down=web2"
+      - "lb down=web2 algorithm=leastconn"
+    reject:
+      - "lb algorithm=roundrobin down=web2"
+      - "lb algorithm=leastconn down=none"
+    reference_query: "lb algorithm=leastconn down=web2"
+    explanation: "並びは web3・web1 の交互で、各台 6 件（最終接続数は web1=8・web3=7）です。ラウンドロビンで web2 を除外すると web1 から始まり位相が逆になります。除外しない最小接続では web2 にも振り分けられ、r01 が web2 になります。最小接続は初期接続数の差から決まる点が巡回との違いです。"
+  - id: iphash-exclude-web1-remap
+    type: command
+    prompt: "web1 を除外し、IP ハッシュの余りを正常台数 2 で再計算する（合計が偶数→web2、奇数→web3）。203.0.113.10 は web2 になり（全台正常時の web3 から移る）、r01 から web2・web3・web2・web2… となる並びにする"
+    hint: "正常台数が 3 から 2 に変わると、割る数も変わります。.10 の合計 326 は偶数なので余り 0、正常サーバの 1 番目である web2 になります。合計の偶奇がそのまま選び先になります。"
+    accept:
+      - "lb algorithm=iphash down=web1"
+      - "lb down=web1 algorithm=iphash"
+    reject:
+      - "lb algorithm=iphash down=none"
+      - "lb algorithm=roundrobin down=web1"
+    reference_query: "lb algorithm=iphash down=web1"
+    explanation: "並びは web2・web3・web2・web2・web3・web3・web2・web2・web3・web2・web2・web3 です（割当件数は web2=7・web3=5）。正常台数が変わると余りの取り方が変わるため、同じ IP でも行き先が移ります（この教材の式での再計算です）。ラウンドロビンで web1 を除外すると web2・web3 の厳密な交互になり、r04 が合わずにずれます。"
+  - id: leastconn-exclude-web1
+    type: command
+    prompt: "web1 を除外し、残り web2（初期接続数 0）・web3（初期接続数 1）で最小接続にする。同数は登録順で先の web2 を選ぶ。r01・r02 は web2 が続き、r03 は web3、その後は web2・web3・web2… と進む並びにする"
+    hint: "r01 で web2（0）を選ぶと接続数は 1 で web3 と同数になり、同数のときは先の web2 をもう一度選びます（r02）。次は web3 が少なくなり web3 を選び、その後は交互になります。"
+    accept:
+      - "lb algorithm=leastconn down=web1"
+      - "lb down=web1 algorithm=leastconn"
+    reject:
+      - "lb algorithm=roundrobin down=web1"
+      - "lb algorithm=leastconn down=none"
+    reference_query: "lb algorithm=leastconn down=web1"
+    explanation: "並びは web2・web2・web3・web2・web3・web2・web3・web2・web3・web2・web3・web2 です（割当件数は web2=7・web3=5、最終接続数は web2=7・web3=6）。ラウンドロビンでは接続数を見ないため r02 も web3 になり、同数時の選び方（登録順で先）を置き換えた並びとはずれます。"
+  - id: capstone-iphash-exclude-web2
+    type: command
+    prompt: "最終課題：web2 を除外したうえで、同じクライアント IP を同じサーバへ送り続ける。ハッシュの余りは正常台数 2 で計算し（偶数→web1、奇数→web3）、203.0.113.10 は r01・r04・r08 とも web1、203.0.113.11 は r02・r06・r12 とも web3 になる並びにする"
+    hint: "除外と方式の 2 つを組み合わせます。正常台数は 2 なので余りは偶奇です。.10 の合計 326 は偶数で web1、.11 の合計 327 は奇数で web3 になり、繰り返し現れるたびに同じサーバへ行きます。"
+    accept:
+      - "lb algorithm=iphash down=web2"
+      - "lb down=web2 algorithm=iphash"
+    reject:
+      - "lb algorithm=leastconn down=web2"
+      - "lb algorithm=iphash down=none"
+    reference_query: "lb algorithm=iphash down=web2"
+    explanation: "並びは web1・web3・web1・web1・web3・web3・web1・web1・web3・web1・web1・web3 です（割当件数は web1=7・web3=5）。最小接続で web2 を除外すると IP によらず交互になり、.10 が web3・web1・web3 と移ります。除外しない IP ハッシュでは web2 にも振り分けられます。異常サーバの除外（ヘルスチェック）と、同じクライアントを同じサーバへ送る性質を両方満たすのは IP ハッシュです。"

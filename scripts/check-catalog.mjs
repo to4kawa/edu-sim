@@ -1,15 +1,25 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { createRequire } from "node:module";
 
-const root = process.argv[2]
-  ? path.resolve(process.argv[2])
-  : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const required = ["id", "path", "file", "tag", "title", "desc", "color"];
+const scriptRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const args = process.argv.slice(2);
+const strict = args.includes("--strict");
+const unknown = args.filter(a => a.startsWith("-") && a !== "--strict");
+const positional = args.filter(a => !a.startsWith("-"));
+if (unknown.length || positional.length > 1) {
+  console.error("使い方: node scripts/check-catalog.mjs [リポジトリのパス] [--strict]");
+  process.exit(1);
+}
+const root = positional.length ? path.resolve(positional[0]) : scriptRoot;
+const required = ["id", "path", "file", "tag", "title", "desc", "color", "updated", "version"];
 let errors = 0;
 let warnings = 0;
 let count = 0;
+let legacyCount = 0;
+let newCount = 0;
 
 function error(where, message) {
   errors++;
@@ -119,6 +129,232 @@ function checkSelfContained(html, where) {
   }
 }
 
+const isMap = value => value !== null && typeof value === "object" && !Array.isArray(value)
+  && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
+const isText = value => typeof value === "string" && value.trim() !== "";
+const isVersion = value => typeof value === "string" && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value);
+const show = value => value === undefined ? "(なし)" : JSON.stringify(value);
+
+async function loadYamlParser() {
+  const failures = [];
+  for (const directory of [...new Set([scriptRoot, root])]) {
+    try {
+      const require = createRequire(path.join(directory, "package.json"));
+      const resolved = require.resolve("js-yaml");
+      const mod = await import(pathToFileURL(resolved).href);
+      if (typeof mod.load === "function") return mod;
+      if (mod.default && typeof mod.default.load === "function") return mod.default;
+      throw new Error("js-yaml の load が見つかりません");
+    } catch (e) {
+      failures.push(e.message);
+    }
+  }
+  console.error("ERROR js-yaml: 読み込めません。リポジトリのルートで npm install を実行してください。");
+  console.error(failures[0]);
+  process.exit(1);
+}
+const yaml = await loadYamlParser();
+
+function readYaml(relative) {
+  const target = path.join(root, ...relative.split("/"));
+  if (!existsExact(relative) || !fs.statSync(target).isFile()) {
+    throw new Error("ファイルがありません: " + relative);
+  }
+  if (!insideRoot(target)) throw new Error("リポジトリ外のファイルです: " + relative);
+  const text = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(fs.readFileSync(target));
+  if (text.startsWith("\uFEFF")) throw new Error("UTF-8 BOM は使用できません");
+  const data = yaml.load(text, {schema: yaml.CORE_SCHEMA});
+  if (!isMap(data)) throw new Error("YAML の最上位はマップにしてください");
+  return data;
+}
+
+const fallbackLegacy = ["cisco-router", "wireshark", "splunk", "subnet", "windows-eventlog"];
+let legacy = new Set(fallbackLegacy);
+try {
+  const common = readYaml("common-spec.yaml");
+  const lessons = common.scope?.legacy?.lessons;
+  if (!Array.isArray(lessons) || !lessons.every(isText)) {
+    throw new Error("scope.legacy.lessons は文字列の配列にしてください");
+  }
+  legacy = new Set(lessons);
+} catch (e) {
+  warn("common-spec.yaml", "既存教材の一覧を読み込めないため、既定の一覧 (" + fallbackLegacy.join(", ") + ") を使います: " + e.message);
+}
+
+function entityDecode(value) {
+  const named = {amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: "\u00a0"};
+  return value.replace(/&(#x[0-9a-f]+|#\d+|amp|quot|apos|lt|gt|nbsp);?/gi, (whole, entity) => {
+    if (entity[0] !== "#") return named[entity.toLowerCase()];
+    const hex = entity[1].toLowerCase() === "x";
+    const code = parseInt(entity.slice(hex ? 2 : 1), hex ? 16 : 10);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+  });
+}
+
+// Read actual HTML elements, excluding comments and the contents of script/style.
+function htmlElements(html) {
+  const elements = [];
+  const re = /<!--|<(\/?)([a-zA-Z][a-zA-Z0-9:_-]*)(?=[\s/>])/g;
+  let match;
+  while ((match = re.exec(html))) {
+    if (match[0] === "<!--") {
+      const end = html.indexOf("-->", re.lastIndex);
+      re.lastIndex = end < 0 ? html.length : end + 3;
+      continue;
+    }
+    let i = re.lastIndex;
+    const attrs = new Map();
+    let closed = false;
+    while (i < html.length) {
+      while (i < html.length && /[\s/]/.test(html[i])) i++;
+      if (i >= html.length) break;
+      if (html[i] === ">") {
+        i++;
+        closed = true;
+        break;
+      }
+      const begin = i++;
+      while (i < html.length && !/[\s/>=]/.test(html[i])) i++;
+      const name = html.slice(begin, i).toLowerCase();
+      while (i < html.length && /\s/.test(html[i])) i++;
+      let value = "";
+      if (html[i] === "=") {
+        i++;
+        while (i < html.length && /\s/.test(html[i])) i++;
+        if (html[i] === '"' || html[i] === "'") {
+          const quote = html[i++];
+          const end = html.indexOf(quote, i);
+          if (end < 0) {
+            i = html.length;
+            break;
+          }
+          value = html.slice(i, end);
+          i = end + 1;
+        } else {
+          const beginValue = i;
+          while (i < html.length && !/[\s>]/.test(html[i])) i++;
+          value = html.slice(beginValue, i);
+        }
+      }
+      if (!attrs.has(name)) attrs.set(name, entityDecode(value));
+    }
+    re.lastIndex = i;
+    if (!closed) break;
+    const name = match[2].toLowerCase();
+    if (match[1]) continue;
+    elements.push({name, attrs, end: i});
+    if (["script", "style", "textarea", "title"].includes(name)) {
+      const closing = new RegExp("</" + name + "(?=[\\s/>])", "ig");
+      closing.lastIndex = i;
+      const found = closing.exec(html);
+      re.lastIndex = found ? found.index : html.length;
+    }
+  }
+  return elements;
+}
+
+function checkAdditionalResources(html, where) {
+  const inline = value => /^(?:data:|blob:)/i.test(value);
+  for (const el of htmlElements(html)) {
+    const checks = [];
+    if (el.name === "image" || el.name === "use") checks.push("href", "xlink:href");
+    if (el.name === "video") checks.push("poster");
+    if (el.name === "input" && (el.attrs.get("type") ?? "").toLowerCase() === "image") checks.push("src");
+    for (const name of checks) {
+      const value = decode(el.attrs.get(name) ?? "");
+      if (value && !inline(value) && !value.startsWith("#")) {
+        error(where, "単一 HTML ではありません: <" + el.name + "> " + name + "=" + JSON.stringify(value));
+      }
+    }
+  }
+}
+
+function checkLesson(item, html, where) {
+  const specPath = item.path + "spec.yaml";
+  const htmlPath = item.path + item.file;
+  let spec = null;
+  try {
+    spec = readYaml(specPath);
+  } catch (e) {
+    error(where, specPath + " を読み込めません: " + e.message);
+  }
+
+  const elements = htmlElements(html);
+  const versions = elements.filter(el => el.attrs.has("data-version"));
+  const htmlVersions = versions.map(el => el.attrs.get("data-version"));
+
+  if (spec && !isVersion(spec.version)) {
+    error(where, specPath + " の version は \"MAJOR.MINOR.PATCH\" 形式の文字列にしてください: " + show(spec.version));
+  }
+  if (!versions.length) {
+    error(where, htmlPath + " に data-version がありません。<span data-version=\"1.0.0\">v1.0.0</span> のように表示してください");
+  }
+  for (const value of htmlVersions) {
+    if (!isVersion(value)) {
+      error(where, htmlPath + " の data-version は MAJOR.MINOR.PATCH 形式にしてください: " + show(value));
+    }
+  }
+  if (spec && versions.length) {
+    const all = [spec.version, item.version, ...htmlVersions];
+    if (all.some(v => v !== all[0])) {
+      error(where, "version が一致しません: spec.yaml=" + show(spec.version)
+        + ", catalog.jsonl=" + show(item.version)
+        + ", index.html data-version=" + htmlVersions.map(show).join(", "));
+    }
+  }
+  for (const el of versions) {
+    const content = new RegExp("^([^<]*)</" + el.name + "\\s*>", "i").exec(html.slice(el.end, el.end + 200));
+    if (content) {
+      const displayed = entityDecode(content[1]).trim();
+      const value = el.attrs.get("data-version");
+      if (displayed !== "v" + value) {
+        warn(where, htmlPath + " の data-version=" + show(value) + " の表示は \"v" + value + "\" にしてください: " + show(displayed));
+      }
+    }
+  }
+
+  if (legacy.has(item.id)) return;
+
+  const statuses = elements.filter(el => (el.attrs.get("role") ?? "")
+    .toLowerCase().split(/\s+/).includes("status"));
+  if (statuses.length !== 1) {
+    error(where, htmlPath + " の role=\"status\" は 1 か所だけ必要です (現在 " + statuses.length + " か所)");
+  }
+
+  if (!spec) return;
+  if (typeof spec.case_sensitive !== "boolean") {
+    error(where, specPath + " の case_sensitive は true か false にしてください: " + show(spec.case_sensitive));
+  }
+  if (!Array.isArray(spec.tasks) || spec.tasks.length === 0) {
+    error(where, specPath + " の tasks は 1 問以上の配列にしてください");
+    return;
+  }
+  const taskIds = new Set();
+  spec.tasks.forEach((task, index) => {
+    const label = specPath + " tasks[" + index + "]" + (isMap(task) && isText(task.id) ? "(" + task.id + ")" : "");
+    if (!isMap(task)) {
+      error(where, label + " はマップにしてください");
+      return;
+    }
+    if (!isText(task.id)) {
+      error(where, label + " の id は空でない文字列にしてください: " + show(task.id));
+    } else if (taskIds.has(task.id)) {
+      error(where, label + " の id が重複しています: " + task.id);
+    } else {
+      taskIds.add(task.id);
+    }
+    if (task.type !== "value" && task.type !== "command") {
+      error(where, label + " の type は value か command にしてください: " + show(task.type));
+    }
+    for (const key of ["accept", "reject"]) {
+      const answers = task[key];
+      if (!Array.isArray(answers) || answers.length === 0 || !answers.every(a => typeof a === "string")) {
+        error(where, label + " の " + key + " は文字列を 1 つ以上含む配列にしてください");
+      }
+    }
+  });
+}
+
 let catalog;
 try {
   const bytes = fs.readFileSync(path.join(root, "catalog.jsonl"));
@@ -138,25 +374,30 @@ catalog.split(/\r?\n/).forEach((raw, index) => {
   const line = raw.trim();
   if (!line || line.startsWith("#")) return;
   count++;
-  const where = "catalog.jsonl:" + (index + 1);
+  const lineWhere = "catalog.jsonl:" + (index + 1);
   let item;
   try {
     item = JSON.parse(line);
   } catch (e) {
-    error(where, "JSON を解析できません: " + e.message);
+    error(lineWhere, "JSON を解析できません: " + e.message);
     return;
   }
   if (!item || typeof item !== "object" || Array.isArray(item)) {
-    error(where, "JSON オブジェクトではありません");
+    error(lineWhere, "JSON オブジェクトではありません");
     return;
   }
+  const where = isText(item.id) ? lineWhere + " [" + item.id + "]" : lineWhere;
+  if (legacy.has(item.id)) legacyCount++;
+  else newCount++;
 
-  let complete = true;
   for (const key of required) {
     if (typeof item[key] !== "string" || item[key].trim() === "") {
-      error(where, "必須フィールド " + key + " は空でない文字列にしてください");
-      complete = false;
+      error(where, "必須フィールド " + key + " は空でない文字列にしてください"
+        + (key === "version" ? " (例: \"1.0.0\")" : ""));
     }
+  }
+  if ("version" in item && isText(item.version) && !isVersion(item.version)) {
+    error(where, "version は \"MAJOR.MINOR.PATCH\" 形式にしてください: " + show(item.version));
   }
   if (typeof item.id === "string" && item.id) {
     if (ids.has(item.id)) error(where, "id が重複しています: " + item.id);
@@ -174,15 +415,17 @@ catalog.split(/\r?\n/).forEach((raw, index) => {
   if ("updated" in item && !validDate(item.updated)) {
     error(where, "updated は YYYY-MM-DD 形式の日付にしてください");
   }
-  if (!complete) return;
 
-  if (!item.path.endsWith("/") || !safeSegments(item.path.slice(0, -1))) {
-    error(where, "path は folder/ 形式の相対パスにしてください: " + item.path);
+  if (!isText(item.path) || !item.path.endsWith("/") || !safeSegments(item.path.slice(0, -1))) {
+    error(where, "path は folder/ 形式の相対パスにしてください: " + show(item.path));
     return;
   }
-  if (!safeSegments(item.file)) {
-    error(where, "file はフォルダ内の相対ファイル名にしてください: " + item.file);
+  if (!isText(item.file) || !safeSegments(item.file)) {
+    error(where, "file はフォルダ内の相対ファイル名にしてください: " + show(item.file));
     return;
+  }
+  if (item.file !== "index.html") {
+    error(where, "file は index.html にしてください: " + item.file);
   }
 
   const relative = item.path + item.file;
@@ -198,13 +441,20 @@ catalog.split(/\r?\n/).forEach((raw, index) => {
     }
     const bytes = fs.readFileSync(target);
     if (bytes.length > 100 * 1024) {
-      warn(where, relative + " は 100KB を超えています (" + (bytes.length / 1024).toFixed(1) + " KB)");
+      warn(where, relative + " は 100KB を超えています (" + (bytes.length / 1024).toFixed(1)
+        + " KB)。100KB を超える理由を " + item.path + "spec.yaml に書いてください");
     }
-    checkSelfContained(bytes.toString("utf8"), where + " (" + relative + ")");
+    const html = bytes.toString("utf8");
+    checkSelfContained(html, where + " (" + relative + ")");
+    checkAdditionalResources(html, where + " (" + relative + ")");
+    checkLesson(item, html, where);
   } catch (e) {
     error(where, relative + " を読み込めません: " + e.message);
   }
 });
 
-console.log((errors ? "FAILED" : "OK") + ": " + count + " entries, " + errors + " errors, " + warnings + " warnings");
-process.exitCode = errors ? 1 : 0;
+const failed = errors > 0 || (strict && warnings > 0);
+console.log((failed ? "FAILED" : "OK") + ": " + count + " entries (legacy " + legacyCount
+  + ", new " + newCount + "), " + errors + " errors, " + warnings + " warnings"
+  + (strict ? " [strict]" : ""));
+process.exitCode = failed ? 1 : 0;

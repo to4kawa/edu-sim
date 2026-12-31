@@ -17,7 +17,7 @@
 トップページのカードは `catalog.jsonl` から表示します。1 行に 1 教材の JSON オブジェクトを書き、行の順序が表示順になります。空行と `#` で始まるコメント行は無視されます。
 
 ```jsonl
-{"id":"splunk","path":"splunk/","file":"index.html","tag":"Splunk SPL","title":"SPL 基礎","desc":"web / firewall / auth の48ログを対象に、index=・stats count by・sort・head などの SPL を書く練習。","color":"#f181b3","updated":"2026-12-31"}
+{"id":"splunk","path":"splunk/","file":"index.html","tag":"Splunk SPL","title":"SPL 基礎","desc":"web / firewall / auth の48ログを対象に、index=・stats count by・sort・head などの SPL を書く練習。","color":"#f181b3","updated":"2026-12-31","version":"1.0.0"}
 ```
 
 | フィールド | 必須 | 内容 |
@@ -30,13 +30,24 @@
 | `desc` | ○ | 説明（日本語） |
 | `color` | ○ | 分類表示の色（16進カラー） |
 | `author` | | 作成者 |
-| `updated` | | 更新日（`YYYY-MM-DD`） |
+| `updated` | ○ | 更新日（`YYYY-MM-DD`）。版を上げたときだけ変更する |
+| `version` | ○ | 版（`"MAJOR.MINOR.PATCH"` 形式の文字列）。`spec.yaml` と HTML の `data-version` に同じ値を書く |
 
 ### 教材の追加方法
 
-1. 単一の `index.html` と `spec.yaml` を入れたフォルダを置く。HTML は外部ファイルやネットワークに依存しない 1 ファイルにする。
+1. `common-spec.yaml` に従い、単一の `index.html` と `spec.yaml` を入れたフォルダを置く。HTML は外部ファイルやネットワークに依存しない 1 ファイルにする。
 2. `catalog.jsonl` の末尾に 1 行追加する。トップの `index.html` を編集する必要はない。
-3. リポジトリのルートで `node scripts/check-catalog.mjs` を実行し、エラーがないことを確認する。
+3. リポジトリのルートで初回のみ `npm install` を実行してから、`node scripts/check-catalog.mjs` を実行し、エラーがないことを確認する。
+
+### チェック内容
+
+`scripts/check-catalog.mjs` は `common-spec.yaml` の `testing.static` に従って確認します。YAML の読み込みにだけ `js-yaml` を使います（教材自体は依存なし）。
+
+- 全教材：カタログの必須項目と重複、ファイルの有無、単一 HTML、サイズ（100KB 超は警告）、`version` が `catalog.jsonl`・`spec.yaml`・HTML の `data-version` で一致すること。
+- 新規教材：上記に加えて、`spec.yaml` の `spec_fields`（`case_sensitive`、各タスクの `id`・`type`・`accept`・`reject`）と、HTML の `role="status"` が 1 か所だけであること。
+- `common-spec.yaml` の `scope.legacy.lessons` にある既存教材は、カタログの `id` で判定します。仕様に合わせて直したら、この一覧から外してください。
+
+エラーがあれば終了コード 1、警告だけなら 0 で終了します。`--strict` を付けると警告もエラーとして扱います。
 
 トップページをローカルで確認するには、HTTP サーバーで配信してください（例: `python -m http.server 8000`）。
 

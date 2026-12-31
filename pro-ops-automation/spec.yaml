@@ -1,0 +1,315 @@
+schema: sim-spec/v1
+id: pro-ops-automation
+version: "1.0.0"
+case_sensitive: true
+title: 運用作業の自動化
+tool: bash（部分集合。教材内の簡易実行環境。架空サーバ /var/log/app の仮想ファイル）
+audience: クラウドやサーバ運用の自動化を学ぶ中級から上級の学習者（intro-csv、cloud-cli-sandbox、cloud-healthcheck を終えた人）
+language: ja
+summary: >
+  架空サーバのログファイル（/var/log/app/*.log など6ファイル）に対して、変数・for・
+  if と test・パイプ・&& と ||・set -e・> を使った複数行の bash 手順を書いて実行し、
+  標準出力・標準エラー・ファイルの変化・終了コードで結果を確認する 1 枚 HTML の教材。
+  ログの集計と通知の条件、失敗したら止める・再試行の回数、消す前の確認（dry-run）、
+  2回実行しても同じ結果になる冪等な書き方を扱う。全8問（command 型）。
+  コマンド・パス・変数名は大文字小文字を区別する。関数は使わない。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - 変数への代入（$(…) によるコマンド出力の取り込みを含む）と "$変数" での参照を書ける
+  - grep -c や grep … | wc -l でログを集計し、複数ファイル（*.log の展開）の合計を出せる
+  - for … in …; do …; done でファイル一覧や回数を順に処理できる
+  - if …; then …; fi と test（数値比較 -gt など、[ ] 記法を含む）で通知の条件を書ける
+  - && と || で成功・失敗に応じた表示を分け、失敗時の再試行回数を for で数えられる
+  - 実際に消す前に would delete と一覧表示する dry-run の書き方を説明できる
+  - set -e で失敗したコマンドで手順を止め、終了コードと標準エラーで確認できる
+  - "> で作り直して書くことで、古い内容を残さず2回実行しても同じ結果になる（冪等）書き方を説明できる"
+
+prerequisites:
+  - intro-csv: grep / wc / sort / uniq とパイプ、コマンドラインの基本操作
+  - cloud-cli-sandbox: コマンドを実行して出力と状態の変化で確認する進め方
+  - cloud-healthcheck: 正常かどうかの確認（条件で分ける考え方）
+  - bash の変数・for・if の読み方（この教材の早見表でも確認できる）
+
+dataset:
+  cwd: /var/log/app
+  files:
+    - path: /var/log/app/app.log
+      rows:
+        - "2026-12-30T09:00:01 INFO startup"
+        - "2026-12-30T09:00:05 INFO request-ok"
+        - "2026-12-30T09:01:10 ERROR db-connection-failed"
+        - "2026-12-30T09:02:03 WARN slow-query"
+        - "2026-12-30T09:03:20 ERROR disk-retry"
+        - "2026-12-30T09:04:00 INFO request-ok"
+        - "2026-12-30T09:05:12 ERROR db-connection-failed"
+        - "2026-12-30T09:06:40 WARN cache-miss"
+        - "2026-12-30T09:07:03 ERROR timeout"
+        - "2026-12-30T09:08:00 DEBUG shutdown-check"
+    - path: /var/log/app/access.log
+      rows:
+        - "2026-12-30T09:00:02 INFO GET /"
+        - "2026-12-30T09:00:20 INFO GET /index.html"
+        - "2026-12-30T09:01:02 WARN slow-response"
+        - "2026-12-30T09:02:11 INFO GET /login"
+        - "2026-12-30T09:03:02 ERROR upstream-timeout"
+        - "2026-12-30T09:04:12 INFO GET /static/app.js"
+    - path: /var/log/app/batch.log
+      rows:
+        - "2026-12-30T09:00:30 INFO batch-start"
+        - "2026-12-30T09:01:30 ERROR job-failed"
+        - "2026-12-30T09:02:30 INFO batch-retry"
+        - "2026-12-30T09:03:30 INFO batch-done"
+    - path: /var/log/app/access.log.1
+      rows:
+        - "2026-12-29T09:00:02 INFO GET /"
+        - "2026-12-29T09:00:20 INFO GET /index.html"
+    - path: /var/log/app/app.log.1
+      rows:
+        - "2026-12-29T09:00:01 INFO startup"
+        - "2026-12-29T09:01:10 ERROR db-connection-failed"
+        - "2026-12-29T09:08:00 INFO shutdown-check"
+    - path: /var/log/app/error-summary.txt
+      rows:
+        - "stale previous summary"
+  notes:
+    - "app.log は10行で ERROR が4件（INFO 3件、WARN 2件、DEBUG 1件）"
+    - "/var/log/app/*.log の3ファイル合計は20行で、ERROR は4+1+1=6件、WARN は2+1+0=3件"
+    - "*.log.1 は access.log.1（2行）と app.log.1（3行）の2件。名前順は access.log.1、app.log.1"
+    - "error-summary.txt は初期状態で stale previous summary の1行だけを持つ（前回の実行結果のつもり）"
+    - "/var/log/app/missing.log は存在しない。cp の失敗などはこのファイルで再現する"
+    - "タスクで作られる backup.txt と error-summary.txt は *.log の集計には影響しない（順不同で解ける。ただし *.log.1 を実際に rm すると dry-run のタスクはリセットまで解けない）"
+
+command_subset:
+  - "変数代入 NAME=値（値に $変数、${変数}、$(コマンド…) の取り込みが可。代入とコマンドを同時に行に書く形はエラー）"
+  - "for NAME in 語…; do 文…; done（語は空白・改行区切り。* ? […] の展開は名前順。一致が無いパターンはそのまま残る bash の既定）"
+  - "if 文…; then 文…; else 文…; fi（else は任意。条件は複数の文でもよい）"
+  - "test 式 / [ 式 ]（-e/-f/-d/-s、-z/-n、=、!=、数値比較 -eq -ne -gt -ge -lt -le、先頭の ! による否定）"
+  - "パイプ（|）、&&、||（左から順に評価。パイプの終了コードは最後のコマンドのもの）"
+  - "リダイレクト >（作り直す）、>>（追加する）、<（標準入力にする）"
+  - "set -e / set +e（-e の間は、if の条件や && || の途中を除く失敗で手順を止める）"
+  - "echo [-n] 語…、grep [-c] [-q] [-h] [-v] パターン [ファイル…]（基本正規表現の部分集合。複数ファイル時は パス:行 の接頭辞。stdin も可。一致なしは終了コード1、-q は出力なし）"
+  - "wc -l [ファイル…]（stdin では数だけ、ファイル1つでは「数 パス」、複数では各行と「合計 total」。複数ファイル時は coreutils と同様に最大のファイルサイズの桁数にそろえる）"
+  - "sort [-n] [-r] [ファイル]、uniq [-c] [ファイル]（-c は7桁幅で右寄せ。隣り合う重複だけをまとめる）"
+  - "cat [ファイル…]、ls [パス…]（フォルダは中の一覧を名前順に1行ずつ）、head [-n] 数 [ファイル]、tail [-n] 数 [ファイル]（ファイルは1つまで）"
+  - "cp [-f] [-r] 元 先、mv [-f] 元 先、rm [-f] [-r] ファイル…、mkdir [-p] フォルダ…（先がフォルダなら中に入る）"
+  - "true、false、コメント（行頭の #。語の途中の # は文字として扱う）"
+  - "対応しないコマンド・オプション・関数・while 等の構文はエラーで出し、クラッシュしない。構文エラーは実行前に止まる"
+  - "入力は複数行テキスト。全角の英数字と記号は NFKC で半角にそろえる。前後の空白は無視する"
+  - "実際の bash と GNU coreutils の出力に合わせている。wc -l の桁そろえなど、実装により細部の空白が異なりうる箇所は教材内の表示を正とする"
+
+judging:
+  type: command
+  semantics: >
+    1回の実行（複数行の手順全体）の標準出力・標準エラー・終了コード・実行後のファイル状態を
+    全タスクと照らす。タスク文で指定された書き方（変数への代入とその参照、パイプと一覧の展開、
+    for、if と test の数値比較、||、set -e）の使用も、実行時の記録（マーカー）で合わせて判定する
+    （cloud-cli-sandbox の --filters / --query の判定と同じ考え方）。条件を満たしたタスクに
+    「○ 達成」を付け、タスクごとの「✕ 不正解」は出さない。新しい達成がなければ実行欄の近くに
+    1回だけその旨を出す。一度付いた ○ はリセットまで消えない。解答を見てから達成した場合は
+    達成数とタスク一覧で区別する。
+  ordering_note: >
+    backup.txt（*.log に含まれない）と error-summary.txt（*.txt）は *.log の集計に影響しないため、
+    ほとんどのタスクは順不同で解ける。*.log.1 を実際に rm する実験をすると dry-run のタスクは
+    リセットするまで解けなくなる旨をガイドに明記する。
+
+input_rules:
+  - "手順は複数行のテキスト欄に書く。「実行」ボタン、または Ctrl+Enter（Cmd+Enter）で実行する（Enter は改行。日本語入力の変換確定の Enter では実行しない）"
+  - "コマンド・パス・変数名は大文字小文字を区別する（case_sensitive: true）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。進捗は保存しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ 現在のファイル一覧（パス・行数・中身）/ 手順の入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 標準出力と標準エラー・終了コードとファイルの変化
+    right: task checklist（data-task 容器、ヒント・解答は最初は閉じた状態）+ bash の早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets, 幅375pxで横にはみ出さない
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    構文エラーは実行欄の近く（赤いエラー行）に出し、実行時の標準エラーは出力欄に分けて出す。
+    リセットで入力・判定・ヒントと解答の開閉と、仮想ファイル（ワールド）をすべて初期状態に戻す。
+
+tasks:
+  - id: count-errors-variable
+    type: command
+    prompt: "変数 target に /var/log/app/app.log を入れ、grep -c ERROR \"$target\" で ERROR の行数だけを表示する（出力は 4）"
+    hint: "パスを変数に入れ、数だけ出すオプションを使います。パイプで wc -l につないで数えても同じ結果になります。ERROR だけでなく、変数を使ったかどうかも課題です。"
+    required_markers: ["assign:target", "expand:target", "grep_c_or_pipe_wc"]
+    accept:
+      - |-
+        target=/var/log/app/app.log
+        grep -c ERROR "$target"
+      - |-
+        target=/var/log/app/app.log
+        grep ERROR "$target" | wc -l
+    reject:
+      - |-
+        target=/var/log/app/app.log
+        grep -c WARN "$target"
+      - |-
+        grep -c ERROR /var/log/app/app.log
+    reference_command: |-
+      target=/var/log/app/app.log
+      grep -c ERROR "$target"
+    explanation: "出力は 4 です。target=/var/log/app/app.log と代入してから grep -c ERROR \"$target\" と書くと、パスを1か所にまとめられます。先に代入せず grep -c ERROR /var/log/app/app.log とだけ書いても出力は 4 ですが、このタスクでは変数の使用も含めて判定します。WARN の行数は 2 で、そちらではありません。"
+  - id: pipe-total-errors
+    type: command
+    prompt: "/var/log/app/*.log の全ファイルから ERROR の行を集め、パイプで wc -l につないで合計を表示する（出力は 6）"
+    hint: "grep に複数のファイルを指定すると、各ファイルの一致行がまとめて出力されます。それを wc -l で数えます。ファイル名の接頭辞は数えるだけなら不要です。"
+    required_markers: ["pipe", "glob:/var/log/app/*.log", "grep"]
+    accept:
+      - "grep ERROR /var/log/app/*.log | wc -l"
+      - "grep -h ERROR /var/log/app/*.log | wc -l"
+    reject:
+      - "grep ERROR /var/log/app/app.log | wc -l"
+      - "grep WARN /var/log/app/*.log | wc -l"
+    reference_command: "grep ERROR /var/log/app/*.log | wc -l"
+    explanation: "出力は 6 です。app.log の ERROR が4件、access.log が1件、batch.log が1件で合計6件です。grep が複数ファイルの一致行を出し、wc -l が標準入力の行数を数えます。app.log だけなら 4 件、WARN なら合計3件になります。"
+  - id: for-wc-lines
+    type: command
+    prompt: "for で /var/log/app/*.log を順に1つずつ処理し、各ファイルの行数を wc -l で表示する"
+    hint: "一覧の展開は for の in の後に書きます。各ファイルについて1回ずつ wc -l を実行します。wc に全ファイルをまとめて渡すと合計行も出てしまいます。"
+    required_markers: ["for_loop"]
+    accept:
+      - |-
+        for f in /var/log/app/*.log; do
+          wc -l "$f"
+        done
+      - "for f in /var/log/app/*.log; do wc -l \"$f\"; done"
+    reject:
+      - "wc -l /var/log/app/*.log"
+      - |-
+        for f in /var/log/app/*.log.1; do
+          wc -l "$f"
+        done
+    reference_command: |-
+      for f in /var/log/app/*.log; do
+        wc -l "$f"
+      done
+    explanation: "access.log が6行、app.log が10行、batch.log が4行の順に出ます（名前順に展開されます）。for で1つずつ wc -l を実行するので、ファイルごとの行数だけが出ます。wc -l /var/log/app/*.log とまとめて渡すと、末尾に「20 total」の合計行も出てしまいます。"
+  - id: if-test-alert
+    type: command
+    prompt: "変数 errors に app.log の ERROR 件数を grep -c で入れ、test \"$errors\" -gt 3 のときだけ ALERT errors=4 と表示する（if と test を使う）"
+    hint: "件数を変数に入れ、その変数を数値として比べます。条件に合わないときは何も出ないのが正しく、if の形自体も課題です。"
+    required_markers: ["assign:errors=4", "if_stmt", "test_numeric", "expand:errors"]
+    accept:
+      - |-
+        errors=$(grep -c ERROR /var/log/app/app.log)
+        if test "$errors" -gt 3; then
+          echo "ALERT errors=$errors"
+        fi
+      - |-
+        errors=$(grep -c ERROR /var/log/app/app.log)
+        if [ "$errors" -gt 3 ]; then
+          echo "ALERT errors=$errors"
+        fi
+    reject:
+      - |-
+        errors=$(grep -c ERROR /var/log/app/app.log)
+        if test "$errors" -gt 10; then
+          echo "ALERT errors=$errors"
+        fi
+      - |-
+        errors=$(grep -c ERROR /var/log/app/app.log)
+        echo "ALERT errors=$errors"
+    reference_command: |-
+      errors=$(grep -c ERROR /var/log/app/app.log)
+      if test "$errors" -gt 3; then
+        echo "ALERT errors=$errors"
+      fi
+    explanation: "出力は ALERT errors=4 です。errors=$(grep -c ERROR …) で件数4を変数に入れ、test \"$errors\" -gt 3 が真なので echo が実行されます。[ \"$errors\" -gt 3 ] と書いても同じです。しきい値を -gt 10 にすると何も出ません。条件なしで echo だけ書いても同じ文は出せますが、このタスクでは if と test の使用も含めて判定します。"
+  - id: retry-cp-failures
+    type: command
+    prompt: "存在しない /var/log/app/missing.log の cp を3回試み、失敗するたびに retry N failed と表示する（N は 1 から 3。for と || を使う）"
+    hint: "回数を数える変数を for の一覧（1 2 3）で回し、cp の失敗を || で受け止めます。成功したときの echo と組み合わせると、成否で表示を分けられます。"
+    required_markers: ["for_loop", "or_if", "cp_fail x3"]
+    accept:
+      - |-
+        for n in 1 2 3; do
+          cp /var/log/app/missing.log /var/log/app/backup.txt && echo copied || echo "retry $n failed"
+        done
+      - |-
+        for n in 1 2 3; do
+          cp /var/log/app/missing.log /var/log/app/backup.txt || echo "retry $n failed"
+        done
+    reject:
+      - "cp /var/log/app/missing.log /var/log/app/backup.txt || echo \"retry 1 failed\""
+      - |-
+        for n in 1 2 3; do
+          cp /var/log/app/app.log /var/log/app/backup.txt && echo copied || echo "retry $n failed"
+        done
+    reference_command: |-
+      for n in 1 2 3; do
+        cp /var/log/app/missing.log /var/log/app/backup.txt && echo copied || echo "retry $n failed"
+      done
+    explanation: "retry 1 failed / retry 2 failed / retry 3 failed の3行が出て、backup.txt は作られません。cp が毎回失敗するので && の echo copied は実行されず、|| の行だけが回数つきで出ます。1回だけ試すと1行しか出ません。存在するファイルをコピーすると copied が3回出てしまいます。"
+  - id: dry-run-delete-list
+    type: command
+    prompt: "/var/log/app/*.log.1 を1つずつ would delete <パス> の形で表示する。ファイルは実際には消さない（dry-run）"
+    hint: "消す代わりに、消す予定の一覧を表示します。echo の文面に変数を埋め込むと、対象のパスも一緒に出せます。"
+    required_markers: ["for_loop"]
+    accept:
+      - |-
+        for f in /var/log/app/*.log.1; do
+          echo "would delete $f"
+        done
+      - "for f in /var/log/app/*.log.1; do echo \"would delete $f\"; done"
+    reject:
+      - |-
+        for f in /var/log/app/*.log.1; do
+          rm "$f"
+        done
+      - |-
+        for f in /var/log/app/*.log.1; do
+          echo "$f"
+        done
+    reference_command: |-
+      for f in /var/log/app/*.log.1; do
+        echo "would delete $f"
+      done
+    explanation: "would delete /var/log/app/access.log.1 と would delete /var/log/app/app.log.1 の2行が出て、ファイルは残ります。実際に rm してしまうと出力が無くファイルも消えてしまいます。運用では、まず一覧（dry-run）で対象を確認してから消すかどうかを判断します。消してしまったらリセットで戻せます。"
+  - id: set-e-stops-on-failure
+    type: command
+    prompt: "set -e を先に書き、存在しない /var/log/app/missing.log を /var/log/app/backup.txt へ cp する。失敗したらそこで止まり、backup.txt が作られず copied も表示されない（終了コードが 0 でない）"
+    hint: "set -e は、失敗したコマンドで手順を止めるスイッチです。最初に書かないと、失敗しても次の行へ進んでしまいます。"
+    required_markers: ["set_e", "cp_fail"]
+    accept:
+      - |-
+        set -e
+        cp /var/log/app/missing.log /var/log/app/backup.txt
+        echo copied
+    reject:
+      - |-
+        cp /var/log/app/missing.log /var/log/app/backup.txt
+        echo copied
+      - |-
+        set -e
+        cp /var/log/app/app.log /var/log/app/backup.txt
+        echo copied
+    reference_command: |-
+      set -e
+      cp /var/log/app/missing.log /var/log/app/backup.txt
+      echo copied
+    explanation: "何も表示されず（標準エラーに cp の失敗が出ます）、終了コードは1で、backup.txt は作られません。set -e があると cp の失敗でその場で止まるため、echo copied まで進みません。set -e が無いと、cp が失敗しても echo copied が実行されて終了コードも0になってしまいます。"
+  - id: idempotent-error-summary
+    type: command
+    prompt: "app.log の ERROR の行だけを /var/log/app/error-summary.txt に書き出す。2回実行しても中身が同じになるように作り直す書き方にし、古い1行（stale previous summary）は残らないようにする"
+    hint: "追加する前に作り直すと、前の実行結果が残りません。先に消してから追加する書き方でも同じ結果になります。追加だけだと古い内容が残って増えていきます。"
+    required_markers: ["grep"]
+    accept:
+      - "grep ERROR /var/log/app/app.log > /var/log/app/error-summary.txt"
+      - |-
+        rm -f /var/log/app/error-summary.txt
+        grep ERROR /var/log/app/app.log >> /var/log/app/error-summary.txt
+    reject:
+      - "grep ERROR /var/log/app/app.log >> /var/log/app/error-summary.txt"
+      - "grep WARN /var/log/app/app.log > /var/log/app/error-summary.txt"
+    reference_command: "grep ERROR /var/log/app/app.log > /var/log/app/error-summary.txt"
+    explanation: "error-summary.txt の中身は app.log の ERROR 4行だけになり、古い stale previous summary は消えます。> で作り直すため、2回実行しても同じ4行です。>> で追加するだけだと古い行が残り、実行のたびに増えてしまいます。rm -f で先に消してから >> で書いても同じ結果になります。"

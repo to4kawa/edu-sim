@@ -1,7 +1,7 @@
 # プロになるまでの道のり
 
 edu-sim の教材を上から下にたどるための道のりです。
-今ある教材（`catalog.jsonl` の 65 本）、分野（`tracks.json`）、コース（`courses.json`）、基本情報のカリキュラム（[`fe-curriculum.md`](./fe-curriculum.md)）、提案ファイル（`docs/proposals/*.yaml`）を正にして、ステージと系統で整理します。
+今ある教材（`catalog.jsonl` の 73 本）、分野（`tracks.json`）、コース（`courses.json`）、基本情報のカリキュラム（[`fe-curriculum.md`](./fe-curriculum.md)）、提案ファイル（`docs/proposals/*.yaml`）を正にして、ステージと系統で整理します。
 
 進み具合の日付：2026-12-31。
 
@@ -36,8 +36,8 @@ edu-sim の教材を上から下にたどるための道のりです。
 
 - **できるようになること**：データ量と単位を換算できる。表計算の式を書いて集計できる。CSV をコマンドラインで扱える。
 - **到達の目安（資格・指標）**：資格試験ではありません。IPA の [DXリテラシー標準（DSS-L）概要](https://www.ipa.go.jp/jinzai/skill-standard/dss/about_dss-l.html) の対象層の目安として併記します（細かい対応は要確認）。
-- **修了の判定**：次の 3 本をすべて全問達成する。
-  - [`intro-units`](../intro-units/)、[`intro-spreadsheet`](../intro-spreadsheet/)、[`intro-csv`](../intro-csv/)
+- **修了の判定**：次の 5 本をすべて全問達成する。
+  - [`intro-units`](../intro-units/)、[`intro-spreadsheet`](../intro-spreadsheet/)、[`intro-csv`](../intro-csv/)、[`intro-datetime`](../intro-datetime/)、[`intro-encoding`](../intro-encoding/)
 
 ### Stage 1 基礎（基本情報レベル）
 
@@ -75,13 +75,13 @@ edu-sim の教材を上から下にたどるための道のりです。
 
 - **できるようになること**：障害やインシデントの場面で、時間順に入る情報から次にやることを決められる。設計文書の誤りを見つけられる。運用を自動化する手順を書ける。AI エージェントに権限を付け、逸脱を点検できる。
 - **到達の目安（資格・指標）**：資格では測りません。新しい型の教材が要るため、4 節で題材と型の案を示します。
-- **修了の判定（案）**：登録済みの [`pro-outage-response`](../pro-outage-response/)、[`pro-incident-order`](../pro-incident-order/)、[`pro-agent-safe-ops`](../pro-agent-safe-ops/) を全問達成し、4 節の残りの候補もすべて全問達成し、本物の道具での確認課題（実際のログや設計書を読む演習）を教材の外で終えること。教材の全問達成だけでは「プロ」とはしません。
+- **修了の判定（案）**：登録済みの `pro-*` 6 本（[`pro-outage-response`](../pro-outage-response/)、[`pro-incident-order`](../pro-incident-order/)、[`pro-agent-safe-ops`](../pro-agent-safe-ops/)、[`pro-incident-response`](../pro-incident-response/)、[`pro-design-review`](../pro-design-review/)、[`pro-ops-automation`](../pro-ops-automation/)）をすべて全問達成し、本物の道具での確認課題（実際のログや設計書を読む演習）を教材の外で終えること。教材の全問達成だけでは「プロ」とはしません。
 
 ---
 
 ## 2. 系統ごとの道筋の図
 
-色分け：青＝済み（カタログにある 65 本）、枠線のみ＝未作成の候補（残り 8 本）。
+色分け：青＝済み（カタログにある 73 本）、枠線のみ＝未作成の候補（次のバッチ 8 本）。
 
 ### IT 系（入門 → 基本情報 → 応用 → ネットワーク／セキュリティ／クラウド）
 
@@ -125,6 +125,7 @@ flowchart TD
         net_routing["net-routing"]
         net_vlan["net-vlan"]
         net_dns["net-dns"]
+        net_dhcp_nat["net-dhcp-nat"]
     end
     subgraph SEC["Stage 3 セキュリティ"]
         splunk["splunk"]
@@ -133,6 +134,7 @@ flowchart TD
         sec_crypto_calc["sec-crypto-calc"]
         sec_log_correlation["sec-log-correlation"]
         sec_password_risk["sec-password-risk"]
+        sec_web_log["sec-web-log"]
     end
     subgraph CLOUD["Stage 3 クラウド"]
         cloud_size["cloud-size"]
@@ -140,6 +142,7 @@ flowchart TD
         cloud_cli_sandbox["cloud-cli-sandbox"]
         cloud_healthcheck["cloud-healthcheck"]
         cloud_backup["cloud-backup"]
+        cloud_iam_policy["cloud-iam-policy"]
     end
     subgraph PRO["Stage 4 プロ"]
         pro_outage["pro-outage-response"]
@@ -147,6 +150,8 @@ flowchart TD
         pro_incident_order["pro-incident-order"]
         pro_design_review["pro-design-review"]
         pro_ops_automation["pro-ops-automation"]
+        pro_change_review["pro-change-review"]
+        pro_outage_report["pro-outage-report"]
     end
 
     intro_units --> intro_spreadsheet --> intro_csv
@@ -175,6 +180,16 @@ flowchart TD
     subnet --> wireshark --> net_dns
     subnet --> net_routing
     cisco_router --> net_routing
+    subnet --> net_dhcp_nat
+    wireshark --> net_dhcp_nat
+    splunk --> sec_web_log
+    sec_log_correlation --> sec_web_log
+    cloud_cli_sandbox --> cloud_iam_policy
+    sec_acl --> cloud_iam_policy
+    pro_design_review --> pro_change_review
+    pro_ops_automation --> pro_change_review
+    pro_outage --> pro_outage_report
+    pro_incident_response --> pro_outage_report
     subnet --> sec_acl
     cisco_router --> sec_acl
     fe_radix --> sec_crypto_calc
@@ -199,8 +214,8 @@ flowchart TD
 
     classDef done fill:#0969da,color:#ffffff,stroke:#0a3069
     classDef todo fill:#ffffff,color:#57606a,stroke:#57606a,stroke-dasharray:4 3
-    class intro_units,intro_spreadsheet,intro_csv,fe_radix,fe_logic,fe_float,fe_availability,fe_network,fe_datastruct,fe_sort,fe_pseudocode,fe_sql,fe_normalize,fe_schedule,fe_os,fe_checksum,subnet,net_ipv6,cisco_router,wireshark,splunk,windows_eventlog,sec_acl,sec_crypto_calc,sec_log_correlation,cloud_size,ap_throughput,ap_txn_lock,net_routing,cloud_scaling,cloud_cli_sandbox,net_vlan,net_dns,sec_password_risk,cloud_healthcheck,ap_cost_effect,ap_control_cycle,fe_amdahl,fe_graph,pro_outage,pro_incident_order done
-    class intro_datetime,intro_encoding,cloud_backup,pro_incident_response,pro_design_review,pro_ops_automation todo
+    class intro_units,intro_spreadsheet,intro_csv,fe_radix,fe_logic,fe_float,fe_availability,fe_network,fe_datastruct,fe_sort,fe_pseudocode,fe_sql,fe_normalize,fe_schedule,fe_os,fe_checksum,subnet,net_ipv6,cisco_router,wireshark,splunk,windows_eventlog,sec_acl,sec_crypto_calc,sec_log_correlation,cloud_size,ap_throughput,ap_txn_lock,net_routing,cloud_scaling,cloud_cli_sandbox,net_vlan,net_dns,sec_password_risk,cloud_healthcheck,ap_cost_effect,ap_control_cycle,fe_amdahl,fe_graph,pro_outage,pro_incident_order,intro_datetime,intro_encoding,cloud_backup,pro_incident_response,pro_design_review,pro_ops_automation done
+    class net_dhcp_nat,sec_web_log,cloud_iam_policy,pro_change_review,pro_outage_report todo
 ```
 
 ### AI 系（入門 → データ／統計 → 機械学習 → LLM・AI エージェント）
@@ -221,6 +236,7 @@ flowchart TD
         stats_regression["stats-regression"]
         py_pandas_filter["py-pandas-filter"]
         py_pandas_groupby["py-pandas-groupby"]
+        py_pandas_merge["py-pandas-merge"]
         data_join["data-join"]
         data_dirty["data-dirty"]
         stats_sampling["stats-sampling"]
@@ -232,6 +248,7 @@ flowchart TD
         ml_split["ml-split"]
         ml_threshold["ml-threshold"]
         ai_neuron_calc["ai-neuron-calc"]
+        ml_overfit_curve["ml-overfit-curve"]
     end
     subgraph LLM["Stage 3 LLM・AI エージェント"]
         llm_token_cost["llm-token-cost"]
@@ -245,6 +262,7 @@ flowchart TD
         llm_safe_request["llm-safe-request"]
         llm_answer_review["llm-answer-review"]
         pro_agent_safe_ops["pro-agent-safe-ops"]
+        pro_agent_approval["pro-agent-approval"]
     end
 
     intro_units --> intro_spreadsheet --> intro_csv
@@ -259,6 +277,12 @@ flowchart TD
     stats_summary --> stats_sampling
     data_csv_select --> py_pandas_filter --> py_pandas_groupby
     data_aggregate --> py_pandas_groupby
+    py_pandas_groupby --> py_pandas_merge
+    data_join --> py_pandas_merge
+    ml_error_metrics --> ml_overfit_curve
+    ml_split --> ml_overfit_curve
+    agent_policy --> pro_agent_approval
+    pro_agent_safe_ops --> pro_agent_approval
     stats_summary --> py_array_ops
     py_pandas_filter --> py_array_ops
     data_csv_select --> data_join
@@ -271,8 +295,8 @@ flowchart TD
 
     classDef done fill:#0969da,color:#ffffff,stroke:#0a3069
     classDef todo fill:#ffffff,color:#57606a,stroke:#57606a,stroke-dasharray:4 3
-    class intro_units,intro_spreadsheet,intro_csv,stats_summary,data_csv_select,data_aggregate,stats_bayes,stats_correlation,stats_regression,py_pandas_filter,ml_confusion,ml_error_metrics,ml_split,llm_token_cost,py_pandas_groupby,agent_log_triage,agent_policy,data_join,stats_sampling,ml_threshold,llm_prompt_slots,data_dirty,py_array_ops,ai_neuron_calc,llm_output_check,llm_safe_request,pro_agent_safe_ops done
-    class agent_run_metrics,llm_answer_review todo
+    class intro_units,intro_spreadsheet,intro_csv,stats_summary,data_csv_select,data_aggregate,stats_bayes,stats_correlation,stats_regression,py_pandas_filter,ml_confusion,ml_error_metrics,ml_split,llm_token_cost,py_pandas_groupby,agent_log_triage,agent_policy,data_join,stats_sampling,ml_threshold,llm_prompt_slots,data_dirty,py_array_ops,ai_neuron_calc,llm_output_check,llm_safe_request,pro_agent_safe_ops,llm_answer_review,agent_run_metrics done
+    class py_pandas_merge,ml_overfit_curve,pro_agent_approval todo
 ```
 
 注：図の辺は、主に `catalog.jsonl` の `prereq` と候補の前提（提案ファイル）です。重複を避けるため、AI 系の図では `fe-sql` や `splunk` など IT 系の図にある前提は省略しています（正確な前提は 3 節の表で確認できます）。
@@ -291,8 +315,8 @@ flowchart TD
 | 済み | [`intro-units`](../intro-units/) | データ量と単位 | value |
 | 済み | [`intro-spreadsheet`](../intro-spreadsheet/) | 表計算の式 | command |
 | 済み | [`intro-csv`](../intro-csv/) | CSV とコマンドライン | command |
-| 候補 | `intro-datetime` | 日付と時刻の計算（日数・経過時間・うるう年） | value（前提: `intro-units`） |
-| 候補 | `intro-encoding` | 文字コードと符号化（バイト列と文字の対応） | value（前提: `intro-units`） |
+| 済み | [`intro-datetime`](../intro-datetime/) | 日付と時刻の計算 | value |
+| 済み | [`intro-encoding`](../intro-encoding/) | 文字コードと符号化 | value |
 
 ### 3.2 Stage 1 基礎（track: fe）
 
@@ -336,6 +360,7 @@ flowchart TD
 | 済み | [`net-routing`](../net-routing/) | ルーティング表の判定 | command |
 | 済み | [`net-vlan`](../net-vlan/) | VLANの設定 | command |
 | 済み | [`net-dns`](../net-dns/) | DNS の名前解決 | command |
+| 候補 | `net-dhcp-nat` | DHCP のアドレス割当と NAT の変換の追跡 | command（前提: `subnet`、`wireshark`） |
 
 ### 3.5 Stage 3 セキュリティ（track: security）
 
@@ -347,6 +372,7 @@ flowchart TD
 | 済み | [`sec-crypto-calc`](../sec-crypto-calc/) | 暗号の計算 | value |
 | 済み | [`sec-log-correlation`](../sec-log-correlation/) | ログの相関分析 | command |
 | 済み | [`sec-password-risk`](../sec-password-risk/) | パスワードの強さの見積もり | value |
+| 候補 | `sec-web-log` | Web アクセスログの異常検出 | command（前提: `splunk`、`sec-log-correlation`） |
 
 ### 3.6 Stage 3 クラウド（track: cloud）
 
@@ -356,7 +382,8 @@ flowchart TD
 | 済み | [`cloud-scaling`](../cloud-scaling/) | オートスケーリングの追跡 | value |
 | 済み | [`cloud-cli-sandbox`](../cloud-cli-sandbox/) | クラウド CLI の操作 | command |
 | 済み | [`cloud-healthcheck`](../cloud-healthcheck/) | ヘルスチェックと切り替え | command |
-| 候補 | `cloud-backup` | バックアップと復旧時間・復旧ポイントの計算 | value（`cloud-size`） |
+| 済み | [`cloud-backup`](../cloud-backup/) | バックアップと復旧 | value |
+| 候補 | `cloud-iam-policy` | クラウドのアクセスポリシー判定 | command（前提: `cloud-cli-sandbox`、`sec-acl`） |
 
 ### 3.7 Stage 3 データ／統計（track: data、pandas を含む）
 
@@ -370,6 +397,7 @@ flowchart TD
 | 済み | [`stats-regression`](../stats-regression/) | 単回帰分析 | value |
 | 済み | [`py-pandas-filter`](../py-pandas-filter/) | pandas の条件抽出 | command |
 | 済み | [`py-pandas-groupby`](../py-pandas-groupby/) | pandas のグループ集計 | command |
+| 候補 | `py-pandas-merge` | pandas の表結合 | command（前提: `py-pandas-groupby`、`data-join`） |
 | 済み | [`data-join`](../data-join/) | 表の結合 | command |
 | 済み | [`data-dirty`](../data-dirty/) | 汚れたデータの点検 | value |
 | 済み | [`stats-sampling`](../stats-sampling/) | 標本と標準誤差 | value |
@@ -384,6 +412,7 @@ flowchart TD
 | 済み | [`ml-split`](../ml-split/) | データの分割と交差検証 | value |
 | 済み | [`ml-threshold`](../ml-threshold/) | しきい値と評価指標 | value |
 | 済み | [`ai-neuron-calc`](../ai-neuron-calc/) | ニューロンの計算 | value |
+| 候補 | `ml-overfit-curve` | 学習曲線と過学習の判定 | value（前提: `ml-error-metrics`、`ml-split`） |
 
 ### 3.9 Stage 3 LLM・AI エージェント（track: llm）
 
@@ -395,7 +424,8 @@ flowchart TD
 | 済み | [`agent-policy`](../agent-policy/) | AI エージェントの権限ポリシー | command |
 | 済み | [`llm-prompt-slots`](../llm-prompt-slots/) | プロンプトの組み立て | value |
 | 済み | [`llm-output-check`](../llm-output-check/) | LLMの出力の照合 | value |
-| 候補 | `agent-run-metrics` | エージェント実行の回数・成功率・ステップ数の集計 | value（前提: `splunk`、`stats-summary`） |
+| 済み | [`agent-run-metrics`](../agent-run-metrics/) | エージェント実行の集計 | value |
+| 済み | [`llm-answer-review`](../llm-answer-review/) | LLM の回答の見直し | choice |
 
 ### 3.10 Stage 4 プロ
 
@@ -406,40 +436,46 @@ flowchart TD
 | 済み | [`pro-outage-response`](../pro-outage-response/) | 障害対応 | scenario |
 | 済み | [`pro-incident-order`](../pro-incident-order/) | インシデント対応の手順 | scenario |
 | 済み | [`pro-agent-safe-ops`](../pro-agent-safe-ops/) | AI エージェントの安全な運用 | scenario |
-| 候補 | `pro-incident-response` | セキュリティインシデント対応 | scenario（前提: `sec-log-correlation`、`pro-incident-order`） |
-| 候補 | `pro-design-review` | 設計レビュー | review（要否を決める。正式仕様はまだない） |
-| 候補 | `llm-answer-review` | LLM の回答の誤りの指摘 | review（要否を決める。正式仕様はまだない） |
-| 候補 | `pro-ops-automation` | 運用自動化 | command 拡張（要否を決める） |
+| 済み | [`pro-incident-response`](../pro-incident-response/) | セキュリティインシデント対応 | scenario |
+| 済み | [`pro-design-review`](../pro-design-review/) | 設計レビュー | choice |
+| 済み | [`pro-ops-automation`](../pro-ops-automation/) | 運用作業の自動化 | command |
+| 候補 | `pro-agent-approval` | エージェント実行の承認判断 | scenario（前提: `agent-policy`、`pro-agent-safe-ops`） |
+| 候補 | `pro-change-review` | 変更手順のレビュー | choice（前提: `pro-design-review`、`pro-ops-automation`） |
+| 候補 | `pro-outage-report` | 障害報告の見直し | choice（前提: `pro-outage-response`、`pro-incident-response`） |
 
 ---
 
-## 4. Stage 4 プロに必要な新しい型
+## 4. Stage 4 プロの型（choice・scenario の正式仕様と、review・order を作らなかった理由）
 
-今の型は「1 つの値を入れる（value）」か「コマンドや式を実行する（command）」です。
-Stage 4 の題材は、場面の判断と時間の流れが中心のため、次の新しい型が要ります。
+`choice` 型と `scenario` 型は [`common-spec.yaml`](../common-spec.yaml) に正式に入っています（要約は 5.1 節）。
+見直しに新しい `review` 型は作らず、choice 型の複数選択で代用しました。手順の並べ替えにも独立した `order` 型は作らず、scenario 型で代用しました。
 
-| 新しい型（仮称） | 考え方 | 主な題材（id 案） | 前提 |
+| 型 | 考え方 | 主な題材 | 前提 |
 | --- | --- | --- | --- |
-| `choice`（選択型） | 場面文と選択肢を出し、次にやることや安全な対応を選ばせる。根拠も選ばせる形にできる | `llm-safe-request`（登録済み。機密を入れない依頼文の選択） | `llm-token-cost`、`llm-prompt-slots` |
-| `review`（見直し型） | 設計書・回答・要約を示し、誤りや根拠不足の箇所を選ばせる | `pro-design-review`（設計レビュー）、`llm-answer-review`（LLM の回答の誤りの指摘） | `ap-throughput`、`ap-txn-lock`、`llm-output-check` |
-| `order`（並べ替え型） | 手順の正しい順序を並べ替える。番号列の入力なら現行の value 型で代用できるかも含めて検討（優先度は低め） | `pro-incident-order`（インシデント対応の手順） | `sec-log-correlation` |
-| `scenario`（場面進行型） | 障害やインシデントを時間順に進める。新しい情報が入るたびに次の一手を選ぶと、状態（影響範囲・復旧状況）が変わる。最後に、必須だった行動をチェックする | `pro-outage-response`（登録済み。障害対応）、`pro-agent-safe-ops`（登録済み。エージェントの逸脱への対応）、`pro-incident-response`（候補。インシデント対応） | `sec-log-correlation`、`cloud-scaling`、`cloud-healthcheck`、`agent-log-triage`、`agent-policy` |
+| `choice`（選択型・複数選択を含む） | 場面文と選択肢を出し、安全な対応を選ばせる。見直しは「誤りや根拠不足の文をすべて選ぶ」複数選択で表し、正しい文を選ばないことも判定します | `llm-safe-request`（登録済み）、`llm-answer-review`（登録済み。複数選択を中心）、`pro-design-review`（登録済み。複数選択を中心） | `llm-token-cost`、`llm-prompt-slots`、`llm-output-check`、`ap-throughput`、`ap-txn-lock` |
+| `scenario`（場面進行型） | 障害やインシデントを時間順に進める。新しい情報が入るたびに次の一手を選ぶと、`next` の分岐と `effects` で状態（影響範囲・復旧状況）が変わります。最後に `required` と `forbidden` で経路を判定します | `pro-outage-response`（登録済み）、`pro-agent-safe-ops`（登録済み）、`pro-incident-order`（登録済み）、`pro-incident-response`（登録済み） | `sec-log-correlation`、`cloud-scaling`、`cloud-healthcheck`、`agent-log-triage`、`agent-policy` |
+| `command`（複数行を 1 回で実行） | 複数行の手順を 1 つの回答として実行し、出力と状態で判定します（`common-spec.yaml` の command の決まりどおり）。型の拡張はしませんでした | `pro-ops-automation`（登録済み。運用作業の自動化） | `intro-csv`、`cloud-cli-sandbox`、`cloud-healthcheck` |
+
+**review 型を当面不要と判断した理由**
+
+- 見直しの課題（設計書やLLMの回答から誤りをすべて選ぶ）は、choice 型の複数選択（`multiple: true`）と、選択肢ごとの `why` で表せます。第 11 弾では `llm-answer-review` と `pro-design-review` をこの形で作りました（提案：`docs/proposals/batch11.yaml`）。
+- choice 型は正式仕様と検査・ブラウザテストがすでにあるため、新しい型を足す場合に必要な仕様の追加、検査スクリプトの拡張、テストの書き換えが不要です。
+- 自由記述で書き直させる採点は、新しい型を作っても自動判定には限界があります。その代わりに「誤りをすべて選ぶ」形に寄せ、理由は `why` で示します。
+- `order` 型についても、`pro-incident-order` を scenario 型の経路判定で表せたため、独立した型は作りませんでした。
 
 補足：
 
-- `pro-ops-automation`（運用自動化）は、コマンドの部分集合を実行する形なら今の command 型で一部作れます。スクリプトの自由記述の採点は新しい型でも自動では限界があるため、「書いた手順をシミュレータで実行して結果を見る」形に寄せます。
-- `choice` 型と `scenario` 型は [`common-spec.yaml`](../common-spec.yaml) に正式に入っています（5.1 節に要約）。`review` 型と `order` 型の正式仕様はまだありません。
 - 暗記中心の題材（試験の用語など）も `choice` 型で扱う候補になります。ただし優先順位は Stage 4 の場面判断の方が上です。
 
 ---
 
-## 5. 作る順番（試作の結果を踏まえた横展開）
+## 5. 作る順番（次のバッチを確定する）
 
-新しい型の試作 4 本はカタログに登録済みです（カタログは 65 本）。
+第 11 弾の 8 本はカタログに登録済みです（カタログは 73 本）。
 
-- `llm-safe-request`（choice）、`pro-outage-response`（scenario）、`pro-incident-order`（scenario）、`pro-agent-safe-ops`（scenario）
+- `pro-incident-response`（scenario）、`llm-answer-review`（choice）、`pro-design-review`（choice）、`pro-ops-automation`（command）、`agent-run-metrics`（value）、`cloud-backup`（value）、`intro-datetime`（value）、`intro-encoding`（value）
 
-次に作るのは、その型の横展開 3 本と、今の型で作れる 4 本です。横展開の前提には試作教材も使えます（登録済みのため前提に書けます）。
+これで、ロードマップに残っていた候補は尽きました。次のバッチは、Stage 3〜4 の不足から新しい候補を提案し、前提がすべて揃った 8 本を確定版にします。
 
 ### 5.1 choice 型・scenario 型（正式な仕様）
 
@@ -465,31 +501,22 @@ Stage 4 の題材は、場面の判断と時間の流れが中心のため、次
 - 静的検査：choice 型は `key` の重複がなく、`accept` と `reject` の `key` が `choices` にあり、`multiple` が false のとき `accept` が 1 要素で `key` が 1 つであることを確かめます。scenario 型は、`steps` の `next` が段階 `id` か `end` で、到達できない段階がなく、`required` と `forbidden` の `id` が実在し、`accept` の経路がたどれて必須を満たし禁止を含まず、`reject` の経路がたどれて条件を満たさないことを確かめます。
 - ブラウザテスト：`accept` はすべて正解・達成になり、`reject` はどれもそうなりません。choice 型は未選択では判定せず、選択を変えると判定が消えることを確かめます。scenario 型は進めた履歴が画面に残り、リセットで最初に戻ることを確かめます。
 
-### 5.2 次バッチ（第 11 弾案）：新しい型の横展開 3 本
+### 5.2 次バッチ（第 12 弾・確定版）：Stage 3〜4 の不足から選ぶ 8 本
 
-正式に入った choice 型と scenario 型を使い回します。`pro-incident-response` は scenario 型のまま横展開します。`pro-design-review` と `llm-answer-review` は review 型がテーマですが、review 型の正式仕様はまだないため、着手前に要否を決めます（下の表の「型の決め方」参照）。
+選ぶ順番の決まり：(1) 前提がすべてカタログ（73 本）にある教材で揃うこと、(2) 既存の型（value／command／choice／scenario）で作れること、(3) 系統ごとに不足している操作を埋めること。
 
-| id 案 | 題材 | 型 | 前提 | 型の決め方 |
-| --- | --- | --- | --- | --- |
-| `pro-incident-response` | セキュリティインシデント対応（時間順に入る情報から次の一手を選ぶ） | scenario | `sec-log-correlation`、`pro-incident-order`、`windows-eventlog` | `pro-outage-response` と同じ scenario 型。`steps` の `next` 分岐と、`required`／`forbidden` による経路判定で作ります |
-| `pro-design-review` | 設計レビュー（設計文書の誤りや根拠不足の箇所を選ぶ） | review（要否を決める） | `ap-throughput`、`ap-txn-lock`、`ap-cost-effect`、`ap-control-cycle` | 先に決めること：review 型の正式仕様を `common-spec.yaml` に足すか、scenario 型か choice 型で代替するか。代替する場合は型をそちらに変えます |
-| `llm-answer-review` | LLM の回答の誤りの指摘（回答と資料を照合する） | review（要否を決める） | `llm-output-check`、`llm-safe-request` | `pro-design-review` と同じ判断を共有します。review 型が不要なら、誤り箇所を選ぶ choice 型で代替できるか検討します |
+| 優先順 | id 案 | 題材 | 型 | 前提 | 選んだ理由（不足） |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `py-pandas-merge` | pandas の表結合 | command | `py-pandas-groupby`、`data-join` | データ／統計：抽出と集計の次に結合が残っています |
+| 2 | `net-dhcp-nat` | DHCP のアドレス割当と NAT の変換の追跡 | command | `subnet`、`wireshark` | ネットワーク：アドレス設計と転送の間に割当と変換が残っています |
+| 3 | `sec-web-log` | Web アクセスログの異常検出 | command | `splunk`、`sec-log-correlation` | セキュリティ：ログ相関の対象が Web ログに広がります |
+| 4 | `cloud-iam-policy` | クラウドのアクセスポリシー判定 | command | `cloud-cli-sandbox`、`sec-acl` | クラウド：操作（CLI）の次に権限ポリシーの判定が残っています |
+| 5 | `ml-overfit-curve` | 学習曲線と過学習の判定 | value | `ml-error-metrics`、`ml-split` | 機械学習：指標の次に過学習の読み方が残っています |
+| 6 | `pro-agent-approval` | エージェント実行の承認判断 | scenario | `agent-policy`、`pro-agent-safe-ops` | Stage 4：権限ポリシーの次に、承認（ask）の運用判断が残っています |
+| 7 | `pro-change-review` | 変更手順のレビュー | choice（複数選択） | `pro-design-review`、`pro-ops-automation` | Stage 4：設計レビューの次に変更管理のレビューが残っています（review 型は作らず choice で代用） |
+| 8 | `pro-outage-report` | 障害報告の見直し | choice（複数選択） | `pro-outage-response`、`pro-incident-response` | Stage 4：対応の次に報告文の見直しが残っています（review 型は作らず choice で代用） |
 
-前提はすべてカタログにある教材です。
-
-### 5.3 今の型で作れる 4 本
-
-前提はすべてカタログにある教材です。横展開と並行して作れます。次のバッチは横展開 3 本とこの 4 本で計 7 本です。
-
-| id 案 | 題材 | 型 | 前提 |
-| --- | --- | --- | --- |
-| `agent-run-metrics` | エージェント実行の集計 | value | `splunk`、`stats-summary` |
-| `cloud-backup` | バックアップと復旧の計算 | value | `cloud-size` |
-| `intro-datetime` | 日付と時刻の計算 | value | `intro-units` |
-| `intro-encoding` | 文字コードと符号化 | value | `intro-units` |
-
-次のバッチの後に残るもの：`pro-ops-automation`（運用自動化。command 拡張）。
-command 拡張の要否は、review 型の要否の判断と合わせて決めます。
+前提はすべてカタログにある教材です。この 8 本が揃うと、図の枠線の候補はなくなります。
 
 ---
 
@@ -532,30 +559,30 @@ command 拡張の要否は、review 型の要否の判断と合わせて決め�
 
 ### 進み具合（2026-12-31 時点）
 
-- カタログ 65 本。分野は 8 つ（`tracks.json`）、コースは 2 つ（`courses.json`：基本情報コース 11 本、AI 入門コース 14 本）。
+- カタログ 73 本。分野は 8 つ（`tracks.json`）、コースは 2 つ（`courses.json`：基本情報コース 11 本、AI 入門コース 14 本）。
 - ステージ別（Stage 1 は `ap-*` を除く `fe`、Stage 2 は `ap-*` 4 本）：
 
 | ステージ | 済み | 候補 |
 | --- | --- | --- |
-| Stage 0 入門 | 3 | 2 |
+| Stage 0 入門 | 5 | 0 |
 | Stage 1 基礎 | 15 | 0 |
 | Stage 2 応用 | 4 | 0 |
-| Stage 3 ネットワーク | 7 | 0 |
-| Stage 3 セキュリティ | 6 | 0 |
-| Stage 3 クラウド | 4 | 1 |
-| Stage 3 データ／統計 | 12 | 0 |
-| Stage 3 機械学習 | 5 | 0 |
-| Stage 3 LLM・AI エージェント | 6 | 1 |
-| Stage 4 プロ | 3 | 4（`pro-incident-response`、`pro-design-review`、`llm-answer-review`、`pro-ops-automation`） |
+| Stage 3 ネットワーク | 7 | 1 |
+| Stage 3 セキュリティ | 6 | 1 |
+| Stage 3 クラウド | 5 | 1 |
+| Stage 3 データ／統計 | 12 | 1 |
+| Stage 3 機械学習 | 5 | 1 |
+| Stage 3 LLM・AI エージェント | 8 | 0 |
+| Stage 4 プロ | 6 | 3（`pro-agent-approval`、`pro-change-review`、`pro-outage-report`） |
 
-- 新しい型の試作 4 本（`llm-safe-request`、`pro-agent-safe-ops`、`pro-incident-order`、`pro-outage-response`）はカタログに登録済みで、この表の「済み」に含まれます（`llm-safe-request` は Stage 3 LLM、`pro-*` の 3 本は Stage 4 に数えます）。
+- 第 11 弾の 8 本はカタログに登録済みで、この表の「済み」に含まれます（`llm-answer-review` と `agent-run-metrics` は Stage 3 LLM、`pro-*` の 3 本は Stage 4 に数えます）。候補の 8 本は 5.2 節で確定した次のバッチです。
 
 ### 未決事項
 
 1. **Stage 2 の修了条件**：`ap-*` の 4 本で確定しました。残るのは IPA の試験範囲との細かい対応（要確認）だけです。
-2. **Stage 3 の修了条件**：系統ごとに「済み」で区切る暫定の決め方を、候補を作ったあとにどう更新するか（ネットワーク、セキュリティ、データ／統計、機械学習は候補がなくなりました）。
-3. **新しい型の仕様**：`choice` 型と `scenario` 型は [`common-spec.yaml`](../common-spec.yaml) に正式に入り、試作 4 本も登録済みです（要約は 5.1 節）。残るのは `review` 型の要否（`pro-design-review`、`llm-answer-review` で共有する判断）と、`order` 型を独立に作るかどうか（試作では scenario 型で表しました）です。
-4. **`scenario` 型の状態の持ち方**：必須行動のチェック、分岐の深さ、1 枚 HTML と 100KB の目安の中に収める場面の量。
+2. **Stage 3 の修了条件**：系統ごとに「済み」で区切る暫定の決め方を、5.2 節の新しい候補を作ったあとにどう更新するか。
+3. **新しい型の仕様**：`choice` 型と `scenario` 型は [`common-spec.yaml`](../common-spec.yaml) に正式に入っています（要約は 5.1 節）。見直しは新しい `review` 型を作らず choice 型の複数選択で代用し（4 節参照）、手順の並べ替えも scenario 型の経路で表しました。独立した `review` 型と `order` 型は当面作りません。
+4. **`scenario` 型の分岐の量**：正式仕様の範囲で、1 枚 HTML と 100KB の目安の中に収める場面の数と分岐の深さ。
 5. **コースの増やし方**：今は基本情報コースと AI 入門コースの 2 つに、ネットワーク・セキュリティ・クラウド・Stage 2・Stage 4 のコースを足すかどうか。
 6. **クラウド教材の範囲**：`cloud-cli-sandbox` の提案は特定の CLI 風の書式に寄せています。教材名と説明で、どこまでを「その道具の練習」と言うか決めます。
 7. **DSS・G検定との対応の細目**：本書では目安として併記するだけにしています。教材ごとに項目と対応させるときは、公式ページで確認し直します（要確認）。

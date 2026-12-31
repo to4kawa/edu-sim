@@ -72,3 +72,11 @@
 | `ses_pro-agent-safe-ops` | `pro-agent-safe-ops/` | 完成 v1.0.0（2026-12-31） |
 | `ses_pro-incident-order` | `pro-incident-order/` | 完成 v1.0.0（2026-12-31） |
 | `ses_pro-outage-response` | `pro-outage-response/` | 完成 v1.0.0（2026-12-31） |
+| `ses_pro-incident-response` | `pro-incident-response/` | 完成 v1.0.0（2026-12-31） |
+| `ses_llm-answer-review` | `llm-answer-review/` | 完成 v1.0.0（2026-12-31） |
+| `ses_pro-design-review` | `pro-design-review/` | 完成 v1.0.0（2026-12-31） |
+| `ses_pro-ops-automation` | `pro-ops-automation/` | 完成 v1.0.0（2026-12-31） |
+| `ses_agent-run-metrics` | `agent-run-metrics/` | 完成 v1.0.0（2026-12-31） |
+| `ses_cloud-backup` | `cloud-backup/` | 完成 v1.0.0（2026-12-31） |
+| `ses_intro-datetime` | `intro-datetime/` | 完成 v1.0.0（2026-12-31） |
+| `ses_intro-encoding` | `intro-encoding/` | 完成 v1.0.0（2026-12-31） |

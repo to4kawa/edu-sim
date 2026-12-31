@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>バックアップと復旧</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#79b8ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b0f16;border:1px solid var(--line);border-radius:5px;color:var(--text);padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>バックアップと復旧 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> フル・増分・差分バックアップの容量と保存世代数から必要な容量を計算し、復旧に必要な世代数や転送量を求め、RPO（失ってよいデータの期間）とRTO（復旧にかかる時間）の考え方を数で扱い、3-2-1（合計3部・2種類の保存方法・1部は離れた場所）を数で答えられるようになります。</p>
+      <p><strong>前提知識:</strong> 前提教材 cloud-size（GB同士の計算や転送量の考え方）と、四則演算（足し算・引き算・掛け算・割り算）だけを確認してください。容量・変化量・転送速度はすべて架空で、実在の製品の値ではありません。この教材では、フルはその時点の全データ、増分は前回のバックアップ以降に変わった分だけ、差分は直前のフル以降に変わった全部分、と定義します。RPOは「失ってよいデータの期間」、RTOは「復旧にかかる時間の目安」、3-2-1は「合計3部にして2種類の保存方法に分け、そのうち1部は離れた場所に置く」と定義します。実際の製品では細かい仕様が異なる場合があるため、各問題文の定義どおりに計算してください。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白はすべて無視します。全角の英数字と記号は半角にそろえます。単位（GB・分・時間・個など）、カンマ（桁区切り）、% は書かないでください（数値だけ）。同じ値は同じ扱いです（例: 260と260.0は同じ値として判定します）。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">フル = その時点の全データ</p>
+      <p class="mono">増分 = 前回のバックアップ以降に変わった分だけ（毎回、変化量だけ）</p>
+      <p class="mono">差分 = 直前のフル以降に変わった全部分（日ごとに積み上がる）</p>
+      <p class="mono">増分の保存容量 = フル + 増分1回分の大きさ × 回数</p>
+      <p class="mono">差分の保存容量 = フル + 1日目・2日目…の差分をすべて足す</p>
+      <p class="mono">増分からの復旧 = フル + 目的の時点までの増分をすべて読む</p>
+      <p class="mono">差分からの復旧 = フル + 最新の差分だけ（転送量もこの2つ分）</p>
+      <p class="mono">RPOの考え方 = 障害時刻 − 直前のバックアップ完了時刻（失われる期間）</p>
+      <p class="mono">RTOの目安 = 復旧データ ÷ 転送速度 + 起動・確認時間</p>
+      <p class="mono">3-2-1 = 合計3部（控え2部）・2種類の保存方法・1部は離れた場所</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"incremental-storage-total", format:"decimal",
+    prompt:"架空のサーバのデータ総量は200GBである。まずフルバックアップを200GB分取り、その後6日間は毎日、増分バックアップ（前回のバックアップ以降に変わった分だけ）だけを取る。1日の変化量は10GBで一定とする。フルと6回分の増分をすべて保存するために必要な容量を求める（単位はGB）",
+    hint:"増分は「1回10GB」が6回分です。フル200GBと、増分の合計を足します。増分だけ、またはフルだけでは保存容量になりません。",
+    wrong:"増分の合計60GBだけ、またはフル200GBだけになっていませんか。フルと増分6回分の両方を保存するので、両方を足します。",
+    explanation:"増分は1回10GB×6回=60GBで、フル200GBを足すと200+60=260GBです。",
+    accept:["260"], reject:["60","200"] },
+  { id:"differential-size-day4", format:"decimal",
+    prompt:"データ総量200GBのフルバックアップを取ったあと、毎日差分バックアップ（直前のフルバックアップ以降に変わった全部分）を取る。1日の変化量は10GBで一定とする。フルから4日目に取る差分バックアップの大きさを求める（単位はGB）",
+    hint:"差分はフル以降の変化の積み上げです。4日目なら、4日分の変化が入ります。1日分だけの増分とは違います。",
+    wrong:"1日分の増分10GBや、差分4回分の合計100GBになっていませんか。この問題が求めるのは4日目の差分1回分の大きさです。",
+    explanation:"1日10GBずつ増えるので、4日目の差分は10×4=40GBです。初日10GB、2日目20GB、3日目30GB、4日目40GBと積み上がります。",
+    accept:["40"], reject:["10","100"] },
+  { id:"differential-storage-total", format:"decimal",
+    prompt:"データ総量200GBのフルバックアップを1回取り、その後3日間は毎日、差分バックアップ（直前のフルバックアップ以降に変わった全部分）を取る。1日の変化量は20GBで一定とする。フルと3回分の差分をすべて保存するために必要な容量を求める（単位はGB）",
+    hint:"差分は日ごとに大きくなります。1日目、2日目、3日目の差分をそれぞれ求めてから、フルと足します。毎日同じ大きさになる増分とは違います。",
+    wrong:"毎日同じ大きさとして200+20×3=260GBにしていませんか。それは増分の計算です。差分は積み上がるので3回分は大きさが変わります。最新の差分60GBだけでもありません。",
+    explanation:"差分は1日目20GB、2日目40GB、3日目60GBで、合計は20+40+60=120GBです。フル200GBを足すと200+120=320GBです。",
+    accept:["320"], reject:["260","60"] },
+  { id:"incremental-restore-generations", format:"decimal",
+    prompt:"月曜日にフルバックアップを取り、火・水・木・金曜日に毎日、その時点までの増分バックアップ（前回以降に変わった分だけ）を取った。金曜時点のデータに復旧するために読み込む必要があるバックアップの個数を求める（フルを1個として数える。単位は個）",
+    hint:"増分だけでは復旧できません。元のフルに、目的の時点までの増分を順に重ねる必要があります。何世代分（何個分）重ねるかを数えます。",
+    wrong:"増分4回分だけの4個や、フルと最新増分だけの2個になっていませんか。増分から復旧するにはフルと、途中の増分もすべて必要です。2個は差分から復旧するときの数え方に近い形です。",
+    explanation:"金曜時点への復旧には、月曜のフル1個と、火・水・木・金の増分4個の合計5個をすべて読み込みます。途中の増分を1つでも欠けると、その間の変化が復旧できません。",
+    accept:["5"], reject:["4","2"] },
+  { id:"differential-restore-transfer", format:"decimal",
+    prompt:"データ総量240GBのフルバックアップを取ったあと、毎日差分バックアップ（直前のフルバックアップ以降に変わった全部分）を取る。1日の変化量は15GBで一定とする。フルから5日目の差分を使って復旧するとき、転送する必要があるデータ量の合計を求める（単位はGB）",
+    hint:"差分から復旧するには、フルと最新の差分の両方が必要です。まず5日目の差分の大きさを求め、フルと足します。1日分の変化だけでは足りません。",
+    wrong:"1日分の変化15GBを足した255GBになっていませんか。それは増分1回分を足した計算です。差分は5日分積み上がります。差分だけの75GBでも、フルがなければ復旧できません。",
+    explanation:"5日目の差分は15×5=75GBです。復旧にはフル240GBと差分75GBの両方が必要で、合計は240+75=315GBです。",
+    accept:["315"], reject:["255","75"] },
+  { id:"rpo-data-loss-window", format:"decimal",
+    prompt:"あるシステムは6時間おき（0時、6時、12時、18時）にバックアップを取る。その日の15時に障害が発生し、直前のバックアップは12時に完了していた。障害で失われるデータの期間（直前のバックアップ完了時刻から障害発生時刻まで）を求める（単位は時間）。この期間が、復旧目標RPO（目標：失ってよいデータの期間）で示される値の考え方である。",
+    hint:"失われるのは、最後のバックアップのあとに発生した分です。バックアップの間隔そのものではなく、直前のバックアップから障害までの経過を比べます。",
+    wrong:"バックアップ間隔の6時間や、障害時刻の15になっていませんか。12時に完了したバックアップ以降の、15時までの分だけが失われます。間隔と経過時間は別です。",
+    explanation:"直前は12時、障害は15時なので、失われる期間は15−12=3時間です。RPOを3時間以下にしたい場合は、バックアップの間隔などをこの範囲に合わせる必要があります。",
+    accept:["3"], reject:["6","15"] },
+  { id:"rto-restore-time", format:"decimal",
+    prompt:"架空の環境で、復旧データ900GBを転送速度30GB/分（架空の速度）で転送し、転送後に起動と確認に15分かかるとする。障害発生から、復旧したシステムを使えるようになるまでの時間を求める（単位は分）。この時間の目安が、復旧目標RTO（目標：復旧にかかる時間）である。",
+    hint:"復旧にかかる時間は、転送にかかる時間と、その後の起動・確認時間の合計です。まず転送時間（900GB÷30GB/分）を求めます。",
+    wrong:"転送時間30分だけ、または確認時間15分だけになっていませんか。転送のあとに起動と確認が続くので、両方を足します。",
+    explanation:"転送時間は900÷30=30分で、起動・確認15分を足すと30+15=45分です。",
+    accept:["45"], reject:["30","15"] },
+  { id:"three-two-one-copies", format:"decimal",
+    prompt:"3-2-1（スリー・ツー・ワン）の考え方を、この教材では「データは合計3部（原本1部と控え2部）にして、2種類の保存方法に分け、そのうち1部は離れた場所に置く」と定義する。原本を除いて、3-2-1を満たすために必要な控えの最低部数を求める（単位は部）",
+    hint:"合計3部の中には原本1部が含まれます。控えとして必要な部数は、合計から原本を引いた数です。残りの条件（2種類・1部は離れた場所）は、置き方の条件です。",
+    wrong:"合計3部そのものや、離れた場所の1部だけになっていませんか。求めるのは控えの最低部数で、原本1部を含めない数です。",
+    explanation:"合計3部から原本1部を引くと、控えは最低2部必要です。その2部のうち1部は離れた場所に置き、保存方法は2種類に分ける条件を満たします。",
+    accept:["2"], reject:["3","1"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 260、45）。単位・カンマ・% は不要です";
+const PLACEHOLDER = "例: 260";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(200 + 6 * 10 === 260, "incremental storage");
+console.assert(4 * 10 === 40, "differential day4");
+console.assert(200 + (20 + 40 + 60) === 320, "differential storage");
+console.assert(1 + 4 === 5, "incremental restore generations");
+console.assert(240 + 5 * 15 === 315, "differential restore transfer");
+console.assert(15 - 12 === 3, "rpo loss window");
+console.assert(900 / 30 + 15 === 45, "rto restore time");
+console.assert(3 - 1 === 2, "3-2-1 copies");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return;
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

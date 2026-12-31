@@ -1,0 +1,1299 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>運用作業の自動化</title>
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2430;--line:#2d3a4a;--text:#dbe4f0;--dim:#93a1b5;--accent:#79b8ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341;--mono:Consolas,"Courier New",monospace}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.55}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:820px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary.g{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary.g{cursor:pointer}
+  .guide ul,.refcard ul{margin:4px 0 8px;padding-left:18px}
+  .guide li,.refcard li{margin:2px 0}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .clirow{display:flex;gap:6px;align-items:flex-start;flex-wrap:wrap}
+  #cli{flex:1 1 180px;min-width:0;width:100%;min-height:7.2em;background:#0b1710;border:1px solid #2f6b4a;border-radius:5px;color:#d7ffe4;padding:7px 9px;font-family:var(--mono);font-size:13px;resize:vertical}
+  #cli.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  #cli:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  #err{color:var(--bad);font-size:12px;min-height:1.2em;margin-top:4px;word-break:break-word}
+  #err:empty{display:none}
+  #status{font-size:12.5px;margin:4px 0 0;min-height:1.2em;color:var(--dim);word-break:break-word}
+  #status.ok{color:var(--ok)}
+  #status:empty{display:none}
+  #output,#fileSheet{margin:8px 0 0;background:#0b0f16;border:1px solid var(--line);border-radius:5px;padding:9px 11px;font-family:var(--mono);font-size:12px;line-height:1.5;color:#cfe3ff;white-space:pre;overflow:auto;max-width:100%}
+  #fileSheet{max-height:340px;color:#b9cce2}
+  #resMeta{font-size:12px;color:var(--dim);margin:6px 0 0;word-break:break-word}
+  #resMeta:empty{display:none}
+  ul.tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:var(--panel2);min-width:0}
+  ul.tasks li.done{border-color:var(--ok);box-shadow:inset 3px 0 0 var(--ok)}
+  .mark{font-weight:700;color:var(--ok);min-height:1em}
+  .mark:empty{display:none}
+  .prompt{font-size:12.5px;line-height:1.45;margin-top:2px;overflow-wrap:anywhere}
+  .btns{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+  .hint,.answerbox{margin-top:6px;color:var(--dim);font-size:12px;word-break:break-word}
+  .hint[hidden],.answerbox[hidden]{display:none}
+  .answerbox{color:var(--text);background:#121a26;border:1px solid var(--line);border-radius:5px;padding:7px 9px}
+  .answerbox code{display:block;font-family:var(--mono);font-size:12px;color:#9fd0ff;white-space:pre-wrap;word-break:break-word;margin-bottom:5px}
+  .answerbox p{margin:0}
+  .mono{font-family:var(--mono);overflow-wrap:anywhere}
+  #count{font-size:12px;color:var(--dim)}
+</style>
+</head>
+<body>
+<header>
+  <h1>運用作業の自動化 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count">達成 0 / 8</span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<main>
+  <div class="col">
+    <details class="card guide" open>
+      <summary class="g">はじめに（この教材でできるようになること・進め方）</summary>
+      <ul>
+        <li>できるようになること: 架空サーバのログ（<span class="mono">/var/log/app/</span>）に対して、変数・<span class="mono">for</span>・<span class="mono">if</span>と<span class="mono">test</span>・パイプ・<span class="mono">&amp;&amp;</span>と<span class="mono">||</span>・<span class="mono">set -e</span>・<span class="mono">&gt;</span>を使った複数行の bash 手順を書いて、ログ集計、通知の条件、失敗時の停止と再試行、消す前の確認（dry-run）、2回実行しても同じ結果になる冪等な書き方を練習します。</li>
+        <li>前提知識: 前教材 intro-csv（<span class="mono">grep</span> / <span class="mono">wc</span> / パイプ）と cloud-cli-sandbox（コマンドラインで状態を確認する進め方）、cloud-healthcheck（正常かどうかの確認）です。コマンド名・パス・変数名は<strong>大文字小文字を区別します</strong>。ファイルは下の「現在のファイル」に全部出ています。作業フォルダは <span class="mono">/var/log/app</span> で、絶対パスで書くのが基本です（相対パスもこのフォルダからの相対として扱います）。<span class="mono">/var/log/app/missing.log</span> は存在しません。</li>
+        <li>進め方: 右のタスクを1つ選び、実行欄に手順を複数行で書いて「実行」ボタンを押します（テキスト欄のため Enter は改行、Ctrl+Enter / Cmd+Enter で実行します。日本語入力の変換確定の Enter では実行しません）。1回の実行を全タスクと照らし、出力・ファイルの変化・終了コードを表示します。一度付いた「○ 達成」はリセットまで消えません。解答を見てから達成したタスクは、その旨を分けて表示します。</li>
+        <li>使える範囲: 代入（値に <span class="mono">$(…)</span> が可）、<span class="mono">for … in …; do …; done</span>、<span class="mono">if …; then …; else …; fi</span>、<span class="mono">test</span> と <span class="mono">[ ]</span>、パイプ、<span class="mono">&amp;&amp;</span> / <span class="mono">||</span>、<span class="mono">&gt;</span> / <span class="mono">&gt;&gt;</span> / <span class="mono">&lt;</span>、<span class="mono">set -e</span> / <span class="mono">set +e</span>、<span class="mono">#</span> のコメント。関数は使いません。コマンドは <span class="mono">echo / grep / wc / sort / uniq / cat / ls / head / tail / cp / mv / rm / mkdir / test / [ / true / false / set</span> です。未対応の書き方は構文エラーか標準エラーで出し、クラッシュしません。</li>
+        <li>出力の決まり: <span class="mono">wc -l</span> は標準入力では数だけ、ファイル1つでは「数 パス」、複数ファイルでは各行と末尾の「合計 total」を表示します（数は大きい桁にそろえます）。<span class="mono">uniq -c</span> は数を7桁で右寄せします。<span class="mono">grep</span> は複数ファイルで「パス:行」の形になります（<span class="mono">-h</span> で消せます）。一致が無いときの終了コードは 1 です。</li>
+        <li>解く順番: 順不同です。タスクで作られる <span class="mono">backup.txt</span> や <span class="mono">error-summary.txt</span> は <span class="mono">*.log</span> の集計には影響しません。ただし dry-run の前に実際に <span class="mono">rm</span> で <span class="mono">*.log.1</span> を消してしまうと、そのタスクはリセットするまで解けなくなります（消す実験をしたらリセットしてください）。進捗は保存されない。再読み込みすると最初に戻る。最初からやり直すときは右上の「リセット」を押す（ファイルも初期状態に戻ります）。</li>
+        <li>入力の決まり: 全角の英数字と記号は半角にそろえます。前後の空白は無視します。空欄は判定しません。</li>
+      </ul>
+    </details>
+
+    <section>
+      <h2>現在のファイル（架空サーバ /var/log/app）</h2>
+      <p class="note">実行するたびに更新されます。各ファイルの行数と中身です。<span class="mono">missing.log</span> はありません。</p>
+      <pre id="fileSheet">（読み込み中）</pre>
+    </section>
+
+    <section>
+      <h2>手順を実行する</h2>
+      <label for="cli" class="note" style="display:block">bash の手順を複数行で入力する（例: target=/var/log/app/app.log → grep -c ERROR "$target"）。Ctrl+Enter で実行します</label>
+      <div class="clirow">
+        <textarea id="cli" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="target=/var/log/app/app.log&#10;grep -c ERROR &quot;$target&quot;"></textarea>
+        <button id="run" type="button">実行</button>
+        <button id="clear" type="button">クリア</button>
+      </div>
+      <div id="err"></div>
+      <p id="status" role="status"></p>
+      <pre id="output">手順を実行すると、標準出力・標準エラーがここに出ます。終了コードとファイルの変化はその下に出ます。</pre>
+      <p id="resMeta"></p>
+    </section>
+  </div>
+
+  <div class="col">
+    <section>
+      <h2>タスク</h2>
+      <ul class="tasks" id="tasks"></ul>
+    </section>
+    <details class="card refcard">
+      <summary class="g">bash の早見表（書式）</summary>
+      <ul>
+        <li><span class="mono">NAME=値</span> — 変数へ代入する。値をコマンドの出力にするには <span class="mono">NAME=$(grep -c ERROR /var/log/app/app.log)</span> と書く。参照は <span class="mono">"$NAME"</span>。</li>
+        <li><span class="mono">for f in /var/log/app/*.log; do …; done</span> — 一覧を1つずつ変数に入れて繰り返す。<span class="mono">*</span> の一覧は名前順に展開されます。</li>
+        <li><span class="mono">if test "$errors" -gt 3; then …; else …; fi</span> — 条件が真のときだけ中を実行する。<span class="mono">[ "$errors" -gt 3 ]</span> も同じです。数値比較は <span class="mono">-eq -ne -gt -ge -lt -le</span>、ファイルは <span class="mono">-f</span>（通常ファイル）・<span class="mono">-d</span>（フォルダ）・<span class="mono">-e</span>（存在）。</li>
+        <li><span class="mono">A &amp;&amp; B || C</span> — A が成功したら B、失敗したら C を実行します。<span class="mono">A | B</span> は A の出力を B の入力にします。パイプの終了コードは最後のコマンドのものです。</li>
+        <li><span class="mono">set -e</span> — 失敗したコマンドで手順をその場で止めます（<span class="mono">set +e</span> で戻せます）。<span class="mono">if</span> の条件や <span class="mono">&amp;&amp;</span> / <span class="mono">||</span> の途中では止まりません。</li>
+        <li><span class="mono">cmd &gt; ファイル</span> は作り直して書き込み、<span class="mono">cmd &gt;&gt; ファイル</span> は末尾へ追加します。<span class="mono">cmd &lt; ファイル</span> はファイルの内容を標準入力にします。</li>
+        <li><span class="mono">grep [-c] [-q] [-h] [-v] パターン [ファイル…]</span>、<span class="mono">wc -l</span>、<span class="mono">sort [-n] [-r]</span>、<span class="mono">uniq [-c]</span>、<span class="mono">cat</span>、<span class="mono">ls パス</span>、<span class="mono">head -n 数</span>、<span class="mono">tail -n 数</span>。</li>
+        <li><span class="mono">cp 元 先</span>、<span class="mono">mv 元 先</span>、<span class="mono">rm [-f] ファイル</span>、<span class="mono">mkdir [-p] フォルダ</span>。先がフォルダなら中に入ります。</li>
+      </ul>
+    </details>
+  </div>
+</main>
+<script>
+(function(){
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); for (const k of kids) { if (k === null || k === undefined) continue; e.append(k.nodeType ? k : document.createTextNode(String(k))); } return e; };
+
+  // ====CORE START====
+  // ---- virtual server (fictional files only, no network) ---------------------
+  const CWD = "/var/log/app";
+  const INITIAL_FILES = {
+    "/var/log/app/app.log": [
+      "2026-12-30T09:00:01 INFO startup",
+      "2026-12-30T09:00:05 INFO request-ok",
+      "2026-12-30T09:01:10 ERROR db-connection-failed",
+      "2026-12-30T09:02:03 WARN slow-query",
+      "2026-12-30T09:03:20 ERROR disk-retry",
+      "2026-12-30T09:04:00 INFO request-ok",
+      "2026-12-30T09:05:12 ERROR db-connection-failed",
+      "2026-12-30T09:06:40 WARN cache-miss",
+      "2026-12-30T09:07:03 ERROR timeout",
+      "2026-12-30T09:08:00 DEBUG shutdown-check"
+    ],
+    "/var/log/app/access.log": [
+      "2026-12-30T09:00:02 INFO GET /",
+      "2026-12-30T09:00:20 INFO GET /index.html",
+      "2026-12-30T09:01:02 WARN slow-response",
+      "2026-12-30T09:02:11 INFO GET /login",
+      "2026-12-30T09:03:02 ERROR upstream-timeout",
+      "2026-12-30T09:04:12 INFO GET /static/app.js"
+    ],
+    "/var/log/app/batch.log": [
+      "2026-12-30T09:00:30 INFO batch-start",
+      "2026-12-30T09:01:30 ERROR job-failed",
+      "2026-12-30T09:02:30 INFO batch-retry",
+      "2026-12-30T09:03:30 INFO batch-done"
+    ],
+    "/var/log/app/access.log.1": [
+      "2026-12-29T09:00:02 INFO GET /",
+      "2026-12-29T09:00:20 INFO GET /index.html"
+    ],
+    "/var/log/app/app.log.1": [
+      "2026-12-29T09:00:01 INFO startup",
+      "2026-12-29T09:01:10 ERROR db-connection-failed",
+      "2026-12-29T09:08:00 INFO shutdown-check"
+    ],
+    "/var/log/app/error-summary.txt": [
+      "stale previous summary"
+    ]
+  };
+  function linesOf(content){
+    if (content === "") return [];
+    const parts = String(content).split("\n");
+    if (parts[parts.length - 1] === "") parts.pop();
+    return parts;
+  }
+  function contentOfLines(lines){ return lines.length ? lines.join("\n") + "\n" : ""; }
+  function normalizeAbs(p){
+    const out = [];
+    for (const seg of String(p).split("/")) {
+      if (seg === "" || seg === ".") continue;
+      if (seg === "..") { out.pop(); continue; }
+      out.push(seg);
+    }
+    return "/" + out.join("/");
+  }
+  function resolvePath(arg){
+    const s = String(arg);
+    return normalizeAbs(s.startsWith("/") ? s : CWD + "/" + s);
+  }
+  function parentOf(abs){ const i = abs.lastIndexOf("/"); return i <= 0 ? "/" : abs.slice(0, i); }
+  function baseOf(abs){ const i = abs.lastIndexOf("/"); return i < 0 ? abs : abs.slice(i + 1); }
+  function dirAncestors(absDir){
+    const out = []; let cur = normalizeAbs(absDir);
+    while (true) { out.push(cur); if (cur === "/") break; cur = parentOf(cur); }
+    return out;
+  }
+  function initialWorld(){
+    const files = {};
+    const dirs = new Set(["/"]);
+    for (const [path, lines] of Object.entries(INITIAL_FILES)) {
+      files[path] = contentOfLines(lines);
+      for (const d of dirAncestors(parentOf(path))) dirs.add(d);
+    }
+    return { files, dirs: Array.from(dirs).sort() };
+  }
+  function cloneWorld(w){ return { files: Object.assign({}, w.files), dirs: w.dirs.slice() }; }
+  function hasFile(world, abs){ return Object.prototype.hasOwnProperty.call(world.files, abs); }
+  function isDir(world, abs){ return abs === "/" || world.dirs.includes(abs); }
+  function addDir(world, abs){ if (!world.dirs.includes(abs)) { world.dirs.push(abs); world.dirs.sort(); } }
+  function removeDirTree(world, abs){
+    const pre = abs + "/";
+    for (const p of Object.keys(world.files)) if (p === abs || p.startsWith(pre)) delete world.files[p];
+    world.dirs = world.dirs.filter(d => d !== abs && !d.startsWith(pre));
+  }
+
+  // ---- lexer ------------------------------------------------------------------
+  function findCmdSubEnd(src, start){
+    // start points at '$' with '(' next; returns index just after matching ')'.
+    let depth = 0, quote = null;
+    for (let i = start; i < src.length; i++) {
+      const c = src[i];
+      if (quote === "'") { if (c === "'") quote = null; continue; }
+      if (quote === '"') {
+        if (c === "\\" && i + 1 < src.length) { i++; continue; }
+        if (c === '"') { quote = null; continue; }
+        if (c === "$" && src[i + 1] === "(") { depth++; i++; continue; }
+        if (c === ")" && depth > 0) { depth--; if (depth === 0) return i + 1; }
+        continue;
+      }
+      if (c === "'" || c === '"') { quote = c; continue; }
+      if (c === "\\") { i++; continue; }
+      if (c === "$" && src[i + 1] === "(") { depth++; i++; continue; }
+      if (c === "(") { depth++; continue; }
+      if (c === ")") { depth--; if (depth === 0) return i + 1; if (depth < 0) break; }
+    }
+    throw new Error("$( … ) が閉じていません（例: errors=$(grep -c ERROR /var/log/app/app.log)）");
+  }
+  function tokenize(src){
+    const tokens = [];
+    let i = 0;
+    const pushSep = () => { if (!tokens.length || tokens[tokens.length - 1].type !== "SEP") tokens.push({ type: "SEP" }); };
+    while (i < src.length) {
+      const c = src[i];
+      if (c === " " || c === "\t" || c === "\r") { i++; continue; }
+      if (c === "\n" || c === ";") { pushSep(); i++; continue; }
+      if (c === "#") { while (i < src.length && src[i] !== "\n") i++; continue; }
+      if (src.startsWith("&&", i)) { tokens.push({ type: "AND" }); i += 2; continue; }
+      if (src.startsWith("||", i)) { tokens.push({ type: "OR" }); i += 2; continue; }
+      if (src.startsWith(">>", i)) { tokens.push({ type: "APPEND" }); i += 2; continue; }
+      if (c === "|") { tokens.push({ type: "PIPE" }); i++; continue; }
+      if (c === ">") { tokens.push({ type: "GT" }); i++; continue; }
+      if (c === "<") { tokens.push({ type: "LT" }); i++; continue; }
+      if (c === "&") throw new Error("「&」は単独では使えません。「&&」や「||」でつないでください（例: cp 元 先 && echo copied）");
+      if (c === "(" || c === ")") throw new Error("「" + c + "」は単独では使えません。関数はこの教材では使いません");
+      // one word (may contain quotes, $(...), escapes)
+      let raw = "";
+      while (i < src.length) {
+        const ch = src[i];
+        if (ch === "'" || ch === '"') {
+          const q = ch; raw += ch; i++;
+          let closed = false;
+          while (i < src.length) {
+            const d = src[i];
+            if (q === '"' && d === "$" && src[i + 1] === "(") {
+              const end = findCmdSubEnd(src, i); raw += src.slice(i, end); i = end; continue;
+            }
+            if (q === '"' && d === "\\" && i + 1 < src.length) { raw += d + src[i + 1]; i += 2; continue; }
+            raw += d; i++;
+            if (d === q) { closed = true; break; }
+          }
+          if (!closed) throw new Error("引用符（" + q + "）が閉じていません（例: \"$target\" や '文字'）");
+          continue;
+        }
+        if (ch === "$" && src[i + 1] === "(") {
+          const end = findCmdSubEnd(src, i); raw += src.slice(i, end); i = end; continue;
+        }
+        if (ch === "\\") {
+          if (i + 1 >= src.length) throw new Error("行の末尾で \\ が残っています");
+          raw += ch + src[i + 1]; i += 2; continue;
+        }
+        if (/[\s;|<>]/.test(ch)) break;
+        if (ch === "&") break;
+        raw += ch; i++;
+      }
+      tokens.push({ type: "WORD", raw });
+    }
+    tokens.push({ type: "EOF" });
+    return tokens;
+  }
+
+  // ---- parser -------------------------------------------------------------------
+  const RESERVED = new Set(["for", "if", "then", "else", "fi", "do", "done"]);
+  function parseScript(src){
+    const tokens = tokenize(src);
+    let pos = 0;
+    const peek = () => tokens[pos];
+    const isWord = (txt) => peek().type === "WORD" && peek().raw === txt;
+    const describe = (t) => t.type === "EOF" ? "手順の終わり" : t.type === "WORD" ? "「" + t.raw + "」" : t.type;
+    function skipSep(){ while (peek().type === "SEP") pos++; }
+    function expectWord(txt, hint){
+      if (!isWord(txt)) throw new Error("「" + txt + "」が必要です（見つかったもの: " + describe(peek()) + "）。" + hint);
+      pos++;
+    }
+    function parseList(stopWords){
+      const stmts = [];
+      skipSep();
+      while (peek().type !== "EOF" && !(peek().type === "WORD" && stopWords.has(peek().raw))) {
+        stmts.push(parseStatement());
+        if (peek().type !== "EOF" && peek().type !== "SEP" && !(peek().type === "WORD" && stopWords.has(peek().raw))) {
+          throw new Error("文の区切りがありません。「;」か改行で区切ってください（見つかったもの: " + describe(peek()) + "）");
+        }
+        skipSep();
+      }
+      return stmts;
+    }
+    function parseStatement(){
+      if (isWord("for")) return parseFor();
+      if (isWord("if")) return parseIf();
+      return parseAndOr();
+    }
+    function parseFor(){
+      pos++; // for
+      const varTok = peek();
+      if (varTok.type !== "WORD" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(varTok.raw || "")) {
+        throw new Error("for の後に変数名を書いてください（例: for f in /var/log/app/*.log; do …; done）");
+      }
+      const varName = varTok.raw; pos++;
+      skipSep();
+      if (!isWord("in")) throw new Error("for には「in」と一覧を書いてください（例: for f in /var/log/app/*.log; do …; done）");
+      pos++;
+      const words = [];
+      while (peek().type === "WORD") { words.push(peek().raw); pos++; }
+      skipSep();
+      expectWord("do", "一覧の後に do を書いてください（例: for f in 1 2 3; do …; done）");
+      const body = parseList(new Set(["done"]));
+      expectWord("done", "for に対応する done がありません");
+      return { kind: "for", varName, words, body };
+    }
+    function parseIf(){
+      pos++; // if
+      const cond = parseList(new Set(["then"]));
+      if (!cond.length) throw new Error("if の条件がありません（例: if test \"$errors\" -gt 3; then …; fi）");
+      expectWord("then", "if の条件の後に then を書いてください");
+      const body = parseList(new Set(["else", "fi"]));
+      let elseBody = null;
+      if (isWord("else")) { pos++; elseBody = parseList(new Set(["fi"])); }
+      expectWord("fi", "if に対応する fi がありません");
+      return { kind: "if", cond, body, elseBody };
+    }
+    function parseAndOr(){
+      const parts = [parsePipeline()];
+      const ops = [];
+      while (peek().type === "AND" || peek().type === "OR") {
+        ops.push(peek().type === "AND" ? "&&" : "||"); pos++;
+        skipSep();
+        parts.push(parsePipeline());
+      }
+      return { kind: "list", parts, ops };
+    }
+    function parsePipeline(){
+      const cmds = [parseSimple()];
+      while (peek().type === "PIPE") {
+        pos++; skipSep();
+        cmds.push(parseSimple());
+      }
+      return { kind: "pipeline", cmds };
+    }
+    function parseSimple(){
+      const words = []; const redirects = [];
+      while (peek().type === "WORD" || peek().type === "GT" || peek().type === "APPEND" || peek().type === "LT") {
+        if (peek().type === "WORD") { words.push(peek().raw); pos++; continue; }
+        const op = peek().type === "GT" ? ">" : peek().type === "APPEND" ? ">>" : "<";
+        pos++;
+        if (peek().type !== "WORD") throw new Error("「" + op + "」の後にファイル名が必要です（例: grep ERROR /var/log/app/app.log > /var/log/app/error-summary.txt）");
+        redirects.push({ op, raw: peek().raw }); pos++;
+      }
+      if (!words.length && !redirects.length) throw new Error("コマンドがありません（「|」や「&&」「||」の前後を確認してください）");
+      if (words.length && RESERVED.has(words[0])) {
+        throw new Error("「" + words[0] + "」に対応する開始がありません。for / if の書き方を確認してください（例: for f in /var/log/app/*.log; do …; done）");
+      }
+      return { kind: "simple", words, redirects };
+    }
+    const program = parseList(new Set());
+    if (peek().type !== "EOF") throw new Error("解釈できない書き方があります: " + describe(peek()));
+    validateProgram(program);
+    return program;
+  }
+  function extractCmdSubs(raw){
+    const out = [];
+    for (let i = 0; i < raw.length; i++) {
+      if (raw[i] === "$" && raw[i + 1] === "(") {
+        const end = findCmdSubEnd(raw, i);
+        out.push(raw.slice(i + 2, end - 1));
+        i = end - 1;
+      }
+    }
+    return out;
+  }
+  function validateProgram(stmts){
+    const visitList = (list) => list.forEach(visitStmt);
+    function visitStmt(stmt){
+      if (stmt.kind === "for") { stmt.words.forEach(validateWord); visitList(stmt.body); }
+      else if (stmt.kind === "if") { visitList(stmt.cond); visitList(stmt.body); if (stmt.elseBody) visitList(stmt.elseBody); }
+      else visitStmtList(stmt);
+    }
+    function visitStmtList(stmt){
+      for (const pipe of stmt.parts) for (const cmd of pipe.cmds) {
+        if (cmd.words.length > 1 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(cmd.words[0])) {
+          throw new Error("「" + cmd.words[0] + "」のように代入とコマンドを同時に書く形には対応していません。代入は1行で書いてください（例: target=/var/log/app/app.log）");
+        }
+        cmd.words.forEach(validateWord);
+        cmd.redirects.forEach(r => validateWord(r.raw));
+      }
+    }
+    function validateWord(raw){
+      for (const inner of extractCmdSubs(raw || "")) parseScript(inner);
+    }
+    visitList(stmts);
+  }
+
+  // ---- expansion ------------------------------------------------------------------
+  function makeCtx(world, env){
+    return { world, env: env || {}, stdout: [], stderr: [], markers: new Set(), counts: new Map(),
+      assignments: {}, setE: false, stopped: false, stopStatus: 0, lastCmdSubStatus: null };
+  }
+  function mark(ctx, name){ ctx.markers.add(name); ctx.counts.set(name, (ctx.counts.get(name) || 0) + 1); }
+  function execCmdSub(inner, ctx){
+    const sub = makeCtx(ctx.world, Object.assign({}, ctx.env));
+    const prog = parseScript(inner);
+    const status = execList(prog, sub, false);
+    for (const m of sub.markers) ctx.markers.add(m);
+    for (const [k, v] of sub.counts) ctx.counts.set(k, (ctx.counts.get(k) || 0) + v);
+    ctx.stderr.push(...sub.stderr);
+    ctx.lastCmdSubStatus = status;
+    return sub.stdout.join("\n").replace(/\n+$/, "");
+  }
+  function readDollar(raw, i, ctx){
+    // raw[i] === '$'; returns {text, next}
+    if (raw[i + 1] === "(") {
+      const end = findCmdSubEnd(raw, i);
+      mark(ctx, "cmdsub");
+      return { text: execCmdSub(raw.slice(i + 2, end - 1), ctx), next: end };
+    }
+    if (raw[i + 1] === "{") {
+      const end = raw.indexOf("}", i + 2);
+      if (end < 0) throw new Error("${…} が閉じていません");
+      const name = raw.slice(i + 2, end);
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error("変数の書き方が分かりません: ${" + name + "}（使えるのは ${名前} の形だけです）");
+      mark(ctx, "expand:" + name);
+      return { text: ctx.env[name] !== undefined ? String(ctx.env[name]) : "", next: end + 1 };
+    }
+    const m = /^\$([A-Za-z_][A-Za-z0-9_]*)/.exec(raw.slice(i));
+    if (m) {
+      mark(ctx, "expand:" + m[1]);
+      return { text: ctx.env[m[1]] !== undefined ? String(ctx.env[m[1]]) : "", next: i + m[0].length };
+    }
+    throw new Error("「$」の使い方が分かりません。変数は $名前 か ${名前}、コマンドの出力は $(…) の形で書いてください");
+  }
+  function parseSegments(raw, ctx){
+    // returns [{text, quoted}]
+    const segs = [];
+    const push = (text, quoted) => {
+      if (!quoted && segs.length && !segs[segs.length - 1].quoted) segs[segs.length - 1].text += text;
+      else segs.push({ text, quoted });
+    };
+    let i = 0;
+    while (i < raw.length) {
+      const c = raw[i];
+      if (c === "'") {
+        const end = raw.indexOf("'", i + 1);
+        if (end < 0) throw new Error("シングルクオートが閉じていません");
+        push(raw.slice(i + 1, end), true);
+        i = end + 1; continue;
+      }
+      if (c === '"') {
+        i++;
+        let text = "";
+        let closed = false;
+        while (i < raw.length) {
+          const d = raw[i];
+          if (d === '"') { closed = true; i++; break; }
+          if (d === "\\" && i + 1 < raw.length && (raw[i + 1] === '"' || raw[i + 1] === "\\" || raw[i + 1] === "$")) { text += raw[i + 1]; i += 2; continue; }
+          if (d === "$") { const r = readDollar(raw, i, ctx); text += r.text; i = r.next; continue; }
+          text += d; i++;
+        }
+        if (!closed) throw new Error("ダブルクオートが閉じていません");
+        push(text, true);
+        continue;
+      }
+      if (c === "\\") {
+        if (i + 1 >= raw.length) throw new Error("行の末尾で \\ が残っています");
+        push(raw[i + 1], true);
+        i += 2; continue;
+      }
+      if (c === "$") { const r = readDollar(raw, i, ctx); push(r.text, false); i = r.next; continue; }
+      push(c, false); i++;
+    }
+    return segs;
+  }
+  function globRegex(patternAbs){
+    let out = "^";
+    for (let i = 0; i < patternAbs.length; i++) {
+      const c = patternAbs[i];
+      if (c === "*") out += "[^/]*";
+      else if (c === "?") out += "[^/]";
+      else if (c === "[") {
+        let j = i + 1;
+        if (patternAbs[j] === "!") j++;
+        while (j < patternAbs.length && patternAbs[j] !== "]") j++;
+        if (j >= patternAbs.length) out += "\\[";
+        else {
+          let cls = patternAbs.slice(i + 1, j);
+          if (cls.startsWith("!")) cls = "^" + cls.slice(1);
+          out += "[" + cls.replace(/\\/g, "\\\\") + "]";
+          i = j;
+        }
+      } else out += /[.*+?^${}()|[\]\\]/.test(c) ? "\\" + c : c;
+    }
+    return new RegExp(out + "$");
+  }
+  function expandWordFields(raw, ctx){
+    const segs = parseSegments(raw, ctx);
+    const joined = segs.map(s => s.text).join("");
+    const hasGlob = segs.some(s => !s.quoted && /[*?]|\[[^\]]+\]/.test(s.text));
+    if (hasGlob) {
+      mark(ctx, "glob");
+      const absolute = joined.startsWith("/");
+      const patternAbs = absolute ? normalizeAbs(joined) : normalizeAbs(CWD + "/" + joined);
+      const re = globRegex(patternAbs);
+      const candidates = Array.from(new Set([...Object.keys(ctx.world.files), ...ctx.world.dirs.filter(d => d !== "/")])).sort();
+      let matches = candidates.filter(p => re.test(p));
+      if (matches.length) {
+        mark(ctx, "glob:" + joined);
+        return absolute ? matches : matches.map(p => p.slice(CWD.length + 1));
+      }
+      return [joined];
+    }
+    const fields = [];
+    let cur = "", has = false;
+    for (const seg of segs) {
+      if (seg.quoted) { cur += seg.text; has = true; continue; }
+      const pieces = seg.text.split(/(\s+)/);
+      for (const piece of pieces) {
+        if (piece === "") continue;
+        if (/^\s+$/.test(piece)) { if (has) { fields.push(cur); cur = ""; has = false; } continue; }
+        cur += piece; has = true;
+      }
+    }
+    if (has) fields.push(cur);
+    return fields;
+  }
+  function expandWordSingle(raw, ctx){
+    return parseSegments(raw, ctx).map(s => s.text).join("");
+  }
+
+  // ---- execution -------------------------------------------------------------------
+  function execList(stmts, ctx, exempt){
+    let status = 0;
+    for (const stmt of stmts) {
+      if (ctx.stopped) break;
+      status = execStatement(stmt, ctx, exempt);
+    }
+    return status;
+  }
+  function execStatement(stmt, ctx, exempt){
+    if (stmt.kind === "for") {
+      mark(ctx, "for_loop");
+      const values = [];
+      for (const w of stmt.words) values.push(...expandWordFields(w, ctx));
+      let status = 0;
+      for (const v of values) {
+        if (ctx.stopped) break;
+        ctx.env[stmt.varName] = v;
+        status = execList(stmt.body, ctx, exempt);
+      }
+      return values.length ? status : 0;
+    }
+    if (stmt.kind === "if") {
+      mark(ctx, "if_stmt");
+      const condStatus = execList(stmt.cond, ctx, true);
+      if (condStatus === 0) return execList(stmt.body, ctx, exempt);
+      if (stmt.elseBody) return execList(stmt.elseBody, ctx, exempt);
+      return 0;
+    }
+    // and-or list of pipelines
+    let status = 0;
+    for (let idx = 0; idx < stmt.parts.length; idx++) {
+      const isLast = idx === stmt.parts.length - 1;
+      if (idx > 0) {
+        const op = stmt.ops[idx - 1];
+        if (op === "&&") { mark(ctx, "and_if"); if (status !== 0) continue; }
+        else { mark(ctx, "or_if"); if (status === 0) continue; }
+      }
+      status = execPipeline(stmt.parts[idx], ctx, exempt || !isLast);
+      if (ctx.stopped) break;
+    }
+    return status;
+  }
+  function execPipeline(pipe, ctx, exempt){
+    if (pipe.cmds.length > 1) mark(ctx, "pipe");
+    let stdin = [];
+    let status = 0;
+    pipe.cmds.forEach((cmd, idx) => {
+      if (ctx.stopped) return;
+      const r = execSimple(cmd, ctx, stdin);
+      stdin = r.outLines;
+      status = r.status;
+      // last stage output (not redirected away) becomes this script's stdout
+      if (idx === pipe.cmds.length - 1) ctx.stdout.push(...r.outLines);
+    });
+    if (status !== 0 && ctx.setE && !exempt && !ctx.stopped) {
+      ctx.stopped = true; ctx.stopStatus = status;
+    }
+    return status;
+  }
+  function applyRedirects(cmd, ctx, outLines){
+    const outs = cmd.redirects.filter(r => r.op === ">" || r.op === ">>");
+    if (!outs.length) return { status: null, outLines };
+    let status = null;
+    outs.forEach((r, idx) => {
+      const isLast = idx === outs.length - 1;
+      const targetArg = expandWordSingle(r.raw, ctx);
+      if (targetArg === "") { ctx.stderr.push("bash: : No such file or directory"); status = 1; return; }
+      const abs = resolvePath(targetArg);
+      if (isDir(ctx.world, abs)) { ctx.stderr.push("bash: " + targetArg + ": Is a directory"); status = 1; return; }
+      if (!isDir(ctx.world, parentOf(abs))) { ctx.stderr.push("bash: " + targetArg + ": No such file or directory"); status = 1; return; }
+      const incoming = isLast ? outLines : [];
+      let next;
+      if (r.op === ">>") next = contentOfLines(linesOf(hasFile(ctx.world, abs) ? ctx.world.files[abs] : "").concat(incoming));
+      else next = contentOfLines(incoming);
+      ctx.world.files[abs] = next;
+      mark(ctx, r.op === ">" ? "redirect_truncate" : "redirect_append");
+    });
+    return { status, outLines: [] };
+  }
+  function execSimple(cmd, ctx, stdinLines){
+    let inputLines = (stdinLines || []).slice();
+    // input redirects first
+    for (const r of cmd.redirects) {
+      if (r.op !== "<") continue;
+      const arg = expandWordSingle(r.raw, ctx);
+      const abs = resolvePath(arg);
+      if (isDir(ctx.world, abs)) { ctx.stderr.push("bash: " + arg + ": Is a directory"); return { status: 1, outLines: [] }; }
+      if (!hasFile(ctx.world, abs)) { ctx.stderr.push("bash: " + arg + ": No such file or directory"); return { status: 1, outLines: [] }; }
+      inputLines = linesOf(ctx.world.files[abs]);
+    }
+    // assignment as the whole statement
+    if (cmd.words.length === 1 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(cmd.words[0])) {
+      const eq = cmd.words[0].indexOf("=");
+      const name = cmd.words[0].slice(0, eq);
+      const valueRaw = cmd.words[0].slice(eq + 1);
+      ctx.lastCmdSubStatus = null;
+      const value = expandWordSingle(valueRaw, ctx);
+      ctx.env[name] = value;
+      ctx.assignments[name] = value;
+      mark(ctx, "assign:" + name);
+      mark(ctx, "assign:" + name + "=" + value);
+      let status = ctx.lastCmdSubStatus !== null ? ctx.lastCmdSubStatus : 0;
+      const red = applyRedirects(cmd, ctx, []);
+      if (red.status !== null) status = red.status;
+      return { status, outLines: [] };
+    }
+    const argv = [];
+    for (const w of cmd.words) argv.push(...expandWordFields(w, ctx));
+    if (!argv.length) {
+      const red = applyRedirects(cmd, ctx, []);
+      return { status: red.status !== null ? red.status : 0, outLines: [] };
+    }
+    const name = argv[0];
+    const args = argv.slice(1);
+    mark(ctx, "cmd:" + name);
+    const res = dispatch(name, args, inputLines, ctx);
+    const red = applyRedirects(cmd, ctx, res.outLines);
+    return { status: red.status !== null ? red.status : res.status, outLines: red.outLines };
+  }
+
+  function breToRegExp(pat){
+    const esc = c => /[.*+?^${}()|[\]\\]/.test(c) ? "\\" + c : c;
+    let out = "", inClass = false;
+    for (let i = 0; i < pat.length; i++) {
+      const c = pat[i];
+      if (inClass) {
+        out += c;
+        if (c === "]" && i > 0) inClass = false;
+        continue;
+      }
+      if (c === "\\") {
+        const n = pat[i + 1];
+        if (n === undefined) { out += "\\\\"; break; }
+        if (n === "(" || n === ")" || n === "|" || n === "+" || n === "?") out += n;
+        else out += esc(n);
+        i++; continue;
+      }
+      if (c === "[") { inClass = true; out += c; continue; }
+      if (c === "." || c === "*" || c === "^" || c === "$") { out += c; continue; }
+      out += esc(c);
+    }
+    try { return new RegExp(out); } catch (e) { throw new Error("grep: パターンを解釈できません: " + pat); }
+  }
+  function readSourceLines(ctx, arg, errPrefix){
+    const abs = resolvePath(arg);
+    if (isDir(ctx.world, abs)) { ctx.stderr.push(errPrefix + ": " + arg + ": Is a directory"); return { error: true, lines: [] }; }
+    if (!hasFile(ctx.world, abs)) { ctx.stderr.push(errPrefix + ": " + arg + ": No such file or directory"); return { error: true, lines: [] }; }
+    return { error: false, lines: linesOf(ctx.world.files[abs]) };
+  }
+  function isIntStr(s){ return /^-?\d+$/.test(String(s)); }
+
+  function dispatch(name, args, stdinLines, ctx){
+    const out = [];
+    const err = (msg, status) => { ctx.stderr.push(msg); return { status, outLines: out }; };
+    if (name === "echo") {
+      let rest = args.slice();
+      let newline = true;
+      if (rest[0] === "-n") { newline = false; rest = rest.slice(1); }
+      const text = rest.join(" ");
+      const lines = text.split("\n");
+      out.push(...lines);
+      if (!newline && out.length) {
+        // model -n as joined onto ctx-level trailing: keep as one logical line (not used in tasks)
+      }
+      return { status: 0, outLines: out };
+    }
+    if (name === "true") return { status: 0, outLines: out };
+    if (name === "false") { mark(ctx, "false_cmd"); return { status: 1, outLines: out }; }
+    if (name === "set") {
+      let status = 0;
+      for (const a of args) {
+        if (a === "-e") { ctx.setE = true; mark(ctx, "set_e"); }
+        else if (a === "+e") { ctx.setE = false; }
+        else if (a === "--") {}
+        else return err("set: " + a + " はこの教材では使えません（対応: -e と +e）", 1);
+      }
+      return { status, outLines: out };
+    }
+    if (name === "test" || name === "[") {
+      return { status: evalTest(args, ctx), outLines: out };
+    }
+    if (name === "grep") {
+      let countOnly = false, quiet = false, noFilename = false, invert = false;
+      const pos = [];
+      let pattern = null;
+      let badOpt = null;
+      for (let i = 0; i < args.length; i++) {
+        const a = args[i];
+        if (pattern !== null) { pos.push(a); continue; }
+        if (a === "--") continue;
+        if (a.startsWith("-") && a !== "-" && a.length > 1 && !pos.length) {
+          for (const ch of a.slice(1)) {
+            if (ch === "c") countOnly = true;
+            else if (ch === "q") quiet = true;
+            else if (ch === "h") noFilename = true;
+            else if (ch === "v") invert = true;
+            else badOpt = ch;
+          }
+          if (badOpt) return err("grep: オプション -" + badOpt + " は使えません（対応: -c -q -h -v）", 2);
+          continue;
+        }
+        pattern = a;
+      }
+      if (pattern === null) return err("grep: パターンがありません（例: grep ERROR /var/log/app/app.log）", 2);
+      if (countOnly) mark(ctx, "grep_c");
+      let re;
+      try { re = breToRegExp(pattern); } catch (e) { return err(e.message, 2); }
+      mark(ctx, "grep");
+      const sources = [];
+      let hadError = false;
+      if (pos.length) {
+        for (const f of pos) {
+          const s = readSourceLines(ctx, f, "grep");
+          if (s.error) hadError = true;
+          else sources.push({ label: f, lines: s.lines });
+        }
+      } else sources.push({ label: null, lines: stdinLines.slice() });
+      let anyMatch = false;
+      const showName = pos.length > 1 && !noFilename;
+      for (const src of sources) {
+        let matched = src.lines.filter(line => re.test(line));
+        if (invert) matched = src.lines.filter(line => !re.test(line));
+        if (matched.length) anyMatch = true;
+        if (quiet) continue;
+        if (countOnly) {
+          out.push(showName && src.label !== null ? src.label + ":" + matched.length : String(matched.length));
+        } else {
+          for (const line of matched) out.push(showName && src.label !== null ? src.label + ":" + line : line);
+        }
+      }
+      if (hadError) return { status: 2, outLines: out };
+      return { status: anyMatch ? 0 : 1, outLines: out };
+    }
+    if (name === "wc") {
+      let hasL = false; const files = [];
+      for (const a of args) {
+        if (a === "-l") hasL = true;
+        else if (a.startsWith("-")) return err("wc: オプション " + a + " は使えません（この教材では wc -l だけに対応しています）", 1);
+        else files.push(a);
+      }
+      if (!hasL) return err("wc: -l を付けてください（行数を数えます）", 1);
+      if (!files.length) { out.push(String(stdinLines.length)); return { status: 0, outLines: out }; }
+      const rows = []; let hadError = false;
+      for (const f of files) {
+        const s = readSourceLines(ctx, f, "wc");
+        if (s.error) { hadError = true; continue; }
+        const abs = resolvePath(f);
+        const content = hasFile(ctx.world, abs) ? ctx.world.files[abs] : "";
+        let size = content.length;
+        try { size = new TextEncoder().encode(content).length; } catch (e) { /* ascii fallback above */ }
+        rows.push({ label: f, n: s.lines.length, size });
+      }
+      if (files.length === 1) {
+        if (rows.length) out.push(rows[0].n + " " + rows[0].label);
+      } else {
+        const total = rows.reduce((a, r) => a + r.n, 0);
+        // coreutils aligns multi-file counts to the width implied by the
+        // largest file size (line counts cannot exceed byte counts).
+        const width = String(Math.max(total, ...rows.map(r => Math.max(r.n, r.size)), 0)).length;
+        for (const r of rows) out.push(String(r.n).padStart(width, " ") + " " + r.label);
+        if (rows.length) out.push(String(total).padStart(width, " ") + " total");
+      }
+      return { status: hadError ? 1 : 0, outLines: out };
+    }
+    if (name === "sort") {
+      let numeric = false, reverse = false; const files = [];
+      for (const a of args) {
+        if (/^-[nr]+$/.test(a)) { if (a.includes("n")) numeric = true; if (a.includes("r")) reverse = true; }
+        else if (a.startsWith("-")) return err("sort: オプション " + a + " は使えません（対応: -n 数値順、-r 逆順）", 1);
+        else files.push(a);
+      }
+      let lines = stdinLines.slice();
+      if (files.length) { const s = readSourceLines(ctx, files[0], "sort"); if (s.error) return { status: 1, outLines: out }; lines = s.lines; }
+      const numVal = s => { const m = /^\s*[-+]?(\d+(\.\d*)?|\.\d+)/.exec(s); return m ? Number(m[0]) : 0; };
+      const decorated = lines.map((line, idx) => ({ line, idx }));
+      decorated.sort((A, B) => {
+        let cmp = numeric ? (numVal(A.line) < numVal(B.line) ? -1 : numVal(A.line) > numVal(B.line) ? 1 : 0) : (A.line < B.line ? -1 : A.line > B.line ? 1 : 0);
+        if (cmp === 0) cmp = A.line < B.line ? -1 : A.line > B.line ? 1 : (A.line === B.line ? A.idx - B.idx : 0);
+        return reverse ? -cmp : cmp;
+      });
+      out.push(...decorated.map(d => d.line));
+      return { status: 0, outLines: out };
+    }
+    if (name === "uniq") {
+      let countOnly = false; const files = [];
+      for (const a of args) {
+        if (a === "-c") countOnly = true;
+        else if (a.startsWith("-")) return err("uniq: オプション " + a + " は使えません（対応: -c）", 1);
+        else files.push(a);
+      }
+      let lines = stdinLines.slice();
+      if (files.length) { const s = readSourceLines(ctx, files[0], "uniq"); if (s.error) return { status: 1, outLines: out }; lines = s.lines; }
+      const groups = [];
+      for (const line of lines) {
+        if (groups.length && groups[groups.length - 1].value === line) groups[groups.length - 1].count++;
+        else groups.push({ value: line, count: 1 });
+      }
+      for (const g of groups) out.push(countOnly ? String(g.count).padStart(7, " ") + " " + g.value : g.value);
+      return { status: 0, outLines: out };
+    }
+    if (name === "cat") {
+      if (!args.length) { out.push(...stdinLines); return { status: 0, outLines: out }; }
+      let status = 0;
+      for (const f of args) {
+        const s = readSourceLines(ctx, f, "cat");
+        if (s.error) { status = 1; continue; }
+        out.push(...s.lines);
+      }
+      return { status, outLines: out };
+    }
+    if (name === "head" || name === "tail") {
+      let n = 10; const files = [];
+      for (let i = 0; i < args.length; i++) {
+        const a = args[i];
+        if (a === "-n") { if (i + 1 >= args.length || !/^\d+$/.test(args[i + 1])) return err(name + ": -n の後に0以上の整数を書いてください", 1); n = Number(args[++i]); }
+        else if (/^-n\d+$/.test(a)) n = Number(a.slice(2));
+        else if (/^-\d+$/.test(a)) n = Number(a.slice(1));
+        else if (a.startsWith("-")) return err(name + ": オプション " + a + " は使えません（対応: -n 行数）", 1);
+        else files.push(a);
+      }
+      let lines = stdinLines.slice();
+      if (files.length > 1) return err(name + ": ファイルは1つだけ指定できます", 1);
+      if (files.length) { const s = readSourceLines(ctx, files[0], name); if (s.error) return { status: 1, outLines: out }; lines = s.lines; }
+      out.push(...(name === "head" ? lines.slice(0, n) : lines.slice(Math.max(0, lines.length - n))));
+      return { status: 0, outLines: out };
+    }
+    if (name === "ls") {
+      const paths = args.filter(a => !a.startsWith("-"));
+      if (paths.length !== args.length) return err("ls: オプションには対応していません。ls の後にフォルダのパスだけを書いてください（例: ls /var/log/app）", 2);
+      const targets = paths.length ? paths : [CWD];
+      let status = 0;
+      for (const t of targets) {
+        const abs = resolvePath(t);
+        if (hasFile(ctx.world, abs)) { out.push(t); continue; }
+        if (isDir(ctx.world, abs)) {
+          const names = new Set();
+          for (const p of Object.keys(ctx.world.files)) if (parentOf(p) === abs) names.add(baseOf(p));
+          for (const d of ctx.world.dirs) if (d !== abs && parentOf(d) === abs) names.add(baseOf(d));
+          out.push(...Array.from(names).sort());
+          continue;
+        }
+        ctx.stderr.push("ls: cannot access '" + t + "': No such file or directory");
+        status = 2;
+      }
+      return { status, outLines: out };
+    }
+    if (name === "cp" || name === "mv") {
+      const isCp = name === "cp";
+      let recursive = false; const operands = [];
+      for (const a of args) {
+        if (/^-[fr]+$/.test(a)) { if (a.includes("r")) recursive = true; }
+        else if (a.startsWith("-")) return err(name + ": オプション " + a + " は使えません（対応: -f" + (isCp ? "、-r" : "") + "）", 1);
+        else operands.push(a);
+      }
+      if (operands.length !== 2) return err(name + ": 元と先の2つを指定してください（例: " + name + " /var/log/app/app.log /var/log/app/app.log.bak）", 1);
+      const [srcArg, dstArg] = operands;
+      const srcAbs = resolvePath(srcArg);
+      const failMsg = isCp ? "cp: cannot stat '" + srcArg + "': No such file or directory" : "mv: cannot stat '" + srcArg + "': No such file or directory";
+      if (!hasFile(ctx.world, srcAbs) && !isDir(ctx.world, srcAbs)) {
+        ctx.stderr.push(failMsg); mark(ctx, isCp ? "cp_fail" : "mv_fail");
+        return { status: 1, outLines: out };
+      }
+      if (isDir(ctx.world, srcAbs) && !hasFile(ctx.world, srcAbs)) {
+        if (isCp && !recursive) { ctx.stderr.push("cp: -r not specified; omitting directory '" + srcArg + "'"); mark(ctx, "cp_fail"); return { status: 1, outLines: out }; }
+      }
+      const dstAbs0 = resolvePath(dstArg);
+      const dstAbs = isDir(ctx.world, dstAbs0) ? normalizeAbs(dstAbs0 + "/" + baseOf(srcAbs)) : dstAbs0;
+      if (!isDir(ctx.world, parentOf(dstAbs))) {
+        ctx.stderr.push((isCp ? "cp: cannot create regular file '" : "mv: cannot rename '" + srcArg + "' to '") + dstArg + "': No such file or directory");
+        mark(ctx, isCp ? "cp_fail" : "mv_fail");
+        return { status: 1, outLines: out };
+      }
+      if (hasFile(ctx.world, srcAbs)) {
+        ctx.world.files[dstAbs] = ctx.world.files[srcAbs];
+        if (!isCp) delete ctx.world.files[srcAbs];
+        mark(ctx, isCp ? "cp_ok" : "mv_ok");
+        return { status: 0, outLines: out };
+      }
+      // directory
+      const pre = srcAbs + "/";
+      const entries = Object.keys(ctx.world.files).filter(p => p.startsWith(pre));
+      const subdirs = ctx.world.dirs.filter(d => d === srcAbs || d.startsWith(pre));
+      for (const p of entries) ctx.world.files[dstAbs + p.slice(srcAbs.length)] = ctx.world.files[p];
+      for (const d of subdirs) addDir(ctx.world, dstAbs + d.slice(srcAbs.length));
+      if (!isCp) removeDirTree(ctx.world, srcAbs);
+      mark(ctx, isCp ? "cp_ok" : "mv_ok");
+      return { status: 0, outLines: out };
+    }
+    if (name === "rm") {
+      let force = false, recursive = false; const targets = [];
+      for (const a of args) {
+        if (/^-[fr]+$/.test(a)) { if (a.includes("f")) force = true; if (a.includes("r")) recursive = true; }
+        else if (a.startsWith("-")) return err("rm: オプション " + a + " は使えません（対応: -f、-r）", 1);
+        else targets.push(a);
+      }
+      if (!targets.length) return err("rm: 消すファイル名がありません", 1);
+      let status = 0;
+      for (const t of targets) {
+        const abs = resolvePath(t);
+        if (hasFile(ctx.world, abs)) { delete ctx.world.files[abs]; mark(ctx, "rm_ok"); continue; }
+        if (isDir(ctx.world, abs) && abs !== "/") {
+          if (!recursive) { ctx.stderr.push("rm: cannot remove '" + t + "': Is a directory"); status = 1; mark(ctx, "rm_fail"); continue; }
+          removeDirTree(ctx.world, abs); mark(ctx, "rm_ok"); continue;
+        }
+        if (!force) { ctx.stderr.push("rm: cannot remove '" + t + "': No such file or directory"); status = 1; mark(ctx, "rm_fail"); }
+      }
+      return { status, outLines: out };
+    }
+    if (name === "mkdir") {
+      let parents = false; const targets = [];
+      for (const a of args) {
+        if (a === "-p") parents = true;
+        else if (a.startsWith("-")) return err("mkdir: オプション " + a + " は使えません（対応: -p）", 1);
+        else targets.push(a);
+      }
+      if (!targets.length) return err("mkdir: フォルダ名がありません", 1);
+      let status = 0;
+      for (const t of targets) {
+        const abs = resolvePath(t);
+        if (isDir(ctx.world, abs)) { if (!parents) { ctx.stderr.push("mkdir: cannot create directory '" + t + "': File exists"); status = 1; } continue; }
+        if (hasFile(ctx.world, abs)) { ctx.stderr.push("mkdir: cannot create directory '" + t + "': File exists"); status = 1; continue; }
+        if (!parents && !isDir(ctx.world, parentOf(abs))) { ctx.stderr.push("mkdir: cannot create directory '" + t + "': No such file or directory"); status = 1; continue; }
+        for (const d of dirAncestors(parents ? abs : parentOf(abs))) addDir(ctx.world, d);
+        if (!parents) addDir(ctx.world, abs);
+        mark(ctx, "mkdir_ok");
+      }
+      return { status, outLines: out };
+    }
+    ctx.stderr.push("bash: " + name + ": command not found");
+    mark(ctx, "unknown_cmd");
+    return { status: 127, outLines: out };
+  }
+  function evalTest(args, ctx){
+    let a = args.slice();
+    if (a.length && a[a.length - 1] === "]") a = a.slice(0, -1);
+    // note: for plain `test`, a trailing ] is just an argument; the slice above is
+    // harmless for the supported shapes because tasks do not end test args with ].
+    if (!a.length) return 1;
+    if (a[0] === "!") { const r = evalTest(a.slice(1), ctx); return r === 0 ? 1 : (r === 1 ? 0 : r); }
+    if (a.length === 1) return a[0] !== "" ? 0 : 1;
+    if (a.length === 2) {
+      const [op, v] = a;
+      if (op === "-e" || op === "-f" || op === "-d" || op === "-s") {
+        mark(ctx, "test_file");
+        const abs = resolvePath(v);
+        if (op === "-e") return (hasFile(ctx.world, abs) || isDir(ctx.world, abs)) ? 0 : 1;
+        if (op === "-f") return hasFile(ctx.world, abs) ? 0 : 1;
+        if (op === "-d") return isDir(ctx.world, abs) && !hasFile(ctx.world, abs) ? 0 : 1;
+        return hasFile(ctx.world, abs) && ctx.world.files[abs].length > 0 ? 0 : 1;
+      }
+      if (op === "-z") return v === "" ? 0 : 1;
+      if (op === "-n") return v !== "" ? 0 : 1;
+      ctx.stderr.push("test: " + op + ": unknown operator");
+      return 2;
+    }
+    if (a.length === 3) {
+      const [x, op, y] = a;
+      if (op === "=") return x === y ? 0 : 1;
+      if (op === "!=") return x !== y ? 0 : 1;
+      if (["-eq", "-ne", "-gt", "-ge", "-lt", "-le"].includes(op)) {
+        mark(ctx, "test_numeric");
+        if (!isIntStr(x)) { ctx.stderr.push("test: " + x + ": integer expression expected"); return 2; }
+        if (!isIntStr(y)) { ctx.stderr.push("test: " + y + ": integer expression expected"); return 2; }
+        const xi = Number(x), yi = Number(y);
+        const ok = op === "-eq" ? xi === yi : op === "-ne" ? xi !== yi : op === "-gt" ? xi > yi : op === "-ge" ? xi >= yi : op === "-lt" ? xi < yi : xi <= yi;
+        return ok ? 0 : 1;
+      }
+      ctx.stderr.push("test: " + op + ": unknown operator");
+      return 2;
+    }
+    ctx.stderr.push("test: 式が長すぎます（対応: -f パス、-gt など数値比較、=、!=）");
+    return 2;
+  }
+
+  function runScript(world, text){
+    const prog = parseScript(text);
+    const ctx = makeCtx(world, {});
+    let status = 0;
+    for (const stmt of prog) {
+      if (ctx.stopped) break;
+      status = execStatement(stmt, ctx, false);
+    }
+    const exitCode = ctx.stopped ? ctx.stopStatus : status;
+    return { stdout: ctx.stdout.slice(), stderr: ctx.stderr.slice(), exitCode,
+      markers: ctx.markers, counts: ctx.counts, assignments: Object.assign({}, ctx.assignments),
+      setE: ctx.setE, stopped: ctx.stopped };
+  }
+  // ---- tasks ---------------------------------------------------------------------------
+  const ERROR_LINES_APP = INITIAL_FILES["/var/log/app/app.log"].filter(l => l.includes(" ERROR "));
+  const TASKS = [
+    { id: "count-errors-variable",
+      prompt: "変数 target に /var/log/app/app.log を入れ、grep -c ERROR \"$target\" で ERROR の行数だけを表示する（出力は 4）",
+      hint: "パスを変数に入れ、数だけ出すオプションを使います。パイプで wc -l につないで数えても同じ結果になります。ERROR だけでなく、変数を使ったかどうかも課題です。",
+      ref: "target=/var/log/app/app.log\ngrep -c ERROR \"$target\"",
+      answer: "出力は 4 です。target=/var/log/app/app.log と代入してから grep -c ERROR \"$target\" と書くと、パスを1か所にまとめられます。先に代入せず grep -c ERROR /var/log/app/app.log とだけ書いても出力は 4 ですが、このタスクでは変数の使用も含めて判定します。WARN の行数は 2 で、そちらではありません。" },
+    { id: "pipe-total-errors",
+      prompt: "/var/log/app/*.log の全ファイルから ERROR の行を集め、パイプで wc -l につないで合計を表示する（出力は 6）",
+      hint: "grep に複数のファイルを指定すると、各ファイルの一致行がまとめて出力されます。それを wc -l で数えます。ファイル名の接頭辞は数えるだけなら不要です。",
+      ref: "grep ERROR /var/log/app/*.log | wc -l",
+      answer: "出力は 6 です。app.log の ERROR が4件、access.log が1件、batch.log が1件で合計6件です。grep が複数ファイルの一致行を出し、wc -l が標準入力の行数を数えます。app.log だけなら 4 件、WARN なら合計3件になります。" },
+    { id: "for-wc-lines",
+      prompt: "for で /var/log/app/*.log を順に1つずつ処理し、各ファイルの行数を wc -l で表示する",
+      hint: "一覧の展開は for の in の後に書きます。各ファイルについて1回ずつ wc -l を実行します。wc に全ファイルをまとめて渡すと合計行も出てしまいます。",
+      ref: "for f in /var/log/app/*.log; do\n  wc -l \"$f\"\ndone",
+      answer: "access.log が6行、app.log が10行、batch.log が4行の順に出ます（名前順に展開されます）。for で1つずつ wc -l を実行するので、ファイルごとの行数だけが出ます。wc -l /var/log/app/*.log とまとめて渡すと、末尾に「20 total」の合計行も出てしまいます。" },
+    { id: "if-test-alert",
+      prompt: "変数 errors に app.log の ERROR 件数を grep -c で入れ、test \"$errors\" -gt 3 のときだけ ALERT errors=4 と表示する（if と test を使う）",
+      hint: "件数を変数に入れ、その変数を数値として比べます。条件に合わないときは何も出ないのが正しく、if の形自体も課題です。",
+      ref: "errors=$(grep -c ERROR /var/log/app/app.log)\nif test \"$errors\" -gt 3; then\n  echo \"ALERT errors=$errors\"\nfi",
+      answer: "出力は ALERT errors=4 です。errors=$(grep -c ERROR …) で件数4を変数に入れ、test \"$errors\" -gt 3 が真なので echo が実行されます。[ \"$errors\" -gt 3 ] と書いても同じです。しきい値を -gt 10 にすると何も出ません。条件なしで echo だけ書いても同じ文は出せますが、このタスクでは if と test の使用も含めて判定します。" },
+    { id: "retry-cp-failures",
+      prompt: "存在しない /var/log/app/missing.log の cp を3回試み、失敗するたびに retry N failed と表示する（N は 1 から 3。for と || を使う）",
+      hint: "回数を数える変数を for の一覧（1 2 3）で回し、cp の失敗を || で受け止めます。成功したときの echo と組み合わせると、成否で表示を分けられます。",
+      ref: "for n in 1 2 3; do\n  cp /var/log/app/missing.log /var/log/app/backup.txt && echo copied || echo \"retry $n failed\"\ndone",
+      answer: "retry 1 failed / retry 2 failed / retry 3 failed の3行が出て、backup.txt は作られません。cp が毎回失敗するので && の echo copied は実行されず、|| の行だけが回数つきで出ます。1回だけ試すと1行しか出ません。存在するファイルをコピーすると copied が3回出てしまいます。" },
+    { id: "dry-run-delete-list",
+      prompt: "/var/log/app/*.log.1 を1つずつ would delete <パス> の形で表示する。ファイルは実際には消さない（dry-run）",
+      hint: "消す代わりに、消す予定の一覧を表示します。echo の文面に変数を埋め込むと、対象のパスも一緒に出せます。",
+      ref: "for f in /var/log/app/*.log.1; do\n  echo \"would delete $f\"\ndone",
+      answer: "would delete /var/log/app/access.log.1 と would delete /var/log/app/app.log.1 の2行が出て、ファイルは残ります。実際に rm してしまうと出力が無くファイルも消えてしまいます。運用では、まず一覧（dry-run）で対象を確認してから消すかどうかを判断します。消してしまったらリセットで戻せます。" },
+    { id: "set-e-stops-on-failure",
+      prompt: "set -e を先に書き、存在しない /var/log/app/missing.log を /var/log/app/backup.txt へ cp する。失敗したらそこで止まり、backup.txt が作られず copied も表示されない（終了コードが 0 でない）",
+      hint: "set -e は、失敗したコマンドで手順を止めるスイッチです。最初に書かないと、失敗しても次の行へ進んでしまいます。",
+      ref: "set -e\ncp /var/log/app/missing.log /var/log/app/backup.txt\necho copied",
+      answer: "何も表示されず（標準エラーに cp の失敗が出ます）、終了コードは1で、backup.txt は作られません。set -e があると cp の失敗でその場で止まるため、echo copied まで進みません。set -e が無いと、cp が失敗しても echo copied が実行されて終了コードも0になってしまいます。" },
+    { id: "idempotent-error-summary",
+      prompt: "app.log の ERROR の行だけを /var/log/app/error-summary.txt に書き出す。2回実行しても中身が同じになるように作り直す書き方にし、古い1行（stale previous summary）は残らないようにする",
+      hint: "追加する前に作り直すと、前の実行結果が残りません。先に消してから追加する書き方でも同じ結果になります。追加だけだと古い内容が残って増えていきます。",
+      ref: "grep ERROR /var/log/app/app.log > /var/log/app/error-summary.txt",
+      answer: "error-summary.txt の中身は app.log の ERROR 4行だけになり、古い stale previous summary は消えます。> で作り直すため、2回実行しても同じ4行です。>> で追加するだけだと古い行が残り、実行のたびに増えてしまいます。rm -f で先に消してから >> で書いても同じ結果になります。" }
+  ];
+  function linesEq(a, b){ return a.length === b.length && a.every((v, i) => v === b[i]); }
+  function taskSatisfied(task, world, res){
+    if (!res) return false;
+    if (task.id === "count-errors-variable") {
+      const counted = res.markers.has("grep_c") || (res.markers.has("pipe") && res.markers.has("cmd:wc"));
+      return res.exitCode === 0 && linesEq(res.stdout, ["4"]) && counted &&
+        res.assignments.target === "/var/log/app/app.log" && res.markers.has("expand:target");
+    }
+    if (task.id === "pipe-total-errors") {
+      return res.exitCode === 0 && linesEq(res.stdout, ["6"]) &&
+        res.markers.has("pipe") && res.markers.has("glob:/var/log/app/*.log") && res.markers.has("grep");
+    }
+    if (task.id === "for-wc-lines") {
+      return res.exitCode === 0 && res.markers.has("for_loop") &&
+        linesEq(res.stdout, ["6 /var/log/app/access.log", "10 /var/log/app/app.log", "4 /var/log/app/batch.log"]);
+    }
+    if (task.id === "if-test-alert") {
+      return res.exitCode === 0 && linesEq(res.stdout, ["ALERT errors=4"]) &&
+        res.assignments.errors === "4" && res.markers.has("if_stmt") && res.markers.has("test_numeric") && res.markers.has("expand:errors");
+    }
+    if (task.id === "retry-cp-failures") {
+      return res.exitCode === 0 && res.markers.has("for_loop") && res.markers.has("or_if") &&
+        (res.counts.get("cp_fail") || 0) >= 3 &&
+        linesEq(res.stdout, ["retry 1 failed", "retry 2 failed", "retry 3 failed"]) &&
+        !hasFile(world, "/var/log/app/backup.txt");
+    }
+    if (task.id === "dry-run-delete-list") {
+      return res.exitCode === 0 && res.markers.has("for_loop") &&
+        linesEq(res.stdout, ["would delete /var/log/app/access.log.1", "would delete /var/log/app/app.log.1"]) &&
+        hasFile(world, "/var/log/app/access.log.1") && hasFile(world, "/var/log/app/app.log.1");
+    }
+    if (task.id === "set-e-stops-on-failure") {
+      return res.exitCode !== 0 && res.markers.has("set_e") && (res.counts.get("cp_fail") || 0) >= 1 &&
+        res.stdout.length === 0 && !res.stdout.includes("copied") &&
+        res.stderr.some(l => l.includes("/var/log/app/missing.log")) &&
+        !hasFile(world, "/var/log/app/backup.txt");
+    }
+    if (task.id === "idempotent-error-summary") {
+      const content = hasFile(world, "/var/log/app/error-summary.txt") ? world.files["/var/log/app/error-summary.txt"] : null;
+      return res.exitCode === 0 && res.markers.has("grep") && content === contentOfLines(ERROR_LINES_APP);
+    }
+    return false;
+  }
+  for (const t of TASKS) {
+    const w = initialWorld();
+    const r = runScript(w, t.ref);
+    console.assert(taskSatisfied(t, w, r), "pro-ops-automation: reference satisfies " + t.id);
+  }
+  {
+    const totalErrors = Object.entries(INITIAL_FILES).filter(([p]) => p.endsWith(".log"))
+      .reduce((a, [, ls]) => a + ls.filter(l => l.includes(" ERROR ")).length, 0);
+    console.assert(totalErrors === 6, "pro-ops-automation: total ERROR in *.log is 6");
+    console.assert(ERROR_LINES_APP.length === 4, "pro-ops-automation: app.log ERROR is 4");
+    console.assert(INITIAL_FILES["/var/log/app/app.log"].length === 10, "pro-ops-automation: app.log 10 lines");
+    const w = initialWorld();
+    const r1 = runScript(w, TASKS[7].ref);
+    const once = w.files["/var/log/app/error-summary.txt"];
+    const r2 = runScript(w, TASKS[7].ref);
+    console.assert(taskSatisfied(TASKS[7], w, r2) && w.files["/var/log/app/error-summary.txt"] === once && r1.exitCode === 0,
+      "pro-ops-automation: summary is idempotent on second run");
+    const w2 = initialWorld();
+    const r7 = runScript(w2, TASKS[6].ref);
+    console.assert(r7.exitCode !== 0 && r7.stdout.length === 0 && !hasFile(w2, "/var/log/app/backup.txt"),
+      "pro-ops-automation: set -e stops before echo");
+  }
+  // ====CORE END====
+
+  // ---- rendering ------------------------------------------------------------------
+  const errEl = $("err"), statusEl = $("status"), countEl = $("count"), cliInput = $("cli"),
+    outputEl = $("output"), resMetaEl = $("resMeta"), fileSheetEl = $("fileSheet");
+  const OUTPUT_PLACEHOLDER = "手順を実行すると、標準出力・標準エラーがここに出ます。終了コードとファイルの変化はその下に出ます。";
+  let world = initialWorld();
+
+  function renderWorld(){
+    const paths = Object.keys(world.files).sort();
+    const blocks = paths.map(p => {
+      const lines = linesOf(world.files[p]);
+      return "--- " + p + " (" + lines.length + "行)\n" + (lines.length ? lines.join("\n") : "（空ファイル）");
+    });
+    fileSheetEl.textContent = blocks.join("\n\n");
+  }
+  function diffWorlds(before, after){
+    const changes = [];
+    const paths = Array.from(new Set([...Object.keys(before.files), ...Object.keys(after.files)])).sort();
+    for (const p of paths) {
+      const b = before.files[p], a = after.files[p];
+      if (b === undefined && a !== undefined) changes.push("作成 " + p);
+      else if (b !== undefined && a === undefined) changes.push("削除 " + p);
+      else if (b !== a) changes.push("変更 " + p);
+    }
+    const bDirs = new Set(before.dirs), aDirs = new Set(after.dirs);
+    for (const d of Array.from(aDirs).sort()) if (!bDirs.has(d)) changes.push("フォルダ作成 " + d);
+    for (const d of Array.from(bDirs).sort()) if (!aDirs.has(d)) changes.push("フォルダ削除 " + d);
+    return changes;
+  }
+
+  const taskStates = TASKS.map(t => {
+    const markEl = el("div", { className: "mark" });
+    markEl.setAttribute("data-result", "");
+    const hintBox = el("div", { className: "hint", hidden: true }, t.hint);
+    const answerBox = el("div", { className: "answerbox", hidden: true },
+      el("code", {}, t.ref), el("p", {}, t.answer));
+    const hintBtn = el("button", { type: "button" }, "ヒント");
+    const ansBtn = el("button", { type: "button" }, "解答を見る");
+    const state = { task: t, mark: markEl, hintBox, answerBox, hintBtn, ansBtn, achieved: false, seenBeforeAnswer: false, seenBeforeAchieved: false };
+    hintBtn.addEventListener("click", () => {
+      hintBox.hidden = !hintBox.hidden;
+      hintBtn.textContent = hintBox.hidden ? "ヒント" : "ヒントを隠す";
+    });
+    ansBtn.addEventListener("click", () => {
+      const opening = answerBox.hidden;
+      answerBox.hidden = !opening;
+      if (opening && !state.achieved) state.seenBeforeAnswer = true;
+      ansBtn.textContent = opening ? "解答を隠す" : "解答を見る";
+    });
+    const li = el("li", {},
+      markEl,
+      el("div", { className: "prompt" }, t.prompt),
+      el("div", { className: "btns" }, hintBtn, ansBtn),
+      hintBox, answerBox);
+    li.setAttribute("data-task", t.id);
+    state.li = li;
+    $("tasks").append(li);
+    return state;
+  });
+
+  function setStatus(text, ok){
+    statusEl.textContent = text || "";
+    statusEl.className = ok ? "ok" : "";
+  }
+  function updateTasks(){
+    let done = 0, seenDone = 0;
+    for (const s of taskStates) {
+      s.li.classList.toggle("done", s.achieved);
+      s.mark.textContent = s.achieved ? (s.seenBeforeAchieved ? "○ 達成（解答を見て達成）" : "○ 達成") : "";
+      if (s.achieved) { done++; if (s.seenBeforeAchieved) seenDone++; }
+    }
+    countEl.textContent = "達成 " + done + " / " + TASKS.length + (seenDone ? "（うち解答を見て達成 " + seenDone + "）" : "");
+  }
+
+  function applyCli(raw){
+    const text = String(raw || "").normalize("NFKC");
+    const executable = text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith("#")).join("\n").trim();
+    if (!executable) {
+      errEl.textContent = "";
+      cliInput.classList.remove("bad");
+      setStatus("手順を入力して「実行」を押してください（例: target=/var/log/app/app.log）。", false);
+      return;
+    }
+    const before = cloneWorld(world);
+    let res;
+    try {
+      res = runScript(world, text);
+    } catch (e) {
+      errEl.textContent = "実行エラー: " + (e && e.message ? e.message : String(e));
+      cliInput.classList.add("bad");
+      outputEl.textContent = "（構文エラーで実行できませんでした）";
+      resMetaEl.textContent = "";
+      setStatus("実行できませんでした。エラーのメッセージを見て、書き直して再実行してください。", false);
+      renderWorld();
+      return;
+    }
+    errEl.textContent = "";
+    cliInput.classList.remove("bad");
+    const blocks = [];
+    blocks.push(res.stdout.length ? res.stdout.join("\n") : "（標準出力はありません）");
+    if (res.stderr.length) blocks.push("--- 標準エラー ---\n" + res.stderr.join("\n"));
+    outputEl.textContent = blocks.join("\n");
+    const changes = diffWorlds(before, world);
+    resMetaEl.textContent = "終了コード: " + res.exitCode + " / ファイルの変化: " + (changes.length ? changes.join("、") : "なし");
+    renderWorld();
+    const newly = [];
+    for (const s of taskStates) {
+      if (!s.achieved && taskSatisfied(s.task, world, res)) newly.push(s);
+    }
+    for (const s of newly) {
+      s.achieved = true;
+      s.seenBeforeAchieved = s.seenBeforeAnswer;
+      s.answerBox.hidden = false;
+      s.ansBtn.textContent = "解答を隠す";
+    }
+    updateTasks();
+    if (newly.length) setStatus("○ 達成: " + newly.map(s => s.task.prompt).join(" / "), true);
+    else if (res.exitCode !== 0) setStatus("新しい達成はありませんでした。終了コードは " + res.exitCode + " です。標準エラーとファイルの変化をタスクのお題と比べてください。", false);
+    else setStatus("新しい達成はありませんでした。出力とファイルの変化をタスクのお題と比べてください。タスク文で指定された要素（変数、for、if と test、|| など）も確認してください。", false);
+  }
+
+  $("run").addEventListener("click", () => applyCli(cliInput.value));
+  $("clear").addEventListener("click", () => { cliInput.value = ""; cliInput.focus(); });
+  cliInput.addEventListener("keydown", e => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); applyCli(cliInput.value); }
+  });
+  $("reset").addEventListener("click", () => {
+    world = initialWorld();
+    cliInput.value = "";
+    cliInput.classList.remove("bad");
+    errEl.textContent = "";
+    setStatus("");
+    outputEl.textContent = OUTPUT_PLACEHOLDER;
+    resMetaEl.textContent = "";
+    renderWorld();
+    document.querySelector("details.guide").open = true;
+    for (const s of taskStates) {
+      s.achieved = false; s.seenBeforeAnswer = false; s.seenBeforeAchieved = false;
+      s.hintBox.hidden = true; s.hintBtn.textContent = "ヒント";
+      s.answerBox.hidden = true; s.ansBtn.textContent = "解答を見る";
+    }
+    updateTasks();
+    cliInput.focus();
+  });
+
+  renderWorld();
+  updateTasks();
+})();
+</script>
+</body>
+</html>

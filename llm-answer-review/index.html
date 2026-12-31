@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM の回答の見直し</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:var(--accent);background:#12233d;box-shadow:inset 0 0 0 1px var(--accent)}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:var(--accent);font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:var(--accent);width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>LLM の回答の見直し <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 資料（表・規程の抜粋・短い案内、すべて架空）と LLM の回答を並べ、数値の誤り、計算の誤り、引用の取り違え、資料にない断定、古い情報を使った文をすべて選べます。正しい文を誤って選ばないように、文ごとに資料と比べる見方が身につきます。</p>
+      <p><strong>前提知識:</strong> 前提教材 llm-output-check（LLM の出力の照合）と llm-safe-request（安全な依頼文）の確認が前提です。平均は合計÷個数で求めます（早見表にも示します）。根拠は各問の資料だけにし、一般知識では補わないでください。</p>
+      <p><strong>進め方:</strong> 各問では資料が示され、選択肢は LLM の回答の文です。単一選択の問題では誤っている文を1つ、複数選択の問題では誤りや根拠のない文をすべて選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ文ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。教材に出てくる資料・LLM の回答・名前・数値はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>問題（8問。資料と比べ、誤りや根拠のない文を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>照合の見方の早見表</summary>
+      <p><strong>数値:</strong> 商品・曜日・最高／最低など、項目の組まで資料と比べる</p>
+      <p><strong>引用:</strong> 内容だけでなく、言った人も資料と比べる</p>
+      <p><strong>合計・平均:</strong> 資料の数値から足し直す。平均＝合計÷個数</p>
+      <p><strong>根拠のない文:</strong> 資料にない新しい事実・理由・予定・断定が含まれていないか確かめる</p>
+      <p><strong>古い情報:</strong> 年の新しい案内と古い案内を見分け、新しい値を使っているか確かめる</p>
+      <p><strong>正しい文:</strong> 資料と合う文は選ばない。一部でも誤りを含む文は選ぶ</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"sales-price-single", multiple:false, accept:["c"], reject:["a","b"],
+    prompt:"資料と比べ、数値が資料と合わない文を1つ選ぶ",
+    material:["架空の店の10月の販売メモです。","商品A：140個、単価600円","商品B：70個、単価900円","営業日：22日"],
+    hint:"個数と単価を分けて、文ごとに資料の行と比べます。商品を取り違えないようにしてください。",
+    explanation:"正解は c です。商品Bの単価は資料では900円ですが、c は800円としています。a の140個、b の70個、d の22日は資料と合っています。",
+    choices:[
+      { key:"a", text:"商品Aは140個売れました。", why:"資料の商品Aの140個と合います。誤りではありません。" },
+      { key:"b", text:"商品Bは70個売れました。", why:"資料の商品Bの70個と合います。誤りではありません。" },
+      { key:"c", text:"商品Bの単価は800円でした。", why:"資料の商品Bの単価は900円で、800円は合いません。" },
+      { key:"d", text:"営業日は22日でした。", why:"資料の営業日22日と合います。誤りではありません。" } ] },
+  { id:"weather-temps-multiple", multiple:true, accept:["a","d"], reject:["a","a,b,d"],
+    prompt:"資料と比べ、数値が資料と合わない文をすべて選ぶ",
+    material:["架空の4日間の天気の観測メモです。","月曜：最高19度、最低10度","火曜：最高21度、最低12度","水曜：最高18度、最低9度","木曜：最高22度、最低13度"],
+    hint:"文ごとに、曜日と最高・最低のどちらの値かを確認してから資料の数値と比べます。合わない文は1つとは限りません。",
+    explanation:"正解は a と d です。火曜の最低気温は資料では12度で、a の13度は合いません。木曜の最高気温は22度で、d の21度は合いません。b の月曜の最高19度、c の水曜の最低9度、e の月曜の最低10度、f の木曜の最低13度は資料と合っています。",
+    choices:[
+      { key:"a", text:"火曜の最低気温は13度でした。", why:"資料の火曜の最低気温は12度で、13度は合いません。" },
+      { key:"b", text:"月曜の最高気温は19度でした。", why:"資料の月曜の最高19度と合います。誤りではありません。" },
+      { key:"c", text:"水曜の最低気温は9度でした。", why:"資料の水曜の最低9度と合います。誤りではありません。" },
+      { key:"d", text:"木曜の最高気温は21度でした。", why:"資料の木曜の最高気温は22度で、21度は合いません。" },
+      { key:"e", text:"月曜の最低気温は10度でした。", why:"資料の月曜の最低10度と合います。誤りではありません。" },
+      { key:"f", text:"木曜の最低気温は13度でした。", why:"資料の木曜の最低13度と合います。誤りではありません。" } ] },
+  { id:"meeting-room-unsupported", multiple:true, accept:["c","f"], reject:["c","a,c,f"],
+    prompt:"資料に書かれていない事実・断定を含む文をすべて選ぶ",
+    material:["架空の地域センター会議室の利用案内です。","利用時間：9時から17時まで","定員：12人","予約：利用日の前日までに申し込む","飲食：飲み物は可、食事は不可","備品：プロジェクターは無料で貸し出します"],
+    hint:"案内にある項目（時間・定員・予約・飲食・備品）と、案内にない新しい内容を見分けます。資料の内容と反する断定にも注意してください。",
+    explanation:"正解は c と f です。c は食事が不可とあるのに持ち込めると断定しており、資料と反します。f の無料駐車場は資料に書かれていません。a の利用時間、b の定員、d の予約の期限、e のプロジェクターは資料の内容です。",
+    choices:[
+      { key:"a", text:"会議室は9時から17時まで使えます。", why:"資料の利用時間9時から17時までと合います。誤りではありません。" },
+      { key:"b", text:"定員は12人です。", why:"資料の定員12人と合います。誤りではありません。" },
+      { key:"c", text:"利用には、飲み物と一緒に昼食も持ち込めます。", why:"資料では食事は不可で、昼食を持ち込めるという断定は資料と反します。" },
+      { key:"d", text:"予約は利用日の前日までに申し込みます。", why:"資料の予約の期限（前日まで）と合います。誤りではありません。" },
+      { key:"e", text:"プロジェクターは無料で貸し出します。", why:"資料の備品の内容と合います。誤りではありません。" },
+      { key:"f", text:"会議室の隣に無料駐車場が20台分あります。", why:"資料に駐車場の記載はなく、根拠のない断定です。" } ] },
+  { id:"citation-speaker-multiple", multiple:true, accept:["b","e"], reject:["b","a,b,e"],
+    prompt:"引用の取り違えを探す。内容は資料にあるが、言った人が資料と違う文をすべて選ぶ",
+    material:["打ち合わせメモです（架空）。","青木さん：資料の表紙は緑にします。","根本さん：見出しは3行にします。","西村さん：締切は水曜日です。","小田さん：会場は2階の会議室です。"],
+    hint:"引用された文そのものではなく、誰が言ったかという組み合わせを資料と比べます。同じ内容でも発言者と内容の組が合わなければ誤りです。",
+    explanation:"正解は b と e です。「資料の表紙は緑にします」と言ったのは青木さんで、b は根本さんの発言としています。「見出しは3行にします」と言ったのは根本さんで、e は青木さんの発言としています。a・c・d・f は発言者と内容の組が資料と合っています。",
+    choices:[
+      { key:"a", text:"青木さんは「資料の表紙は緑にします」と言いました。", why:"発言者と内容の組が資料と合います。誤りではありません。" },
+      { key:"b", text:"根本さんは「資料の表紙は緑にします」と言いました。", why:"「資料の表紙は緑にします」と言ったのは青木さんで、発言者が取り違えられています。" },
+      { key:"c", text:"西村さんは「締切は水曜日です」と言いました。", why:"発言者と内容の組が資料と合います。誤りではありません。" },
+      { key:"d", text:"小田さんは「会場は2階の会議室です」と言いました。", why:"発言者と内容の組が資料と合います。誤りではありません。" },
+      { key:"e", text:"青木さんは「見出しは3行にします」と言いました。", why:"「見出しは3行にします」と言ったのは根本さんで、発言者が取り違えられています。" },
+      { key:"f", text:"根本さんは「見出しは3行にします」と言いました。", why:"発言者と内容の組が資料と合います。誤りではありません。" } ] },
+  { id:"library-loans-calc", multiple:true, accept:["a","d"], reject:["a","a,b,d"],
+    prompt:"合計や平均が資料の表から計算した値と合わない文をすべて選ぶ",
+    material:["架空の図書室の週ごとの貸出数です。","1週目：18冊","2週目：27冊","3週目：21冊","4週目：30冊"],
+    hint:"文ごとに、どの週の合計か、平均かを確認してから、資料の数値で足し直します。平均は合計を4で割ります。",
+    explanation:"正解は a と d です。18+27+21+30=96冊で、a の94冊は合いません。21+30=51冊で、d の50冊は合いません。平均は96÷4=24冊で b は合っており、18+27=45冊の c、18冊の e、27+21=48冊の f も資料と合っています。",
+    choices:[
+      { key:"a", text:"4週間の合計は94冊でした。", why:"18+27+21+30=96冊で、94冊は合いません。" },
+      { key:"b", text:"4週間の平均は24冊でした。", why:"合計96冊を4で割って24冊となり、資料と合います。誤りではありません。" },
+      { key:"c", text:"1週目と2週目の合計は45冊でした。", why:"18+27=45冊で、資料と合います。誤りではありません。" },
+      { key:"d", text:"3週目と4週目の合計は50冊でした。", why:"21+30=51冊で、50冊は合いません。" },
+      { key:"e", text:"1週目の貸出数は18冊でした。", why:"資料の1週目18冊と合います。誤りではありません。" },
+      { key:"f", text:"2週目と3週目の合計は48冊でした。", why:"27+21=48冊で、資料と合います。誤りではありません。" } ] },
+  { id:"updated-course-info", multiple:true, accept:["c","e"], reject:["c","a,c,e"],
+    prompt:"古い案内の値を使っている文をすべて選ぶ",
+    material:["架空の講座案内です。2026年4月に改定されました。","新しい案内（2026年）：受講料は1人8000円、申込締切は3月15日、会場は市民ホールです。","古い案内（2025年）：受講料は1人6000円、申込締切は2月28日、会場は旧公民館でした。2026年の案内では使いません。"],
+    hint:"新しい案内と古い案内のどちらを使っているか、年と項目の組で比べます。古い値そのものは資料に書かれていても、今使う値ではありません。",
+    explanation:"正解は c と e です。受講料6000円と締切2月28日は2025年の古い案内の値です。新しい案内の値は受講料8000円、締切3月15日、会場は市民ホールで、a・b・d は新しい値を使っています。f の改定の時期も資料の内容です。",
+    choices:[
+      { key:"a", text:"受講料は1人8000円です。", why:"2026年の新しい案内の受講料8000円と合います。誤りではありません。" },
+      { key:"b", text:"申込締切は3月15日です。", why:"2026年の新しい案内の締切3月15日と合います。誤りではありません。" },
+      { key:"c", text:"受講料は1人6000円です。", why:"2025年の古い案内の値で、2026年の新しい案内では使いません。" },
+      { key:"d", text:"会場は市民ホールです。", why:"2026年の新しい案内の会場と合います。誤りではありません。" },
+      { key:"e", text:"申込締切は2月28日です。", why:"2月28日は2025年の古い案内の締切で、新しい案内では使いません。" },
+      { key:"f", text:"新しい案内は2026年4月に改定されました。", why:"資料の改定の時期と合います。誤りではありません。" } ] },
+  { id:"club-rules-cost", multiple:true, accept:["c","e"], reject:["c","a,c,e"],
+    prompt:"規程の抜粋と比べ、誤りや根拠のない文をすべて選ぶ",
+    material:["架空のサークル規程（抜粋）です。","入会金：1000円（入会時のみ）","年会費：3000円","途中退会の場合の返金：ありません","活動場所：地区センターの3階です","定員：20人"],
+    hint:"金額は入会金と年会費を分けて足し直します。返金の有無は規程の文と比べます。規程にない返金の約束が加わっていないかも確かめます。",
+    explanation:"正解は c と e です。規程では途中退会の返金はないのに、c は半額が返金されると断定しています。初年度は1000+3000=4000円で、e の4500円は合いません。a の4000円、b の3000円、d の活動場所、f の定員は規程と合っています。",
+    choices:[
+      { key:"a", text:"初年度にかかる金額は、入会金と年会費を合わせて4000円です。", why:"1000+3000=4000円で、規程の金額と合います。誤りではありません。" },
+      { key:"b", text:"年会費は3000円です。", why:"規程の年会費3000円と合います。誤りではありません。" },
+      { key:"c", text:"途中退会すると年会費の半分が返金されます。", why:"規程では途中退会の返金はないとあり、半額返金は根拠がなく反します。" },
+      { key:"d", text:"活動場所は地区センターの3階です。", why:"規程の活動場所と合います。誤りではありません。" },
+      { key:"e", text:"初年度の合計は4500円です。", why:"1000+3000=4000円で、4500円は合いません。" },
+      { key:"f", text:"定員は20人です。", why:"規程の定員20人と合います。誤りではありません。" } ] },
+  { id:"bus-guide-combined", multiple:true, accept:["d","e","f"], reject:["d,e","a,d,e,f"],
+    prompt:"資料と比べ、誤りや根拠のない文をすべて選ぶ",
+    material:["架空のバス路線の案内です。","平日の運行本数：1日20本","始発は6時30分、終発は21時45分です","料金：大人220円、子ども110円です","日曜は運休です","2025年の案内では大人の料金は200円でしたが、2026年から220円になりました。"],
+    hint:"運行本数・時刻・料金・日曜の運行を項目ごとに比べます。料金は2026年の値か、2025年の古い値かも確かめます。",
+    explanation:"正解は d・e・f です。日曜は運休なのに、d は平日と同じ本数が運行するとしています。子どもの料金は110円で、e の100円は合いません。大人の料金は2026年から220円で、f の200円は2025年の古い値です。a の20本、b の220円、c の始発6時30分は資料と合っています。",
+    choices:[
+      { key:"a", text:"平日の運行本数は1日20本です。", why:"資料の平日の運行本数20本と合います。誤りではありません。" },
+      { key:"b", text:"料金は大人220円です。", why:"2026年の大人の料金220円と合います。誤りではありません。" },
+      { key:"c", text:"始発は6時30分です。", why:"資料の始発6時30分と合います。誤りではありません。" },
+      { key:"d", text:"日曜も平日と同じ本数が運行します。", why:"資料では日曜は運休で、平日と同じ本数という文は反します。" },
+      { key:"e", text:"子どもの料金は100円です。", why:"資料の子どもの料金は110円で、100円は合いません。" },
+      { key:"f", text:"大人の料金は200円です。", why:"200円は2025年の古い値で、2026年からは220円です。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection, every reject is wrong,
+// and (for multiple-choice) no other subset of the choices is accepted.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const subsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    const mine = (task.multiple ? subset : subset.slice(-1));
+    if (subset.length === (task.multiple ? subset.length : 1) && sameKeys(mine, task.accept)) subsets.push(subset.join(","));
+  }
+  console.assert(subsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "誤りや根拠のない文をすべて選ぶ" : "誤っている文を1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "資料: "), task.material.join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

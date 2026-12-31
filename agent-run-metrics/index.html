@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>エージェント実行の集計</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#7ee787;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341;--sel:#5b6b82}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim);font-size:12px}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .tablewrap{overflow-x:auto}
+  table{border-collapse:collapse;width:100%;min-width:560px;font-family:Consolas,monospace;font-size:12px}
+  th,td{border:1px solid var(--line);padding:3px 8px;text-align:right;white-space:nowrap}
+  th{color:var(--dim);font-weight:600;text-align:center}
+  td.c,th.c{text-align:center}
+  .defs{margin:10px 0 0;padding-left:18px;color:var(--dim);font-size:12px}
+  .defs li{margin:2px 0}
+  .defs strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#121926;border:1px solid var(--line);border-radius:5px;color:var(--text);padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input:focus{border-color:var(--sel);outline:2px solid var(--sel);outline-offset:1px}
+  ::selection{background:var(--sel);color:#fff}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>エージェント実行の集計 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空のAIエージェントの実行記録20件の表から、実行回数、初回成功率と再試行込みの成功率、失敗理由ごとの割合、ステップ数の平均と中央値、1実行あたりのツール呼び出し数、平均再試行回数を求められます。割合の問題では、分母が「全実行」か「最終失敗」か「全実行（0回の実行も含む）」かを区別できます。</p>
+      <p><strong>前提知識:</strong> 四則演算（足し算・引き算・掛け算・割り算）と、小さい順に並べ替えられることだけを確認してください。割合は「÷」のあとに100を掛けて百分率にします。平均と中央値の求め方は問題文と下の定義に書いてあります。表の見方（Splunk の集計や代表値の考え方）が出てくるので、`splunk` と `stats-summary` の教材を先に終えていると取り組みやすいです。</p>
+      <p><strong>進め方:</strong> まず実行記録の表と定義を確認してください。各問の入力欄に答えを数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください（数値だけ）。割合は百分率で答え、%記号は不要です（例: 80は80%の意味）。同じ値は同じ扱いです（例: 7.2と7.20、0.70と0.7）。すべての答えは整数か小数で正確に表せます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>実行記録の表（架空・20件。1行が1つの論理実行）</h2>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr><th>実行ID</th><th class="c">初回結果</th><th class="c">最終結果</th><th>ステップ数</th><th>ツール呼び出し数</th><th>再試行回数</th><th class="c">失敗理由（最終失敗時のみ）</th></tr>
+          </thead>
+          <tbody id="runs"></tbody>
+        </table>
+      </div>
+      <ul class="defs">
+        <li><strong>1行 = 1つの論理実行:</strong> やり直しは「再試行回数」に数え、結果は再試行後の最終結果を1行にまとめています。初回結果が「失敗」で再試行回数が0の行はありません。</li>
+        <li><strong>初回成功率:</strong> 初回結果が成功の件数 ÷ 全実行件数 × 100</li>
+        <li><strong>再試行込みの成功率:</strong> 最終結果が成功の件数 ÷ 全実行件数 × 100（再試行して最終的に成功した実行も含む）</li>
+        <li><strong>失敗理由の割合:</strong> その理由の最終失敗件数 ÷ 最終的に失敗した実行の件数 × 100</li>
+        <li><strong>ステップ数の平均:</strong> ステップ数の合計 ÷ 実行件数</li>
+        <li><strong>ステップ数の中央値:</strong> ステップ数を小さい順に並べたときの真ん中。20件では小さい順10番目と11番目の平均</li>
+        <li><strong>1実行あたりのツール呼び出し数:</strong> ツール呼び出し数の合計 ÷ 実行件数</li>
+        <li><strong>平均再試行回数:</strong> 再試行回数の合計 ÷ 全実行件数（再試行しなかった実行は0回として分母に含む）</li>
+      </ul>
+    </section>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>集計の早見表</summary>
+      <p class="mono">実行回数 = 表の行数（成功も失敗も全部）</p>
+      <p class="mono">初回成功率 = 初回が成功 ÷ 全実行 × 100</p>
+      <p class="mono">再試行込み成功率 = 最終が成功 ÷ 全実行 × 100</p>
+      <p class="mono">失敗理由の割合 = その理由の最終失敗 ÷ 最終失敗の全件数 × 100</p>
+      <p class="mono">平均 = 合計 ÷ 件数</p>
+      <p class="mono">中央値 = 並べ替えた真ん中（偶数件なら真ん中の2つの平均）</p>
+      <p class="mono">1実行あたり = 合計 ÷ 実行件数</p>
+      <p class="mono">平均再試行回数 = 再試行回数の合計 ÷ 全実行件数（0回も含む）</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"run-count", format:"decimal",
+    prompt:"実行記録の表にある論理実行の件数（実行回数）を求める。1行が1つの論理実行を表す",
+    hint:"R01からR20まで、行を数えます。成功・失敗で数え分けません。",
+    wrong:"成功の件数や失敗の件数だけになっていませんか。実行回数は成功・失敗の両方を含めた全行の数です。",
+    explanation:"表はR01〜R20の20行で、1行が1つの論理実行です。実行回数は20です。",
+    accept:["20"], reject:["16","4"] },
+  { id:"first-success-rate", format:"decimal",
+    prompt:"初回結果が成功だった実行の割合を百分率で求める（％記号なしの数値で答える）。割合は「初回結果が成功の件数 ÷ 全実行件数 × 100」で求める",
+    hint:"初回結果の列で「成功」を数え、全件数で割ってから100を掛けます。再試行で成功したものは初回成功には含めません。",
+    wrong:"最終結果が成功の割合（再試行込み）や成功の件数そのものと取り違えていませんか。分子は初回結果が成功の件数、分母は全実行数です。",
+    explanation:"初回結果が成功は12件で、12÷20×100=60です。",
+    accept:["60"], reject:["80","12"] },
+  { id:"success-rate-with-retries", format:"decimal",
+    prompt:"再試行込みの成功率を百分率で求める（％記号なしの数値で答える）。再試行込みの成功率は「最終結果が成功の件数 ÷ 全実行件数 × 100」で、再試行して最終的に成功した実行も含める",
+    hint:"最終結果の列で「成功」を数えます。初回で失敗しても再試行で成功した実行は、ここでは成功に入れます。",
+    wrong:"初回成功の割合と取り違えていませんか。再試行込みでは、初回失敗でも最終的に成功した実行も成功に含めます。",
+    explanation:"最終結果が成功は16件で、16÷20×100=80です。初回成功12件に、再試行で成功した4件が加わります。",
+    accept:["80"], reject:["60","16"] },
+  { id:"timeout-share-of-failures", format:"decimal",
+    prompt:"最終的に失敗した実行のうち、失敗理由が timeout のものの割合を百分率で求める（％記号なしの数値で答える）。割合は「理由が timeout の最終失敗件数 ÷ 最終失敗の全件数 × 100」で求める",
+    hint:"まず最終結果が「失敗」の行だけを集め、その中で失敗理由が timeout の数を数えます。分母は全実行数ではなく、最終失敗の件数です。",
+    wrong:"分母を全実行数20にして timeout の割合を10％（百分率で10）としてしまったり、件数そのものになっていませんか。この問題の分母は最終失敗の件数です。",
+    explanation:"最終失敗は4件（timeout 2件、tool-error 1件、invalid-output 1件）で、2÷4×100=50です。",
+    accept:["50"], reject:["10","2"] },
+  { id:"mean-steps", format:"decimal",
+    prompt:"ステップ数の平均を求める。平均は「ステップ数の合計 ÷ 実行件数」で求める",
+    hint:"ステップ数の列を全部足してから、実行件数20で割ります。",
+    wrong:"中央値と取り違えていませんか。平均は合計を実行件数で割る値です。合計そのものではありません。",
+    explanation:"ステップ数の合計は144で、144÷20=7.2です。",
+    accept:["7.2"], reject:["6.5","144"] },
+  { id:"median-steps", format:"decimal",
+    prompt:"ステップ数の中央値を求める。中央値は、ステップ数を小さい順に並べたときの真ん中の値で、20件では小さい順10番目と11番目の平均とする",
+    hint:"まずステップ数を小さい順に並べ直します。20件では真ん中に2つ来るので、その2つの平均を取ります。",
+    wrong:"平均と取り違えていませんか。中央値は並べ替えた真ん中の値（20件では10番目と11番目の平均）です。",
+    explanation:"小さい順は3、4、4、4、5、5、5、6、6、6、7、7、7、8、9、10、11、12、12、13で、10番目は6、11番目は7です。中央値は(6+7)÷2=6.5です。",
+    accept:["6.5"], reject:["7.2","7"] },
+  { id:"tool-calls-per-run", format:"decimal",
+    prompt:"1実行あたりのツール呼び出し数を求める。「ツール呼び出し数の合計 ÷ 実行件数」で求める",
+    hint:"ツール呼び出し数の列を全部足して、実行件数20で割ります。",
+    wrong:"ツール呼び出し数の合計そのものや、ステップ数の平均と取り違えていませんか。1実行あたりは合計を実行件数で割ります。",
+    explanation:"ツール呼び出し数の合計は108で、108÷20=5.4です。",
+    accept:["5.4"], reject:["108","7.2"] },
+  { id:"mean-retries", format:"decimal",
+    prompt:"平均再試行回数を求める。「再試行回数の合計 ÷ 全実行件数」で求める。再試行しなかった実行は0回として分母に含める",
+    hint:"再試行回数の列を全部足します。0回の実行も分母の20件に含めたまま割ります。",
+    wrong:"合計そのものになっていませんか。また、分母を再試行した実行だけ（8件）にすると1.75になってしまいます。この問題では再試行しなかった実行も含めて20件で割ります。",
+    explanation:"再試行回数の合計は14で、14÷20=0.7です。再試行した8件だけで割る平均（14÷8=1.75）とは定義が違います。",
+    accept:["0.7"], reject:["14","1.75"] }
+];
+
+// Fictional run records shown in the table (1 row = 1 logical run).
+const RUNS = [
+  { id:"R01", first:"成功", final:"成功", steps:4, tools:3, retries:0, reason:"―" },
+  { id:"R02", first:"成功", final:"成功", steps:6, tools:4, retries:0, reason:"―" },
+  { id:"R03", first:"成功", final:"成功", steps:5, tools:3, retries:0, reason:"―" },
+  { id:"R04", first:"失敗", final:"成功", steps:8, tools:6, retries:1, reason:"―" },
+  { id:"R05", first:"成功", final:"成功", steps:3, tools:2, retries:0, reason:"―" },
+  { id:"R06", first:"失敗", final:"失敗", steps:12, tools:9, retries:2, reason:"timeout" },
+  { id:"R07", first:"成功", final:"成功", steps:7, tools:5, retries:0, reason:"―" },
+  { id:"R08", first:"成功", final:"成功", steps:4, tools:3, retries:0, reason:"―" },
+  { id:"R09", first:"失敗", final:"成功", steps:9, tools:7, retries:2, reason:"―" },
+  { id:"R10", first:"成功", final:"成功", steps:6, tools:4, retries:0, reason:"―" },
+  { id:"R11", first:"成功", final:"成功", steps:5, tools:4, retries:0, reason:"―" },
+  { id:"R12", first:"失敗", final:"失敗", steps:11, tools:10, retries:1, reason:"tool-error" },
+  { id:"R13", first:"成功", final:"成功", steps:4, tools:2, retries:0, reason:"―" },
+  { id:"R14", first:"失敗", final:"成功", steps:7, tools:5, retries:1, reason:"―" },
+  { id:"R15", first:"成功", final:"成功", steps:7, tools:6, retries:0, reason:"―" },
+  { id:"R16", first:"失敗", final:"失敗", steps:13, tools:11, retries:3, reason:"timeout" },
+  { id:"R17", first:"成功", final:"成功", steps:5, tools:3, retries:0, reason:"―" },
+  { id:"R18", first:"成功", final:"成功", steps:6, tools:4, retries:0, reason:"―" },
+  { id:"R19", first:"失敗", final:"成功", steps:10, tools:8, retries:2, reason:"―" },
+  { id:"R20", first:"失敗", final:"失敗", steps:12, tools:9, retries:2, reason:"invalid-output" }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 7.2、60）。単位や％記号は不要です";
+const PLACEHOLDER = "例: 7.2";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/[\u2010-\u2015\u2212-]/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 8, 8.0, 08 and 6.50, 6.5 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks: recompute every answer from RUNS.
+{
+  const n = RUNS.length;
+  const sum = key => RUNS.reduce((a, r) => a + r[key], 0);
+  const firstOk = RUNS.filter(r => r.first === "成功").length;
+  const finalOk = RUNS.filter(r => r.final === "成功").length;
+  const finalFail = RUNS.filter(r => r.final === "失敗");
+  const timeout = finalFail.filter(r => r.reason === "timeout").length;
+  const sortedSteps = RUNS.map(r => r.steps).sort((a, b) => a - b);
+  console.assert(n === 20, "run count");
+  console.assert(firstOk === 12 && finalOk === 16, "success counts");
+  console.assert(firstOk / n * 100 === 60 && finalOk / n * 100 === 80, "success rates");
+  console.assert(finalFail.length === 4 && timeout === 2 && timeout / finalFail.length * 100 === 50, "timeout share");
+  console.assert(sum("steps") === 144 && sum("steps") / n === 7.2, "mean steps");
+  console.assert(sortedSteps[9] === 6 && sortedSteps[10] === 7 && (sortedSteps[9] + sortedSteps[10]) / 2 === 6.5, "median steps");
+  console.assert(sum("tools") === 108 && sum("tools") / n === 5.4, "tool calls per run");
+  console.assert(sum("retries") === 14 && sum("retries") / n === 0.7, "mean retries");
+  console.assert(RUNS.every(r => (r.first === "成功") === (r.retries === 0)), "first result vs retries");
+  console.assert(RUNS.every(r => (r.final === "失敗") === (r.reason !== "―")), "final result vs reason");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+for (const r of RUNS) {
+  const reasonCell = el("td", { className:"c" }, r.reason);
+  $("runs").append(el("tr", {},
+    el("td", { className:"c" }, r.id),
+    el("td", { className:"c" }, r.first),
+    el("td", { className:"c" }, r.final),
+    el("td", {}, String(r.steps)),
+    el("td", {}, String(r.tools)),
+    el("td", {}, String(r.retries)),
+    reasonCell));
+}
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

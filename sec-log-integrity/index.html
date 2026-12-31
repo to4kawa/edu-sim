@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ログの完全性検証（ハッシュ連鎖）</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f85149;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>ログの完全性検証（ハッシュ連鎖） <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> ログの各行に、直前の行のハッシュを含めてハッシュを付ける「ハッシュ連鎖」を計算し、検証のために再計算して、データの書き換え・保存ハッシュの付け替え・行の削除を検出できるようになります。連鎖全体を付け替えられた場合は、外部に残した元の最終ハッシュの写しと比べる必要があることも確認します。</p>
+      <p><strong>前提知識:</strong> 前教材 sec-crypto-calc の「ハッシュは入力が決まれば出力が決まる関数」という考え方と、sec-log-correlation の「ログは時刻順の記録の列」という見方を確認してください。この教材では、ログ行の代わりにデータの数値コード v_i を使い、手計算用の小さいハッシュ H_i=(H_{i-1}×13+v_i×7+i) mod 1000（H_0=0、i は seq 番号、mod 1000 は 1000 で割った余り）で連鎖を計算します。</p>
+      <p><strong>実務での違い:</strong> 実務ではデータの数値コードの代わりにログ行全体がハッシュの入力に含まれ、ハッシュには SHA-256 などの暗号学的ハッシュが使われます。この教材の mod 1000 の式は、手で計算するための置き換えで、衝突しやすく実務の完全性保証には使えません。学ぶのは「前ハッシュを含める連鎖」と「再計算で比べる検証」の手順です。</p>
+      <p><strong>検証の進め方（この教材の決まり）:</strong> seq 順に検証します。各 entry は「前の entry の保存ハッシュ」を前ハッシュとして再計算し、保存ハッシュと比較します。最初に食い違った seq で止めます。後の entry の判定はしません。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを1つだけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白はすべて無視します。全角の英数字と記号は半角にそろえます。答えは整数だけを書き、単位は書きません。同じ値は同じ扱いです（例: 0605 と 605 は同じ値として判定します）。</p>
+      <p><strong>解く順番:</strong> 順不同です。各問で使う前ハッシュとデータが問題文に書いてあります。ただし1問目から順に解くと、連鎖がどう伸びていくかが見えやすくなります。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式と検証手順の早見表</summary>
+      <p class="mono">ハッシュ: H_i = (H_{i-1}×13 + v_i×7 + i) mod 1000（H_0=0、i は seq、v_i はデータの数値コード）</p>
+      <p>検証: seq 順に、前の entry の保存ハッシュを前ハッシュとして再計算し、保存ハッシュと比べる。最初に食い違った seq で止める。</p>
+      <p>データだけの書き換えは、その entry で食い違う。保存ハッシュを1件直すと、食い違いは次の entry に移る。</p>
+      <p>entry の削除は、前ハッシュの入力が変わることで検出される。seq の項は entry 自身の seq のまま使う。</p>
+      <p>連鎖全体を付け替えられると、最終ハッシュも変わる。外部に残した元の最終ハッシュの写し（アンカー）と比べる必要がある。</p>
+      <p>実務: 前ハッシュ・seq・ログ行全体に SHA-256 などの暗号学的ハッシュを使う。この教材の式は計算練習用の置き換えである。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"chain-entry1", format:"integer", placeholder:"例: 100",
+    prompt:"ハッシュ連鎖を計算する。H_i=(H_{i-1}×13+v_i×7+i) mod 1000 とし、i は seq 番号、v_i はデータの数値コード、mod 1000 は 1000 で割った余りである。H_0=0、seq1 の v_1=24 のとき、H_1 を求める",
+    hint:"前ハッシュ H_0 は 0 です。0×13+24×7+1 を計算し、1000 で割った余りを求めます。",
+    wrong:"seq の +1 を忘れた 168 や、掛け算せずに足しただけの 25 と取り違えていませんか。式の 3 項（前ハッシュ×13、データ×7、seq）をすべて使います。",
+    explanation:"H_1=(0×13+24×7+1) mod 1000 = 169 です。実務ではデータの数値コードの代わりに、ログ行全体がハッシュの入力に含まれます。",
+    accept:["169"], reject:["168","25"] },
+  { id:"chain-entry2", format:"integer", placeholder:"例: 100",
+    prompt:"同じ式 H_i=(H_{i-1}×13+v_i×7+i) mod 1000 で、H_1=169、seq2 の v_2=58 のとき、H_2 を求める",
+    hint:"前ハッシュには直前の entry1 の H_1=169 を使います。169×13=2197、58×7=406 です。合計に seq の 2 を足して 1000 で割ります。",
+    wrong:"前ハッシュを忘れた 408 や、seq の +2 を忘れた 603 と取り違えていませんか。各 entry の計算では、直前の保存ハッシュを必ず入力します。",
+    explanation:"H_2=(169×13+58×7+2) mod 1000 = (2197+406+2) mod 1000 = 605 です。ここで連鎖が効きます: entry2 のハッシュは entry1 のハッシュを含んでいます。",
+    accept:["605"], reject:["408","603"] },
+  { id:"chain-entry3", format:"integer", placeholder:"例: 100",
+    prompt:"同じ式 H_i=(H_{i-1}×13+v_i×7+i) mod 1000 で、H_2=605、seq3 の v_3=17 のとき、H_3 を求める",
+    hint:"前ハッシュは 1 つ前の entry の H_2=605 です（H_1 ではありません）。605×13=7865、17×7=119、seq は 3 です。",
+    wrong:"1 つ前の H_1=169 を使って 319 になったり、seq の +3 を忘れて 984 になったりしていませんか。前ハッシュは直前の entry のものです。",
+    explanation:"H_3=(605×13+17×7+3) mod 1000 = 7987 mod 1000 = 987 です。元の連鎖では続けて H_4=122（seq4、データ 41）、H_5=102（seq5、データ 73）となります。",
+    accept:["987"], reject:["319","984"] },
+  { id:"tampered-entry3-recompute", format:"integer", placeholder:"例: 100",
+    prompt:"entry3 のデータだけが v_3=17 から 27 に書き換えられた。保存ハッシュは 987 のままである。書き換え後のデータで再計算した H_3 を求める（前ハッシュ H_2=605、seq は 3 のまま）",
+    hint:"前ハッシュ 605 と seq 3 はそのままです。データの項だけ 27×7 に変わります。605×13=7865 です。",
+    wrong:"元の保存ハッシュ 987 のままだったり、データに×7 せずに足して 895 になったりしていませんか。再計算では現在のデータを式に入れます。",
+    explanation:"(605×13+27×7+3) mod 1000 = 8057 mod 1000 = 57 です。保存値 987 と再計算値 57 が食い違うので、entry3 のデータ改ざんを検出できます。",
+    accept:["57"], reject:["987","895"] },
+  { id:"first-mismatch-data-only", format:"integer", placeholder:"例: 9",
+    prompt:"検証は seq 順に行い、各 entry は前の entry の保存ハッシュを前ハッシュとして再計算し、保存ハッシュと比較する。entry1〜5 の保存ハッシュは 169, 605, 987, 122, 102 のままで、entry3 のデータだけが 17 から 27 に変わった。最初に再計算値と保存値が食い違う seq 番号を求める",
+    hint:"entry1、2 は変わっていないので一致します。entry3 で再計算すると 57 になり、保存値 987 と比べます。検証は最初に食い違ったところで止めます。",
+    wrong:"前の entry2 や、次の entry4 と取り違えていませんか。entry4 は保存 H_3=987 を前ハッシュとして再計算すると 122 で一致します。この検証の進め方では、最初に食い違うのは entry3 です。",
+    explanation:"seq1 は 169 で一致、seq2 は 605 で一致、seq3 は再計算 57 ≠ 保存 987 で初めて食い違います。答えは 3 です。seq4 は保存 H_3=987 を使えば 122 で一致するので、後続まで待たなくても改ざん箇所が特定できます。",
+    accept:["3"], reject:["2","4"] },
+  { id:"first-mismatch-after-fix", format:"integer", placeholder:"例: 9",
+    prompt:"改ざん者が entry3 の保存ハッシュを再計算値 57 に付け替えた。entry4・5 の保存ハッシュは 122, 102 のままで、entry4 のデータは 41、seq は 4 である。同じ検証で、最初に再計算値と保存値が食い違う seq 番号を求める",
+    hint:"entry3 は 57 同士で一致するようになります。次は entry4 です。前ハッシュには entry3 の現在の保存ハッシュ 57 を使います。57×13+41×7+4 を 1000 で割った余りを求めます。",
+    wrong:"付け替えられた entry3 そのものや、entry5 と取り違えていませんか。entry3 は一致しますが、entry4 を 57 から再計算すると保存値 122 と食い違います。",
+    explanation:"seq3 は 57 で一致しますが、seq4 は再計算 32 ≠ 保存 122 で初めて食い違います。答えは 4 です。1 件だけ直しても、次の entry の前ハッシュがずれるため検出されます。",
+    accept:["4"], reject:["3","5"] },
+  { id:"deleted-entry4-recompute", format:"integer", placeholder:"例: 100",
+    prompt:"entry3 がファイルから削除された（残りは seq1, 2, 4, 5 で、保存ハッシュは 169, 605, 122, 102、entry4 のデータは 41）。seq 順の検証で entry4 を再計算するとき、前ハッシュは直前に残っている entry2 の保存ハッシュ 605 になる。再計算した H_4 を求める",
+    hint:"式は H_4=(605×13+41×7+4) mod 1000 です。seq の項は「残りの順番」ではなく、entry4 自身の seq である 4 を使います。",
+    wrong:"保存値 122 のままだったり、seq の +4 を忘れて 152 になったりしていませんか。削除されると前ハッシュの入力が 605 に変わりますが、seq の項は 4 のままです。",
+    explanation:"(605×13+41×7+4) mod 1000 = 8156 mod 1000 = 156 です。保存値 122 と食い違うことに加え、seq3 の欠番も見えます。行の削除もこの再計算で検出できます。",
+    accept:["156"], reject:["122","152"] },
+  { id:"rewritten-final-hash", format:"integer", placeholder:"例: 100",
+    prompt:"改ざん者が続けて entry4、5 の保存ハッシュも正しく付け替えた。entry3 は 57、entry4 は 57 を前ハッシュにデータ 41・seq4 で再計算した値、entry5 はその entry4 の値を前ハッシュにデータ 73・seq5 で再計算した値である。付け替え後の最終ハッシュ H_5 を求める。なお元の最終ハッシュ 102 の写しは別のサーバに残っているものとする",
+    hint:"まず entry4 を、付け替えられた entry3 の保存ハッシュ 57 から再計算します。次にその結果を前ハッシュにして、entry5（データ 73、seq5）を再計算します。",
+    wrong:"元の最終ハッシュ 102 のままだったり、entry4 の付け替え値で止まったりしていませんか。entry5 まで付け替えると、最終ハッシュも変わります。",
+    explanation:"H_4'=(57×13+41×7+4) mod 1000 = 32 です。H_5'=(32×13+73×7+5) mod 1000 = (416+511+5) mod 1000 = 932 です。外部に残した元の 102 と 932 が食い違うので、連鎖全体を付け替えられても検出できます。逆に、連鎖の内部だけを見ても、最初から付け替えられた連鎖とは区別できません。",
+    accept:["932"], reject:["102","32"] }
+];
+
+const FORMAT_EXAMPLE = {
+  integer: "整数だけを書いてください（例: 605）。単位は不要です"
+};
+const INTEGER_RE = /^[+-]?\d+$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 605, 0605 and +605 are the same value.
+function normalizeInteger(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function normalizeAnswer(format, raw){
+  return normalizeInteger(raw);
+}
+function formatOk(format, raw){
+  const s = stripCommon(raw);
+  return INTEGER_RE.test(s);
+}
+
+// Independent arithmetic self-checks for the answers above.
+function toyHash(prev, data, seq){
+  return ((prev * 13 + data * 7 + seq) % 1000 + 1000) % 1000;
+}
+console.assert(toyHash(0, 24, 1) === 169, "entry1");
+console.assert(toyHash(169, 58, 2) === 605 && toyHash(605, 17, 3) === 987, "entry2-3");
+console.assert(toyHash(605, 41, 4) === 122 && toyHash(122, 73, 5) === 102, "original chain 4-5");
+console.assert(toyHash(605, 27, 3) === 57, "tampered entry3 recompute");
+console.assert(toyHash(987, 41, 4) === 122, "entry4 matches with stored prev after data-only tamper");
+console.assert(toyHash(57, 41, 4) === 32, "entry4 after one-hash fix");
+console.assert(toyHash(605, 41, 4) === 156, "entry4 after deletion of entry3");
+console.assert(toyHash(32, 73, 5) === 932, "final hash after full rewrite");
+console.assert(toyHash(0, 24, 1) !== 168 && (0 + 24 + 1) === 25, "entry1 rejects");
+for (const t of TASKS) {
+  for (const a of t.accept) console.assert(!t.reject.includes(a), t.id + " accept not in reject: " + a);
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(task.format, a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(row.task.format, raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(row.task.format, raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(row.task.format, cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

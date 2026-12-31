@@ -1,0 +1,535 @@
+schema: sim-spec/v1
+id: sec-incident-scoping
+version: "1.0.0"
+case_sensitive: false
+title: 影響範囲の特定
+tool: 架空の侵害インシデントの調査記録（ホスト・アカウント・データ・時刻・経路の選別）
+audience: ログの相関分析とセキュリティインシデント対応を終えた学習者
+language: ja
+summary: >
+  架空の部品販売会社で起きた侵害インシデント INC-2026-1210 の調査記録（EDR・認証・
+  ファイル操作・外部送信の記録）を対象に、マルウェア実行が確認できたホスト、
+  攻撃者が本人以外に使ったアカウント、外部送信が確認できたデータ、確認済みの
+  侵害期間、横移動が成功した経路、監視範囲に追加する対象、攻撃者による変更、
+  未確認として残すべき事項をすべて選ぶ choice 型の教材。全8問（すべて複数選択）。
+  sec-log-correlation は SPL でログを横断検索して流れを追う教材であり、
+  pro-incident-response は時間順に入る情報に応じて対応を進める scenario 型である。
+  本教材は、そろった調査記録から影響範囲を「確認できたもの」「疑い」「未確認」「対象外」
+  に選別する判断で対象が別である。組織・名前・IP・時刻はいずれも架空であり、
+  数え方としきい値は各問の問題文で定義する。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - メール配信やスキャンといった前段階の痕跡と、マルウェア実行が確認できた端末を区別し、侵害ホストを選べる
+  - 攻撃者IPからの成功、本人の不在時の成功、侵害端末発の成功から、攻撃者が本人以外に使ったアカウントをすべて選べる
+  - 読み取られたデータと外部送信が確認できたデータを分け、送信ファイルの一覧に含まれる保管先だけを選べる
+  - 最初に侵害が確認できた時刻と最後の攻撃者活動から確認済みの侵害期間を定め、期間内でも正当な活動を除外できる
+  - 送信元が侵害端末で結果が成功の経路だけを横移動・内部アクセスとして選べる
+  - 侵害は未確認でも、失敗の多発や未開封の悪性添付などを理由に監視範囲へ追加する対象を選べる
+  - 攻撃者の操作による削除・改変・無効化を確認できたものと、読み取りだけのもの、防御側の停止を区別できる
+  - ログの欠落や取得経路の不明など、断定できない事項を未確認として残し、範囲を確定したと主張しない判断ができる
+
+prerequisites:
+  - sec-log-correlation（firewall / Web / 認証ログの相関分析。時刻と送信元で総当たりからログイン成功までの流れを読む教材。本教材はその追跡結果に当たる調査記録の選別を扱う）
+  - pro-incident-response（セキュリティインシデント対応。新しい情報に応じて封じ込めの範囲や報告の時機を判断する scenario 型。本教材は対応の進行ではなく、影響範囲の確定の選別を扱う）
+  - 根拠は教材内の調査記録と各問の定義だけにすること（一般知識で補わない）
+
+scope_basis:
+  incident:
+    id: "INC-2026-1210"
+    date: "2026-12-10"
+    organization: "架空の部品販売会社「北港パーツ」"
+    attacker_ip: "203.0.113.88"
+    note: "組織・名前・IP・時刻・ファイル名はすべて架空である"
+  confirmed_window:
+    start: "2026-12-10 09:18"
+    end: "2026-12-10 11:02"
+    definition: "開始は最初にマルウェア実行が確認できた時刻、終了は最後に攻撃者活動が確認できた時刻。メール配信はこの期間の起点には含めない"
+  hosts:
+    - id: ws-yamamoto
+      name: "WS-YAMAMOTO"
+      owner: "yamamoto.t（営業部）"
+      malicious_exec: "2026-12-10 09:18 invoice.exe を EDR が記録"
+      mail_delivered_unopened: false
+    - id: ws-iida
+      name: "WS-IIDA"
+      owner: "iida.m（経理部）"
+      malicious_exec: "2026-12-10 10:07 rundll32 の実行を EDR が記録（10:05 の横移動の直後）"
+      mail_delivered_unopened: true
+      mail_note: "09:05 に届いた不審メールは開かずに報告済み。実行はその後の横移動によるもの"
+    - id: fs-01
+      name: "FS-01"
+      owner: "ファイルサーバ（192.168.20.20）"
+      malicious_exec: null
+      note: "攻撃者のセッションによる読み取り・圧縮ファイル作成・削除の記録はあるが、FS-01上のマルウェア実行の記録はない"
+    - id: web-01
+      name: "WEB-01"
+      owner: "Webサーバ（192.168.20.5）"
+      malicious_exec: null
+      note: "攻撃者IPからのポートスキャンと SSH ログイン失敗のみ。公開ファイルのハッシュは不変"
+    - id: db-01
+      name: "DB-01"
+      owner: "データベースサーバ（192.168.20.6）"
+      malicious_exec: null
+      note: "svc-sync を使った顧客台帳DBへの問い合わせの記録はあるが、DB-01上のマルウェア実行の記録はない"
+    - id: ws-kobayashi
+      name: "WS-KOBAYASHI"
+      owner: "kobayashi.r（営業部）"
+      malicious_exec: null
+      mail_delivered_unopened: true
+  accounts:
+    - id: yamamoto.t
+      attacker_ip_success: "2026-12-10 09:34 VPN-01 への認証成功（送信元 203.0.113.88。本人は社内端末で作業中）"
+      compromised_host_success: null
+    - id: iida.m
+      attacker_ip_success: null
+      compromised_host_success: "2026-12-10 10:05 WS-YAMAMOTO から WS-IIDA への SMB 認証成功（送信元は侵害端末）"
+    - id: svc-sync
+      attacker_ip_success: null
+      compromised_host_success: "2026-12-10 10:20 WS-YAMAMOTO から DB-01 への認証成功（攻撃者の作業セッション）"
+      legitimate_note: "02:00 の定期バッチ（DB-01 から BACKUP-01）も svc-sync だが、時刻と送信元が正常なもの"
+    - id: admin-web
+      attacker_ip_success: null
+      compromised_host_success: null
+      failures: "203.0.113.88 から SSH ログイン失敗14回で、成功はない"
+    - id: kobayashi.r
+      attacker_ip_success: null
+      compromised_host_success: null
+      legitimate_success: "2026-12-10 09:30 取引先 198.51.100.10 から VPN-01 への認証成功（本人、出張先）"
+    - id: tanaka.k
+      attacker_ip_success: null
+      compromised_host_success: null
+      failures: "198.51.100.77 から認証失敗3回で、成功はない"
+  data_stores:
+    - id: cust-db
+      name: "顧客台帳DB（DB-01 customers テーブル、12,480件。氏名・住所・電話番号）"
+      attacker_read: true
+      external_manifest: "cust_export.csv が 10:44 の外部 POST の一覧に含まれる"
+    - id: quote-folder
+      name: "見積書フォルダ（FS-01 営業共有。価格情報を含む）"
+      attacker_read: true
+      external_manifest: "quote_archive.zip が 10:44 の外部 POST の一覧に含まれる"
+    - id: contacts-csv
+      name: "担当者連絡先.csv（FS-01 営業共有、846件。携帯電話番号を含む）"
+      attacker_read: true
+      external_manifest: "contacts.csv が 10:44 の外部 POST の一覧に含まれる"
+    - id: accounting-folder
+      name: "経理共有フォルダ（FS-01 経理共有）"
+      attacker_read: true
+      external_manifest: null
+      external_note: "一覧に含まれない。10:30 から 10:40 のプロキシ記録が欠けており、外部送信の有無は断定できない"
+    - id: payroll-db
+      name: "給与DB（DB-01 payroll テーブル）"
+      attacker_read: false
+      external_manifest: null
+    - id: web-public
+      name: "公開Webファイル（WEB-01）"
+      attacker_read: false
+      external_manifest: null
+      note: "スキャナからの GET のみで、ファイルのハッシュは不変"
+  external_upload:
+    time: "2026-12-10 10:44"
+    from: "WS-YAMAMOTO"
+    to: "203.0.113.88"
+    bytes: "184MB"
+    manifest_files: [cust_export.csv, quote_archive.zip, contacts.csv]
+  events:
+    - time: "2026-12-10 02:00"
+      text: "svc-sync の定期バッチ。DB-01 から BACKUP-01 へ顧客台帳12,480件を内部転送（正常）"
+      attacker_related: false
+    - time: "2026-12-10 08:55"
+      text: "203.0.113.88 から WEB-01 へポートスキャン（deny）。admin-web への SSH ログイン失敗もこの前後で14回"
+      attacker_related: true
+    - time: "2026-12-10 09:05"
+      text: "WS-IIDA へ不審メールが届く。iida.m は開かずに報告"
+      attacker_related: true
+    - time: "2026-12-10 09:12"
+      text: "WS-YAMAMOTO へ不審メール（添付 invoice.exe）が届く。この時点では未実行"
+      attacker_related: true
+    - time: "2026-12-10 09:15"
+      text: "WS-KOBAYASHI へ同じ不審メールが届く。kobayashi.r は開かずに削除し報告"
+      attacker_related: true
+    - time: "2026-12-10 09:18"
+      text: "WS-YAMAMOTO で invoice.exe が実行される（EDR記録）"
+      attacker_related: true
+    - time: "2026-12-10 09:20"
+      text: "WS-YAMAMOTO から 203.0.113.88 へ443で接続開始"
+      attacker_related: true
+    - time: "2026-12-10 09:25"
+      text: "WS-YAMAMOTO でウイルス対策サービスが攻撃者のプロセスに停止される（EDR記録）"
+      attacker_related: true
+    - time: "2026-12-10 09:34"
+      text: "yamamoto.t の VPN 認証成功。送信元は 203.0.113.88 で、本人の位置と合わない"
+      attacker_related: true
+    - time: "2026-12-10 09:41"
+      text: "WS-YAMAMOTO から FS-01 の見積書フォルダへ SMB 成功。320ファイルが読み取られる"
+      attacker_related: true
+    - time: "2026-12-10 09:52"
+      text: "WS-YAMAMOTO から WEB-01 への SSH は deny。203.0.113.88 から WEB-01 への SSH ログインも失敗"
+      attacker_related: true
+    - time: "2026-12-10 10:00"
+      text: "kobayashi.r が WS-KOBAYASHI から取引先へ見積書を通常送信（正常）"
+      attacker_related: false
+    - time: "2026-12-10 10:05"
+      text: "WS-YAMAMOTO から WS-IIDA へ SMB 認証成功（ユーザー iida.m）。横移動が成立する"
+      attacker_related: true
+    - time: "2026-12-10 10:07"
+      text: "WS-IIDA で rundll32 が実行される（EDR記録）"
+      attacker_related: true
+    - time: "2026-12-10 10:12"
+      text: "WS-IIDA のセッションから FS-01 の経理共有フォルダが一覧・読み取りされる（12ファイル）"
+      attacker_related: true
+    - time: "2026-12-10 10:20"
+      text: "WS-YAMAMOTO から DB-01 へ svc-sync で認証成功し、顧客台帳12,480件が WS-YAMAMOTO へ返る"
+      attacker_related: true
+    - time: "2026-12-10 10:26"
+      text: "WS-YAMAMOTO に cust_export.csv が作成される"
+      attacker_related: true
+    - time: "2026-12-10 10:44"
+      text: "WS-YAMAMOTO から 203.0.113.88 へ POST 184MB。一覧に cust_export.csv、quote_archive.zip、contacts.csv が含まれる"
+      attacker_related: true
+    - time: "2026-12-10 10:50"
+      text: "FS-01 に quote_archive.zip（38MB）が攻撃者セッションで作成される"
+      attacker_related: true
+    - time: "2026-12-10 10:51"
+      text: "見積書フォルダの価格文書3件が攻撃者セッションで書き換えられる"
+      attacker_related: true
+    - time: "2026-12-10 10:58"
+      text: "見積書フォルダのファイル12件が攻撃者セッションで削除される"
+      attacker_related: true
+    - time: "2026-12-10 11:02"
+      text: "WS-IIDA から外部への接続が最後に確認される（攻撃者活動の最終記録）"
+      attacker_related: true
+    - time: "2026-12-10 11:05"
+      text: "防御側が WS-YAMAMOTO と WS-IIDA を隔離し、FS-01 の共有を停止する"
+      attacker_related: false
+    - time: "2026-12-10 11:30"
+      text: "DB-01 の顧客台帳はハッシュ不変で書き込み記録なし。WEB-01 の公開ファイルと経理共有フォルダもハッシュ不変"
+      attacker_related: false
+
+input_rules:
+  - "choice 型。すべての問で複数選択（multiple: true）であり、条件に当たるものをすべて選んで「回答」ボタンを押す"
+  - "同じホスト・アカウント・データが別の問に出ることがあるが、問ごとの定義が違うため選ぶかどうかが変わる"
+  - "未選択のときは判定しない。選択を書き直したら、その問題の判定は消える"
+  - "複数選択の accept は key をカンマで区切った文字列（例: \"a,c\"）で、順不同で比べる"
+  - "根拠は教材内の調査記録と各問の定義だけにする。一般知識や経験で内容を補わない"
+  - "選択中の表示は正誤を示唆しない中立の色にする"
+  - "教材に出てくる組織・名前・IP・ファイル名・時刻はすべて架空である"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    below_header: role=status の読み上げ領域を1か所だけ置き、直近の判定結果を書く
+    left: guidance（折りたたみ可・初回は開いた状態）/ インシデントの概要と影響範囲の言葉の定義 / 問題8問（調査記録・選択肢・回答ボタン・判定・選んだ選択肢の理由・ヒント・解答を見る・解説）
+    right: task checklist（達成状況の反映）+ 影響範囲の選別の早見表（折りたたみ）
+  style: dark palette, no external assets
+  feedback: >
+    choice 型。各問の容器に data-task、選べる要素に data-choice（複数選択はチェックボックス）、
+    判定結果の要素に data-result を付け、「回答」ボタンで判定し「○ 正解」/「✕ 不正解」を文字でも出す。
+    不正解のときは選んだ選択肢ごとに choices[].why を1行ずつ出す。未選択では判定せず、選択を書き直すと判定は消える。
+    選択中の色は正誤を示唆しない中立色にする。
+    正解と解説は、正解したあとか「解答を見る」を押したときに出す。解答を見てから達成した問題は
+    「解答後」として達成数とタスク一覧で区別する。リセットで選択・判定・ヒントの開閉を最初に戻す。
+    進捗は保存しない。
+
+verification_notes:
+  - "第1問（nodeで検算）: malicious_exec があるホストは WS-YAMAMOTO（09:18）と WS-IIDA（10:07）の2件。FS-01・DB-01は攻撃者の読み取りや問い合わせの記録はあるが実行の記録はなく、WEB-01は失敗のみ、WS-KOBAYASHIは未開封"
+  - "第2問（nodeで検算）: attacker_ip_success または compromised_host_success があるアカウントは yamamoto.t・iida.m・svc-sync の3件。admin-web と tanaka.k は失敗のみで、kobayashi.r は本人の正常な成功だけ"
+  - "第3問（nodeで検算）: attacker_read が true かつ external_manifest あり は cust-db・quote-folder・contacts-csv の3件。accounting-folder は読み取りのみで一覧になく、payroll-db と web-public は攻撃者の読み取りなし"
+  - "第4問（nodeで検算）: 期間 09:18 から 11:02 の両端を含み attacker_related が true のイベントは 09:18・10:44・11:02 を含む。09:12 の配信は期間の前、02:00 のバッチは前で正常、10:00 の送信は期間内だが正常運転"
+  - "第5問（nodeで検算）: 送信元が実行確認済みホストで時刻がその実行後、かつ結果が成功の経路は WS-YAMAMOTO→WS-IIDA（10:05）・WS-YAMAMOTO→FS-01（09:41）・WS-YAMAMOTO→DB-01（10:20）の3件。deny・失敗・正常端末発は対象外"
+  - "第6問（nodeで検算）: 侵害未確認で (1)侵害端末からの deny、(2)未開封の悪性添付、(3)攻撃者IPからの失敗3回以上のいずれかは WEB-01（deny）・WS-KOBAYASHI（未開封）・admin-web（失敗14回）の3件。tanaka.k は失敗3回でも送信元が攻撃者IPでなく、BACKUP-01 は正常な転送先のみ、WS-IIDA は確認済みで追加対象ではない"
+  - "第7問（nodeで検算）: 攻撃者セッションによる削除（見積12件）・書き換え（価格文書3件）と、攻撃者プロセスによるウイルス対策サービスの停止（WS-YAMAMOTO 09:25）の2件。顧客台帳DB・経理共有・公開Webはハッシュ不変で読み取りのみかアクセスなし、FS-01共有の停止は11:05に防御側が行ったもの"
+  - "第8問（nodeで検算）: 記録が欠けて断定できないのは経理共有フォルダの外部送信（プロキシ記録の欠落 10:30 から 10:40）と svc-sync の資格情報の取得経路（不明）の2件。顧客台帳DBの改変なし、admin-web・WEB-01・WS-KOBAYASHI は記録が揃い、否定の根拠がある"
+  - "全問（nodeで検算）: accept / reject は教材の JavaScript とは別に、scope_basis の各属性（実行の有無・成功元の種類・一覧への有無・時刻と関連フラグ・経路の成否・変更とハッシュ・記録の欠落）から判定し、HTML の判定と一致させる"
+
+tasks:
+  - id: confirmed-exec-hosts
+    type: choice
+    multiple: true
+    prompt: "マルウェアの実行がEDRで確認できたホストをすべて選ぶ"
+    material:
+      - "インシデント INC-2026-1210（2026年12月10日）の調査記録です。攻撃者の送信元IPは 203.0.113.88 です。"
+      - "この問での「確認できた」とは、EDRがそのホスト上でのマルウェア実行を記録したものを指します。メールが届いただけ、または攻撃者の読み取りを受けただけでは数えません。"
+      - "対象ホスト: WS-YAMAMOTO（営業部 yamamoto.t）、WS-IIDA（経理部 iida.m）、FS-01（ファイルサーバ）、WEB-01（Webサーバ）、DB-01（データベースサーバ）、WS-KOBAYASHI（営業部 kobayashi.r）"
+    hint: "各ホストに「実行」のEDR記録があるかどうかを見ます。WS-IIDA は不審メールを開いていませんが、その後に別の記録があります。FS-01 と DB-01 は攻撃者に触られていますが、それは実行の記録ではありません。"
+    explanation: "正解は a と c です。a は09:18に invoice.exe の実行が記録され、c は10:05の横移動の直後、10:07に rundll32 の実行が記録されています。b の FS-01 と e の DB-01 は攻撃者セッションの読み取りや問い合わせはありますが、ホスト上での実行記録はありません。d の WEB-01 はスキャンとログイン失敗のみで、f の WS-KOBAYASHI はメールが届いただけで開かれていません。"
+    choices:
+      - key: "a"
+        text: "WS-YAMAMOTO（営業部 yamamoto.t／09:18に invoice.exe の実行をEDRが記録）"
+        why: "09:18にマルウェアの実行がEDRで記録されています。確認できた侵害ホストです。"
+      - key: "b"
+        text: "FS-01（ファイルサーバ／攻撃者セッションによる見積書フォルダの読み取りと圧縮ファイル作成の記録あり）"
+        why: "読み取りとファイル作成の記録はありますが、FS-01上でのマルウェア実行の記録はありません。"
+      - key: "c"
+        text: "WS-IIDA（経理部 iida.m／10:05の横移動の直後、10:07に rundll32 の実行をEDRが記録）"
+        why: "10:07にマルウェアの実行がEDRで記録されています。メールを開いていないことと、実行の有無は別の話です。"
+      - key: "d"
+        text: "WEB-01（Webサーバ／攻撃者IPからのポートスキャンとSSHログイン失敗のみ）"
+        why: "スキャンとログイン失敗だけで、実行の記録はありません。"
+      - key: "e"
+        text: "DB-01（データベースサーバ／攻撃者セッションが svc-sync で顧客台帳を問い合わせた記録あり）"
+        why: "問い合わせを受けた記録はありますが、DB-01上でのマルウェア実行の記録はありません。"
+      - key: "f"
+        text: "WS-KOBAYASHI（営業部 kobayashi.r／同じ不審メールが届いたが開かずに報告）"
+        why: "メールが届いただけで、開いてもいなければ実行の記録もありません。"
+    accept:
+      - "a,c"
+    reject:
+      - "a"
+      - "a,b,c"
+  - id: accounts-used-by-attacker
+    type: choice
+    multiple: true
+    prompt: "攻撃者が本人以外に使ったことが確認できたアカウントをすべて選ぶ"
+    material:
+      - "認証の記録です。攻撃者の送信元IPは 203.0.113.88、マルウェア実行が確認できた侵害端末は WS-YAMAMOTO と WS-IIDA です。"
+      - "yamamoto.t: 09:34 に VPN-01 への認証成功。送信元は 203.0.113.88 で、本人は社内端末で作業中でした。"
+      - "iida.m: 10:05 に WS-IIDA への SMB 認証成功。送信元は侵害端末 WS-YAMAMOTO です。"
+      - "svc-sync: 10:20 に DB-01 への認証成功。送信元は侵害端末 WS-YAMAMOTO の攻撃者セッションです。02:00 の定期バッチは正常なものです。"
+      - "admin-web: 203.0.113.88 から SSH ログイン失敗14回。成功はありません。"
+      - "kobayashi.r: 09:30 に取引先 198.51.100.10 から VPN-01 への認証成功。本人による出張先からの利用です。"
+      - "tanaka.k: 198.51.100.77 から認証失敗3回。成功はありません。"
+    hint: "「失敗したアカウント」ではなく「攻撃者として使われた成功があるアカウント」を選びます。成功の送信元が攻撃者IPか侵害端末かどうかと、本人の正常な成功かどうかを見ます。"
+    explanation: "正解は a・c・e です。a は攻撃者IPから、c は侵害端末の WS-YAMAMOTO から、e も同じ侵害端末から攻撃者セッションで認証に成功しています。b は失敗14回で成功がなく、f も失敗3回で成功がありません。d は取引先からの本人の正常な成功です。e について、02:00 のバッチは正常ですが、10:20 の侵害端末発の成功があるため、同じアカウントが攻撃者に使われたことになります。"
+    choices:
+      - key: "a"
+        text: "yamamoto.t（09:34に攻撃者IP 203.0.113.88 から VPN-01 への認証成功。本人は社内端末で作業中）"
+        why: "本人がいない場所からの成功であり、攻撃者が使ったことが確認できます。"
+      - key: "b"
+        text: "admin-web（攻撃者IPからSSHログイン失敗14回。成功なし）"
+        why: "失敗だけでは使われたことになりません。成功の記録がありません。"
+      - key: "c"
+        text: "iida.m（10:05に侵害端末 WS-YAMAMOTO から WS-IIDA へのSMB認証成功）"
+        why: "侵害端末から攻撃者の作業で使われた成功であり、横移動に使われています。"
+      - key: "d"
+        text: "kobayashi.r（09:30に取引先IPからVPN-01への認証成功。本人による出張先利用）"
+        why: "本人の正常な利用の成功であり、攻撃者が使ったものではありません。"
+      - key: "e"
+        text: "svc-sync（10:20に侵害端末 WS-YAMAMOTO の攻撃者セッションから DB-01 への認証成功）"
+        why: "02:00の正常なバッチとは別に、侵害端末発の成功があります。攻撃者に使われたアカウントです。"
+      - key: "f"
+        text: "tanaka.k（198.51.100.77 から認証失敗3回。成功なし）"
+        why: "失敗だけで成功がなく、送信元も攻撃者IPではありません。"
+    accept:
+      - "a,c,e"
+    reject:
+      - "a,c"
+      - "a,b,c,e"
+  - id: data-external-confirmed
+    type: choice
+    multiple: true
+    prompt: "外部送信が確認できたデータをすべて選ぶ"
+    material:
+      - "10:44 に WS-YAMAMOTO から 203.0.113.88 へ POST（184MB）が行われました。取得した送信ファイルの一覧には cust_export.csv、quote_archive.zip、contacts.csv が含まれていました。"
+      - "この問では、この一覧に含まれるものを「外部送信が確認できた」とします。読み取られただけでは数えません。"
+      - "顧客台帳DB（DB-01、12,480件）: 10:20 に攻撃者セッションが問い合わせ、10:26 に cust_export.csv が WS-YAMAMOTO に作成されました。"
+      - "見積書フォルダ（FS-01 営業共有）: 320ファイルを読み取られ、quote_archive.zip が FS-01 に作成されました。"
+      - "担当者連絡先.csv（FS-01 営業共有、846件）: 攻撃者セッションに読み取られました。"
+      - "経理共有フォルダ（FS-01 経理共有）: 12ファイルが一覧・読み取りされましたが、一覧には含まれていません。"
+      - "給与DB（DB-01 payroll）: 攻撃者によるアクセスの記録はありません。"
+      - "公開Webファイル（WEB-01）: スキャナからの GET のみで、一覧には含まれていません。"
+    hint: "読み取られたかどうかと、外部送信が確認できたかどうかを分けます。10:44の一覧に名前があるファイルだけが、この問の定義では「確認できた」になります。"
+    explanation: "正解は a・c・e です。a の顧客台帳は cust_export.csv として、c の見積書フォルダは quote_archive.zip として、e の連絡先は contacts.csv として一覧に含まれています。b の経理共有フォルダは読み取られましたが一覧になく、この定義では外部送信は未確認です。d の給与DBはアクセスの記録がなく、f の公開Webファイルは GET のみです。"
+    choices:
+      - key: "a"
+        text: "顧客台帳DB（12,480件を問い合わせられ、cust_export.csv が10:44の送信一覧に含まれる）"
+        why: "送信ファイルの一覧に含まれるため、外部送信が確認できたデータです。"
+      - key: "b"
+        text: "経理共有フォルダ（12ファイルが読み取られたが、10:44の送信一覧には含まれない）"
+        why: "読み取りは確認できましたが、外部送信はこの一覧では確認できません。"
+      - key: "c"
+        text: "見積書フォルダ（320ファイルを読み取られ、quote_archive.zip が10:44の送信一覧に含まれる）"
+        why: "圧縮ファイルが送信一覧に含まれるため、外部送信が確認できたデータです。"
+      - key: "d"
+        text: "給与DB（攻撃者によるアクセスの記録なし）"
+        why: "アクセスの記録がないため、読み取りも外部送信も確認できません。"
+      - key: "e"
+        text: "担当者連絡先.csv（846件が読み取られ、contacts.csv が10:44の送信一覧に含まれる）"
+        why: "送信ファイルの一覧に含まれるため、外部送信が確認できたデータです。"
+      - key: "f"
+        text: "公開Webファイル（スキャナからのGETのみで、送信一覧には含まれない）"
+        why: "公開ページへのGETだけで、外部送信の記録はありません。"
+    accept:
+      - "a,c,e"
+    reject:
+      - "a,c"
+      - "a,b,c,e"
+  - id: confirmed-window-events
+    type: choice
+    multiple: true
+    prompt: "確認済みの侵害期間に含まれ、攻撃者関連と確認できたイベントをすべて選ぶ"
+    material:
+      - "このインシデントの確認済み侵害期間は、最初にマルウェア実行が確認できた 09:18 から、最後に攻撃者活動が確認できた 11:02 までとします。メール配信は期間の起点には含めません。"
+      - "選ぶのは、時刻がこの期間内であり、かつ攻撃者関連と確認できたイベントです。期間内でも正常な活動は含めません。"
+      - "イベント: 09:12 WS-YAMAMOTO へ不審メールが届く（この時点では未実行）／ 09:18 WS-YAMAMOTO でマルウェア実行／ 02:00 svc-sync の定期バッチ（DB-01 から BACKUP-01 への内部転送）／ 10:44 WS-YAMAMOTO から外部へ POST／ 10:00 kobayashi.r が取引先へ見積書を通常送信／ 11:02 WS-IIDA から外部への接続（最後の攻撃者活動）"
+    hint: "時刻が期間の内側かどうかと、攻撃者関連かどうかを両方確かめます。期間の外の攻撃関連の痕跡や、期間内の正常な送信は入りません。02:00 は09:18より前です。"
+    explanation: "正解は b・d・f です。b は期間の開始そのもので、d は期間内の外部送信、f は期間の終了そのもの（最後の攻撃者活動）です。a は09:18より前のメール配信で、この定義の期間には入りません（捜索の起点として別に扱うことはあります）。c は期間より前で正常なバッチ、e は期間内ですが本人の通常送信のため攻撃者関連ではありません。"
+    choices:
+      - key: "a"
+        text: "09:12 WS-YAMAMOTOへ不審メールが届く（未実行）"
+        why: "期間の開始09:18より前の配信であり、この問の期間には入りません。"
+      - key: "b"
+        text: "09:18 WS-YAMAMOTOでマルウェアが実行される"
+        why: "確認済み侵害期間の開始であり、攻撃者関連と確認できたイベントです。"
+      - key: "c"
+        text: "02:00 svc-syncの定期バッチ（DB-01からBACKUP-01への内部転送）"
+        why: "期間より前であり、本来の定期処理です。"
+      - key: "d"
+        text: "10:44 WS-YAMAMOTOから203.0.113.88へPOST（184MB）"
+        why: "期間内で、攻撃者への外部送信と確認できたイベントです。"
+      - key: "e"
+        text: "10:00 kobayashi.r が取引先へ見積書を通常送信"
+        why: "時刻は期間内ですが本人の通常業務であり、攻撃者関連ではありません。"
+      - key: "f"
+        text: "11:02 WS-IIDAから外部への接続（最後の攻撃者活動として確認）"
+        why: "確認済み侵害期間の終了であり、攻撃者関連と確認できたイベントです。"
+    accept:
+      - "b,d,f"
+    reject:
+      - "b,d"
+      - "a,b,d,f"
+  - id: lateral-paths-confirmed
+    type: choice
+    multiple: true
+    prompt: "横移動または侵害端末発の内部アクセスが成功した経路をすべて選ぶ"
+    material:
+      - "侵害端末は WS-YAMAMOTO（09:18に実行確認）と WS-IIDA（10:07に実行確認）です。"
+      - "この問では、送信元が侵害端末で、その端末の実行確認時刻より後であり、結果が「成功」の経路を数えます。"
+      - "経路の記録: WS-YAMAMOTO → WS-IIDA（SMB、10:05、成功）／ WS-YAMAMOTO → FS-01（SMB、09:41、成功）／ WS-YAMAMOTO → DB-01（3306、10:20、成功）／ WS-YAMAMOTO → WEB-01（SSH、09:52、deny）／ 203.0.113.88 → WEB-01（SSH、09:40、ログイン失敗）／ WS-KOBAYASHI → FS-01（SMB、10:00、成功）"
+    hint: "経路の成否だけでなく、送信元が侵害端末かどうかと、時刻がその端末の実行確認より後かどうかも見ます。成功していても正常な端末発なら入りません。"
+    explanation: "正解は a・b・c です。a は侵害端末 WS-YAMAMOTO から WS-IIDA への横移動で、b は同じ端末から FS-01 への成功したアクセス、c は DB-01 への成功したアクセスです。d は deny で失敗し、e は外部からのログイン失敗です。f は成功していますが送信元は正常な WS-KOBAYASHI で、侵害端末ではありません。"
+    choices:
+      - key: "a"
+        text: "WS-YAMAMOTO → WS-IIDA（SMB、10:05、成功）"
+        why: "侵害端末から実行確認の後に成功した横移動です。"
+      - key: "b"
+        text: "WS-YAMAMOTO → FS-01（SMB、09:41、成功）"
+        why: "侵害端末から実行確認の後に成功した内部アクセスです。"
+      - key: "c"
+        text: "WS-YAMAMOTO → DB-01（3306、10:20、成功）"
+        why: "侵害端末から実行確認の後に成功した内部アクセスです。"
+      - key: "d"
+        text: "WS-YAMAMOTO → WEB-01（SSH、09:52、deny）"
+        why: "侵害端末発ですが deny で失敗しており、成立していません。"
+      - key: "e"
+        text: "203.0.113.88 → WEB-01（SSH、09:40、ログイン失敗）"
+        why: "外部からのログイン失敗であり、侵害端末発の成功した経路ではありません。"
+      - key: "f"
+        text: "WS-KOBAYASHI → FS-01（SMB、10:00、成功）"
+        why: "成功していますが送信元は正常な端末であり、侵害端末発ではありません。"
+    accept:
+      - "a,b,c"
+    reject:
+      - "a,b"
+      - "a,b,c,d"
+  - id: watchlist-expansion
+    type: choice
+    multiple: true
+    prompt: "侵害は未確認だが、監視範囲に追加する対象をすべて選ぶ"
+    material:
+      - "この組織の監視範囲の追加規則は次のとおりです。侵害がまだ確認できていない対象のうち、(1)侵害端末から接続を試みられて deny された対象、(2)悪性添付のメールが届いたが開かれなかった端末、(3)攻撃者IP 203.0.113.88 から認証失敗が3回以上あったアカウント、のいずれかに当たるものを追加します。"
+      - "対象: WEB-01（侵害端末から SSH を試みられ deny。外部からもログイン失敗）／ WS-KOBAYASHI（悪性添付のメールが届いたが未開封）／ admin-web（203.0.113.88 から失敗14回）／ tanaka.k（198.51.100.77 から失敗3回）／ BACKUP-01（02:00 の定期転送の転送先のみ）／ WS-IIDA（09:18以降に横移動と実行が確認済み）"
+    hint: "「侵害が確認できたもの」ではなく「まだ未確認だが規則に当たるもの」を選びます。失敗の回数だけでなく、送信元が攻撃者IPかどうかも規則で見ます。確認済みの WS-IIDA は追加の対象ではありません。"
+    explanation: "正解は a・b・c です。a は侵害端末からの接続が deny された対象で規則(1)に、b は悪性添付が届いたが開かれなかった端末で規則(2)に、c は攻撃者IPから失敗14回で規則(3)に当たります。d は失敗3回ですが送信元が攻撃者IPではなく規則(3)に合いません。e は正常な転送先のみで、f はすでに侵害が確認済みなので「未確認だが追加」の対象ではありません。"
+    choices:
+      - key: "a"
+        text: "WEB-01（侵害端末 WS-YAMAMOTO からSSHを試みられ、deny。攻撃者IPからもログイン失敗）"
+        why: "侵害未確認ですが、侵害端末からの接続がdenyされた対象として規則(1)に当たります。"
+      - key: "b"
+        text: "WS-KOBAYASHI（悪性添付のメールが届いたが、開かれていない）"
+        why: "侵害未確認ですが、未開封の悪性添付として規則(2)に当たります。"
+      - key: "c"
+        text: "admin-web（203.0.113.88 からSSHログイン失敗14回）"
+        why: "侵害未確認ですが、攻撃者IPからの失敗が3回以上として規則(3)に当たります。"
+      - key: "d"
+        text: "tanaka.k（198.51.100.77 から認証失敗3回）"
+        why: "失敗は3回ありますが送信元が攻撃者IPではないため、規則(3)には合いません。"
+      - key: "e"
+        text: "BACKUP-01（02:00の定期転送の転送先のみ）"
+        why: "正常な定期処理の転送先であり、規則のどれにも当たりません。"
+      - key: "f"
+        text: "WS-IIDA（横移動とマルウェア実行が確認済み）"
+        why: "すでに侵害が確認済みであり、「侵害未確認だが追加する」対象ではありません。"
+    accept:
+      - "a,b,c"
+    reject:
+      - "a,b"
+      - "a,b,c,d"
+  - id: integrity-changes-confirmed
+    type: choice
+    multiple: true
+    prompt: "攻撃者の操作によるデータ・設定の変更が確認できたものをすべて選ぶ"
+    material:
+      - "変更の確認は、攻撃者セッションによる削除・書き換え・設定の無効化の記録で行います。11:30時点のハッシュ確認で変わっていなかったものは変更なしとします。"
+      - "記録: 見積書フォルダでファイル12件が削除（10:58）と価格文書3件が書き換え（10:51）／ WS-YAMAMOTO でウイルス対策サービスが攻撃者プロセスに停止（09:25）／ 顧客台帳DBは読み取りのみでハッシュ不変／ 経理共有フォルダは読み取りのみでハッシュ不変／ WEB-01の公開ファイルはスキャンを受けてもハッシュ不変／ FS-01の共有サービスは11:05に防御側が停止"
+    hint: "読み取られたことと変更されたことは別です。誰の操作で起きた変更かも見ます。FS-01の共有停止は防御側の操作です。ハッシュが不変だったものは変更なしです。"
+    explanation: "正解は a と d です。a は攻撃者セッションによる削除と書き換えが記録され、d は攻撃者プロセスによるウイルス対策サービスの停止がEDRで記録されています。b の顧客台帳DBと c の経理共有フォルダは読み取りのみでハッシュが不変、e の公開Webファイルもハッシュが不変です。f の FS-01 共有の停止は11:05に防御側が行った封じ込めであり、攻撃者の操作による変更ではありません。"
+    choices:
+      - key: "a"
+        text: "見積書フォルダのファイル（12件の削除と価格文書3件の書き換えを、攻撃者セッションの操作として確認）"
+        why: "攻撃者セッションによる削除と書き換えが記録されています。"
+      - key: "b"
+        text: "顧客台帳DB（読み取りのみで、11:30時点のハッシュは不変）"
+        why: "読み取りはあっても変更はなく、ハッシュも不変です。"
+      - key: "c"
+        text: "経理共有フォルダ（読み取りのみで、11:30時点のハッシュは不変）"
+        why: "読み取りはあっても変更はなく、ハッシュも不変です。"
+      - key: "d"
+        text: "WS-YAMAMOTOのウイルス対策サービス（09:25に攻撃者プロセスが停止したことをEDRが記録）"
+        why: "攻撃者プロセスによる設定の無効化が記録されています。"
+      - key: "e"
+        text: "WEB-01の公開ファイル（スキャンを受けても、11:30時点のハッシュは不変）"
+        why: "アクセスはあっても変更はなく、ハッシュも不変です。"
+      - key: "f"
+        text: "FS-01の共有サービスの停止（11:05に防御側が封じ込めとして停止）"
+        why: "停止は防御側の操作であり、攻撃者の操作による変更ではありません。"
+    accept:
+      - "a,d"
+    reject:
+      - "a"
+      - "a,d,e"
+  - id: scope-still-unknown
+    type: choice
+    multiple: true
+    prompt: "影響範囲を確定する前に、未確認として残すべき事項をすべて選ぶ"
+    material:
+      - "次の事項について、記録が揃っているかどうかも含めて調査の状態が示されています。「断定できる」のは、揃った記録やハッシュ確認などで裏付けられる場合だけです。"
+      - "経理共有フォルダからの外部送信の有無: 10:44の送信一覧には含まれないが、10:30 から 10:40 のプロキシ記録が欠けており、その間の送信は分かりません。"
+      - "svc-sync の資格情報が攻撃者に渡った経路: 侵害端末から使われたことは分かりますが、取得した経路を示す記録はありません。"
+      - "顧客台帳DBに変更があったかどうか: 11:30のハッシュ確認で不変であり、書き込みの記録もありません。"
+      - "admin-web アカウントが侵害されたかどうか: 認証記録は揃っており、攻撃者IPからの失敗14回だけで成功はありません。"
+      - "WEB-01 へ侵入されたかどうか: 記録は揃っており deny と失敗のみで、公開ファイルのハッシュも不変です。"
+      - "WS-KOBAYASHI が感染したかどうか: メールは未開封で、EDRの確認でも実行の記録はありません。"
+    hint: "記録が揃っていないものと、記録が揃って否定できるものを分けます。一覧にないことだけでは送信がなかったことにはなりません。取得経路に記録がないものも、断定できません。"
+    explanation: "正解は a と e です。a はプロキシ記録の欠落があるため外部送信の有無を断定できず、e は資格情報の取得経路に記録がありません。b はハッシュ不変と書き込み記録なしで変更なしと言え、c は揃った認証記録で失敗のみ、d は deny・失敗のみでハッシュ不変、f は未開封で実行の記録もなく、いずれも揃った記録で否定できます。"
+    choices:
+      - key: "a"
+        text: "経理共有フォルダから外部へ送信されたかどうか（プロキシ記録が10:30から10:40欠落）"
+        why: "記録が欠けており、送信一覧にないことだけでは有無を断定できません。"
+      - key: "b"
+        text: "顧客台帳DBに変更があったかどうか（ハッシュ不変で書き込み記録なし）"
+        why: "揃った確認で変更なしと言えるため、未確認として残す事項ではありません。"
+      - key: "c"
+        text: "admin-web アカウントが侵害されたかどうか（記録は揃い、失敗14回のみ）"
+        why: "揃った認証記録で成功がないことが言えるため、未確認として残す事項ではありません。"
+      - key: "d"
+        text: "WEB-01へ侵入されたかどうか（denyと失敗のみでハッシュ不変）"
+        why: "揃った記録とハッシュで否定できるため、未確認として残す事項ではありません。"
+      - key: "e"
+        text: "svc-sync の資格情報が攻撃者に渡った経路（使われたことは確認でき、取得経路の記録なし）"
+        why: "使われたことは分かっても取得経路は記録がなく、断定できません。"
+      - key: "f"
+        text: "WS-KOBAYASHIが感染したかどうか（メールは未開封で実行記録なし）"
+        why: "未開封で実行記録もないため、揃った記録で否定できます。"
+    accept:
+      - "a,e"
+    reject:
+      - "a"
+      - "a,b,e"

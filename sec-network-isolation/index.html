@@ -1,0 +1,666 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ネットワーク分離の設計判断</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>ネットワーク分離の設計判断 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 公開Web・App・DBの配置、来客Wi-Fiとカメラ／IoTの分離、DBまわりの過剰な許可、管理ポートの置き方、分離の単位、サーバからの出口の制御、バックアップ基盤の分離を、それぞれの場面に合う設計として選べます。最後に、混同しやすい誤った記述を見分けられます。</p>
+      <p><strong>前提知識:</strong> 前提教材 sec-acl（ACLの評価。最初に一致した行で決まり、一致しなければ暗黙のdenyになること）と cloud-network（VPCの経路テーブル、IGW・NATゲートウェイ、public／private／dbサブネット、メイン関連付け）を終えていると読み進めやすくなります。本教材ではACLやAWS CLIのコマンドは書かず、どこで切り、どの流れだけを通すかという方針そのものを選びます。根拠は下の用語定義と各問の方針だけにし、一般知識で補わないでください。</p>
+      <p><strong>進め方:</strong> 単一選択の問では選択肢を1つ、複数選択の問では条件に当たるものをすべて選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。組織名・環境・ポートの扱いはすべて架空です。</p>
+    </details>
+    <section>
+      <h2>分離の用語（架空の設計メモ）</h2>
+      <div class="docsec">
+        <h3>§1 ゾーンと許可する流れ</h3>
+        <p>ネットワークを <strong>ゾーン</strong>（DMZ／public、privateのApp、データ領域のDB、社内、来客、IoT、管理領域、バックアップ領域など）に分け、ゾーン間や出入口の <strong>境界</strong> でふるい分けます。</p>
+        <p>許可の最小単位は「誰（送信元）→誰（宛先）: プロトコル／ポート、どちらが開始するか」という <strong>許可する流れ</strong> です。一致する許可がない流れは通さない <strong>既定deny</strong> が境界の基本です。例: インターネット→Web:443 は許可しても、DBへの直接の開始やWeb→DBの直接接続は許可しません。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 経路と許可、NATの向き</h3>
+        <p><strong>経路</strong>（ルートテーブルなど）は到達可能性を決め、<strong>SG／FW／ACL</strong> は許可する通信を決めます。通信が届くには両方がそろう必要があります（cloud-networkで学んだ区別です）。</p>
+        <p>VLANやサブネットの <strong>名前</strong> だけでは分離になりません。境界で実際にふるい分けて初めて分離になります。</p>
+        <p><strong>NATゲートウェイ</strong>はprivateサブネットからの外向きの開始を出すもので、インターネットからprivateへ新規接続を開始させるものではありません。</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 分離の単位</h3>
+        <p>分ける単位は、フロアやスイッチの近さ、部署の名前、OSの種類ではなく、<strong>データの感度と機能</strong>、そして「誰が・何のために・どの流れで届くか」で決めます。</p>
+        <p>たとえば財務DBは一般社内PCから直接届くのではなく、財務アプリケーションからの決まった流れだけが届く形にします。</p>
+      </div>
+      <div class="docsec">
+        <h3>§4 管理面・出口・バックアップ</h3>
+        <p>管理ポート（SSH／RDPなど）はインターネットや社内LAN全体に開かず、VPNと多要素認証を経た <strong>ジャンプホスト（踏み台）</strong> からの流れだけに絞ります。</p>
+        <p>サーバからの出口（egress）も宛先とポートで絞ります。DBやWebで外向きの開始が不要な場合は、各問の方針で示します。</p>
+        <p>バックアップは専用領域に置き、バックアップサーバから業務サーバへ取得を開始する方向だけを通します。業務サーバからバックアップ置き場を開いて消せる流れは作りません。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>分離設計の早見表</summary>
+      <p><strong>許可する流れ:</strong> 送信元→宛先: ポート、どちらが開始するか、までを1組にして最小にします。一致しなければ既定denyです。</p>
+      <p><strong>経路と許可:</strong> 経路は到達可能性、SG／FW／ACLは許可です。両方がそろって初めて通信が届きます。</p>
+      <p><strong>名前だけでは分離にならない:</strong> VLANやpublic／privateという名前だけではふるい分けられません。境界の制御が必要です。</p>
+      <p><strong>NATの向き:</strong> NATゲートウェイはprivateからの外向き開始用です。外部からprivateへ新規接続を開始させません。</p>
+      <p><strong>分離の単位:</strong> フロア・部署・OSではなく、感度と機能、「誰が・何のために・どの流れで届くか」で決めます。</p>
+      <p><strong>管理面:</strong> 管理ポートはジャンプホスト経由だけに絞り、入口をインターネットや社内LAN全体に広げません。</p>
+      <p><strong>出口:</strong> サーバから外へ開始する流れも宛先とポートで絞ります。不要な開始は経路と許可の両方で止めます。</p>
+      <p><strong>バックアップ:</strong> バックアップサーバから取得する方向だけを通し、業務サーバから置き場への開始・削除は許可しません。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "dmz-three-tier",
+    "multiple": false,
+    "accept": [
+      "b"
+    ],
+    "reject": [
+      "a",
+      "c"
+    ],
+    "prompt": "インターネットに公開する注文Webシステムの配置として適切なものを選ぶ",
+    "material": [
+      "顧客はインターネットからWebにHTTPS（443）で接続します。WebはAppの決まったAPIポートだけを使い、AppはDBの決まったポートだけを使います。",
+      "DBには顧客情報と支払い情報が入ります。WebがDBへ直接接続する必要はなく、DBからインターネットへ業務で接続を開始する必要もありません。",
+      "クラウドでは、経路（どこへ出せるか）とSG／FW（どの通信を許可するか）の両方がそろって通信が届きます。NATゲートウェイはprivateサブネットからの外向きの開始を出すもので、インターネットからprivateへ新規接続を開始させるものではありません。"
+    ],
+    "hint": "公開してよい入口はWebの443だけか、DBがWebやインターネットから直接届く形になっていないかを見ます。NATの向きも確認してください。",
+    "explanation": "正解は b です。インターネットからの入口はWebの443だけです。Web→App→DBと決まった流れだけが許可され、DBにはAppだけが入れるため、Webが侵害されてもDBへ直接は届きません。a はDBがインターネットに開き、c はNATの向きが逆で顧客からWebへ開始できず、d はDBがDMZ側でWebから直接届いてしまいます。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "Web・App・DBをすべてIGWに届くpublicサブネットに置き、DBへの3306もインターネットから許可して保守や確認に使えるようにする",
+        "why": "DBがインターネットから直接開き、支払い情報を含むDBが必要以上に露出します。"
+      },
+      {
+        "key": "b",
+        "text": "WebだけをDMZ／public側に置いて443だけを公開し、Appはprivate、DBはインターネットへ出ないprivateに置く。許可する流れはインターネット→Web:443、Web→Appの決まったポート、App→DBの決まったポートだけにし、DBの入口はAppだけにする",
+        "why": "公開入口はWeb443だけに絞られ、DBはAppを経由した決まった流れ以外では届きません。"
+      },
+      {
+        "key": "c",
+        "text": "Web・App・DBをすべてprivateサブネットとNATだけに置き、インターネットの顧客はNAT経由でWebへ接続を開始する",
+        "why": "NATはprivateからの外向き開始用で、インターネットからWebへ新規接続を開始できません。"
+      },
+      {
+        "key": "d",
+        "text": "WebとDBをDMZに置いて処理を速くし、Appだけをprivateに置く。WebからDBへ3306を許可する",
+        "why": "DBがDMZ側に置かれWebから直接届くため、Webの侵害がそのままDBへの到達につながります。"
+      }
+    ]
+  },
+  {
+    "id": "guest-iot-office",
+    "multiple": false,
+    "accept": [
+      "c"
+    ],
+    "reject": [
+      "a",
+      "b"
+    ],
+    "prompt": "社内LAN・来客Wi-Fi・カメラを分ける設計として適切なものを選ぶ",
+    "material": [
+      "社内PCは業務アプリとファイルサーバを使います。",
+      "来客Wi-Fiはインターネットだけを使い、社内PCやファイルサーバへ接続する必要はありません。",
+      "カメラは録画サーバへ映像を送る決まったポートだけを使い、カメラから社内PCへ接続を開始する必要はありません。"
+    ],
+    "hint": "分けるだけでなく、境界で実際にふるい分けているかを見ます。来客とカメラが社内へ開始してよい流れはあるかを考えてください。",
+    "explanation": "正解は c です。社内・来客・カメラを別VLAN／サブネットに分け、境界のFW／L3 ACLで既定denyにして、必要な流れだけを許可しています。a は同じVLANに置くため互いに直接届き、b はVLANを分けても境界で全許可のため分離の意味がなく、d は隠しSSIDやWi-Fiパスワードでは接続後の到達範囲を分けられません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "社内PC・来客・カメラを同じVLANに置き、無線のSSIDを分けるだけにする。境界の制御はインターネット出口だけに置く",
+        "why": "同じVLANでは互いに直接届くため、来客端末やカメラの侵害がそのまま社内LANへ広がります。"
+      },
+      {
+        "key": "b",
+        "text": "VLANを3つに分けるが、VLAN間を結ぶルータ／FWで全ての通信を許可する",
+        "why": "境界で全部許可すると分離の意味がなく、来客やカメラから社内へ直接届きます。"
+      },
+      {
+        "key": "c",
+        "text": "社内・来客・カメラを別VLAN／サブネットに分け、境界のFW／L3 ACLで既定denyにする。来客はインターネットだけ、カメラは録画サーバの決まったポートへの送信だけ、社内PCは業務アプリなど決まった宛先への接続だけを許可する",
+        "why": "ゾーンを分け、境界で既定denyにして必要な流れだけを通すため、来客やカメラから社内へは届きません。"
+      },
+      {
+        "key": "d",
+        "text": "来客Wi-Fiを社内のVLANに入れ、SSIDを隠し長いWi-Fiパスワードを設定して守る",
+        "why": "隠しSSIDやパスワードは入り方の工夫で、接続後に社内へ届く範囲を分けるものではありません。"
+      }
+    ]
+  },
+  {
+    "id": "overpermissive-db-rules",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c",
+      "e"
+    ],
+    "reject": [
+      "a,c",
+      "a,b,c,e"
+    ],
+    "prompt": "DBまわりの設定のうち、過剰に開いていて直すべきものをすべて選ぶ",
+    "material": [
+      "DBはAppだけが決まったポートで使い、WebがDBへ直接接続する必要はありません。インターネットからDBへ接続を開始する必要もありません。",
+      "DBから業務でインターネットへ接続を開始する必要はありません。",
+      "クラウドでは経路で到達可能性、SGで許可する通信が決まります。サブネットの名前がprivateでも、経路と公開IPがあれば到達可能性は生まれます。"
+    ],
+    "hint": "DBに必要な流れは「App SGからだけ」の1つです。インターネットやWebから直接DBへ届く入口や経路を探します。",
+    "explanation": "正解は a、c、e です。a はDBへの3306がどこからでも許可され、c はWebからDBへ直接届き、e はDB自体がインターネットから到達できる場所に置かれています。b のApp SGからだけの許可は必要な流れであり、d のWebへの443は公開に必要な入口で、f の経路と公開IPなしは適切な置き方です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "DBのSGで、DBへの3306を送信元0.0.0.0/0（どこからでも）で許可している",
+        "why": "DBへの入口がどこからでも開いており、過剰です。直すべきものです。"
+      },
+      {
+        "key": "b",
+        "text": "DBのSGで、DBへの3306をAppのSG（app-sg）からだけ許可している",
+        "why": "必要な流れだけに絞られており、この問題では直す対象ではありません。"
+      },
+      {
+        "key": "c",
+        "text": "DBのSGで、DBへの3306をWebのSG（web-sg）から許可している",
+        "why": "WebからDBへ直接届く流れで、Appを迂回してしまいます。直すべきものです。"
+      },
+      {
+        "key": "d",
+        "text": "WebのSGで、Webへの443をインターネットから許可している",
+        "why": "公開Webに必要な入口であり、この問題で直す対象ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "DBを置くサブネットに0.0.0.0/0→igw-mainの経路と公開IPを与えている",
+        "why": "DB自体がインターネットから到達できる場所に置かれており、不要な到達可能性が生まれます。直すべきものです。"
+      },
+      {
+        "key": "f",
+        "text": "DBを置くサブネットにインターネット向け既定経路を付けず、公開IPも付けていない",
+        "why": "到達可能性を生まない置き方であり、この問題では直す対象ではありません。"
+      }
+    ]
+  },
+  {
+    "id": "management-jump-host",
+    "multiple": false,
+    "accept": [
+      "a"
+    ],
+    "reject": [
+      "b",
+      "c"
+    ],
+    "prompt": "サーバの管理ポート（SSH／RDPなど）の置き方として適切なものを選ぶ",
+    "material": [
+      "管理者は社外からも保守します。業務サーバはprivateな領域に置きます。",
+      "管理ポートが広く開くと、侵害された社内端末から他のサーバへ横に広がる経路になります。",
+      "管理の流れは、誰が・どこから・どのサーバの管理ポートへ、という範囲に絞る必要があります。"
+    ],
+    "hint": "管理の入口がインターネットや社内LAN全体に広がっていないかを見ます。ジャンプホストを経由すると入口を1か所に絞れます。",
+    "explanation": "正解は a です。VPNと多要素認証を経たジャンプホストだけが管理の入口になり、サーバ側もジャンプからの流れだけを許可するため、インターネットや社内LAN全体から管理ポートへは届きません。b は管理ポートをインターネットに直接開き、c は社内LAN全体に広げて横展開の経路を作り、d は公開Webと同じDMZに管理を混ぜてしまいます。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "VPNと多要素認証で専用の管理領域にあるジャンプホスト（踏み台）に入り、ジャンプから各サーバの管理ポートへの流れだけを許可する。サーバ側の管理ポートの入口はジャンプだけにし、操作を記録する",
+        "why": "管理の入口をジャンプ1か所に絞り、届く主体と宛先を限定できます。"
+      },
+      {
+        "key": "b",
+        "text": "各サーバのSSHをインターネットから直接許可し、長いパスワードで守る",
+        "why": "管理ポートをインターネットに直接開くこと自体が露出であり、パスワードの長さでは境界になりません。"
+      },
+      {
+        "key": "c",
+        "text": "社内ユーザLANのどの端末からでも全サーバへSSH／RDPを許可する",
+        "why": "社内LAN全体が入口になるため、1台の端末の侵害が全サーバへの管理経路になります。"
+      },
+      {
+        "key": "d",
+        "text": "管理ポートを公開Webと同じDMZに開き、Web公開のついでに外部から管理できるようにする",
+        "why": "公開側のDMZに管理ポートを置くと、外部からの到達範囲に管理面まで混ざってしまいます。"
+      }
+    ]
+  },
+  {
+    "id": "segmentation-by-sensitivity",
+    "multiple": false,
+    "accept": [
+      "d"
+    ],
+    "reject": [
+      "a",
+      "b"
+    ],
+    "prompt": "財務DBを含むサーバ群の分離の単位として適切なものを選ぶ",
+    "material": [
+      "経理担当は財務アプリケーションを通して財務DBを使います。財務DBへ一般社内PCから直接接続する必要はありません。",
+      "同じフロアには汎用ファイルサーバやプリンタもあります。",
+      "分離の単位は、置き場所の便利さではなく「誰が・何のために・どの流れで届くか」で決めます。"
+    ],
+    "hint": "フロアや部署の名前ではなく、財務DBに届いてよい主体と流れが何かを考えます。",
+    "explanation": "正解は d です。感度と機能で分けるため、財務DBの入口は財務Appからの決まった流れだけになり、汎用ファイルやプリンタとは別の境界で分けられます。a は同じフロアという物理的な近さでまとめ、b は部署のPC全体からDBへ直接届けてしまい、c はOSなどの属性でまとめるため、いずれも届いてよい流れの単位になっていません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "同じフロア・同じスイッチに接続している機器を1つのセグメントにまとめ、セグメント内は相互に許可する",
+        "why": "物理的な近さでまとめており、財務DBに届いてよい流れの単位になっていません。"
+      },
+      {
+        "key": "b",
+        "text": "経理部署のPC全体から財務DBへ直接接続を許可し、部署単位でセグメントをまとめる",
+        "why": "部署のPC全体からDBへ直接届くため、必要なApp経由の流れより広く開いてしまいます。"
+      },
+      {
+        "key": "c",
+        "text": "OSの種類やサーバの大きさが同じ機器を1つのセグメントにまとめる",
+        "why": "OSや大きさはデータの感度や届いてよい流れとは関係せず、分離の単位になりません。"
+      },
+      {
+        "key": "d",
+        "text": "データの感度と機能で分ける。財務DBはデータ領域に置き、入口は財務Appからの決まった流れだけにし、汎用ファイルやプリンタとは別の境界で分ける",
+        "why": "届いてよい主体を財務Appに絞り、DBを汎用領域から別の境界で分けられます。"
+      }
+    ]
+  },
+  {
+    "id": "server-egress-control",
+    "multiple": true,
+    "accept": [
+      "b",
+      "e",
+      "f"
+    ],
+    "reject": [
+      "b,e",
+      "a,b,e,f"
+    ],
+    "prompt": "サーバからの出口（egress）の制御として、この方針に合うものをすべて選ぶ",
+    "material": [
+      "DBからインターネットへ接続を開始する必要はありません。",
+      "Appは承認済み更新サーバと社内プロキシへのHTTPSだけを、インターネット向けの送信として使います。",
+      "Webからインターネットへ業務で接続を開始する必要はありません（Webへの応答は、許可した接続に対する戻りとして扱われます）。",
+      "サーバの名前解決は社内リゾルバだけを使います。"
+    ],
+    "hint": "入口だけでなく、サーバから外へ開始する流れも宛先とポートで絞ります。DBとWebは外向き開始が不要です。",
+    "explanation": "正解は b、e、f です。b はDBからインターネットへの開始を止め、e はAppのインターネット向け送信を承認済み宛先のHTTPSだけに絞り、f は名前解決を社内リゾルバだけにしています。a と d は不要な外向き開始を開き、c はサーバのDNSを外部に広げてしまいます。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "DBサーバからインターネット宛への送信を、宛先ポートを問わず許可する",
+        "why": "DBからインターネットへの開始は不要であり、宛先を問わず許可すると過剰です。"
+      },
+      {
+        "key": "b",
+        "text": "DBサーバを置く領域にインターネット向け既定経路を付けず、DBからインターネットへ接続を開始しないようにする",
+        "why": "不要な外向き開始を経路の段階で止めており、方針に合います。"
+      },
+      {
+        "key": "c",
+        "text": "業務サーバのDNSはインターネット上の公開リゾルバへ自由に送信できるようにする",
+        "why": "名前解決が外部に広がり、社内リゾルバだけを使う方針に合いません。"
+      },
+      {
+        "key": "d",
+        "text": "Webサーバからインターネット宛への送信開始をポートを問わず許可する",
+        "why": "Webから開始する業務送信は不要であり、問わず許可すると過剰です。"
+      },
+      {
+        "key": "e",
+        "text": "Appサーバのインターネット向けの送信先を、承認済み更新サーバと社内プロキシへのHTTPSだけに限定する",
+        "why": "外向きの宛先とポートを使い方針の範囲に絞っており、合います。"
+      },
+      {
+        "key": "f",
+        "text": "DNSは社内リゾルバ宛だけを許可する",
+        "why": "名前解決の宛先を社内に閉じており、方針に合います。"
+      }
+    ]
+  },
+  {
+    "id": "backup-isolation",
+    "multiple": false,
+    "accept": [
+      "c"
+    ],
+    "reject": [
+      "a",
+      "b"
+    ],
+    "prompt": "バックアップ基盤の置き場所と流れとして適切なものを選ぶ",
+    "material": [
+      "バックアップサーバは各業務サーバからデータを集める必要があります。",
+      "業務サーバからバックアップ置き場へ書き込んだり削除したりする必要はありません。",
+      "業務サーバが侵害されたときに、バックアップまで消せないように分ける必要があります。"
+    ],
+    "hint": "バックアップを「集める側」と「業務サーバ側」で方向を分けます。業務サーバから置き場を消せる流れがないかを見ます。",
+    "explanation": "正解は c です。バックアップ専用領域に置き、バックアップサーバから業務サーバへ決まった流れで取得だけを開始するため、業務サーバ側から置き場を開いて消す流れはありません。a は同じセグメントで読み書きでき、b はインターネットに公開し、d は同じSGと管理者権限の共有で、侵害がバックアップまで広がります。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "バックアップ置き場を業務LANと同じセグメントに置き、共有フォルダへ全サーバから読み書きできるようにする",
+        "why": "業務サーバから置き場へ書き込めてしまうため、侵害時に消される経路になります。"
+      },
+      {
+        "key": "b",
+        "text": "バックアップサーバをインターネットに公開し、業務サーバから常時書き込めるようにする",
+        "why": "バックアップ基盤をインターネットに公開すると、到達範囲が外部まで広がります。"
+      },
+      {
+        "key": "c",
+        "text": "バックアップ専用領域に置き、バックアップサーバから各業務サーバへの決まった流れで取得だけを開始する。業務サーバからバックアップ置き場への開始と削除は許可せず、資格情報も分ける",
+        "why": "取得の開始方向をバックアップサーバ側だけに絞り、業務側から置き場を消せません。"
+      },
+      {
+        "key": "d",
+        "text": "全サーバと同じSG／セグメントにバックアップサーバを入れ、管理者権限を共有して手軽に復旧できるようにする",
+        "why": "同じ範囲と共通の管理者権限では、業務サーバの侵害がそのままバックアップ側に広がります。"
+      }
+    ]
+  },
+  {
+    "id": "flawed-isolation-statements",
+    "multiple": true,
+    "accept": [
+      "a",
+      "b",
+      "c",
+      "e"
+    ],
+    "reject": [
+      "a,b,c",
+      "a,b,c,d,e"
+    ],
+    "prompt": "ネットワーク分離に関する設計メモのうち、誤っている記述をすべて選ぶ",
+    "material": [
+      "各選択肢は独立したメモです。",
+      "経路は到達可能性、SG／FW／ACLは許可、VLAN／サブネット名は境界の識別、NATは外向き開始、という区別で判定します。"
+    ],
+    "hint": "名前や認証の強さと、経路・許可・方向というネットワークの区別を混ぜていないかを見ます。",
+    "explanation": "正解は a、b、c、e です。a は全許可では分離にならず、b は名前で全ポートが届くわけではなく、c はNATで外部から新規開始できず、e はパスワードの長さでは境界になりません。d の「経路と許可の両方が要る」と f の「既定denyで必要な流れだけ通す」は正しい記述です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "VLANを分けたので、VLAN間を結ぶルータで全通信を許可しても分離できている",
+        "why": "境界で全通信を許可しており、分離の意味がありません。誤った記述です。"
+      },
+      {
+        "key": "b",
+        "text": "サブネット名がpublicなので、SGの許可にかかわらずインターネットから全ポートへ届く",
+        "why": "名前で決まるものではなく、届く範囲はSG／FWの許可で絞られます。誤った記述です。"
+      },
+      {
+        "key": "c",
+        "text": "privateサブネットのサーバはNAT経由になるので、インターネットからそのサーバへ新規接続を開始できる",
+        "why": "NATはprivateからの外向き開始用で、外部から新規には開始できません。誤った記述です。"
+      },
+      {
+        "key": "d",
+        "text": "通信が届くには、経路（到達可能性）とSG／FW（許可）の両方がそろわなければならない",
+        "why": "経路と許可の両方が要るという記述は正しく、誤りではありません。"
+      },
+      {
+        "key": "e",
+        "text": "SSHに長いパスワードを設定したので、インターネットから直接SSHを許可しても分離の境界になる",
+        "why": "パスワードの長さは認証の工夫であり、届く主体を絞る境界にはなりません。誤った記述です。"
+      },
+      {
+        "key": "f",
+        "text": "来客・IoT・社内を分け、境界で既定denyにして必要な流れだけを許可する",
+        "why": "ゾーンを分け既定denyで必要な流れだけを通す記述は正しく、誤りではありません。"
+      }
+    ]
+  }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "条件に当たるものをすべて選ぶ" : "適切なものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "対象と根拠: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,532 @@
+schema: sim-spec/v1
+id: net-tls-handshake
+version: "1.0.0"
+case_sensitive: false
+title: TLS ハンドシェイクの追跡
+tool: TLS ハンドシェイクシミュレータ（教材内の簡易実行環境）
+audience: ネットワーク初学者（wireshark と net-tcp-session を終えた人）
+language: ja
+summary: >
+  クライアント 10.44.17.20 からサーバ 172.19.84.7:9443 への TLS 接続
+  （T1〜T8）を対象に、send コマンドで ClientHello 等のクライアント側メッセージを送り、
+  サーバ側の応答（ServerHello・Certificate・ServerKeyExchange 等）を自動表示させながら、
+  証明書の検証（verify）、暗号交渉（版と暗号の選択）、鍵交換と Finished による確立、
+  証明書の失敗や版の不一致での Alert による終了、セッション再開を追跡する 1 枚 HTML の教材。
+  全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - TLS 1.2 の完全なハンドシェイク（ClientHello → ServerHello / Certificate / ServerKeyExchange / ServerHelloDone → ClientKeyExchange → ChangeCipherSpec → Finished）の順序を、メッセージを送って確認できる
+  - TLS 1.3 では ClientHello の key_share のあとにサーバが EncryptedExtensions / Certificate / CertificateVerify / Finished を送り、クライアントは Finished を返すこと（ClientKeyExchange と ChangeCipherSpec を使わないこと）を区別できる
+  - 交渉では、版は「クライアントが ClientHello で示した最大版」と「サーバの対応範囲」から決まり、暗号はサーバの優先順位が先であることを確認できる
+  - 暗号の選択では、クライアントの提示に含まれ、版の区分に合い、証明書の公開鍵の種類（RSA / EC）と認証の部分が合うものが選ばれることを確認できる
+  - 証明書の検証で、有効期間・SAN（hostname）・発行者（信頼できるか）・署名を確かめ、失敗の種類ごとに正しい Alert（certificate_expired / bad_certificate / unknown_ca）を送って終了できる
+  - サーバ側の版不一致ではサーバが protocol_version の Alert を送ること、共通する暗号がないと handshake_failure になることを確認できる
+  - セッション再開（省略形ハンドシェイク）では証明書も ClientKeyExchange も送られず、ChangeCipherSpec と Finished だけで確立すること（TLS 1.2）を追跡できる
+
+prerequisites:
+  - wireshark: パケットリストで ClientHello（SNI）と TLS の Application Data を読む表示フィルタの操作。この教材では表示フィルタではなく、クライアント側メッセージを send で送って追う。wireshark 教材で扱った example.com（93.184.216.34）とは別の接続を使う
+  - net-tcp-session: TCP の3ウェイハンドシェイクで接続が確立したあとに TLS が始まること、IP アドレスとポート番号の読み方。この教材では TCP は確立済みの前提で、各接続は TLS の開始時（ClientHello を送る前）の状態から始める
+  - 暗号スイート名の読み方: TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 のように「鍵交換_認証_暗号_SHA鍵長形式」で書かれること（詳細は画面の早見表）
+
+dataset:
+  client:
+    ip: "10.44.17.20"
+    trusted_roots: ["Hikari Root CA", "Keihin Public CA"]
+    note: "接続ごとにクライアントポートとクライアント日付、提示できる版と暗号が違う。信頼アンカーは上の2つの CA"
+  server:
+    ip: "172.19.84.7"
+    port: 9443
+    note: "教材用の仮想サーバ。全接続で同じサーバだが SNI ごとに提示する証明書と、サーバの版範囲・暗号の優先順位が違う。実際の HTTPS は通常 443 番ポートを使うが、この教材では 9443 に固定する"
+  connections:
+    - id: T1
+      port: 61231
+      sni: "account.hikari.example.jp"
+      client_date: "2026-06-18"
+      client_max_version: "TLS1.2"
+      client_ciphers:
+        - "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+        - "TLS_RSA_WITH_AES_128_GCM_SHA256"
+        - "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+      server_min_version: "TLS1.2"
+      server_max_version: "TLS1.2"
+      server_cipher_preference:
+        - "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+        - "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+        - "TLS_RSA_WITH_AES_128_GCM_SHA256"
+      certificate:
+        san: "account.hikari.example.jp"
+        issuer: "Hikari Root CA"
+        serial: "0x4A71C209"
+        not_before: "2026-02-14"
+        not_after: "2027-08-13"
+        key: "RSA 2048"
+        signature_valid: true
+      kex: "ECDHE prime256v1（ServerKeyExchange のパラメータは証明書の鍵で署名される）"
+      session_id: null
+    - id: T2
+      port: 61247
+      sni: "www.hikari.example.jp"
+      client_date: "2026-07-09"
+      client_max_version: "TLS1.3"
+      client_ciphers:
+        - "TLS_AES_128_GCM_SHA256"
+        - "TLS_AES_256_GCM_SHA384"
+        - "TLS_CHACHA20_POLY1305_SHA256"
+      server_min_version: "TLS1.2"
+      server_max_version: "TLS1.3"
+      server_cipher_preference:
+        - "TLS_AES_256_GCM_SHA384"
+        - "TLS_CHACHA20_POLY1305_SHA256"
+        - "TLS_AES_128_GCM_SHA256"
+      certificate:
+        san: "www.hikari.example.jp"
+        issuer: "Hikari Root CA"
+        serial: "0x8B2D55E0"
+        not_before: "2026-03-02"
+        not_after: "2027-02-28"
+        key: "EC P-256"
+        signature_valid: true
+      kex: "ClientHello の key_share（x25519）。CertificateVerify は証明書の鍵による署名"
+      session_id: null
+    - id: T3
+      port: 61263
+      sni: "pay.hikari.example.jp"
+      client_date: "2026-08-25"
+      client_max_version: "TLS1.2"
+      client_ciphers:
+        - "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"
+        - "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+        - "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+      server_min_version: "TLS1.2"
+      server_max_version: "TLS1.2"
+      server_cipher_preference:
+        - "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"
+        - "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+        - "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+      certificate:
+        san: "pay.hikari.example.jp"
+        issuer: "Hikari Root CA"
+        serial: "0x5C19A470"
+        not_before: "2026-01-20"
+        not_after: "2027-01-19"
+        key: "RSA 2048"
+        signature_valid: true
+      kex: "ECDHE prime256v1。ただし ECDSA 認証の暗号は RSA の証明書とは合わないため選ばれない"
+      session_id: null
+    - id: T4
+      port: 61279
+      sni: "mail.hikari.example.jp"
+      client_date: "2026-09-04"
+      client_max_version: "TLS1.2"
+      client_ciphers:
+        - "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+        - "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+      server_min_version: "TLS1.2"
+      server_max_version: "TLS1.2"
+      server_cipher_preference:
+        - "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+        - "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+      certificate:
+        san: "mail.hikari.example.jp"
+        issuer: "Hikari Root CA"
+        serial: "0x1F88B3D2"
+        not_before: "2025-09-01"
+        not_after: "2026-05-31"
+        key: "RSA 2048"
+        signature_valid: true
+      kex: "ECDHE prime256v1（交渉までは進むが、証明書の有効期間が切れている）"
+      session_id: null
+    - id: T5
+      port: 61295
+      sni: "api.hikari.example.jp"
+      client_date: "2026-10-21"
+      client_max_version: "TLS1.2"
+      client_ciphers:
+        - "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+        - "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+      server_min_version: "TLS1.2"
+      server_max_version: "TLS1.2"
+      server_cipher_preference:
+        - "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+        - "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+      certificate:
+        san: "www.hikari.example.jp"
+        issuer: "Hikari Root CA"
+        serial: "0x6D04C817"
+        not_before: "2026-04-11"
+        not_after: "2027-04-10"
+        key: "RSA 2048"
+        signature_valid: true
+      kex: "ECDHE prime256v1。サーバは api 用の証明書を持たず、既定の www 用証明書を提示する"
+      session_id: null
+    - id: T6
+      port: 61311
+      sni: "vpn.hikari.example.jp"
+      client_date: "2026-11-12"
+      client_max_version: "TLS1.2"
+      client_ciphers:
+        - "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+        - "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+      server_min_version: "TLS1.2"
+      server_max_version: "TLS1.2"
+      server_cipher_preference:
+        - "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+        - "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+      certificate:
+        san: "vpn.hikari.example.jp"
+        issuer: "Hikari Test CA（自己署名）"
+        serial: "0x92E61B05"
+        not_before: "2026-05-06"
+        not_after: "2027-05-05"
+        key: "RSA 2048"
+        signature_valid: true
+      kex: "ECDHE prime256v1。ただし発行者がクライアントの信頼アンカーにない"
+      session_id: null
+    - id: T7
+      port: 61327
+      sni: "legacy.hikari.example.jp"
+      client_date: "2026-12-02"
+      client_max_version: "TLS1.1"
+      client_ciphers:
+        - "TLS_RSA_WITH_3DES_EDE_CBC_SHA"
+      server_min_version: "TLS1.2"
+      server_max_version: "TLS1.3"
+      server_cipher_preference:
+        - "TLS_AES_128_GCM_SHA256"
+        - "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+      certificate:
+        san: "legacy.hikari.example.jp"
+        issuer: "Hikari Root CA"
+        serial: "0x2B77E914"
+        not_before: "2026-01-05"
+        not_after: "2027-01-04"
+        key: "RSA 2048"
+        signature_valid: true
+      kex: "ClientHello の時点で版が合わず、サーバは証明書を送る前に Alert を返す"
+      session_id: null
+    - id: T8
+      port: 61343
+      sni: "account.hikari.example.jp"
+      client_date: "2026-06-19"
+      client_max_version: "TLS1.2"
+      client_ciphers:
+        - "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+      server_min_version: "TLS1.2"
+      server_max_version: "TLS1.2"
+      server_cipher_preference:
+        - "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+        - "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+      certificate:
+        san: "account.hikari.example.jp"
+        issuer: "Hikari Root CA"
+        serial: "0x4A71C2FF"
+        not_before: "2026-02-14"
+        not_after: "2027-08-13"
+        key: "RSA 2048"
+        signature_valid: true
+      kex: "セッション再開（省略形）。完全なハンドシェイクで得た session_id を ClientHello に載せる"
+      session_id: "9d41be07c3a5f208"
+  notes:
+    - "すべてのタスクで同じ8接続（T1〜T8）を使う。各実行は全接続初期状態（TCP は確立済み、TLS は ClientHello 前）から計算する"
+    - "T2 は TLS 1.3、T7 はクライアント最大版 TLS 1.1、ほかは TLS 1.2 の接続。交渉した版と暗号はサーバの応答（ServerHello）で決まる"
+    - "T4（期限切れ）・T5（SAN 不一致）・T6（発行者が信頼アンカーにない）は、証明書の失敗理由が1つずつ違う判別子。T7 は版が合わない判別子、T8 は session_id を持つ再開の判別子"
+    - "接続ごとのクライアント日付は固定値で表示する。証明書の有効期間の判定はこの日付と not_before / not_after の比較で行う（時刻のずれや時計の誤差は扱わない）"
+
+tls_subset:
+  - "send <T1〜T8> C>S <メッセージ名> [key=value ...]（1 行に 1 コマンド、複数行の回答は改行で区切る）。送れるのはクライアント側の ClientHello / ClientKeyExchange / ChangeCipherSpec / Finished / Alert だけ。サーバ側メッセージ（ServerHello など）は送れず、ClientHello を受理するとサーバの応答が自動で出力される。この書式は教材だけのもので、実際の TLS 実装のコマンドではない"
+  - "ClientHello は version=<TLS1.0〜TLS1.3> cipher=<暗号名をカンマで区切った列> sni=<hostname> session=<none か session_id> が必須側の書式。version は『そのクライアントが提示する最大版』として扱う（実際の supported_versions 拡張の簡略化）。cipher の列の順序は選ばれる暗号に影響しない"
+  - "ClientKeyExchange / ChangeCipherSpec / Finished は引数なしで書く。Alert は level=<fatal|warning> description=<bad_certificate|certificate_expired|unknown_ca|protocol_version|handshake_failure|decrypt_error> が必須。level=warning の Alert は接続を終わらせない"
+  - "verify <T1〜T8> cert は、クライアント側で証明書を検証する教材だけの補助コマンド（実際の道具の検証コマンドではない）。検証項目は (1) 有効期間（クライアント日付と not_before / not_after の比較）、(2) SAN と ClientHello の sni の一致、(3) 発行者が信頼アンカー（Hikari Root CA / Keihin Public CA）にあること、(4) 署名の正しさ。TLS 1.3 では CertificateVerify の署名もあわせて確認する。すべて OK のときだけ次へ進め、1 つでも NG なら次へ進めず Alert を送る段階になる"
+  - "show handshake <T1〜T8> と show handshake all は教材だけの補助コマンド。その時点の段階・交渉結果・証明書確認の結果・Alert を表示する"
+  - "版の交渉: 交渉版は min（ClientHello の version、サーバの最大版）。それでもサーバの最小版より小さい場合はサーバが Alert fatal protocol_version を送り接続は終了する。証明書は送られない"
+  - "暗号の交渉: サーバの暗号優先順位の順に、(a) クライアントの提示に含まれ、(b) 交渉版の区分に合い（TLS 1.3 の暗号は TLS 1.3 のときだけ、TLS 1.2 以前の _WITH_ 形式は TLS 1.2 以下でだけ）、(c) 暗号名の認証部分（_RSA_ / _ECDHE_RSA_ は RSA 証明書、_ECDHE_ECDSA_ は EC 証明書、TLS 1.3 の暗号はどちらの証明書でも可）と証明書の公開鍵の種類が合う、最初のものが選ばれる。選べるものがなければサーバが Alert fatal handshake_failure を送り接続は終了する"
+  - "鍵交換: 交渉が TLS 1.2 以下のとき、証明書を確認したあと ClientKeyExchange を送る。ECDHE / DHE の場合は ServerKeyExchange のパラメータ（グループ・公開値・証明書鍵による署名）をサーバが送り、クライアントは公開値を返して鍵を共有する。静的 RSA の場合は ClientKeyExchange で premaster secret を送る。TLS 1.3 では鍵共有は ClientHello の key_share と ServerHello で済み、証明書確認のあとは Finished だけを返す"
+  - "Finished: TLS 1.2 では ClientKeyExchange → ChangeCipherSpec → Finished の順で送ると、サーバの ChangeCipherSpec と Finished が続いて接続が確立する。ChangeCipherSpec の前に Finished を送っても破棄される。再開（省略形）では、サーバが ServerHello のあとに ChangeCipherSpec と Finished を送り、クライアントは ChangeCipherSpec → Finished を送って確立する。証明書も ClientKeyExchange もない"
+  - "セッション再開: ClientHello の session が接続カードに示された session_id と一致し、提示された暗号に元のセッションの暗号が含まれるときだけ再開になる。session=none か知らない session_id のときは完全なハンドシェイクになる（証明書が送られる）"
+  - "状態に合わないメッセージ（証明書確認の前の ClientKeyExchange、TLS 1.3 での ClientKeyExchange や ChangeCipherSpec、証明書 NG のあとの鍵交換、確立済み・終了済みの接続への送信など）は『破棄』として出力し、状態は進めず処理を続ける。書式の誤り（未知の接続・メッセージ名・引数、必須引数の不足、版や暗号名の誤りなど）は行番号つきで赤いエラー行に出し、その実行は結果を出さない。クラッシュしない"
+  - "キーワード・メッセージ名・方向・暗号名・版・hostname・session_id の大文字小文字は区別しない（case_sensitive: false）。暗号名は大文字に、hostname は小文字にそろえて比べる"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す。空行と ! で始まるコメント行は読み飛ばす"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た接続ごとの要約（各接続の段階・交渉した版と暗号・証明書確認の結果・
+    Alert の description と送信者・再開かどうか・鍵交換をしたかどうか）がタスクの期待する
+    要約と一致し、かつ tasks[].required_features の要素をすべて満たしたときに達成する。
+    required_features は次のとおり: t1-cert-ok / t2-cert-ok / t3-cert-ok は各接続で証明書確認が
+    すべて OK、t1-kex / t3-kex は ClientKeyExchange を受理された、t2-established13 は T2 が
+    TLS 1.3 で確立、t4-cert-expired は T4 の証明書確認が有効期間 NG、t4-alert-expired は
+    クライアントが certificate_expired の fatal Alert を送って終了、t5-cert-hostname は
+    T5 の証明書確認が SAN 不一致 NG、t5-alert-bad-cert は bad_certificate の fatal Alert で終了、
+    t6-cert-unknown-ca は T6 の証明書確認が発行者の NG、t6-alert-unknown-ca は unknown_ca の
+    fatal Alert で終了、t7-hello11 は T7 の ClientHello の version が TLS1.1、
+    t7-server-protocol-version はサーバが protocol_version の Alert を送って終了、
+    t8-resumed は T8 が再開として確立、t8-session-used は session_id が一致して送られたこと。
+    中間の要素（証明書確認をしたかどうか、どの Alert を誰が送ったか）は最終状態だけでは
+    区別できない場合があるため、この required_features で確かめる。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+  selection_order:
+    - "版: min（ClientHello の version、サーバの最大版）。サーバの最小版より小さいとサーバが protocol_version で終了"
+    - "暗号: サーバ優先順位の順で、クライアント提示・版の区分・証明書鍵との認証の一致を満たす最初のもの。なければサーバが handshake_failure で終了"
+    - "証明書: 検証はクライアントの verify で行い、NG のときに ClientKeyExchange へは進めない"
+  ordering_note: >
+    メッセージの順序は TLS の決まりで決まるため、ClientHello や証明書確認、鍵交換の前後を
+    入れ替えることはできない。ClientHello の cipher の列の順序は結果に影響しない（サーバ優先）。
+    show handshake を足しても要約は変わらない。1 回の実行に複数接続分の行を書いてもよい
+    （その場合は書かれた各接続が進む）。検証コマンド verify と show handshake は補助であり、
+    要約の段階には含めないが、required_features で証明書確認をしたかどうかは確かめる。
+
+input_rules:
+  - "コマンドはテキスト欄に 1 行に 1 コマンドずつ書く（複数行の回答は改行で区切る）"
+  - "キーワード・メッセージ名・暗号名・版・hostname の大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ 接続カード（8件 クライアント側の情報）/ サーバと証明書のカード（8件）/ コマンド入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 実行結果（コマンド出力・接続ごとの要約表）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ TLS の流れの早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: tls12-full-handshake
+    type: command
+    prompt: "T1 のカードにあるクライアントの暗号3つ（TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256、TLS_RSA_WITH_AES_128_GCM_SHA256、TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384）をすべて提示して ClientHello（version=TLS1.2、sni=account.hikari.example.jp、session=none）を送り、証明書を確認してから ClientKeyExchange、ChangeCipherSpec、Finished の順に送って確立する。選ばれる暗号はサーバ優先順位で決まることに注意する"
+    hint: "ClientHello を送るとサーバの便（ServerHello、Certificate、ServerKeyExchange、ServerHelloDone）が自動で出ます。証明書を確認（verify T1 cert）してから鍵交換へ進みます。TLS 1.2 では ChangeCipherSpec のあとに Finished を送ります（順序を入れ替えると破棄されます）。クライアントが提示する暗号の列の順序は、選ばれる暗号を決めません。"
+    required_features: [t1-cert-ok, t1-kex]
+    accept:
+      - |-
+        send T1 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 sni=account.hikari.example.jp session=none
+        verify T1 cert
+        send T1 C>S ClientKeyExchange
+        send T1 C>S ChangeCipherSpec
+        send T1 C>S Finished
+      - |-
+        send T1 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_RSA_WITH_AES_128_GCM_SHA256 sni=account.hikari.example.jp session=none
+        verify T1 cert
+        send T1 C>S ClientKeyExchange
+        send T1 C>S ChangeCipherSpec
+        send T1 C>S Finished
+    reject:
+      - |-
+        send T1 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 sni=account.hikari.example.jp session=none
+        verify T1 cert
+        send T1 C>S ClientKeyExchange
+        send T1 C>S Finished
+      - |-
+        send T1 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 sni=account.hikari.example.jp session=none
+        verify T1 cert
+        send T1 C>S ClientKeyExchange
+        send T1 C>S ChangeCipherSpec
+        send T1 C>S Finished
+    reference_query: |-
+      send T1 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 sni=account.hikari.example.jp session=none
+      verify T1 cert
+      send T1 C>S ClientKeyExchange
+      send T1 C>S ChangeCipherSpec
+      send T1 C>S Finished
+    explanation: "サーバの優先順位では TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 が先頭で、クライアントの提示にも含まれるため、それが選ばれて確立します。クライアントが暗号を並べる順序は結果を変えません（2つ目の accept は提示順を入れ替えても同じ結果です）。ChangeCipherSpec を省いて Finished を送ると、交換鍵が切り替わっていないため破棄され確立しません。提示する暗号を1つに絞ると、選ばれる暗号が変わってしまいます。"
+  - id: tls13-handshake
+    type: command
+    prompt: "T2 で ClientHello（version=TLS1.3、暗号はカードの3つ TLS_AES_128_GCM_SHA256 / TLS_AES_256_GCM_SHA384 / TLS_CHACHA20_POLY1305_SHA256、sni=www.hikari.example.jp、session=none）を送り、サーバの便（ServerHello、EncryptedExtensions、Certificate、CertificateVerify、Finished）を受けたあと証明書を確認し、Finished だけを返して TLS 1.3 のまま確立する"
+    hint: "TLS 1.3 では鍵共有は ClientHello の key_share で済みます。サーバの便を受けたあとは verify T2 cert で証明書と CertificateVerify の署名を確認し、ClientKeyExchange と ChangeCipherSpec は使わずに Finished を返します（送っても破棄されます）。"
+    required_features: [t2-cert-ok, t2-established13]
+    accept:
+      - |-
+        send T2 C>S ClientHello version=TLS1.3 cipher=TLS_AES_128_GCM_SHA256,TLS_AES_256_GCM_SHA384,TLS_CHACHA20_POLY1305_SHA256 sni=www.hikari.example.jp session=none
+        verify T2 cert
+        send T2 C>S Finished
+      - |-
+        send T2 C>S ClientHello version=TLS1.3 cipher=TLS_AES_128_GCM_SHA256,TLS_AES_256_GCM_SHA384,TLS_CHACHA20_POLY1305_SHA256 sni=www.hikari.example.jp session=none
+        verify T2 cert
+        send T2 C>S Finished
+        show handshake T2
+    reject:
+      - |-
+        send T2 C>S ClientHello version=TLS1.3 cipher=TLS_AES_128_GCM_SHA256,TLS_AES_256_GCM_SHA384,TLS_CHACHA20_POLY1305_SHA256 sni=www.hikari.example.jp session=none
+        verify T2 cert
+        send T2 C>S ClientKeyExchange
+        send T2 C>S ChangeCipherSpec
+      - |-
+        send T2 C>S ClientHello version=TLS1.3 cipher=TLS_AES_128_GCM_SHA256,TLS_AES_256_GCM_SHA384,TLS_CHACHA20_POLY1305_SHA256 sni=www.hikari.example.jp session=none
+        send T2 C>S Finished
+    reference_query: |-
+      send T2 C>S ClientHello version=TLS1.3 cipher=TLS_AES_128_GCM_SHA256,TLS_AES_256_GCM_SHA384,TLS_CHACHA20_POLY1305_SHA256 sni=www.hikari.example.jp session=none
+      verify T2 cert
+      send T2 C>S Finished
+    explanation: "サーバ優先で TLS_AES_256_GCM_SHA384 が選ばれ、TLS 1.3 のまま確立します。鍵共有は key_share で終わっているため ClientKeyExchange はなく、ChangeCipherSpec も使いません（TLS 1.2 の流れのまま送ると破棄されます）。証明書を確認せずに Finished を送っても破棄され、確立しません。CertificateVerify は、証明書の公開鍵でサーバの便全体に署名したもので、verify で証明書とあわせて確認します。"
+  - id: cipher-auth-compat
+    type: command
+    prompt: "T3 で ClientHello（version=TLS1.2、暗号はカードの3つ TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 / TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 / TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256、sni=pay.hikari.example.jp、session=none）を送り、証明書を確認してから鍵交換・ChangeCipherSpec・Finished を送って確立する。サーバ優先の先頭は ECDSA 認証の暗号だが、証明書の公開鍵の種類と合わせて、実際に選ばれる暗号を確認する"
+    hint: "暗号名の認証の部分（_ECDSA_ / _RSA_）と、証明書カードの公開鍵（RSA 2048）を比べます。サーバ優先の順に1つずつ、クライアント提示にあるか・版が合うか・認証鍵が合うかを確かめます。選ばれた暗号で ServerHello が出たあとは、TLS 1.2 の完全な流れで進みます。"
+    required_features: [t3-cert-ok, t3-kex]
+    accept:
+      - |-
+        send T3 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 sni=pay.hikari.example.jp session=none
+        verify T3 cert
+        send T3 C>S ClientKeyExchange
+        send T3 C>S ChangeCipherSpec
+        send T3 C>S Finished
+      - |-
+        send T3 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 sni=pay.hikari.example.jp session=none
+        verify T3 cert
+        send T3 C>S ClientKeyExchange
+        send T3 C>S ChangeCipherSpec
+        send T3 C>S Finished
+    reject:
+      - |-
+        send T3 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 sni=pay.hikari.example.jp session=none
+      - |-
+        send T3 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 sni=pay.hikari.example.jp session=none
+        verify T3 cert
+        send T3 C>S ClientKeyExchange
+        send T3 C>S ChangeCipherSpec
+        send T3 C>S Finished
+    reference_query: |-
+      send T3 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 sni=pay.hikari.example.jp session=none
+      verify T3 cert
+      send T3 C>S ClientKeyExchange
+      send T3 C>S ChangeCipherSpec
+      send T3 C>S Finished
+    explanation: "サーバ優先の先頭 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 は、証明書の公開鍵が RSA のため使えません。次に使える TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 が選ばれます（クライアントの提示順を入れ替えても、サーバ優先の順で決まるため同じ結果です）。ECDSA の暗号だけを提示すると、使える暗号がなくサーバが handshake_failure で終了します。RSA 256 の暗号だけを提示して確立しても、選ばれる暗号が期待と違います。"
+  - id: expired-cert-alert
+    type: command
+    prompt: "T4 で ClientHello（version=TLS1.2、暗号はカードの2つ、sni=mail.hikari.example.jp、session=none）を送り、証明書を確認する。検証に失敗したら鍵交換へ進まず、有効期間の失敗に対応する fatal Alert を送って終了する"
+    hint: "verify T4 cert の出力で、どの項目が NG かを確かめます（クライアント日付と証明書カードの有効期間を比べます）。NG の項目ごとに送る Alert の description が決まります（早見表の対応表）。証明書 NG のあとは ClientKeyExchange を送れません。"
+    required_features: [t4-cert-expired, t4-alert-expired]
+    accept:
+      - |-
+        send T4 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 sni=mail.hikari.example.jp session=none
+        verify T4 cert
+        send T4 C>S Alert level=fatal description=certificate_expired
+      - |-
+        send T4 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 sni=mail.hikari.example.jp session=none
+        verify T4 cert
+        send T4 C>S Alert level=fatal description=certificate_expired
+        show handshake T4
+    reject:
+      - |-
+        send T4 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 sni=mail.hikari.example.jp session=none
+        verify T4 cert
+        send T4 C>S Alert level=fatal description=bad_certificate
+      - |-
+        send T4 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 sni=mail.hikari.example.jp session=none
+        verify T4 cert
+        send T4 C>S ClientKeyExchange
+        send T4 C>S ChangeCipherSpec
+        send T4 C>S Finished
+    reference_query: |-
+      send T4 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 sni=mail.hikari.example.jp session=none
+      verify T4 cert
+      send T4 C>S Alert level=fatal description=certificate_expired
+    explanation: "クライアント日付 2026-09-04 は証明書の not_after（2026-05-31）より後で、有効期間だけが NG です。対応する Alert は certificate_expired です。bad_certificate は SAN 不一致など別の失敗に対応するため、この失敗では正しい Alert になりません。証明書が NG のまま ClientKeyExchange へ進むことはできず（破棄されます）、接続は確立しません。"
+  - id: hostname-mismatch-alert
+    type: command
+    prompt: "T5 で ClientHello（version=TLS1.2、暗号はカードの2つ、sni=api.hikari.example.jp、session=none）を送り、証明書を確認する。検証に失敗したら鍵交換へ進まず、失敗の種類に対応する fatal Alert を送って終了する"
+    hint: "verify T5 cert の出力で、どの項目が NG かを確かめます（ClientHello の sni と証明書カードの SAN を比べます）。サーバが提示した証明書の SAN が、意図した hostname と違うことが分かります。NG の項目ごとに送る Alert の description が決まります（早見表の対応表）。"
+    required_features: [t5-cert-hostname, t5-alert-bad-cert]
+    accept:
+      - |-
+        send T5 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 sni=api.hikari.example.jp session=none
+        verify T5 cert
+        send T5 C>S Alert level=fatal description=bad_certificate
+      - |-
+        send T5 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 sni=api.hikari.example.jp session=none
+        verify T5 cert
+        send T5 C>S Alert level=fatal description=bad_certificate
+        show handshake T5
+    reject:
+      - |-
+        send T5 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 sni=api.hikari.example.jp session=none
+        verify T5 cert
+        send T5 C>S Alert level=fatal description=certificate_expired
+      - |-
+        send T5 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 sni=api.hikari.example.jp session=none
+        verify T5 cert
+        send T5 C>S ClientKeyExchange
+        send T5 C>S ChangeCipherSpec
+        send T5 C>S Finished
+    reference_query: |-
+      send T5 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 sni=api.hikari.example.jp session=none
+      verify T5 cert
+      send T5 C>S Alert level=fatal description=bad_certificate
+    explanation: "サーバは api 用ではなく既定の www.hikari.example.jp 用の証明書を提示するため、SAN と sni が一致せず hostname の検証だけが NG です。対応する Alert は bad_certificate です。certificate_expired は有効期間の失敗に対応します。証明書 NG のまま鍵交換へ進むことはできず、接続は確立しません。"
+  - id: unknown-ca-alert
+    type: command
+    prompt: "T6 で ClientHello（version=TLS1.2、暗号はカードの2つ、sni=vpn.hikari.example.jp、session=none）を送り、証明書を確認する。検証に失敗したら鍵交換へ進まず、失敗の種類に対応する fatal Alert を送って終了する"
+    hint: "verify T6 cert の出力で、どの項目が NG かを確かめます（証明書カードの発行者と、クライアントの信頼アンカー Hikari Root CA / Keihin Public CA を比べます）。発行者が信頼アンカーにないことが分かります。NG の項目ごとに送る Alert の description が決まります（早見表の対応表）。"
+    required_features: [t6-cert-unknown-ca, t6-alert-unknown-ca]
+    accept:
+      - |-
+        send T6 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 sni=vpn.hikari.example.jp session=none
+        verify T6 cert
+        send T6 C>S Alert level=fatal description=unknown_ca
+      - |-
+        send T6 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 sni=vpn.hikari.example.jp session=none
+        verify T6 cert
+        send T6 C>S Alert level=fatal description=unknown_ca
+        show handshake T6
+    reject:
+      - |-
+        send T6 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 sni=vpn.hikari.example.jp session=none
+        verify T6 cert
+        send T6 C>S Alert level=fatal description=bad_certificate
+      - |-
+        send T6 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 sni=vpn.hikari.example.jp session=none
+        send T6 C>S Alert level=fatal description=unknown_ca
+    reference_query: |-
+      send T6 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 sni=vpn.hikari.example.jp session=none
+      verify T6 cert
+      send T6 C>S Alert level=fatal description=unknown_ca
+    explanation: "発行者は自己署名の Hikari Test CA で、クライアントの信頼アンカーにありません。SAN と有効期間と署名は問題ないため失敗は発行者だけです。対応する Alert は unknown_ca です。bad_certificate は SAN 不一致など別の失敗に対応します。証明書を確認する前に Alert だけ送っても、確認をしたことにはならず、このタスクの条件を満たしません。"
+  - id: version-mismatch-server-alert
+    type: command
+    prompt: "T7 のクライアントは TLS 1.1 までしか対応しない。カードのとおり ClientHello（version=TLS1.1、暗号は TLS_RSA_WITH_3DES_EDE_CBC_SHA の1つ、sni=legacy.hikari.example.jp、session=none）を送り、サーバが返す Alert で接続が終了することを確認する（証明書の確認は行わない）"
+    hint: "ClientHello を送ると、交渉の結果に応じてサーバの応答が出ます。クライアントの最大版とサーバの最小版を比べ、合わない場合は証明書が送られる前にサーバが Alert を返します。対応していない版を名乗ってはいけません。"
+    required_features: [t7-hello11, t7-server-protocol-version]
+    accept:
+      - "send T7 C>S ClientHello version=TLS1.1 cipher=TLS_RSA_WITH_3DES_EDE_CBC_SHA sni=legacy.hikari.example.jp session=none"
+      - |-
+        send T7 C>S ClientHello version=TLS1.1 cipher=TLS_RSA_WITH_3DES_EDE_CBC_SHA sni=legacy.hikari.example.jp session=none
+        show handshake T7
+    reject:
+      - "send T7 C>S ClientHello version=TLS1.2 cipher=TLS_RSA_WITH_3DES_EDE_CBC_SHA sni=legacy.hikari.example.jp session=none"
+      - "send T7 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 sni=legacy.hikari.example.jp session=none"
+    reference_query: "send T7 C>S ClientHello version=TLS1.1 cipher=TLS_RSA_WITH_3DES_EDE_CBC_SHA sni=legacy.hikari.example.jp session=none"
+    explanation: "クライアントの最大版 TLS 1.1 はサーバの最小版 TLS 1.2 より小さいため、交渉できる版がありません。サーバは証明書を送る前に fatal な protocol_version の Alert を返し、接続は終了します。版を TLS 1.2 と名乗ると、暗号が合わず handshake_failure で終了するか、別の暗号を提示すれば交渉が進んでしまい、このタスクの条件（TLS 1.1 のクライアントが版不一致で終わること）とは違います。"
+  - id: resumed-abbreviated-handshake
+    type: command
+    prompt: "T8 は前回の完全なハンドシェイクで得た session_id=9d41be07c3a5f208 を持つクライアントからの再接続である。ClientHello（version=TLS1.2、暗号は TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384、sni=account.hikari.example.jp、session=9d41be07c3a5f208）を送り、証明書も ClientKeyExchange も送らずに ChangeCipherSpec と Finished を送って再開として確立する（総合）"
+    hint: "再開できると、サーバの応答は ServerHello のあと ChangeCipherSpec と Finished だけになります（証明書は送られません）。そのあとは verify も ClientKeyExchange も不要で、ChangeCipherSpec → Finished の順に送ります。session=none や知らない session_id では再開にならず完全なハンドシェイクになります。"
+    required_features: [t8-session-used, t8-resumed]
+    accept:
+      - |-
+        send T8 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 sni=account.hikari.example.jp session=9d41be07c3a5f208
+        send T8 C>S ChangeCipherSpec
+        send T8 C>S Finished
+      - |-
+        send T8 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 sni=account.hikari.example.jp session=9d41be07c3a5f208
+        send T8 C>S ChangeCipherSpec
+        send T8 C>S Finished
+        show handshake T8
+    reject:
+      - |-
+        send T8 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 sni=account.hikari.example.jp session=none
+      - |-
+        send T8 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 sni=account.hikari.example.jp session=0011223344556677
+    reference_query: |-
+      send T8 C>S ClientHello version=TLS1.2 cipher=TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 sni=account.hikari.example.jp session=9d41be07c3a5f208
+      send T8 C>S ChangeCipherSpec
+      send T8 C>S Finished
+    explanation: "session_id が前回セッションと一致するため、サーバは再開を選びます。再開では証明書も ServerKeyExchange も ClientKeyExchange もなく、サーバは ServerHello のあと ChangeCipherSpec と Finished を送り、クライアントも ChangeCipherSpec と Finished を送って、元の暗号（TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384）のまま確立します。session=none や知らない session_id では完全なハンドシェイクになり、証明書の確認からやり直すため再開にはなりません。"

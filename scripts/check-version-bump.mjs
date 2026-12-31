@@ -150,8 +150,10 @@ for (const [id, current] of currentCatalog) {
   if (lessonChanged && cmp <= 0) {
     errors.push(`${id}: index.html か spec.yaml が変わりましたが version が上がっていません (${before.version} -> ${current.version})`);
   }
-  if (cmp > 0 && current.updated === before.updated) {
-    errors.push(`${id}: version が上がりました (${before.version} -> ${current.version}) が catalog.jsonl の updated が変わっていません (${JSON.stringify(current.updated)})`);
+  // 版を上げた日が前回の updated と同じ日なら、updated は変えようがないので今日（UTC）の日付なら可とする
+  const todayUtc = new Date().toISOString().slice(0, 10);
+  if (cmp > 0 && current.updated === before.updated && current.updated !== todayUtc) {
+    errors.push(`${id}: version が上がりました (${before.version} -> ${current.version}) が catalog.jsonl の updated が変わっていません (${JSON.stringify(current.updated)}。版を上げた日の日付 ${todayUtc} にしてください)`);
   }
 }
 

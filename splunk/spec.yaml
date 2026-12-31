@@ -1,6 +1,6 @@
 schema: sim-spec/v1
 id: splunk-spl-basics
-version: "1.0.0"
+version: "1.1.0"
 case_sensitive: false
 title: Splunk SPL 基礎シミュレータ
 tool: Splunk (Search Processing Language)
@@ -23,6 +23,11 @@ learning_goals:
   - stats avg() / sum() / dc() / as エイリアスを使える
   - sort - field / head N / table で結果を整形できる
   - ログの raw とフィールドを読んで SOC 的に意味を判断できる
+
+prerequisites:
+  - ログの見方: 時刻・host・_raw とフィールドのチップ（index / status / bytes など）を読み分けられること
+  - ステータスコード: 200 は正常、404 は Not Found、500 はサーバエラーなど、400 以上がエラー系であること
+  - SPL の基本形: field=value の条件と、パイプ（|）でコマンドをつなぐ形を知っていること
 
 dataset:
   total_events: 48
@@ -50,60 +55,88 @@ spl_subset:
     Default result is Events (log list). Any transforming command (stats/table/top) yields a
     Statistics table. stats preserves first-seen group order; sort is stable.
 
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た結果（イベントの id の並び、または集計の列数と行の値）が
+    タスクの期待結果と一致したときに達成する。一度達成したタスクの ○ はリセットまで消えない。
+    解答を見てから達成した場合はその旨を表示する。
+    firewall-deny-top3 だけは、結果に加えて上位3件の指定（sort と head の組み合わせ、
+    または top コマンド）があることも条件にする（tasks[].required_features: top3-sort-or-top）。
+    deny の送信元 IP は3種類しかなく、集計だけの結果も多い順の並びと偶然一致するため、
+    結果だけでは「上位3件を表示した」かどうかを区別できないためである。
+  ordering_note: >
+    stats の行の順序は通常は判定に使わない（行の集合で照合する）。
+    firewall-deny-top3 は上位3件の順序まで含めて照合する。
+
+input_rules:
+  - "SPL は検索欄に 1 行で書く（検索条件とパイプコマンドは空白と | で区切る）"
+  - "キーワード・フィールド名・値の大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、区切りの空白は残す"
+  - "空欄は判定しない。Enter で実行するが、日本語入力の変換確定の Enter では実行しない"
+
 ui:
   layout:
-    header: title + reset button
-    search_bar: SPL input + 検索 button + クリア + preset chips + error line
+    header: title + version + result count + reset button
+    guide: guidance（折りたたみ可、初回は開いた状態）
+    search_bar: SPL input + 検索 button + クリア + preset chips + error line + role=status の判定文
     main_left: Events view (time, host, raw, field chips) or Statistics table + 件数/ヒット数
-    main_right: task checklist (auto-checked by comparing the current result with the task's reference query) + hints
+    main_right: task checklist（auto-checked by comparing the current result with the task's reference query。ヒント・解答は最初は閉じた状態）
   style: dark Splunk-like palette, monospace results, no external assets
+  feedback: >
+    「検索」ボタンまたは Enter（変換確定の Enter は除く）で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
   reset: restores empty query, all 48 events, unchecked tasks
 
 tasks:
   - id: web-only
     type: command
     prompt: "index=web のイベントだけを表示する"
-    hint: "index=web"
+    hint: "index（どのログ置き場か）で絞り込みます。フィールド名と値の組「field=value」の形で、web のログだけを指定します。status など他の条件は付けません。"
     accept:
       - "index=web"
     reject:
       - "index=firewall"
       - "status=404"
     reference_query: "index=web"
+    explanation: "web は24件すべてです（web01 と web02）。index=firewall は14件で別物であり、status=404 はそのうちの404の4件だけです。"
   - id: web-404
     type: command
     prompt: "web の 404 (Not Found) イベントだけを表示する"
-    hint: "index=web status=404"
+    hint: "web である条件に加えて、ステータスの条件をもう1つ付けます。404 は「Not Found」のステータスコードです。400以上という範囲ではなく、ちょうど404に等しい条件にします。"
     accept:
       - "index=web status=404"
     reject:
       - "index=web status>=400"
       - "index=web status=400"
     reference_query: "index=web status=404"
+    explanation: "web の404は4件（09:00:52、09:01:50、09:02:25、09:03:36）です。status>=400 は401・403・500・502などを含むエラー系9件になり、status=400 は0件です。>=400（範囲）と=404（ちょうど）の取り違えに注意してください。"
   - id: web-errors
     type: command
     prompt: "web のエラー系(ステータス 400 以上)のイベントだけを表示する"
-    hint: "index=web status>=400"
+    hint: "ステータスが400以上という範囲で指定します。ちょうど1つのコードではなく、比較演算子で「以上」を表します。web の条件も併せて付けます。"
     accept:
       - "index=web status>=400"
     reject:
       - "index=web status=404"
       - "index=web status=200"
     reference_query: "index=web status>=400"
+    explanation: "400以上は403が2件、401が1件、404が4件、500が1件、502が1件の計9件です。status=404 は404だけの4件、status=200 は正常系12件で、エラー系とは逆です。"
   - id: status-count
     type: command
     prompt: "web のステータスコード別の件数を集計する"
-    hint: "index=web | stats count by status"
+    hint: "まず web で絞り込み、集計（stats）の count をステータスごとに集める形です。by の後ろにグループ化するフィールドを指定します。"
     accept:
       - "index=web | stats count by status"
     reject:
       - "index=web | stats count by host"
       - "index=web"
     reference_query: "index=web | stats count by status"
+    explanation: "ステータス別の件数は200が12件、404が4件、201と403が各2件、302・401・500・502が各1件です。by host ではweb01が13件・web02が11件のホスト別になり、集計なしでは24件のイベント一覧のままです。"
   - id: host-avg-bytes
     type: command
     prompt: "web の host ごとの平均 bytes を集計する(列名は任意)"
-    hint: "index=web | stats avg(bytes) as avg_bytes by host"
+    hint: "平均を出す集計関数を使い、対象フィールドは bytes、グループは host です。as で列名を付けても付けなくても構いません（列名は任意）。合計や件数とは結果が変わります。"
     accept:
       - "index=web | stats avg(bytes) as avg_bytes by host"
       - "index=web | stats avg(bytes) by host"
@@ -111,10 +144,12 @@ tasks:
       - "index=web | stats sum(bytes) by host"
       - "index=web | stats count by host"
     reference_query: "index=web | stats avg(bytes) as avg_bytes by host"
+    explanation: "host ごとの平均 bytes はweb01が約1782.15、web02が約989.09です。sum(bytes) は合計でweb01が23168・web02が10880になり、count は件数（13件・11件）で、平均とは別物です。avg と sum / count の取り違えに注意してください。"
   - id: firewall-deny-top3
     type: command
     prompt: "firewall の deny を送信元 IP 別に集計し、多い順に上位3件を表示する"
-    hint: "index=firewall action=deny | stats count by src_ip | sort - count | head 3"
+    hint: "deny で絞り、送信元 IP（src_ip）別に件数を集計したあと、多い順に並べて上位3件だけに絞ります。並べ替え（sort）と件数制限（head）の組み合わせか、top コマンドで上位を指定する書き方のいずれかが必要です。"
+    required_features: [top3-sort-or-top]
     accept:
       - "index=firewall action=deny | stats count by src_ip | sort - count | head 3"
       - "index=firewall action=deny | top limit=3 src_ip"
@@ -122,3 +157,4 @@ tasks:
       - "index=firewall action=deny | stats count by src_ip"
       - "index=firewall action=allow | stats count by src_ip | sort - count | head 3"
     reference_query: "index=firewall action=deny | stats count by src_ip | sort - count | head 3"
+    explanation: "deny は8件で、送信元別の内訳は203.0.113.5が5件、198.51.100.7が2件、192.0.2.44が1件です。sort - count | head 3 か top limit=3 src_ip で多い順の上位3件にします。集計だけでは並べ替えも上位制限もしていないため達成にはなりません（この教材では、並べ替え＋制限かtopの指定も条件です）。action=allow では許可の送信元別になり、別物です。"

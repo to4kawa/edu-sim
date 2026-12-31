@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>コスト最適化の計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#79b8ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:var(--panel2);border:1px solid var(--line);border-radius:5px;color:var(--text);padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>コスト最適化の計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 使っていないインスタンスや使っていない時間帯を止めたときの削減額、サイズを小さくする変更による削減額、予約（定額）とオンデマンドの損益分岐（時間数と利用率）、スポットの再実行分を含めた最も安い方式の月額、アーカイブ化によるストレージの削減額、最適化前後からの削減率を計算できるようになります。</p>
+      <p><strong>前提知識:</strong> 前教材「クラウドの容量と料金」（cloud-size）で、時間単価 × 730時間で月額を求める決まり（この教材でも1か月 = 730時間とします）と、複数の台数分の合計の求め方を確認してください。「オートスケーリングの追跡」（cloud-scaling）で、台数を増やしたり減らしたりすること自体の意味を思い出してください。ここでは台数の推移ではなく料金の差額を数えます。</p>
+      <p><strong>この教材の決まり:</strong> 料金はすべて<strong>架空の単価</strong>で、実在のクラウドの料金ではありません。各問題文に単価や台数、時間数が書いてあります。予約は月額の定額（何時間使ってもその月額）として扱い、損益分岐は「予約の定額月額 ÷ オンデマンドの時間単価」で求める時間数と定義します。削減率は「（最適化前 − 最適化後）÷ 最適化前」です。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えだけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位（円・時間など）、カンマ（桁区切り）、% は書かないでください（数値だけ。割合は小数で入力します。例: 30%なら0.3）。同じ値は同じ扱いです（例: 400と400.0、0.3と0.30は同じ値として判定します）。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし、削減額の問題（1〜3問目と7問目）を先に解くと、損益分岐（4〜5問目）で「差額」と「合計」を区別しやすくなります。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">アイドル停止の削減額 = 時間単価 × 730時間 × 止める台数（1か月 = 730時間）</p>
+      <p class="mono">サイズ変更の削減額 =（変更前単価 − 変更後単価）× 時間 × 台数</p>
+      <p class="mono">スケジュール停止の削減額 = 時間単価 ×（1日に止める時間 × 日数）</p>
+      <p class="mono">損益分岐の時間数 = 予約の定額月額 ÷ オンデマンドの時間単価</p>
+      <p class="mono">損益分岐の利用率 = 損益分岐の時間数 ÷ 730時間（小数で答える）</p>
+      <p class="mono">スポットの見積り = 時間単価 × 時間 ×（1 + 再実行で増える割合）</p>
+      <p class="mono">アーカイブ化の削減額 = 移す容量 ×（通常単価 − アーカイブ単価）</p>
+      <p class="mono">削減率 =（最適化前 − 最適化後）÷ 最適化前（小数で答える）</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"idle-instances-stop-saving", placeholder:"削減額を入力（単位は円）",
+    prompt:"架空の料金で、1時間あたり5円のインスタンスが7台ある。7台とも使っていないため、1か月（730時間）すべて止めることにした。止めることで減る月額料金（削減額）を求める（単位は円）",
+    hint:"削減額は「1台分の月額 × 台数」です。まず1台が1か月でいくらになるか（時間単価 × 730時間）を求め、止める台数分に広げます。",
+    wrong:"1か月を720時間として計算した25200円や、1台分だけの3650円になっていませんか。この教材の1か月は730時間で、求めるのは7台分の削減額です。",
+    explanation:"1台分は5×730=3650円です。7台分を止めるので削減額は3650×7=25550円です。720時間版の25200円や1台分の3650円は、台数か時間の数え方が違います。",
+    accept:["25550"], reject:["25200","3650"] },
+  { id:"rightsizing-monthly-saving", placeholder:"削減額を入力（単位は円）",
+    prompt:"架空の料金で、現在は1時間15円の大きいインスタンスを3台使っている。同じ働きをする1時間9円の小さいインスタンスに3台とも変更する。1か月（730時間）の削減額を求める（単位は円）",
+    hint:"求めるのは変更後の合計ではなく差額です。1台あたりの差額（変更前の単価から変更後の単価を引いた時間単価）に、730時間と3台を掛けます。",
+    wrong:"変更後の合計19710円や、変更前の合計32850円になっていませんか。これらは合計額で、削減額は変更前と変更後の差額です。",
+    explanation:"1台あたりの差額は15−9=6円/時です。6×730×3=13140円が削減額です。変更後の合計は9×730×3=19710円、変更前の合計は15×730×3=32850円で、いずれも削減額ではありません。",
+    accept:["13140"], reject:["19710","32850"] },
+  { id:"scheduled-stop-saving", placeholder:"削減額を入力（単位は円）",
+    prompt:"架空の料金で、開発用のインスタンス（1時間8円）は平日の日中だけ使う。平日22日間、業務時間以外の1日13時間を止めるスケジュールにした。この1か月の削減額を求める（単位は円）",
+    hint:"止める合計時間は「1日に止める時間 × 日数」です。その合計時間に時間単価を掛けます。1日の分だけでは1か月の削減額にはなりません。",
+    wrong:"1日分（8×13=104円）だけや、730時間すべて止めたことにした5840円になっていませんか。この問題で止めるのは22日分の13時間ずつです。",
+    explanation:"止める合計時間は13×22=286時間です。削減額は8×286=2288円です。104円は1日分、5840円（8×730）は全月分で、スケジュール停止の分とは違います。",
+    accept:["2288"], reject:["104","5840"] },
+  { id:"reserved-breakeven-hours", placeholder:"損益分岐の時間数を入力",
+    prompt:"架空の料金で、予約方式は月額7200円の定額であり、オンデマンド方式は1時間18円である。予約とオンデマンドの料金がちょうど同じになる使用時間数を求める（単位は時間）",
+    hint:"損益分岐は「予約の定額月額 ÷ オンデマンドの時間単価」です。オンデマンドで同じ7200円になるには何時間使うかを求めます。",
+    wrong:"1か月分の730時間や、小数点の位置がずれた40時間になっていませんか。損益分岐の時間数は、定額月額を時間単価で割った値で、1か月の長さとは限りません。",
+    explanation:"7200÷18=400時間です。400時間使えばオンデマンドは18×400=7200円となり、予約の定額とちょうど同じになります。730時間は1か月分の時間数そのものです。",
+    accept:["400"], reject:["730","40"] },
+  { id:"reserved-breakeven-utilization", placeholder:"小数を入力（損益分岐の利用率）",
+    prompt:"架空の料金で、予約方式は月額7300円の定額であり、オンデマンド方式は1時間20円である。1か月は730時間とする。予約とオンデマンドの料金がちょうど同じになる使用時間の、1か月に対する利用率を小数で求める",
+    hint:"まず損益分岐の使用時間数を「予約の定額月額 ÷ オンデマンドの時間単価」で求め、それを1か月の730時間で割ります。利用率は % を付けず小数で答えます。",
+    wrong:"1か月いっぱい使わなければ予約が損だとして1（100%）にしていませんか。また、小数点の位置がずれた0.05になっていませんか。損益分岐の時間数を730時間で割った小数です。",
+    explanation:"損益分岐の時間数は7300÷20=365時間です。365÷730=0.5なので、利用率が0.5（50%）を超えると予約のほうが安くなります。",
+    accept:["0.5"], reject:["1","0.05"] },
+  { id:"cheapest-monthly-estimate", placeholder:"最も安い月額を入力（単位は円）",
+    prompt:"架空の料金で、月730時間使うサービスについて3つの方式を比べる。オンデマンドは1時間13円。予約は月額6800円の定額。スポットは1時間7円だが、差し替え時の再実行でスポット利用時間が20%増えるものとして見積もる。最も安い方式の月額見積りを求める（単位は円）",
+    hint:"方式ごとに1か月分の金額をそろえて比べます。スポットは時間単価×730時間に、再実行で増える分（20%増し）を掛けて見積もります。単価が一番安い方式がそのまま一番安いとは限りません。",
+    wrong:"スポットの再実行分を入れない5110円や、オンデマンドの9490円になっていませんか。スポットは再実行で利用時間が増える分を含めて比べ、最も安い方式の金額を答えます。",
+    explanation:"オンデマンドは13×730=9490円、予約は6800円、スポットは7×730×1.2=6132円です。最も安いのはスポットの6132円です。再実行分を入れないと5110円になりますが、この問題の見積りには20%増しを含みます。",
+    accept:["6132"], reject:["6800","5110"] },
+  { id:"archive-storage-saving", placeholder:"削減額を入力（単位は円）",
+    prompt:"架空の料金で、ストレージ1200GBのうち900GBを、通常の保存先（1GBあたり月額6円）からアーカイブ保存先（1GBあたり月額2円）へ移す。移した分について、月額の削減額を求める（単位は円）",
+    hint:"削減額は「移す容量 ×（通常単価 − アーカイブ単価）」です。移さない300GBは計算に入れません。",
+    wrong:"1200GBすべてを移したことにした4800円や、移した分の価格（アーカイブ料金）の1800円になっていませんか。求めるのは差額で、対象は移す900GBだけです。",
+    explanation:"1GBあたりの差額は6−2=4円です。移す900GBについて4×900=3600円が削減額です。4800円は1200GB全部を移したとみなした差額で、1800円は移した分のアーカイブ料金そのものです。",
+    accept:["3600"], reject:["4800","1800"] },
+  { id:"optimization-reduction-rate", placeholder:"小数を入力（削減率）",
+    prompt:"あるサービスの月額合計は、最適化前は30000円だった。最適化後は月額合計21000円になった。削減率（（最適化前 − 最適化後）÷ 最適化前）を小数で求める",
+    hint:"削減率は割合です。まず減った金額を求め、それを最適化前の月額で割ります。割合は % を付けず小数で答えます。",
+    wrong:"減った金額そのものの9000円や、最適化後÷最適化前の0.7になっていませんか。削減率は「減った金額 ÷ 最適化前の金額」で、最適化後の割合とは違います。",
+    explanation:"減った金額は30000−21000=9000円です。削減率は9000÷30000=0.3（30%）です。0.7は最適化後の21000円が最適化前の何倍かという割合で、削減率ではありません。",
+    accept:["0.3"], reject:["9000","0.7"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 13140、0.3）。単位・カンマ・% は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Independent arithmetic self-checks for the answers above.
+{
+  console.assert(5*730*7 === 25550, "idle stop saving");
+  console.assert(5*730*7 === 25550 && 5*720*7 === 25200 && 5*730 === 3650, "idle rejects");
+  console.assert((15-9)*730*3 === 13140, "rightsizing saving");
+  console.assert(9*730*3 === 19710 && 15*730*3 === 32850, "rightsizing totals (rejects)");
+  console.assert(8*(13*22) === 2288 && 8*13 === 104 && 8*730 === 5840, "scheduled stop");
+  console.assert(7200/18 === 400 && 18*400 === 7200, "breakeven hours");
+  console.assert(7300/20 === 365 && 365/730 === 0.5, "breakeven utilization");
+  console.assert(13*730 === 9490 && 7*730 === 5110 && 7*730*1.2 === 6132, "cheapest estimate");
+  console.assert(Math.min(13*730, 6800, 7*730*1.2) === 6132, "cheapest is spot");
+  console.assert(900*(6-2) === 3600 && 1200*(6-2) === 4800 && 900*2 === 1800, "archive saving");
+  console.assert((30000-21000)/30000 === 0.3 && 21000/30000 === 0.7, "reduction rate");
+}
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 400, 400.0, 0400 and 0.3, 0.30 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

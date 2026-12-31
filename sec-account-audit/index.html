@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>アカウント棚卸しと権限レビュー</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>アカウント棚卸しと権限レビュー <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空の社内ディレクトリの棚卸しの表から、休止中の有効アカウント、退職・転籍・契約終了で有効なままのアカウント、直接・間接（入れ子）の特権、サービスアカウントの所有者とパスワードの古さ、承認者確認の欠落、共有アカウント、無効でも特権グループに残っているアカウントをそれぞれ洗い出せます。</p>
+      <p><strong>前提知識:</strong> 前提教材 windows-eventlog（Windows イベントログと AD）と sec-log-correlation（ログの相関分析）を確認しておくと読み進めやすくなります。経過日数は基準日（2026年11月30日）から対象日を引く差で数えます（両端を含めません）。特権グループとその入れ子、数え方としきい値は下の棚卸しの基準と各問に示します。根拠は教材内の表と定義だけにし、一般知識で補わないでください。</p>
+      <p><strong>進め方:</strong> 各問では観点と定義が示されます。条件に当たるアカウントをすべて選んで「回答」ボタンを押してください。同じアカウントが別の問に出ることがありますが、観点が違うため選ぶかどうかが変わります。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。アカウント名・グループ名・日付はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>棚卸しの基準（架空の社内ディレクトリ）</h2>
+      <div class="docsec">
+        <h3>§1 基準日と経過日数の数え方</h3>
+        <p>棚卸しの基準日は <strong>2026年11月30日</strong> です。経過日数は「基準日−対象日」で数えます（両端を含めて数えません）。たとえば2026年6月3日から基準日までは<strong>180日</strong>で、6月2日からは<strong>181日</strong>です。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 特権グループとグループの入れ子</h3>
+        <p>特権グループは <strong>Domain Admins</strong> と <strong>Enterprise Admins</strong> です。</p>
+        <p><strong>OPS-Leads</strong> は Domain Admins のメンバーです。OPS-Leads に属するアカウントは、直接は特権グループに属さなくても実質的に特権を持ちます。</p>
+        <p><strong>AV-Operators</strong> も Domain Admins のメンバーです。<strong>IT-Support</strong> はどちらのメンバーでもありません。</p>
+        <p>ユーザー名に admin や sysadmin の文字が含まれても、特権グループへの所属とはみなしません。所属はグループで判定します。</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 アカウントの種類</h3>
+        <p><strong>個人アカウント</strong>は特定の担当者と結びつきます。<strong>サービスアカウント</strong>は機械（プログラム）が使います。パスワードを自動管理するものは <strong>gMSA</strong> と呼びます。</p>
+        <p><strong>共有アカウント</strong>は1つを複数人で使うもので、特定の個人と結びつきません。サービスアカウントは共有アカウントに含めません。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>棚卸しの見方の早見表</summary>
+      <p><strong>休止中:</strong> 有効なまま、基準日から180日より前に最後のログオンがあるもの。ちょうど180日は「より大きい」には入りません。最終ログオンがない場合は作成日から数えます。無効なものは含めません。</p>
+      <p><strong>人事状態:</strong> 退職・転籍・契約終了で有効なままのものを洗い出します。休職中は在籍扱いです。無効化済みは含めません。</p>
+      <p><strong>特権（直接）:</strong> Domain Admins／Enterprise Adminsへの直接所属です。名前の見た目ではなく所属グループで判定します。</p>
+      <p><strong>特権（間接）:</strong> OPS-Leads・AV-Operatorsのように、所属グループが特権グループのメンバーの場合も実質特権です。IT-Supportはメンバーのため、入りません。</p>
+      <p><strong>サービスアカウント:</strong> 所有者（担当班）の未記録、またはパスワード最終変更が基準日から365日より前の場合に洗い出します（条件はOR）。gMSAは自動管理のため「未変更」に含めません。</p>
+      <p><strong>共有アカウント:</strong> 複数人で使う個人でないアカウントです。機械が使うサービスアカウントは含めません。</p>
+      <p><strong>無効でも所属が残る:</strong> アカウントを無効にしてもグループ所属は自動では消えません。無効でも特権グループ（直接・間接）に残っていれば洗い出します。</p>
+      <p><strong>承認者:</strong> 特権を持ち有効なアカウントについて、権限レビューで上長の確認が記録されているかを見ます。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {"id": "dormant-enabled-180", "multiple": true, "accept": ["b", "e", "f"], "reject": ["b,e", "a,b,e,f"], "prompt": "有効なのに、最終ログオンが長く途絶えているアカウントをすべて選ぶ", "material": ["棚卸しの基準日は2026年11月30日です。経過日数は「基準日−最終ログオン日」で数えます（両端を含めて数えません）。", "対象は、現在「有効」で、経過日数が180日より大きい（言い換えると、最後のログオンが180日より前にある）アカウントです。", "最終ログオンがないアカウントは、作成日を起算日として経過日数を数えます。無効なアカウントは対象外です。"], "hint": "基準日から180日前の日付をまず求めます。その日ちょうどにログオンしたアカウントは「180日より大きい」には入りません。無効なアカウントは、経過日数が大きくても対象外です。", "explanation": "正解は b、e、f です。基準日2026年11月30日から数えて、b は2026年6月2日で181日、e は2026年1月15日で319日、f はログオンがないため作成日2026年5月1日から213日となり、いずれも180日より大きくなります。a は11月28日で2日です。c は2026年6月3日でちょうど180日のため「より大きい」には当てはまりません。d は265日ですが無効なため対象外です。", "choices": [{"key": "a", "text": "hana.t（社員／在籍／有効／最終ログオン2026年11月28日）", "why": "基準日から2日しかたっておらず、休止中ではありません。対象外です。"}, {"key": "b", "text": "ehara.r（社員／在籍／有効／最終ログオン2026年6月2日）", "why": "2026年6月2日から基準日までは181日で、180日より前です。有効なまま休止しています。"}, {"key": "c", "text": "mori.k（社員／在籍／有効／最終ログオン2026年6月3日）", "why": "2026年6月3日から基準日まではちょうど180日で、「180日より大きい」には当てはまりません。"}, {"key": "d", "text": "kudo.m（社員／退職／無効／最終ログオン2026年3月10日）", "why": "経過は265日ですが、アカウントは無効なため対象外です（休止中の有効アカウントではありません）。"}, {"key": "e", "text": "hase.y（社員／在籍／有効／最終ログオン2026年1月15日）", "why": "2026年1月15日から基準日までは319日で、180日より前です。有効なまま休止しています。"}, {"key": "f", "text": "noro.s（社員／在籍／有効／最終ログオンなし／作成2026年5月1日）", "why": "最終ログオンがないため作成日から数えると213日となり、180日より前です。有効なまま使われていません。"}]},
+  {"id": "departed-still-enabled", "multiple": true, "accept": ["b", "d", "f"], "reject": ["b,d", "a,b,d,f"], "prompt": "人事・契約の状態と合わず、有効なまま残っているアカウントをすべて選ぶ", "material": ["人事台帳の状態が「退職」「転籍（グループ会社への異動）」「契約終了（派遣・外部委託）」のアカウントは、棚卸しでは無効化の対象です。", "「休職中」は在籍のままなので、この問題では対象に含めません。在籍中の社内異動も対象外です。", "すでに無効なアカウントは、状態が退職などでもこの問題では選びません。"], "hint": "各アカウントの「人事・契約の状態」と「有効／無効」の組を見ます。有効なまま残っているものだけを選びます。休職中は在籍扱いであることに注意してください。", "explanation": "正解は b、d、f です。b は退職、d は転籍、f は契約終了なのに、いずれも有効なままです。a は休職中で在籍扱いのため対象外です。c は退職ですが無効化済みです。e は在籍中の有効なアカウントです。", "choices": [{"key": "a", "text": "ueki.n（社員／休職中／有効／最終ログオン2026年4月20日）", "why": "休職中は在籍のままなので、退職・転籍・契約終了には当たりません。対象外です。"}, {"key": "b", "text": "goto.s（社員／退職／有効／最終ログオン2026年10月2日）", "why": "退職しているのに有効なままです。無効化の対象です。"}, {"key": "c", "text": "kudo.m（社員／退職／無効／最終ログオン2026年3月10日）", "why": "退職ではありますが、すでに無効化されているため選びません。"}, {"key": "d", "text": "fuji.a（社員／転籍／有効／最終ログオン2026年11月10日）", "why": "転籍後も有効なままです。無効化の対象です。"}, {"key": "e", "text": "hana.t（社員／在籍／有効／最終ログオン2026年11月28日）", "why": "在籍中の有効なアカウントです。対象外です。"}, {"key": "f", "text": "soma.t（派遣／契約終了／有効／最終ログオン2026年11月25日）", "why": "契約終了後も有効なままです。無効化の対象です。"}]},
+  {"id": "direct-privileged-enabled", "multiple": true, "accept": ["b", "d", "e"], "reject": ["b,d", "a,b,d,e"], "prompt": "特権グループに直接所属し、有効なアカウントをすべて選ぶ", "material": ["この棚卸しで特権グループは「Domain Admins」と「Enterprise Admins」の2つとします。", "グループを経由する間接的な所属（入れ子）は、この問題では対象にしません。ユーザー名に admin や sysadmin を含むだけでは特権グループの所属とはしません。", "無効なアカウントは、直接所属していても対象外です。"], "hint": "グループ名が特権グループそのものかどうかと、有効かどうかを見ます。名前の見た目ではなく所属グループで判定します。", "explanation": "正解は b、d、e です。b は Domain Admins、d は Enterprise Admins、e も Domain Admins に直接所属し、いずれも有効です。a は OPS-Leads 経由の間接所属のためこの問題では対象外です。c は直接所属ですが無効です。f はユーザー名に sysadmin を含みますが、所属は Users のみです。", "choices": [{"key": "a", "text": "eba.k（社員／在籍／有効／OPS-Leadsに所属（Domain Adminsのメンバー））", "why": "OPS-Leadsを経由する間接所属です。直接所属ではないため、この問題では対象外です。"}, {"key": "b", "text": "abe.j（社員／在籍／有効／Domain Adminsに直接所属）", "why": "Domain Adminsに直接所属し、有効です。対象です。"}, {"key": "c", "text": "hino.c（社員／在籍／無効／Domain Adminsに直接所属）", "why": "直接所属ですが無効なため対象外です。"}, {"key": "d", "text": "kibe.s（社員／在籍／有効／Enterprise Adminsに直接所属）", "why": "Enterprise Adminsに直接所属し、有効です。対象です。"}, {"key": "e", "text": "soma.t（派遣／契約終了／有効／Domain Adminsに直接所属）", "why": "Domain Adminsに直接所属し、有効です。この問題の条件は所属と有効／無効だけなので対象です。"}, {"key": "f", "text": "zama.sysadmin（社員／在籍／有効／Usersにのみ所属）", "why": "ユーザー名にsysadminの文字を含みますが、特権グループには属していません。名前の見た目では判定しません。"}]},
+  {"id": "indirect-privileged-enabled", "multiple": true, "accept": ["c", "e", "f"], "reject": ["c,e", "a,c,e,f"], "prompt": "特権グループに直接は属さないが、グループの入れ子で実質的に特権を持つ有効なアカウントをすべて選ぶ", "material": ["特権グループは「Domain Admins」と「Enterprise Admins」です。", "このディレクトリのグループの入れ子は次のとおりです。OPS-Leads は Domain Admins のメンバー、AV-Operators は Domain Admins のメンバー、IT-Support はどちらのメンバーでもありません。", "直接特権グループに属するアカウントと、無効なアカウントは、この問題では対象にしません。"], "hint": "所属グループそのものではなく、そのグループが特権グループのメンバーになっているかを見ます。入れ子経由で実質的に特権を持つのは誰かを割り出します。", "explanation": "正解は c、e、f です。c は AV-Operators 経由、e と f は OPS-Leads 経由で、いずれも Domain Admins のメンバーであるグループに属しており、実質的に特権を持ちます。a の IT-Support は特権グループのメンバーではありません。b は入れ子で実質特権ですが無効です。d は直接所属のため、この問題（間接のみ）では対象外です。", "choices": [{"key": "a", "text": "goda.t（社員／在籍／有効／IT-Supportに所属）", "why": "IT-SupportはDomain Admins／Enterprise Adminsのメンバーではないため、入れ子で特権にはなりません。"}, {"key": "b", "text": "fuku.d（社員／在籍／無効／OPS-Leadsに所属）", "why": "OPS-Leads経由で実質特権ですが、無効なため対象外です。"}, {"key": "c", "text": "omi.r（社員／在籍／有効／AV-Operatorsに所属）", "why": "AV-OperatorsがDomain Adminsのメンバーであるため、入れ子で実質特権を持ちます。対象です。"}, {"key": "d", "text": "abe.j（社員／在籍／有効／Domain Adminsに直接所属）", "why": "直接所属です。この問題は「直接は属さない」アカウントが対象なので含めません。"}, {"key": "e", "text": "eba.k（社員／在籍／有効／OPS-Leadsに所属）", "why": "OPS-LeadsがDomain Adminsのメンバーであるため、入れ子で実質特権を持ちます。対象です。"}, {"key": "f", "text": "rindo.p（社員／在籍／有効／OPS-Leadsに所属）", "why": "OPS-LeadsがDomain Adminsのメンバーであるため、入れ子で実質特権を持ちます。対象です。"}]},
+  {"id": "service-owner-password", "multiple": true, "accept": ["a", "d", "f"], "reject": ["a,d", "a,b,d,f"], "prompt": "サービスアカウントのうち、所有者が未記録か、パスワードの変更が長く行われていないものをすべて選ぶ", "material": ["対象はサービスアカウントだけです。個人アカウントと共有アカウントは含めません。", "条件は次のどちらかです。所有者（担当班）が未記録であること、またはパスワード最終変更が基準日2026年11月30日から365日より前であること（経過日数が365日より大きいこと）。", "gMSA（パスワードを自動管理するサービスアカウント）は「パスワード未変更」には含めません。"], "hint": "条件は「所有者未記録」または「365日より前」のどちらか（OR）です。もう一方だけが当てはまるものも対象になります。gMSAの扱いを問題文で確認してください。", "explanation": "正解は a、d、f です。a は所有者が未記録です。d は所有者はありますが、パスワード最終変更2025年8月10日から基準日までは477日で365日より前です。f は所有者が未記録で、パスワードも2024年11月15日から745日たち、両方の条件に当たります。b は所有者もありパスワード変更も29日前です。c は gMSA で自動管理のため「未変更」に含めません。e は314日で365日以内です。", "choices": [{"key": "a", "text": "svc-report（サービス／有効／所有者：未記録／パスワード最終変更2026年10月1日）", "why": "所有者が未記録のため対象です。パスワードが60日前でも、条件のどちらか一方で当たります。"}, {"key": "b", "text": "svc-backup（サービス／有効／所有者：運用班／パスワード最終変更2026年11月1日）", "why": "所有者も記録され、パスワード変更も29日前です。どちらも問題ありません。"}, {"key": "c", "text": "gmsa-print（サービス（gMSA）／有効／所有者：運用班／パスワード：自動管理）", "why": "gMSAはパスワードを自動管理するため「未変更」には含めません。所有者も記録されています。"}, {"key": "d", "text": "svc-sync（サービス／有効／所有者：データ班／パスワード最終変更2025年8月10日）", "why": "パスワード最終変更から477日たち、365日より前です。所有者があっても対象になります。"}, {"key": "e", "text": "svc-batch（サービス／有効／所有者：運用班／パスワード最終変更2026年1月20日）", "why": "所有者も記録され、パスワード変更から314日で365日以内です。対象外です。"}, {"key": "f", "text": "svc-legacy（サービス／有効／所有者：未記録／パスワード最終変更2024年11月15日）", "why": "所有者が未記録で、パスワード変更から745日たちます。両方の条件に当たります。"}]},
+  {"id": "privileged-no-approver", "multiple": true, "accept": ["a", "c", "f"], "reject": ["a,c", "a,b,c,f"], "prompt": "特権を持ち有効なのに、権限レビューの承認者確認が記録されていないアカウントをすべて選ぶ", "material": ["この問題での「特権」とは、Domain Admins／Enterprise Adminsへの直接所属か、OPS-Leads・AV-Operatorsを経由する入れ子の所属のどちらかで、かつ有効なアカウントです。", "承認者（上長）の確認が記録されているアカウントは対象外です。特権を持たないアカウントも対象外です。"], "hint": "まず特権の有無（直接・間接の両方）と有効／無効で絞り込み、次に承認者の記録を見る順序で判定します。特権がなければ、承認者の記録がなくても対象にはなりません。", "explanation": "正解は a、c、f です。a は間接特権、c は直接特権、f も直接特権で、いずれも有効ですが承認者の確認が未記録です。b は直接特権ですが確認済み、d は間接特権ですが確認済みです。e は Users のみで特権を持たないため、承認者の有無にかかわらず対象外です。", "choices": [{"key": "a", "text": "omi.r（社員／在籍／有効／AV-Operators経由で実質特権／承認者：未記録）", "why": "間接特権で有効ですが、承認者の確認が記録されていません。対象です。"}, {"key": "b", "text": "abe.j（社員／在籍／有効／Domain Adminsに直接所属／承認者：確認済み）", "why": "特権と有効の条件には当たりますが、承認者の確認が記録されています。対象外です。"}, {"key": "c", "text": "kibe.s（社員／在籍／有効／Enterprise Adminsに直接所属／承認者：未記録）", "why": "直接特権で有効ですが、承認者の確認が記録されていません。対象です。"}, {"key": "d", "text": "eba.k（社員／在籍／有効／OPS-Leads経由で実質特権／承認者：確認済み）", "why": "間接特権ですが、承認者の確認が記録されています。対象外です。"}, {"key": "e", "text": "zama.sysadmin（社員／在籍／有効／Usersにのみ所属）", "why": "特権グループに属していないため、承認者の記録の有無にかかわらず対象外です。"}, {"key": "f", "text": "yazu.m（社員／在籍／有効／Domain Adminsに直接所属／承認者：未記録）", "why": "直接特権で有効ですが、承認者の確認が記録されていません。対象です。"}]},
+  {"id": "shared-enabled", "multiple": true, "accept": ["a", "e", "f"], "reject": ["a,e", "a,b,e,f"], "prompt": "複数人で使う共有アカウントで、有効なものをすべて選ぶ", "material": ["共有アカウントとは、1つのアカウントを複数人で使うもので、特定の個人と結びつかないものを指します。", "機械が使うサービスアカウントは共有アカウントに含めません。個人と結びつくアカウントも含みません。", "無効な共有アカウントは対象外です。"], "hint": "「誰が使うか」の種類を見ます。複数人で使う個人でないアカウントのうち、有効なものを選びます。サービスアカウントは使われ方が違うものとして分けます。", "explanation": "正解は a、e、f です。a、e、f はいずれも複数人で使う共有アカウントで、有効です。b は機械が使うサービスアカウントのため共有には含めません。c は共有ですが無効です。d は在籍者個人のアカウントです。", "choices": [{"key": "a", "text": "shared-reception（共有／有効／利用者：受付担当（複数名）／所有者：総務班）", "why": "複数人で使う共有アカウントで、有効です。対象です。"}, {"key": "b", "text": "svc-backup（サービス／有効／所有者：運用班）", "why": "機械が使うサービスアカウントです。共有アカウントには含めません。"}, {"key": "c", "text": "shared-oldfax（共有／無効／利用者：旧ファクス担当（複数名））", "why": "共有アカウントですが無効なため対象外です。"}, {"key": "d", "text": "hana.t（個人（社員）／在籍／有効）", "why": "特定の個人と結びつくアカウントです。共有ではありません。"}, {"key": "e", "text": "shared-kaigi（共有／有効／利用者：会議室担当（複数名）／所有者：総務班）", "why": "複数人で使う共有アカウントで、有効です。対象です。"}, {"key": "f", "text": "shared-jimukyoku（共有／有効／利用者：事務局担当（複数名）／所有者：事務局）", "why": "複数人で使う共有アカウントで、有効です。対象です。"}]},
+  {"id": "disabled-still-privileged", "multiple": true, "accept": ["a", "c", "e"], "reject": ["a,c", "a,b,c,e"], "prompt": "無効なのに、特権グループに所属したままのアカウントをすべて選ぶ", "material": ["特権グループは Domain Admins と Enterprise Admins です。OPS-Leads と AV-Operators は Domain Admins のメンバーなので、その所属者も実質特権に含めます。", "アカウントを無効にしても、グループの所属は自動では消えません。棚卸しでは所属の残りも確認します。", "特権を持たない無効アカウントは対象外です。有効なアカウントも対象外です。"], "hint": "「無効であること」と「特権グループ（直接または入れ子）に属していること」の両方を見る問題です。どちらか片方だけでは対象になりません。", "explanation": "正解は a、c、e です。a は Domain Admins 直接、c は Enterprise Admins 直接、e は OPS-Leads 経由で実質特権となり、いずれも無効なのに所属が残っています。b は直接特権ですが有効です。d は無効ですが Users のみで特権がありません。f は間接特権ですが有効です。", "choices": [{"key": "a", "text": "hino.c（社員／在籍／無効／Domain Adminsに直接所属）", "why": "Domain Adminsに直接所属したまま無効になっています。対象です。"}, {"key": "b", "text": "abe.j（社員／在籍／有効／Domain Adminsに直接所属）", "why": "直接所属ですが有効なため対象外です。"}, {"key": "c", "text": "toge.a（社員／在籍／無効／Enterprise Adminsに直接所属）", "why": "Enterprise Adminsに直接所属したまま無効になっています。対象です。"}, {"key": "d", "text": "kudo.m（社員／退職／無効／Usersにのみ所属）", "why": "無効ですが特権グループには属していないため対象外です。"}, {"key": "e", "text": "fuku.d（社員／在籍／無効／OPS-Leadsに所属）", "why": "OPS-Leads経由で実質特権のまま、無効になっています。対象です。"}, {"key": "f", "text": "eba.k（社員／在籍／有効／OPS-Leadsに所属）", "why": "間接特権ですが有効なため対象外です。"}]}
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "条件に当たるアカウントをすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "対象と根拠: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

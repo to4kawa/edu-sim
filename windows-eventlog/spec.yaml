@@ -1,6 +1,7 @@
 schema: sim-spec/v1
 id: windows-eventlog-ad-basics
-version: "1.0.0"
+version: "1.1.0"
+case_sensitive: false
 title: Windows イベントログと AD 基礎シミュレータ
 tool: Windows イベント ビューアー / PowerShell (Get-WinEvent)
 audience: 官公庁・自治体の情報システム職員 / Windows・AD 運用担当者
@@ -96,51 +97,145 @@ query_subset:
     Group-Object / Select-Object で列を指定した場合は表(グループ表示)になる。
     Group-Object のグループ順は最初に現れた順。Sort-Object は安定ソート。
 
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た結果（イベント一覧の RecordId の並び、または表の行）がタスクの期待結果と
+    一致したタスクを達成する。1 回の実行結果を全タスクと照らし、一度付いた「○ 達成」は
+    リセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    イベント一覧は新しい順（TimeCreated の降順）の並びも判定に含む。表の結果は
+    Sort-Object を付けたときだけ行の順序も判定に含み、付けないときは行の集合で比べる。
+
+input_rules:
+  - "コマンドは実行欄に 1 行で書く"
+  - "キーワードとフィールド名の大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。Enter（日本語入力の変換確定の Enter を除く）で実行する"
+
 ui:
   layout:
-    header: title + 表示件数 + reset button
-    query_bar: PowerShell input + 実行 button + クリア + preset chips + error line
+    guidance: ページの最初に折りたたみ可の案内（初回は開いた状態）
+    header: title + version + 表示件数 + 達成数 + reset button
+    query_bar: PowerShell input + 実行 button + クリア + preset chips + error line + role=status の判定文
     main_left_top: event list table (レベル / 日付と時刻 / ソース / イベント ID / タスクのカテゴリ / コンピューター / ユーザー / 送信元 IP)、row click selects
     main_left_bottom: detail pane (XML 風の System / EventData と、そのイベント ID の短い説明)
     main_left_table: grouped table view (Group-Object / Select-Object の結果)
-    main_right: task checklist (auto-checked by comparing the current result with the task's reference query) + hints + reference panel (Event ID / LogonType / SubStatus の説明)
+    main_right: task checklist (1 回の実行結果を全タスクと照らして達成を付ける。ヒント・解答は最初は閉じた状態) + reference panel (Event ID / LogonType / SubStatus の説明)
   style: dark Windows Event Viewer-like palette (blue accent), monospace details, no external assets
-  feedback: syntax error printed in red; displayed count shown; reset restores initial state
+  feedback: >
+    「実行」ボタンまたは Enter（変換確定の Enter は除く）で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
   reset: restores empty query, all 58 events (newest first), first event selected, unchecked tasks, closed hints
 
 tasks:
   - id: failed-logons
+    type: command
     prompt: "Security ログからイベント ID 4625(ログオン失敗)だけを表示する"
-    hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625}"
+    hint: "ログ名とイベント ID の両方で絞り込みます。-FilterHashtable の @{ } の中に LogName と Id を書き、Id には問題文のイベント ID を入れます。"
+    accept:
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625}"
+      - "Get-WinEvent -FilterHashtable @{Id=4625}"
+      - "Get-WinEvent -LogName Security | Where-Object { $_.Id -eq 4625 }"
+    reject:
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624}"
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Where-Object { $_.SubStatus -eq '0xC0000064' }"
+      - "Get-WinEvent -LogName System"
     reference_query: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625}"
+    explanation: "Security ログの 4625 は 20 件です。4624 はログオン成功なので、Id の取り違えに注意します。Status の 0xC000006D は総称で、理由までは分かりません。"
   - id: bad-password
+    type: command
     prompt: "4625 のうち、パスワード誤り(SubStatus 0xC000006A)だけを表示する"
-    hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Where-Object { $_.SubStatus -eq '0xC000006A' }"
+    hint: "まずイベント ID で絞り、その結果に Where-Object を付けて SubStatus を比べます。Status は総称なので、詳しい理由は SubStatus で見ます。"
+    accept:
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Where-Object { $_.SubStatus -eq '0xC000006A' }"
+      - "Get-WinEvent -FilterHashtable @{Id=4625} | Where-Object { $_.SubStatus -eq 0xC000006A }"
+    reject:
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Where-Object { $_.SubStatus -eq '0xC0000064' }"
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625}"
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Where-Object { $_.Status -eq '0xC000006D' }"
     reference_query: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Where-Object { $_.SubStatus -eq '0xC000006A' }"
+    explanation: "パスワード誤り（SubStatus 0xC000006A）は 17 件です。0xC0000064 は「ユーザーが存在しない」で別です。パスワード誤りと存在しないユーザーを取り違えないでください。"
   - id: spray-source
+    type: command
     prompt: "4625 を送信元 IP アドレス(IpAddress)別に集計し、件数の多い順に並べる。最も多い IP がスプレーの送信元"
-    hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Group-Object IpAddress | Sort-Object Count -Descending"
+    hint: "4625 に絞ったあと、送信元アドレスの項目で Group-Object を使い、件数 Count を Sort-Object -Descending で多い順に並べます。"
+    accept:
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Group-Object IpAddress | Sort-Object Count -Descending"
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Group-Object IpAddress | Sort-Object -Property Count -Descending"
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Group-Object IpAddress | Sort Count -Descending"
+    reject:
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Group-Object IpAddress"
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Group-Object IpAddress | Sort-Object Count"
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Group-Object TargetUserName | Sort-Object Count -Descending"
     reference_query: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Group-Object IpAddress | Sort-Object Count -Descending"
+    explanation: "送信元 203.0.113.77 が 17 件で最多、次は IpAddress が「-」の社内での失敗 2 件、10.20.30.12 が 1 件です。スプレーの送信元は外部アドレス 203.0.113.77 です。"
   - id: lockout
+    type: command
     prompt: "アカウントのロックアウト(4740)を表示し、ロックされたアカウント(TargetUserName)を確認する"
-    hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4740}"
+    hint: "ロックアウト専用のイベント ID を -FilterHashtable の Id に指定します。表示された行の TargetUserName がロックされたアカウントです。"
+    accept:
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4740}"
+      - "Get-WinEvent -FilterHashtable @{Id=4740}"
+      - "Get-WinEvent -LogName Security | Where-Object { $_.Id -eq 4740 }"
+    reject:
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4771}"
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | Where-Object { $_.SubStatus -eq '0xC0000234' }"
     reference_query: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4740}"
+    explanation: "4740 は 1 件で、TargetUserName は yamada です。4740 には IpAddress が無く、原因となったコンピューター名は CallerComputerName（203.0.113.77）に入ります。"
   - id: rdp-success
+    type: command
     prompt: "ログオン成功(4624)のうち、リモートデスクトップ(LogonType 10)だけを表示する。スプレーと同じ送信元 IP からの成功がないか見る"
-    hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624} | Where-Object { $_.LogonType -eq 10 }"
+    hint: "ログオン成功のイベント ID に絞り、LogonType が 10 の行だけを Where-Object で残します（2 は対話型、3 はネットワーク、10 はリモートデスクトップ）。"
+    accept:
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624} | Where-Object { $_.LogonType -eq 10 }"
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624} | ? { $_.LogonType -eq 10 }"
+    reject:
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624} | Where-Object { $_.LogonType -eq 2 }"
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624}"
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624} | Where-Object { $_.LogonType -eq 3 }"
     reference_query: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624} | Where-Object { $_.LogonType -eq 10 }"
+    explanation: "LogonType 10 は 2 件です。1 件は 10.20.30.40 からの正規の管理作業で、もう 1 件は 203.0.113.77 から admin.ops が成功した不審な RDP です。LogonType 2（対話型）・3（ネットワーク）とは別です。"
   - id: account-and-group-changes
+    type: command
     prompt: "ユーザー作成(4720)とグループへのメンバー追加(4728 / 4732)を表示する"
-    hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4720,4728,4732}"
+    hint: "Id にはカンマ区切りで複数のイベント ID を書けます。ユーザー作成と、グローバルグループ／ローカルグループへの追加をまとめて指定します。"
+    accept:
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4720,4728,4732}"
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4720,4732,4728}"
+      - "Get-WinEvent -LogName Security | Where-Object { $_.Id -eq 4720 -or $_.Id -eq 4728 -or $_.Id -eq 4732 }"
+    reject:
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4720}"
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4728,4732}"
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4672}"
     reference_query: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4720,4728,4732}"
+    explanation: "4720（ユーザー作成）・4728（Domain Admins へのメンバー追加）・4732（Administrators へのメンバー追加）が各 1 件、計 3 件です。4672 は特権の割り当てで、メンバー追加ではありません。"
   - id: service-install
+    type: command
     prompt: "System ログのサービスインストール(7045)を表示する"
-    hint: "Get-WinEvent -FilterHashtable @{LogName='System'; Id=7045}"
+    hint: "サービスインストールのイベントは System ログ側です。LogName に System を指定し、Id に問題文の値を入れます。"
+    accept:
+      - "Get-WinEvent -FilterHashtable @{LogName='System'; Id=7045}"
+      - "Get-WinEvent -FilterHashtable @{Id=7045}"
+      - "Get-WinEvent -LogName System | Where-Object { $_.Id -eq 7045 }"
+    reject:
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=7045}"
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4688}"
     reference_query: "Get-WinEvent -FilterHashtable @{LogName='System'; Id=7045}"
+    explanation: "System ログの 7045 は 1 件で、サービス名は WinUpdateCheck です。Security ログ側では 7045 は 0 件です。ログ名の取り違えに注意します。"
   - id: log-cleared
+    type: command
     prompt: "監査ログの消去(1102)を表示し、誰が(SubjectUserName)いつ消したかを確認する"
-    hint: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=1102}"
+    hint: "監査ログ消去のイベント ID を指定します。表示された行で SubjectUserName と日時を見て、誰がいつ消したかを確認します。"
+    accept:
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=1102}"
+      - "Get-WinEvent -FilterHashtable @{Id=1102}"
+      - "Get-WinEvent -LogName Security | Where-Object { $_.Id -eq 1102 }"
+    reject:
+      - "Get-WinEvent -FilterHashtable @{LogName='System'; Id=1102}"
+      - "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4688}"
     reference_query: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=1102}"
+    explanation: "1102 は 1 件で、admin.ops が 14:10:44 に DC01 の監査ログを消去した記録です。消去した人は SubjectUserName で、TargetUserName ではありません。"
 
 reference:
   event_ids:

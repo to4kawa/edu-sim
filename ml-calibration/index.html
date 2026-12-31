@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>予測確率の較正</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f0883e;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 6px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 12px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:var(--panel2);border:1px solid var(--line);border-radius:5px;color:var(--text);padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>予測確率の較正 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 予測確率をビンに分けて、ビンごとの実績率（陽性件数÷ビンの件数）と平均予測確率を比べられます。符号付きのずれ、ECE、MCE、全体の平均予測確率、個別データのビン割り当て、Brier score（二乗誤差の平均）を計算し、よくある取り違えと区別できます。</p>
+      <p><strong>前提知識:</strong> 前教材「しきい値と評価指標」（ml-threshold）で、予測確率としきい値で陽性・陰性に分ける考え方を確認してください。前教材「混同行列と評価指標」（ml-confusion）で、実際に陽性だった件数と、分母を間違えると割合が変わることを思い出してください。この教材では、しきい値で切らず予測確率の値そのものを使います。</p>
+      <p><strong>この教材の定義:</strong> ビンの境界は<strong>下限を含む・上限を含まない</strong>とします（最後のビン5の0.8以上1.0以下だけ上限1.0を含みます）。ちょうど0.40はビン3に入り、ちょうど0.60はビン4に入ります。実績率は「陽性の件数÷ビンの件数」、符号付きのずれは「実績率−平均予測確率」です（負なら予測確率が実績より大きく、正なら小さいことを示します）。ECEは絶対ずれをビンの件数で重み付けした平均、MCEは絶対ずれの最大値、Brier scoreは二乗誤差の平均です。各問題にも定義を示します。</p>
+      <p><strong>進め方:</strong> 下のデータA（ビンごとの集計表）とデータB（個別10件）の表を見ながら、各問の入力欄に答えだけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位や % は書かないでください（割合やずれは小数で入力します）。同じ値は同じ扱いです（例: 0.5と0.50、-0.1と-0.10、4と4.0は同じ値として判定します）。すべての答えは整数か小数で正確に表せます（丸めは不要です）。</p>
+      <p><strong>解く順番:</strong> 順不同です。ただし6問目で数えたビンの範囲を7問目で使うので、6問目→7問目の順がおすすめです。1〜5問目はデータAの表を使います。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>データA・データB</h2>
+      <p class="note">データAは予測確率を5つのビンに分けた集計表（合計100件）です。実績率は表には書いていないので、陽性件数÷ビンの件数で求めます。データBは別の個別データ10件です。データAとデータBの件数は混ぜません。</p>
+      <div class="tablewrap"><table id="dataATable"></table></div>
+      <div class="tablewrap"><table id="dataBTable"></table></div>
+    </section>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>定義と式の早見表</summary>
+      <p class="mono">実績率 = 陽性の件数 ÷ ビンの件数</p>
+      <p class="mono">符号付きのずれ = 実績率 − 平均予測確率</p>
+      <p class="mono">ビンの境界: 下限を含む・上限を含まない（最後のビンだけ1.0を含む）</p>
+      <p class="mono">ECE = Σ(ビンの件数÷全体の件数 × |実績率−平均予測確率|)</p>
+      <p class="mono">MCE = max |実績率−平均予測確率|</p>
+      <p class="mono">全体の平均予測確率 = Σ(ビンの件数×平均予測確率) ÷ 全体の件数</p>
+      <p class="mono">Brier score = ((予測確率−実際) の二乗の平均)、実際は陽性=1・陰性=0</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"observed-frequency-bin3-a", placeholder:"小数を入力（実績率）",
+    prompt:"データAのビン3（0.4以上0.6未満）について、実績率（実際に陽性だった割合＝陽性の件数÷ビンの件数）を小数で求める。表のビン3は20件で、実際に陽性は11件、平均予測確率は0.50である",
+    hint:"分母はビン3の20件です。分子の11件は陽性の件数で、平均予測確率0.50はこの計算では使いません。",
+    wrong:"平均予測確率0.50そのものや、11÷100=0.11（全体100件で割る）と取り違えていませんか。実績率の分母はそのビンの件数20です。",
+    explanation:"11÷20=0.55です。0.50は平均予測確率で、0.11は全体100件を分母にした数です。予測確率が0.4〜0.6のビンでは、実際には55%が陽性でした。",
+    accept:["0.55"], reject:["0.5","0.11"] },
+  { id:"signed-gap-bin5-a", placeholder:"小数を入力（実績率−平均予測確率）",
+    prompt:"データAのビン5（0.8以上1.0以下）について、符号付きのずれ（実績率−平均予測確率）を求める。平均予測確率は0.90で、10件中8件が実際に陽性だった（実績率は0.80）",
+    hint:"まず実績率を8÷10で求め、そこから平均予測確率0.90を引く順序です。引き算の前後で符号が変わります。",
+    wrong:"絶対値の0.1や、実績率0.80そのものになっていませんか。符号付きのずれは実績率−平均予測確率で、負なら予測確率が実績より大きいことを示します。",
+    explanation:"実績率は8÷10=0.80です。ずれは0.80−0.90=-0.10です。負の符号は、陽性である確率を実際より大きく見積もっていたことを示します。絶対値0.10だけでは過大か過小か分かりません。",
+    accept:["-0.1"], reject:["0.1","0.8"] },
+  { id:"ece-weighted-a", placeholder:"小数を入力（ECE）",
+    prompt:"データA全体について、ECE（Expected Calibration Error）を求める。定義は ECE = Σ(ビンの件数÷全体の件数 × |実績率−平均予測確率|) とする（全体は100件）。各ビンの件数・平均予測確率・陽性件数は表のとおりである",
+    hint:"各ビンで |実績率−平均予測確率| を求め、ビンの件数で重み付けして足します。ビン同士を同じ重さで平均する単純平均とは違います。",
+    wrong:"5ビンの絶対ずれを単純平均した0.07や、最大の絶対ずれ0.10（MCE）と取り違えていませんか。ECEは件数40・20・20・10・10で重み付けします。",
+    explanation:"ビン1〜5の絶対ずれは0、0.10、0.05、0.10、0.10です。重み付けすると (40×0+20×0.10+20×0.05+10×0.10+10×0.10)÷100 = (0+2+1+1+1)÷100 = 0.05です。単純平均は0.35÷5=0.07で、件数の多いビン1（ずれ0）が小さく効くため重み付けしたECEの方が小さくなります。",
+    accept:["0.05"], reject:["0.07","0.1"] },
+  { id:"mce-max-gap-a", placeholder:"小数を入力（MCE）",
+    prompt:"データAについて、MCE（Maximum Calibration Error、最大の絶対ずれ）を求める。定義は MCE = max |実績率−平均予測確率| とする（符号付きのずれではなく絶対値の最大値）",
+    hint:"各ビンの実績率を求めて平均予測確率との差を取り、絶対値が最も大きいものを選びます。ECEのように平均はしません。",
+    wrong:"ECEの0.05や、ビン5の符号付きずれ-0.10と取り違えていませんか。MCEは絶対値の最大値なので0以上になります。",
+    explanation:"絶対ずれはビン1が0、ビン2が0.10、ビン3が0.05、ビン4が0.10、ビン5が0.10です。最大値は0.10です（ビン2・4・5で同値）。-0.10はビン5の符号付きずれで、MCEではありません。",
+    accept:["0.1"], reject:["0.05","-0.1"] },
+  { id:"overall-mean-predicted-a", placeholder:"小数を入力（全体の平均予測確率）",
+    prompt:"データA全体の平均予測確率を求める。各ビンの平均予測確率をビンの件数で重み付けして全体で平均する（ビンの平均予測確率を単純平均するのではない）。全体は100件である",
+    hint:"40×0.10のように各ビンで「件数×平均予測確率」を足し、全体100件で割ります。",
+    wrong:"全体の実績率0.35（陽性35件÷100件）や、ビン平均の単純平均0.5と取り違えていませんか。重み付けでは件数の多いビン1が大きく効きます。",
+    explanation:"(40×0.10+20×0.30+20×0.50+10×0.70+10×0.90)÷100 = (4+6+10+7+9)÷100 = 36÷100 = 0.36です。単純平均 (0.10+0.30+0.50+0.70+0.90)÷5=0.5 は件数を無視しています。全体の実績率は35÷100=0.35で、全体のずれは-0.01と小さいですが、ビンごとのずれは最大0.10あります。",
+    accept:["0.36"], reject:["0.35","0.5"] },
+  { id:"bin-count-boundary-b", placeholder:"件数を整数で入力",
+    prompt:"データBの10件について、予測確率が0.4以上0.6未満のビンに入る件数を求める。この教材のビンの境界は「下限を含む、上限を含まない」とする（ちょうど0.40は入り、ちょうど0.60は入らない）",
+    hint:"下限の0.40は含み、上限の0.60は含まない点に注意して、表の予測確率を1件ずつ確かめます。",
+    wrong:"下限の0.40を除いた3件や、上限の0.60まで含めた5件になっていませんか。この教材では下限を含み上限を含みません。",
+    explanation:"0.4以上0.6未満は #3（0.40）・#4（0.45）・#5（0.50）・#6（0.55）の4件です。#7の0.60はちょうど上限なので次のビン（0.6以上0.8未満）に入ります。",
+    accept:["4"], reject:["3","5"] },
+  { id:"bin-observed-frequency-b", placeholder:"小数を入力（実績率）",
+    prompt:"データBで、予測確率が0.4以上0.6未満のビンについて、実績率（実際に陽性だった割合）を求める。実際は陽性なら1、陰性なら0と表す。ビンに入る件数は前の問で数えた範囲と同じである",
+    hint:"ビンに入る件を表で探し、その中で実際に陽性（1）の件数を数えて、ビンに入る件数で割ります。平均予測確率とは別です。",
+    wrong:"ビンに入る4件の平均予測確率0.475や、陽性2件を全体10件で割った0.2と取り違えていませんか。実績率の分母はビンに入る件数です。",
+    explanation:"ビンに入るのは #3（0.40・陽性）・#4（0.45・陰性）・#5（0.50・陽性）・#6（0.55・陰性）の4件で、陽性は2件です。実績率は2÷4=0.5です。0.475は予測確率の平均 (0.40+0.45+0.50+0.55)÷4 で、求める実績率ではありません。",
+    accept:["0.5"], reject:["0.475","0.2"] },
+  { id:"brier-subset-b", placeholder:"小数を入力（Brier score）",
+    prompt:"データBのうち #1・#5・#9・#10 の4件について、Brier score（二乗誤差の平均）を求める。定義は Brier = ((予測確率−実際) の二乗の平均) で、実際は陽性なら1、陰性なら0とする",
+    hint:"4件それぞれで (予測確率−実際) を二乗し、合計して4で割ります。しきい値で予測を陽性・陰性に分ける必要はありません。",
+    wrong:"二乗誤差の合計1.08（平均していない）や、絶対誤差の平均0.4と取り違えていませんか。Brier scoreは二乗してから平均します。",
+    explanation:"#1は (0.10−0)²=0.01、#5は (0.50−1)²=0.25、#9は (0.90−1)²=0.01、#10は (0.90−0)²=0.81です。合計は1.08で、平均は1.08÷4=0.27です。絶対誤差の平均は (0.10+0.50+0.10+0.90)÷4=0.4で、二乗ではないためBrier scoreとは区別します。",
+    accept:["0.27"], reject:["1.08","0.4"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 0.3）。単位や % は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Dataset A: 5 bins, counts 40/20/20/10/10 = 100, positives 4/4/11/8/8 = 35.
+// Dataset B: 10 individual items [predicted probability, actual (1=positive, 0=negative)].
+const A_BINS = [
+  { bin:1, range:"0.0以上0.2未満", n:40, meanPred:0.10, positives:4 },
+  { bin:2, range:"0.2以上0.4未満", n:20, meanPred:0.30, positives:4 },
+  { bin:3, range:"0.4以上0.6未満", n:20, meanPred:0.50, positives:11 },
+  { bin:4, range:"0.6以上0.8未満", n:10, meanPred:0.70, positives:8 },
+  { bin:5, range:"0.8以上1.0以下", n:10, meanPred:0.90, positives:8 }
+];
+const B_ITEMS = [
+  [0.10,0],[0.25,0],[0.40,1],[0.45,0],[0.50,1],
+  [0.55,0],[0.60,1],[0.70,1],[0.90,1],[0.90,0]
+];
+const observedOf = b => b.positives / b.n;
+const signedGapOf = b => observedOf(b) - b.meanPred;
+const inBin0406 = p => p >= 0.4 && p < 0.6; // lower inclusive, upper exclusive
+
+// Independent arithmetic self-checks for the answers above (tolerance for binary floats).
+{
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  console.assert(A_BINS.reduce((s, b) => s + b.n, 0) === 100, "dataset A total");
+  console.assert(A_BINS.reduce((s, b) => s + b.positives, 0) === 35, "dataset A positives");
+  console.assert(near(observedOf(A_BINS[2]), 0.55), "bin3 observed");
+  console.assert(near(signedGapOf(A_BINS[4]), -0.1), "bin5 signed gap");
+  const ece = A_BINS.reduce((s, b) => s + b.n * Math.abs(signedGapOf(b)), 0) / 100;
+  const mce = Math.max(...A_BINS.map(b => Math.abs(signedGapOf(b))));
+  const unweighted = A_BINS.reduce((s, b) => s + Math.abs(signedGapOf(b)), 0) / 5;
+  console.assert(near(ece, 0.05) && near(unweighted, 0.07) && near(mce, 0.1), "ECE / unweighted / MCE");
+  const wMean = A_BINS.reduce((s, b) => s + b.n * b.meanPred, 0) / 100;
+  console.assert(near(wMean, 0.36), "overall mean predicted (weighted)");
+  console.assert(A_BINS.reduce((s, b) => s + b.meanPred, 0) / 5 === 0.5, "overall mean predicted (simple, reject)");
+  const binB = B_ITEMS.filter(([p]) => inBin0406(p));
+  console.assert(binB.length === 4 && binB.reduce((s, x) => s + x[1], 0) === 2, "dataset B bin count and positives");
+  console.assert(near(binB.reduce((s, x) => s + x[1], 0) / binB.length, 0.5), "dataset B bin observed");
+  console.assert(near(binB.reduce((s, x) => s + x[0], 0) / binB.length, 0.475), "dataset B bin mean pred (reject)");
+  const subset = [B_ITEMS[0], B_ITEMS[4], B_ITEMS[8], B_ITEMS[9]];
+  const sqSum = subset.reduce((s, [p, y]) => s + (p - y) * (p - y), 0);
+  const mae = subset.reduce((s, [p, y]) => s + Math.abs(p - y), 0) / 4;
+  console.assert(near(sqSum, 1.08) && near(sqSum / 4, 0.27) && near(mae, 0.4), "Brier subset");
+}
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 20, 20.0, 020 and 0.05, 0.050 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+(function renderDatasets(){
+  const aHead = el("tr", {},
+    el("th", { className: "num" }, "ビン"), el("th", {}, "予測確率の範囲"),
+    el("th", { className: "num" }, "件数"), el("th", { className: "num" }, "平均予測確率"),
+    el("th", { className: "num" }, "陽性件数"));
+  const aRows = A_BINS.map(b => el("tr", {},
+    el("td", { className: "num" }, String(b.bin)), el("td", {}, b.range),
+    el("td", { className: "num" }, String(b.n)), el("td", { className: "num" }, b.meanPred.toFixed(2)),
+    el("td", { className: "num" }, String(b.positives))));
+  $("dataATable").append(
+    el("caption", {}, "データA 予測確率のビンごとの集計（合計100件、実績率は計算で求める）"),
+    el("thead", {}, aHead),
+    el("tbody", {}, ...aRows));
+  const bHead = el("tr", {},
+    el("th", { className: "num" }, "#"), el("th", { className: "num" }, "予測確率"),
+    el("th", {}, "実際（陽性=1 / 陰性=0）"));
+  const bRows = B_ITEMS.map(([p, y], i) => el("tr", {},
+    el("td", { className: "num" }, String(i + 1)), el("td", { className: "num" }, p.toFixed(2)),
+    el("td", {}, y === 1 ? "陽性（1）" : "陰性（0）")));
+  $("dataBTable").append(
+    el("caption", {}, "データB 個別データ10件（予測確率と実際）"),
+    el("thead", {}, bHead),
+    el("tbody", {}, ...bRows));
+})();
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

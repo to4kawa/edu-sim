@@ -1,6 +1,6 @@
 schema: sim-spec/v1
 id: wireshark-display-filter-basics
-version: "1.0.0"
+version: "1.1.0"
 case_sensitive: true
 title: Wireshark 表示フィルタ基礎シミュレータ
 tool: Wireshark (Display Filter)
@@ -24,6 +24,11 @@ learning_goals:
   - フィールド比較(ip.addr ==、http、tcp.flags.syn == 1、icmp.type == 8)を使える
   - '&& / || / ! と括弧で条件を組み合わせられる'
   - 選択パケットの階層(フレーム / Ethernet / IP / TCP/UDP / アプリ)を読める
+
+prerequisites:
+  - subnet: IP アドレス(192.168.1.10、93.184.216.34 など)と送信元・宛先の読み方
+  - パケットリストの列(No. / Time / Source / Destination / Protocol / Length / Info)の読み方
+  - プロトコル名(ARP / DNS / TCP / HTTP / TLS / ICMP)と、HTTP・TLS が TCP の上に載ること
 
 capture:
   client: 192.168.1.10 (aa:bb:cc:11:22:33)
@@ -78,76 +83,105 @@ filter_language:
     - Strings need double quotes or bare tokens; numbers compare numerically.
     - Invalid filter shows a readable error and does not crash.
 
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た表示パケット集合(No. の並び)がタスクの expected_packets と
+    一致したときに達成する。1 回の実行結果を全タスクと照らす。一度付いた ○ は
+    リセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+
+input_rules:
+  - "表示フィルタは入力欄に 1 式書く(accept / reject の文字列のとおり)"
+  - "プロトコル名とフィールド名の大文字小文字は区別する(case_sensitive: true)"
+  - "全角の英数字と記号は半角にそろえる(NFKC)。前後の空白は無視し、条件の区切りの空白は残す"
+  - "空欄は判定しない。Enter で実行するが、日本語入力の変換確定の Enter では実行しない"
+
 ui:
   layout:
-    header: title + reset button
-    filter_bar: display filter input + Apply/Clear + preset chips + error line
-    left_top: packet list table (No., Time, Source, Destination, Protocol, Length, Info), row click selects
-    left_bottom: packet details tree (Frame / Ethernet / IP / transport / application layers)
-    right: task checklist (auto-checked from current displayed packet set) + hints
+    header: title + version + reset button
+    filter_bar: display filter input + 実行(Apply)/クリア + preset chips + error line + role=status の判定文
+    left: guidance(折りたたみ可、初回は開いた状態) / packet list table (No., Time, Source, Destination, Protocol, Length, Info), row click selects / packet details tree (Frame / Ethernet / IP / transport / application layers)
+    right: task checklist (ヒント・解答は最初は閉じた状態)
   style: dark Wireshark-like palette, monospace columns, no external assets
-  feedback: invalid filter printed in red; displayed count shown; reset restores initial state
+  feedback: >
+    「実行」ボタンまたは Enter(変換確定の Enter は除く)で判定する。空欄は判定しない。
+    invalid filter printed in red; displayed count shown。一度付いた「○ 達成」は
+    リセットするまで消えない。解答を見てから達成した場合は区別して表示する。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉・パケット詳細の
+    開閉をすべて戻す。
 
 tasks:
   - id: arp
     type: command
     prompt: "ARP パケットだけを表示する"
-    hint: "arp"
+    hint: "プロトコル名で絞り込む形です。パケット表の Protocol 列で ARP と表示されている行だけが残るようにします。IP アドレスやポートの条件は不要です。"
     accept:
       - "arp"
     reject:
       - "arp || dns"
       - "ip"
+    reference_query: "arp"
+    explanation: "No.1 (Who has 192.168.1.1?) と No.2 (192.168.1.1 is at ...) の 2 件だけが残ります。他のプロトコルを || で足すと対象が広がってしまいます。"
     expected_packets: [1, 2]
   - id: dns
     type: command
     prompt: "DNS パケット(クエリと応答)だけを表示する"
-    hint: "dns"
+    hint: "DNS は UDP の 53 番ポートを使うので、プロトコル名で絞る方法とポートで絞る方法があります。クエリ (No.3) と応答 (No.4) の両方が対象です。TCP の 53 番ではありません。"
     accept:
       - "dns"
       - "udp.port == 53"
     reject:
       - "tcp.port == 53"
       - "http"
+    reference_query: "dns"
+    explanation: "クエリの No.3 と応答の No.4 の 2 件です。udp.port == 53 でも同じ 2 件に絞れます。tcp.port == 53 では TCP を対象にしてしまい一致しません。"
     expected_packets: [3, 4]
   - id: http
     type: command
     prompt: "HTTP パケット(GET と 200 OK)だけを表示する"
-    hint: "http"
+    hint: "HTTP のリクエストとレスポンスだけに絞ります。HTTP は TCP の上に載るので、tcp だけでは HTTP 以外の TCP や TLS も残ってしまいます。Protocol 列で HTTP と表示される行が対象です。"
     accept:
       - "http"
     reject:
       - "tcp"
       - "http || dns"
+    reference_query: "http"
+    explanation: "GET の No.8・12 と 200 OK の No.10・13 の 4 件です。tcp だけでは TLS や通常の TCP 通信も含めてしまいます。"
     expected_packets: [8, 10, 12, 13]
   - id: server-traffic
     type: command
     prompt: "Web サーバ 93.184.216.34 との通信だけを表示する(HTTP と TLS)"
-    hint: "ip.addr == 93.184.216.34"
+    hint: "宛先だけでなく送信元も含めて、そのアドレスが関係する通信をすべて残します。アドレスの方向を ip.dst だけに限定すると、サーバからの返信が落ちます。"
     accept:
       - "ip.addr == 93.184.216.34"
       - "ip.addr == 93.184.216.34 && tcp"
     reject:
       - "ip.dst == 93.184.216.34"
       - "dns"
+    reference_query: "ip.addr == 93.184.216.34"
+    explanation: "サーバ 93.184.216.34 を送信元か宛先のどちらかに含む No.5〜24 の 20 件 (TCP の接続、HTTP、TLS) です。ip.dst だけではサーバからクライアントへの返信が含まれません。"
     expected_packets: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
   - id: syn
     type: command
     prompt: "TCP の SYN フラグが立ったパケットだけを表示する(SYN / SYN,ACK)"
-    hint: "tcp.flags.syn == 1"
+    hint: "TCP のヘッダにある SYN フラグの値で絞ります。SYN だけの行と SYN,ACK の両方を含める必要があります。ACK フラグでさらに条件を足すと、SYN だけの行が落ちます。"
     accept:
       - "tcp.flags.syn == 1"
     reject:
       - "tcp.flags.syn == 1 && tcp.flags.ack == 1"
       - "tcp"
+    reference_query: "tcp.flags.syn == 1"
+    explanation: "No.5 (80 への SYN)・6 (SYN,ACK)・18 (443 への SYN)・19 (SYN,ACK) の 4 件です。ACK の条件を AND で足すと SYN だけの No.5・18 が落ちます。"
     expected_packets: [5, 6, 18, 19]
   - id: ping-request
     type: command
     prompt: "ICMP の Echo request だけを表示する"
-    hint: "icmp.type == 8"
+    hint: "ICMP には Echo request と Echo reply があります。ICMP のタイプ番号で要求 (request) の方だけに絞ります。icmp だけでは応答 (reply) も残ります。"
     accept:
       - "icmp.type == 8"
     reject:
       - "icmp"
       - "icmp.type == 0"
+    reference_query: "icmp.type == 8"
+    explanation: "No.25 の Echo (ping) request の 1 件だけです。icmp だけではタイプ 0 の reply (No.26) も残ります。"
     expected_packets: [25]

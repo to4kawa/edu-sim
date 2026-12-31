@@ -1,6 +1,6 @@
 schema: sim-spec/v1
 id: cisco-ios-router-basics
-version: "1.0.0"
+version: "1.1.0"
 case_sensitive: false
 title: Cisco IOS ルータ基礎シミュレータ
 tool: Cisco IOS (CLI)
@@ -24,6 +24,10 @@ learning_goals:
   - show ip interface brief / show ip route で状態を読み取れる
   - ping で疎通を確認し、失敗時にどの設定を見直すか分かる
   - write memory の意味(実行コンフィグとスタートアップコンフィグ)を理解する
+
+prerequisites:
+  - subnet: IP アドレス、サブネット、/24 などのプレフィックス長とサブネットマスク(255.255.255.0)
+  - 本教材の範囲: IOS のモード遷移・hostname・interface の設定手順は教材内で確認できる
 
 topology:
   devices:
@@ -98,6 +102,7 @@ commands:
     missing_arg: "% Incomplete command."
   behavior:
     - Commands are case-insensitive; short forms conf t, wr, sh ip int br are accepted.
+    - "補助行 device R1 / device R2(大文字小文字不問)で操作中の機器を切り替える。実際の Cisco IOS にはない教材だけの行で、画面上の R1 / R2 ボタンと同じ切り替え。複数行をまとめて実行するときに使う"
     - 'Mode changes: enable escalates user->privileged; configure terminal allows only privileged; exit pops one level from config-if/config; end returns to privileged.'
     - "no shutdown brings the interface admin-up; shutdown takes it admin-down."
     - Interface name accepts g0/0, Gi0/0, GigabitEthernet0/0 and is normalized.
@@ -106,66 +111,283 @@ commands:
     - ping checks the source router's directly connected/up route and target interface up+IP; prints IOS-like !!!!!/..... summary.
     - write memory marks the current router config as saved to startup-config.
 
+judging:
+  type: command
+  semantics: >
+    入力欄に書かれた複数行を 1 回の実行で上から順に実行し、実行後の機器の状態
+    (hostname、interface の IP / プレフィックス / admin up、ping 成功、保存済み)で
+    全タスクを一度に照らす。条件を満たしたタスクに「○ 達成」を付け、タスクごとの
+    「✕ 不正解」は出さない。一度付いた ○ はリセットまで消えない。
+    解答を見てから達成した場合はその旨を表示する。
+    accept / reject はリセット直後の初期状態から実行する形で書く
+    (機器の切り替えは画面上のボタンか補助行 device R1 / device R2)。
+  ordering_note: >
+    コマンドは書かれた順に実行されるため、モードの遷移 (enable → configure terminal →
+    interface → ip address → no shutdown) の順序が結果に影響する。
+    ping のタスクは両機器の設定後に実行する必要がある。
+
+input_rules:
+  - "コマンドは入力欄に 1 行に 1 つずつ書く(複数行をまとめて実行できる。複数操作が必要な回答は改行で区切って 1 要素にする)"
+  - "キーワードの大文字小文字は区別しない(case_sensitive: false)"
+  - "全角の英数字と記号は半角にそろえる(NFKC)。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。入力欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
 ui:
   layout:
-    header: title + device selector (R1 / R2) + reset button
+    header: title + version + device selector (R1 / R2) + 達成数 + reset button
+    top: guidance（折りたたみ可、初回は開いた状態）
     left_panel: SVG topology (two routers + link; hostname, interface IP, up/down status, active device highlight)
-    main_panel: terminal output (scrollback) + input line with mode prompt
-    right_panel: task checklist (auto-checked live) + hints + saved state indicator
+    main_panel: terminal output (scrollback) + command textarea (mode prompt) + 実行・クリアボタン + エラー行 + role=status の判定文 (1 か所だけ)
+    right_panel: task checklist (data-task ごとの「○ 達成」表示。ヒントと解答は最初は閉じた状態) + saved state indicator
   style: dark terminal, monospace, accessible contrast, no external fonts/libraries
-  reset: restores all devices, tasks, terminal to initial state
-  feedback: unknown commands and invalid input must print an IOS-style error, never silently ignore
+  reset: restores all devices, tasks (達成・解答後の区分), terminal, 入力, エラー・判定文, ヒントと解答の開閉, guidance の開閉をすべて初期状態に戻す
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    構文の誤りはターミナルの % エラー行に加え、実行欄の近くのエラー行にも出し、クラッシュしない。
+    新しい達成がなければ実行欄の近くに 1 回だけその旨を出す。
+    進捗は保存しない。unknown commands and invalid input must print an IOS-style error, never silently ignore
 
 tasks:
   - id: hostnames
     type: command
     prompt: "R1 と R2 の hostname をそれぞれ R1 / R2 に変更する"
-    hint: "enable → configure terminal → hostname R1"
+    hint: "enable → configure terminal → hostname R1。終わったら R2 に切り替えて (R2 ボタンか device R2 の行) 同じ手順で hostname R2 にします。"
     accept:
-      - "enable\nconfigure terminal\nhostname R1\nend\nenable\nconfigure terminal\nhostname R2"
+      - |-
+        device R1
+        enable
+        configure terminal
+        hostname R1
+        end
+        device R2
+        enable
+        configure terminal
+        hostname R2
+        end
+      - |-
+        device R1
+        enable
+        conf t
+        hostname R1
+        exit
+        device R2
+        enable
+        conf t
+        hostname R2
+        exit
     reject:
-      - "hostname R1"
-      - "hostname Router"
-    check: "R1.hostname==R1 && R2.hostname==R2"
+      - |-
+        enable
+        configure terminal
+        hostname R1
+        end
+      - |-
+        device R1
+        enable
+        configure terminal
+        hostname R1
+        end
+        device R2
+        enable
+        configure terminal
+        hostname R3
+        end
+    reference_query: |-
+      device R1
+      enable
+      configure terminal
+      hostname R1
+      end
+      device R2
+      enable
+      configure terminal
+      hostname R2
+      end
+    explanation: "hostname はグローバル設定モード (config)# で変更します。R1 だけ変更しても達成にはならず、R2 に切り替えて同じ手順で R2 に変更する必要があります。"
   - id: r1-g00
     type: command
     prompt: "R1 の g0/0 に 10.0.0.1/24 を設定し no shutdown で有効化する"
     hint: "interface g0/0 → ip address 10.0.0.1 255.255.255.0 → no shutdown"
     accept:
-      - "enable\nconfigure terminal\ninterface g0/0\nip address 10.0.0.1 255.255.255.0\nno shutdown"
-      - "enable\nconf t\nint g0/0\nip address 10.0.0.1 24\nno shutdown"
+      - |-
+        device R1
+        enable
+        configure terminal
+        interface g0/0
+        ip address 10.0.0.1 255.255.255.0
+        no shutdown
+      - |-
+        device R1
+        enable
+        conf t
+        int g0/0
+        ip address 10.0.0.1 24
+        no shutdown
     reject:
-      - "interface g0/0\nip address 10.0.0.1 255.255.255.0"
-      - "interface g0/0\nip address 10.0.0.2 255.255.255.0\nno shutdown"
-    check: "R1.g0/0.ip==10.0.0.1 && R1.g0/0.mask==24 && up"
+      - |-
+        interface g0/0
+        ip address 10.0.0.1 255.255.255.0
+        no shutdown
+      - |-
+        device R1
+        enable
+        configure terminal
+        interface g0/0
+        ip address 10.0.0.2 255.255.255.0
+        no shutdown
+    reference_query: |-
+      device R1
+      enable
+      configure terminal
+      interface g0/0
+      ip address 10.0.0.1 255.255.255.0
+      no shutdown
+    explanation: "10.0.0.1/24 はマスク 255.255.255.0 です。アドレスを設定するだけでなく no shutdown で有効化しないと up になりません。R2 のアドレス 10.0.0.2 と取り違えないでください。"
   - id: r2-g00
     type: command
     prompt: "R2 の g0/0 に 10.0.0.2/24 を設定し no shutdown で有効化する"
-    hint: "R2 は上部のデバイス選択で切り替える"
+    hint: "R2 に切り替えて (R2 ボタンか device R2 の行) から同じ手順で設定します (10.0.0.2 / 255.255.255.0)。"
     accept:
-      - "enable\nconfigure terminal\ninterface g0/0\nip address 10.0.0.2 255.255.255.0\nno shutdown"
+      - |-
+        device R2
+        enable
+        configure terminal
+        interface g0/0
+        ip address 10.0.0.2 255.255.255.0
+        no shutdown
+      - |-
+        device R2
+        enable
+        conf t
+        int g0/0
+        ip address 10.0.0.2 24
+        no shutdown
     reject:
-      - "interface g0/0\nip address 10.0.0.2 255.255.255.0"
-      - "interface g0/0\nip address 10.0.0.1 255.255.255.0\nno shutdown"
-    check: "R2.g0/0.ip==10.0.0.2 && R2.g0/0.mask==24 && up"
+      - |-
+        enable
+        configure terminal
+        interface g0/0
+        ip address 10.0.0.2 255.255.255.0
+        no shutdown
+      - |-
+        device R2
+        enable
+        configure terminal
+        interface g0/0
+        ip address 10.0.0.2 255.255.255.0
+    reference_query: |-
+      device R2
+      enable
+      configure terminal
+      interface g0/0
+      ip address 10.0.0.2 255.255.255.0
+      no shutdown
+    explanation: "R1 を操作中のまま設定すると R1 側が変わってしまいます。device R2 の行か上の R2 ボタンで切り替えてから、10.0.0.2/24 を設定して no shutdown します。"
   - id: ping
     type: command
     prompt: "R1 から ping 10.0.0.2 を実行して疎通を確認する"
-    hint: "ping 10.0.0.2 — 失敗時は show ip interface brief と no shutdown を確認"
+    hint: "両機器の g0/0 を設定して up にしてから、R1 を操作中に ping 10.0.0.2 します — 失敗時は show ip interface brief と no shutdown を確認"
     accept:
-      - "ping 10.0.0.2"
+      - |-
+        device R1
+        enable
+        configure terminal
+        interface g0/0
+        ip address 10.0.0.1 255.255.255.0
+        no shutdown
+        end
+        device R2
+        enable
+        configure terminal
+        interface g0/0
+        ip address 10.0.0.2 255.255.255.0
+        no shutdown
+        end
+        device R1
+        ping 10.0.0.2
+      - |-
+        device R1
+        enable
+        conf t
+        int g0/0
+        ip address 10.0.0.1 24
+        no shutdown
+        end
+        device R2
+        enable
+        conf t
+        int g0/0
+        ip address 10.0.0.2 24
+        no shutdown
+        end
+        device R1
+        ping 10.0.0.2
     reject:
-      - "ping 10.0.0.1"
-      - "ping 10.0.0.3"
-    check: "ping r1->10.0.0.2 succeeded"
+      - "ping 10.0.0.2"
+      - |-
+        device R1
+        enable
+        configure terminal
+        interface g0/0
+        ip address 10.0.0.1 255.255.255.0
+        no shutdown
+        end
+        device R2
+        enable
+        configure terminal
+        interface g0/0
+        ip address 10.0.0.2 255.255.255.0
+        no shutdown
+        end
+        device R1
+        ping 10.0.0.3
+    reference_query: |-
+      device R1
+      enable
+      configure terminal
+      interface g0/0
+      ip address 10.0.0.1 255.255.255.0
+      no shutdown
+      end
+      device R2
+      enable
+      configure terminal
+      interface g0/0
+      ip address 10.0.0.2 255.255.255.0
+      no shutdown
+      end
+      device R1
+      ping 10.0.0.2
+    explanation: "疎通には両機器の g0/0 にアドレスが入り up であることが必要です。設定前に ping しても届きません。失敗したときは show ip interface brief で両側の IP と up/down を確認してください。"
   - id: save
     type: command
     prompt: "R1 と R2 の設定を write memory で保存する"
-    hint: "特権モード(#)で write memory"
+    hint: "R1 / R2 それぞれで特権モード(#)にして write memory します (機器の切替はボタンか device R1 / device R2 の行)。"
     accept:
-      - "write memory"
-      - "copy running-config startup-config"
+      - |-
+        device R1
+        enable
+        write memory
+        device R2
+        enable
+        write memory
+      - |-
+        device R1
+        enable
+        wr
+        device R2
+        enable
+        copy running-config startup-config
     reject:
-      - "show running-config"
-      - "show startup-config"
-    check: "R1.saved && R2.saved"
+      - "write memory"
+      - |-
+        enable
+        write memory
+    reference_query: |-
+      device R1
+      enable
+      write memory
+      device R2
+      enable
+      write memory
+    explanation: "write memory は特権 EXEC モード (#) で実行し、両機器それぞれで行う必要があります。show running-config は表示だけで保存にはなりません。片方の機器だけ保存しても達成にはなりません。"

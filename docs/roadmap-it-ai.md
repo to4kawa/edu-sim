@@ -1,7 +1,7 @@
 # プロになるまでの道のり
 
 edu-sim の教材を上から下にたどるための道のりです。
-今ある教材（`catalog.jsonl` の 97 本）、分野（`tracks.json`）、コース（`courses.json`）、基本情報のカリキュラム（[`fe-curriculum.md`](./fe-curriculum.md)）、提案ファイル（`docs/proposals/*.yaml`）を正にして、ステージと系統で整理します。
+今ある教材（`catalog.jsonl` の 105 本）、分野（`tracks.json`）、コース（`courses.json`）、基本情報のカリキュラム（[`fe-curriculum.md`](./fe-curriculum.md)）、提案ファイル（`docs/proposals/*.yaml`）を正にして、ステージと系統で整理します。
 
 進み具合の日付：2026-12-31。
 
@@ -75,13 +75,13 @@ edu-sim の教材を上から下にたどるための道のりです。
 
 - **できるようになること**：障害やインシデントの場面で、時間順に入る情報から次にやることを決められる。設計文書の誤りを見つけられる。運用を自動化する手順を書ける。AI エージェントに権限を付け、逸脱を点検できる。
 - **到達の目安（資格・指標）**：資格では測りません。新しい型の教材が要るため、4 節で題材と型の案を示します。
-- **修了の判定（案）**：登録済みの `pro-*` 13 本（[`pro-outage-response`](../pro-outage-response/)、[`pro-incident-order`](../pro-incident-order/)、[`pro-agent-safe-ops`](../pro-agent-safe-ops/)、[`pro-incident-response`](../pro-incident-response/)、[`pro-design-review`](../pro-design-review/)、[`pro-ops-automation`](../pro-ops-automation/)、[`pro-agent-approval`](../pro-agent-approval/)、[`pro-change-review`](../pro-change-review/)、[`pro-outage-report`](../pro-outage-report/)、[`pro-incident-communication`](../pro-incident-communication/)、[`pro-rollback-drill`](../pro-rollback-drill/)、[`pro-postmortem`](../pro-postmortem/)、[`pro-release-judgment`](../pro-release-judgment/)）をすべて全問達成し、本物の道具での確認課題（実際のログや設計書を読む演習）を教材の外で終えること。教材の全問達成だけでは「プロ」とはしません。
+- **修了の判定（案）**：登録済みの `pro-*` 15 本（[`pro-outage-response`](../pro-outage-response/)、[`pro-incident-order`](../pro-incident-order/)、[`pro-agent-safe-ops`](../pro-agent-safe-ops/)、[`pro-incident-response`](../pro-incident-response/)、[`pro-design-review`](../pro-design-review/)、[`pro-ops-automation`](../pro-ops-automation/)、[`pro-agent-approval`](../pro-agent-approval/)、[`pro-change-review`](../pro-change-review/)、[`pro-outage-report`](../pro-outage-report/)、[`pro-incident-communication`](../pro-incident-communication/)、[`pro-rollback-drill`](../pro-rollback-drill/)、[`pro-postmortem`](../pro-postmortem/)、[`pro-release-judgment`](../pro-release-judgment/)、[`pro-incident-escalation`](../pro-incident-escalation/)、[`pro-drill-evaluation`](../pro-drill-evaluation/)）をすべて全問達成し、本物の道具での確認課題（実際のログや設計書を読む演習）を教材の外で終えること。教材の全問達成だけでは「プロ」とはしません。
 
 ---
 
 ## 2. 系統ごとの道筋の図
 
-色分け：青＝済み（カタログにある 97 本）、枠線のみ＝未作成の候補（次のバッチ 8 本）。
+色分け：青＝済み（カタログにある 105 本）、枠線のみ＝未作成の候補（次のバッチ 8 本）。
 
 ### IT 系（入門 → 基本情報 → 応用 → ネットワーク／セキュリティ／クラウド）
 
@@ -129,6 +129,7 @@ flowchart TD
         net_tcp_session["net-tcp-session"]
         net_bgp_path["net-bgp-path"]
         net_tls_handshake["net-tls-handshake"]
+        net_http_request["net-http-request"]
     end
     subgraph SEC["Stage 3 セキュリティ"]
         splunk["splunk"]
@@ -141,6 +142,7 @@ flowchart TD
         sec_mail_log["sec-mail-log"]
         sec_vuln_priority["sec-vuln-priority"]
         sec_account_audit["sec-account-audit"]
+        sec_phishing_triage["sec-phishing-triage"]
     end
     subgraph CLOUD["Stage 3 クラウド"]
         cloud_size["cloud-size"]
@@ -152,6 +154,7 @@ flowchart TD
         cloud_network["cloud-network"]
         cloud_k8s_basics["cloud-k8s-basics"]
         cloud_cost_optimize["cloud-cost-optimize"]
+        cloud_storage_tier["cloud-storage-tier"]
     end
     subgraph PRO["Stage 4 プロ"]
         pro_outage["pro-outage-response"]
@@ -167,6 +170,8 @@ flowchart TD
         pro_release_judgment["pro-release-judgment"]
         pro_incident_escalation["pro-incident-escalation"]
         pro_drill_evaluation["pro-drill-evaluation"]
+        pro_alert_tuning["pro-alert-tuning"]
+        pro_backup_restore_drill["pro-backup-restore-drill"]
     end
 
     intro_units --> intro_spreadsheet --> intro_csv
@@ -228,6 +233,15 @@ flowchart TD
     cloud_backup --> pro_drill_evaluation
     pro_rollback_drill --> pro_drill_evaluation
     pro_postmortem --> pro_drill_evaluation
+    wireshark --> net_http_request
+    net_tcp_session --> net_http_request
+    sec_mail_log --> sec_phishing_triage
+    cloud_size --> cloud_storage_tier
+    cloud_backup --> cloud_storage_tier
+    pro_ops_automation --> pro_alert_tuning
+    cloud_healthcheck --> pro_alert_tuning
+    pro_drill_evaluation --> pro_backup_restore_drill
+    pro_rollback_drill --> pro_backup_restore_drill
     splunk --> sec_mail_log
     sec_log_correlation --> sec_mail_log
     cloud_cli_sandbox --> cloud_network
@@ -261,8 +275,8 @@ flowchart TD
 
     classDef done fill:#0969da,color:#ffffff,stroke:#0a3069
     classDef todo fill:#ffffff,color:#57606a,stroke:#57606a,stroke-dasharray:4 3
-    class intro_units,intro_spreadsheet,intro_csv,fe_radix,fe_logic,fe_float,fe_availability,fe_network,fe_datastruct,fe_sort,fe_pseudocode,fe_sql,fe_normalize,fe_schedule,fe_os,fe_checksum,subnet,net_ipv6,cisco_router,wireshark,splunk,windows_eventlog,sec_acl,sec_crypto_calc,sec_log_correlation,cloud_size,ap_throughput,ap_txn_lock,net_routing,cloud_scaling,cloud_cli_sandbox,net_vlan,net_dns,sec_password_risk,cloud_healthcheck,ap_cost_effect,ap_control_cycle,fe_amdahl,fe_graph,pro_outage,pro_incident_order,intro_datetime,intro_encoding,cloud_backup,pro_incident_response,pro_design_review,pro_ops_automation,net_dhcp_nat,sec_web_log,cloud_iam_policy,pro_change_review,pro_outage_report,net_tcp_session,sec_mail_log,cloud_network,pro_incident_communication,pro_rollback_drill,net_bgp_path,sec_vuln_priority,cloud_k8s_basics,pro_postmortem,pro_release_judgment done
-    class net_tls_handshake,sec_account_audit,cloud_cost_optimize,pro_incident_escalation,pro_drill_evaluation todo
+    class intro_units,intro_spreadsheet,intro_csv,fe_radix,fe_logic,fe_float,fe_availability,fe_network,fe_datastruct,fe_sort,fe_pseudocode,fe_sql,fe_normalize,fe_schedule,fe_os,fe_checksum,subnet,net_ipv6,cisco_router,wireshark,splunk,windows_eventlog,sec_acl,sec_crypto_calc,sec_log_correlation,cloud_size,ap_throughput,ap_txn_lock,net_routing,cloud_scaling,cloud_cli_sandbox,net_vlan,net_dns,sec_password_risk,cloud_healthcheck,ap_cost_effect,ap_control_cycle,fe_amdahl,fe_graph,pro_outage,pro_incident_order,intro_datetime,intro_encoding,cloud_backup,pro_incident_response,pro_design_review,pro_ops_automation,net_dhcp_nat,sec_web_log,cloud_iam_policy,pro_change_review,pro_outage_report,net_tcp_session,sec_mail_log,cloud_network,pro_incident_communication,pro_rollback_drill,net_bgp_path,sec_vuln_priority,cloud_k8s_basics,pro_postmortem,pro_release_judgment,net_tls_handshake,sec_account_audit,cloud_cost_optimize,pro_incident_escalation,pro_drill_evaluation done
+    class net_http_request,sec_phishing_triage,cloud_storage_tier,pro_alert_tuning,pro_backup_restore_drill todo
 ```
 
 ### AI 系（入門 → データ／統計 → 機械学習 → LLM・AI エージェント）
@@ -287,6 +301,7 @@ flowchart TD
         data_time_series["data-time-series"]
         py_pandas_window["py-pandas-window"]
         stats_hypothesis["stats-hypothesis"]
+        stats_anova["stats-anova"]
         data_join["data-join"]
         data_dirty["data-dirty"]
         stats_sampling["stats-sampling"]
@@ -302,6 +317,7 @@ flowchart TD
         ml_feature_scale["ml-feature-scale"]
         ml_class_imbalance["ml-class-imbalance"]
         ml_calibration["ml-calibration"]
+        ml_decision_tree["ml-decision-tree"]
     end
     subgraph LLM["Stage 3 LLM・AI エージェント"]
         llm_token_cost["llm-token-cost"]
@@ -319,6 +335,7 @@ flowchart TD
         llm_rag_check["llm-rag-check"]
         llm_context_budget["llm-context-budget"]
         llm_tool_choice["llm-tool-choice"]
+        llm_structured_output["llm-structured-output"]
     end
 
     intro_units --> intro_spreadsheet --> intro_csv
@@ -353,6 +370,12 @@ flowchart TD
     ml_confusion --> ml_calibration
     agent_policy --> llm_tool_choice
     llm_safe_request --> llm_tool_choice
+    stats_hypothesis --> stats_anova
+    stats_summary --> stats_anova
+    ml_confusion --> ml_decision_tree
+    ml_split --> ml_decision_tree
+    llm_prompt_slots --> llm_structured_output
+    llm_context_budget --> llm_structured_output
     ml_error_metrics --> ml_overfit_curve
     ml_split --> ml_overfit_curve
     agent_policy --> pro_agent_approval
@@ -369,8 +392,8 @@ flowchart TD
 
     classDef done fill:#0969da,color:#ffffff,stroke:#0a3069
     classDef todo fill:#ffffff,color:#57606a,stroke:#57606a,stroke-dasharray:4 3
-    class intro_units,intro_spreadsheet,intro_csv,stats_summary,data_csv_select,data_aggregate,stats_bayes,stats_correlation,stats_regression,py_pandas_filter,ml_confusion,ml_error_metrics,ml_split,llm_token_cost,py_pandas_groupby,agent_log_triage,agent_policy,data_join,stats_sampling,ml_threshold,llm_prompt_slots,data_dirty,py_array_ops,ai_neuron_calc,llm_output_check,llm_safe_request,pro_agent_safe_ops,llm_answer_review,agent_run_metrics,py_pandas_clean,ml_overfit_curve,pro_agent_approval,data_time_series,ml_feature_scale,llm_rag_check,py_pandas_window,ml_class_imbalance,llm_context_budget done
-    class stats_hypothesis,ml_calibration,llm_tool_choice todo
+    class intro_units,intro_spreadsheet,intro_csv,stats_summary,data_csv_select,data_aggregate,stats_bayes,stats_correlation,stats_regression,py_pandas_filter,ml_confusion,ml_error_metrics,ml_split,llm_token_cost,py_pandas_groupby,agent_log_triage,agent_policy,data_join,stats_sampling,ml_threshold,llm_prompt_slots,data_dirty,py_array_ops,ai_neuron_calc,llm_output_check,llm_safe_request,pro_agent_safe_ops,llm_answer_review,agent_run_metrics,py_pandas_clean,ml_overfit_curve,pro_agent_approval,data_time_series,ml_feature_scale,llm_rag_check,py_pandas_window,ml_class_imbalance,llm_context_budget,stats_hypothesis,ml_calibration,llm_tool_choice done
+    class stats_anova,ml_decision_tree,llm_structured_output todo
 ```
 
 注：図の辺は、主に `catalog.jsonl` の `prereq` と候補の前提（提案ファイル）です。重複を避けるため、AI 系の図では `fe-sql` や `splunk` など IT 系の図にある前提は省略しています（正確な前提は 3 節の表で確認できます）。
@@ -380,7 +403,7 @@ flowchart TD
 ## 3. 教材の一覧表（段階 × 系統）
 
 凡例：**済み**＝`catalog.jsonl` にある教材（リンク先は教材フォルダ）、**候補**＝未作成の候補。
-型は `spec.yaml` の `type` です。`subnet` と `windows-eventlog` は legacy で `tasks[].type` がないため、入力の仕方で value 寄り／command 寄りと書いています。
+型は `spec.yaml` の `type` です。
 
 ### 3.1 Stage 0 入門（track: intro）
 
@@ -427,7 +450,7 @@ flowchart TD
 
 | 状態 | id | 題材 | 型 |
 | --- | --- | --- | --- |
-| 済み | [`subnet`](../subnet/) | IP アドレスとサブネット設計 | value 寄り（legacy） |
+| 済み | [`subnet`](../subnet/) | IP アドレスとサブネット設計 | value |
 | 済み | [`net-ipv6`](../net-ipv6/) | IPv6 アドレス | value |
 | 済み | [`cisco-router`](../cisco-router/) | Cisco ルータ基礎 | command |
 | 済み | [`wireshark`](../wireshark/) | 表示フィルタ基礎 | command |
@@ -437,14 +460,15 @@ flowchart TD
 | 済み | [`net-dhcp-nat`](../net-dhcp-nat/) | DHCP と NAT | command |
 | 済み | [`net-tcp-session`](../net-tcp-session/) | TCP セッションの追跡 | command |
 | 済み | [`net-bgp-path`](../net-bgp-path/) | BGP の経路選択 | command |
-| 候補 | `net-tls-handshake` | TLS ハンドシェイクの追跡（証明書と暗号交渉） | command（前提: `wireshark`、`net-tcp-session`） |
+| 済み | [`net-tls-handshake`](../net-tls-handshake/) | TLS ハンドシェイクの追跡 | command |
+| 候補 | `net-http-request` | HTTP リクエストとレスポンスの対応追跡 | command（前提: `wireshark`、`net-tcp-session`） |
 
 ### 3.5 Stage 3 セキュリティ（track: security）
 
 | 状態 | id | 題材 | 型 |
 | --- | --- | --- | --- |
 | 済み | [`splunk`](../splunk/) | SPL 基礎 | command |
-| 済み | [`windows-eventlog`](../windows-eventlog/) | Windows イベントログと AD | command 寄り（legacy） |
+| 済み | [`windows-eventlog`](../windows-eventlog/) | Windows イベントログと AD | command |
 | 済み | [`sec-acl`](../sec-acl/) | ACLの評価 | command |
 | 済み | [`sec-crypto-calc`](../sec-crypto-calc/) | 暗号の計算 | value |
 | 済み | [`sec-log-correlation`](../sec-log-correlation/) | ログの相関分析 | command |
@@ -452,7 +476,8 @@ flowchart TD
 | 済み | [`sec-web-log`](../sec-web-log/) | Web アクセスログの調査 | command |
 | 済み | [`sec-mail-log`](../sec-mail-log/) | メールログの調査 | command |
 | 済み | [`sec-vuln-priority`](../sec-vuln-priority/) | 脆弱性スキャン結果の優先付け | value |
-| 候補 | `sec-account-audit` | アカウント棚卸しと権限レビュー | choice（前提: `windows-eventlog`、`sec-log-correlation`） |
+| 済み | [`sec-account-audit`](../sec-account-audit/) | アカウント棚卸しと権限レビュー | choice |
+| 候補 | `sec-phishing-triage` | フィッシングメールの仕分けと報告判断 | choice（前提: `sec-mail-log`、`llm-safe-request`） |
 
 ### 3.6 Stage 3 クラウド（track: cloud）
 
@@ -466,7 +491,8 @@ flowchart TD
 | 済み | [`cloud-iam-policy`](../cloud-iam-policy/) | クラウドのアクセスポリシー | command |
 | 済み | [`cloud-network`](../cloud-network/) | クラウドのネットワーク設定 | command |
 | 済み | [`cloud-k8s-basics`](../cloud-k8s-basics/) | Pod の複製数とサービスの到達判定 | command |
-| 候補 | `cloud-cost-optimize` | コスト最適化の計算（削減額と損益分岐） | value（前提: `cloud-size`、`cloud-scaling`） |
+| 済み | [`cloud-cost-optimize`](../cloud-cost-optimize/) | コスト最適化の計算 | value |
+| 候補 | `cloud-storage-tier` | ストレージ階層の移行と取り出しコストの計算 | value（前提: `cloud-size`、`cloud-backup`） |
 
 ### 3.7 Stage 3 データ／統計（track: data、pandas を含む）
 
@@ -483,7 +509,8 @@ flowchart TD
 | 済み | [`py-pandas-clean`](../py-pandas-clean/) | pandas のデータ整形 | command |
 | 済み | [`data-time-series`](../data-time-series/) | 時系列データの集計 | command |
 | 済み | [`py-pandas-window`](../py-pandas-window/) | pandas の累積と前回比 | command |
-| 候補 | `stats-hypothesis` | 仮説検定と p 値の判定 | value（前提: `stats-summary`、`stats-sampling`） |
+| 済み | [`stats-hypothesis`](../stats-hypothesis/) | 仮説検定とp値の判定 | value |
+| 候補 | `stats-anova` | 分散分析の計算（3群以上の比較） | value（前提: `stats-hypothesis`、`stats-summary`） |
 | 済み | [`data-join`](../data-join/) | 表の結合 | command |
 | 済み | [`data-dirty`](../data-dirty/) | 汚れたデータの点検 | value |
 | 済み | [`stats-sampling`](../stats-sampling/) | 標本と標準誤差 | value |
@@ -501,7 +528,8 @@ flowchart TD
 | 済み | [`ml-overfit-curve`](../ml-overfit-curve/) | 学習曲線と過学習 | value |
 | 済み | [`ml-feature-scale`](../ml-feature-scale/) | 特徴量の標準化とクリッピング | value |
 | 済み | [`ml-class-imbalance`](../ml-class-imbalance/) | 不均衡データの再サンプルとクラス重み | value |
-| 候補 | `ml-calibration` | 予測確率の較正（ビンごとの実績率） | value（前提: `ml-threshold`、`ml-confusion`） |
+| 済み | [`ml-calibration`](../ml-calibration/) | 予測確率の較正 | value |
+| 候補 | `ml-decision-tree` | 決定木の分割計算（情報量と不純度） | value（前提: `ml-confusion`、`ml-split`） |
 
 ### 3.9 Stage 3 LLM・AI エージェント（track: llm）
 
@@ -517,7 +545,8 @@ flowchart TD
 | 済み | [`llm-answer-review`](../llm-answer-review/) | LLM の回答の見直し | choice |
 | 済み | [`llm-rag-check`](../llm-rag-check/) | 検索結果と回答の裏付け確認 | choice |
 | 済み | [`llm-context-budget`](../llm-context-budget/) | コンテキスト予算に収める断片の選択 | choice |
-| 候補 | `llm-tool-choice` | ツール選択の判断（タスクに合う道具を選ぶ） | choice（前提: `agent-policy`、`llm-safe-request`） |
+| 済み | [`llm-tool-choice`](../llm-tool-choice/) | ツール選択の判断 | choice |
+| 候補 | `llm-structured-output` | 構造化出力の検証（型と列挙値の違反） | choice（前提: `llm-prompt-slots`、`llm-context-budget`） |
 
 ### 3.10 Stage 4 プロ
 
@@ -538,8 +567,10 @@ flowchart TD
 | 済み | [`pro-rollback-drill`](../pro-rollback-drill/) | 切り戻しの演習 | scenario |
 | 済み | [`pro-postmortem`](../pro-postmortem/) | 振り返りの見直し | choice |
 | 済み | [`pro-release-judgment`](../pro-release-judgment/) | リリース可否の判断 | scenario |
-| 候補 | `pro-incident-escalation` | エスカレーション判断（上げるタイミングと宛先） | scenario（前提: `pro-incident-response`、`pro-incident-communication`） |
-| 候補 | `pro-drill-evaluation` | 復旧演習の評価（目標との差の判定） | choice（前提: `cloud-backup`、`pro-rollback-drill`、`pro-postmortem`） |
+| 済み | [`pro-incident-escalation`](../pro-incident-escalation/) | エスカレーション判断 | scenario |
+| 済み | [`pro-drill-evaluation`](../pro-drill-evaluation/) | 復旧演習の評価 | choice |
+| 候補 | `pro-alert-tuning` | アラートしきい値の見直し | choice（前提: `pro-ops-automation`、`cloud-healthcheck`） |
+| 候補 | `pro-backup-restore-drill` | バックアップからの復旧演習 | scenario（前提: `cloud-backup`、`pro-drill-evaluation`、`pro-rollback-drill`） |
 
 ---
 
@@ -567,13 +598,14 @@ flowchart TD
 
 ---
 
-## 5. 作る順番（第 14 弾の登録と、次の第 15 弾の確定）
+## 5. 作る順番（第 15 弾の登録、次の第 16 弾の確定と、質の見直し）
 
-第 14 弾の 8 本はカタログに登録済みです（カタログは 97 本）。
+第 15 弾の 8 本はカタログに登録済みです（カタログは 105 本）。
 
-- `net-bgp-path`（command）、`sec-vuln-priority`（value）、`cloud-k8s-basics`（command）、`py-pandas-window`（command）、`ml-class-imbalance`（value）、`llm-context-budget`（choice）、`pro-postmortem`（choice）、`pro-release-judgment`（scenario）
+- `net-tls-handshake`（command）、`sec-account-audit`（choice）、`cloud-cost-optimize`（value）、`stats-hypothesis`（value）、`ml-calibration`（value）、`llm-tool-choice`（choice）、`pro-incident-escalation`（scenario）、`pro-drill-evaluation`（choice）
 
-次に作る第 15 弾は、Stage 3〜4 の不足から新しい候補を提案し、前提がすべて揃う 8 本を確定版にします。選ぶ前に、既存教材の内容と重ならないことを確認しました（下の表の「重ならないことの確認」参照）。
+次に作る第 16 弾は、Stage 3〜4 の不足から新しい候補を提案し、前提がすべて揃う 8 本を確定版にします。選ぶ前に、既存教材の内容と重ならないことを確認しました（下の表の「重ならないことの確認」参照）。
+あわせて次の作業として、質の見直し（全教材の横断点検）を 5.3 節に置きます。
 
 ### 5.1 choice 型・scenario 型（正式な仕様）
 
@@ -599,22 +631,33 @@ flowchart TD
 - 静的検査：choice 型は `key` の重複がなく、`accept` と `reject` の `key` が `choices` にあり、`multiple` が false のとき `accept` が 1 要素で `key` が 1 つであることを確かめます。scenario 型は、`steps` の `next` が段階 `id` か `end` で、到達できない段階がなく、`required` と `forbidden` の `id` が実在し、`accept` の経路がたどれて必須を満たし禁止を含まず、`reject` の経路がたどれて条件を満たさないことを確かめます。
 - ブラウザテスト：`accept` はすべて正解・達成になり、`reject` はどれもそうなりません。choice 型は未選択では判定せず、選択を変えると判定が消えることを確かめます。scenario 型は進めた履歴が画面に残り、リセットで最初に戻ることを確かめます。
 
-### 5.2 次バッチ（第 15 弾・確定版）：Stage 3〜4 の不足から選ぶ 8 本
+### 5.2 次バッチ（第 16 弾・確定版）：Stage 3〜4 の不足から選ぶ 8 本
 
-選ぶ順番の決まり：(1) 前提がすべてカタログ（97 本）にある教材で揃うこと、(2) 既存の型（value／command／choice／scenario）で作れること、(3) 既存教材と内容が重ならないこと、(4) 系統ごとに不足している操作を埋めること。
+選ぶ順番の決まり：(1) 前提がすべてカタログ（105 本）にある教材で揃うこと、(2) 既存の型（value／command／choice／scenario）で作れること、(3) 既存教材と内容が重ならないこと、(4) 系統ごとに不足している操作を埋めること。
 
 | 優先順 | id 案 | 題材 | 型 | 前提 | 重ならないことの確認 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `net-tls-handshake` | TLS ハンドシェイクの追跡（証明書、暗号交渉、鍵交換） | command | `wireshark`、`net-tcp-session` | `wireshark` は表示フィルタで TLS パケットを絞るまで、`net-tcp-session` は TCP の状態遷移まで。証明書の確認と暗号交渉の流れは新しく、重なりません |
-| 2 | `sec-account-audit` | アカウント棚卸しと権限レビュー（休止中、特権の洗い出し） | choice（複数選択） | `windows-eventlog`、`sec-log-correlation` | `windows-eventlog` はイベントの検索と追跡。棚卸しの表から対象を選ぶ判断は新しく、`sec-vuln-priority`（脆弱性の算定）とも重なりません |
-| 3 | `cloud-cost-optimize` | コスト最適化の計算（削減額と損益分岐） | value | `cloud-size`、`cloud-scaling` | `cloud-size` は容量と料金の基礎、`cloud-scaling` は台数の推移。使っていない枠の削減額と予約の損益分岐は新しく、重なりません |
-| 4 | `stats-hypothesis` | 仮説検定と p 値の判定 | value | `stats-summary`、`stats-sampling` | `stats-sampling` は信頼区間と必要標本サイズ。帰無仮説と p 値による判定は新しく、`stats-bayes`（事後確率）とも重なりません |
-| 5 | `ml-calibration` | 予測確率の較正（ビンごとの実績率） | value | `ml-threshold`、`ml-confusion` | `ml-threshold` はしきい値と ROC の点まで。予測確率ごとの実績率のずれを数える較正は新しく、`ml-confusion`（1 つのしきい値の指標）とも重なりません |
-| 6 | `llm-tool-choice` | ツール選択の判断（タスクに合う道具を選ぶ） | choice | `agent-policy`、`llm-safe-request` | `agent-policy` は許可・確認・拒否のルール、`pro-agent-approval` は承認依頼の判断。実行前にどの道具を使うかを選ぶ点は新しく、重なりません |
-| 7 | `pro-incident-escalation` | エスカレーション判断（上げるタイミングと宛先） | scenario | `pro-incident-response`、`pro-incident-communication` | `pro-incident-response` は現場の対応判断、`pro-incident-communication` は連絡文の見直し。いつ誰に上げるかの判断は新しく、重なりません |
-| 8 | `pro-drill-evaluation` | 復旧演習の評価（目標との差の判定） | choice（複数選択） | `cloud-backup`、`pro-rollback-drill`、`pro-postmortem` | `pro-rollback-drill` は切り戻しの実行演習、`pro-postmortem` は再発防止策の選別。演習の実績と目標（RTO 等）の差の判定は新しく、重なりません |
+| 1 | `net-http-request` | HTTP リクエストとレスポンスの対応追跡（メソッド、ステータス、転送、キャッシュ） | command | `wireshark`、`net-tcp-session` | `wireshark` は表示フィルタで HTTP パケットを絞るまで、`net-tcp-session` は TCP の状態まで。リクエストとレスポンスの対応付けとヘッダ判定は新しく、重なりません |
+| 2 | `sec-phishing-triage` | フィッシングメールの仕分けと報告判断（1 通ごとのヘッダ・本文判定） | choice（複数選択） | `sec-mail-log`、`llm-safe-request` | `sec-mail-log` はゲートウェイのログを SPL で調べる集計側。1 通ごとの仕分けと報告先の判断は新しく、重なりません |
+| 3 | `cloud-storage-tier` | ストレージ階層の移行と取り出しコストの計算 | value | `cloud-size`、`cloud-backup` | `cloud-size` は容量と料金の基礎、`cloud-backup` は世代数と復旧時間。階層の移行日数と早めの取り出しコストの計算は新しく、重なりません |
+| 4 | `stats-anova` | 分散分析の計算（3 群以上の比較） | value | `stats-hypothesis`、`stats-summary` | `stats-hypothesis` は 2 群までと比率の検定。3 群以上の群間・群内平方和と F 判定は新しく、重なりません |
+| 5 | `ml-decision-tree` | 決定木の分割計算（情報量と不純度） | value | `ml-confusion`、`ml-split` | `fe-datastruct` の 2 分探索木はデータ構造の走査、`ai-neuron-calc` はパーセプトロン。学習時の分割指標の計算は新しく、重なりません |
+| 6 | `llm-structured-output` | 構造化出力の検証（型と列挙値の違反） | choice（複数選択） | `llm-prompt-slots`、`llm-context-budget` | `llm-prompt-slots` は依頼文の側の要素とキー不足の見分け。生成された出力側の型違いと列挙外の値の検証は新しく、重なりません |
+| 7 | `pro-alert-tuning` | アラートしきい値の見直し | choice（複数選択） | `pro-ops-automation`、`cloud-healthcheck` | `cloud-healthcheck` はヘルスチェックの設定、`pro-ops-automation` は通知条件を含む自動化手順。履歴からしきい値を直す判断は新しく、重なりません |
+| 8 | `pro-backup-restore-drill` | バックアップからの復旧演習 | scenario | `cloud-backup`、`pro-drill-evaluation`、`pro-rollback-drill` | `pro-rollback-drill` は版の切り戻し、`pro-drill-evaluation` は演習結果の評価。世代を検証して復旧手順を進める実行は新しく、重なりません |
 
 前提はすべてカタログにある教材です。この 8 本が揃うと、図の枠線の候補はなくなります。
+
+### 5.3 質の見直し（次の作業）：全教材の横断点検
+
+100 本を超えたため、次の作業として質の見直しを置きます。新規教材の合否に加えて、全教材を横断して次を点検します。
+
+- **問題数のばらつき**：`catalog.jsonl` の `tasks` と各 `spec.yaml` の問題数を突き合わせ、scenario 型（3 問前後）と value／command／choice 型（8〜10 問前後）の違いが意図どおりか、極端に少ない・多い教材がないかを確認します。
+- **目安時間**：`minutes` が問題数と型に合っているか（例：scenario 3 問で 20 分、value 10 問で 20 分）を確認し、外れ値があれば理由を残すか直します。
+- **前提の連鎖**：`prereq` に循環がないこと（検査で担保）、到達できない教材や前提の深すぎる連鎖がないこと、Stage の修了条件（1 節）と `prereq` の向きがずれないことを確認します。
+- **同じ題材の重なり**：タイトルと説明（`desc`）が似る教材を並べ、同じ操作・同じ問いがないかを確認します。重なりが見つかったら、7 節の「見直す候補の考え方」に沿って差し替え案を明記します。
+
+点検の結果は、このロードマップの候補の順序や差し替えに反映します。教材そのものの修正は、各フォルダの担当作業として行います。
 
 ---
 
@@ -657,7 +700,7 @@ flowchart TD
 
 ### 進み具合（2026-12-31 時点）
 
-- カタログ 97 本。分野は 8 つ（`tracks.json`）、コースは 2 つ（`courses.json`：基本情報コース 11 本、AI 入門コース 14 本）。
+- カタログ 105 本。分野は 8 つ（`tracks.json`）、コースは 2 つ（`courses.json`：基本情報コース 11 本、AI 入門コース 14 本）。
 - ステージ別（Stage 1 は `ap-*` を除く `fe`、Stage 2 は `ap-*` 4 本）：
 
 | ステージ | 済み | 候補 |
@@ -665,15 +708,16 @@ flowchart TD
 | Stage 0 入門 | 5 | 0 |
 | Stage 1 基礎 | 15 | 0 |
 | Stage 2 応用 | 4 | 0 |
-| Stage 3 ネットワーク | 10 | 1 |
-| Stage 3 セキュリティ | 9 | 1 |
-| Stage 3 クラウド | 8 | 1 |
-| Stage 3 データ／統計 | 15 | 1 |
-| Stage 3 機械学習 | 8 | 1 |
-| Stage 3 LLM・AI エージェント | 10 | 1 |
-| Stage 4 プロ | 13 | 2（`pro-incident-escalation`、`pro-drill-evaluation`） |
+| Stage 3 ネットワーク | 11 | 1 |
+| Stage 3 セキュリティ | 10 | 1 |
+| Stage 3 クラウド | 9 | 1 |
+| Stage 3 データ／統計 | 16 | 1 |
+| Stage 3 機械学習 | 9 | 1 |
+| Stage 3 LLM・AI エージェント | 11 | 1 |
+| Stage 4 プロ | 15 | 2（`pro-alert-tuning`、`pro-backup-restore-drill`） |
 
-- 第 14 弾の 8 本はカタログに登録済みで、この表の「済み」に含まれます（`pro-*` の 2 本は Stage 4 に数えます）。候補の 8 本は 5.2 節で確定した第 15 弾です。
+- 第 15 弾の 8 本はカタログに登録済みで、この表の「済み」に含まれます（`pro-*` の 2 本は Stage 4 に数えます）。候補の 8 本は 5.2 節で確定した第 16 弾です。
+- 既存 5 本（`cisco-router`、`wireshark`、`splunk`、`subnet`、`windows-eventlog`）は手直しが済みました。2026-12-31 に共通の決まりに合わせて v1.1.0 になり、[`common-spec.yaml`](../common-spec.yaml) の legacy は空です。全教材が共通仕様の対象になりました。
 
 ### 教材の数より質と修了率を見る段階に入る
 
@@ -693,7 +737,7 @@ flowchart TD
 6. **クラウド教材の範囲**：`cloud-cli-sandbox` の提案は特定の CLI 風の書式に寄せています。教材名と説明で、どこまでを「その道具の練習」と言うか決めます。
 7. **DSS・G検定との対応の細目**：本書では目安として併記するだけにしています。教材ごとに項目と対応させるときは、公式ページで確認し直します（要確認）。
 8. **Stage 4 の修了の確かめ方**：教材の全問達成に加えて、本物の道具での確認課題をどう用意するか（教材の外の演習として案内するか）。
-9. **legacy 5 本の扱い**：`subnet` と `windows-eventlog` を含む legacy 教材を、新しい仕様（`tasks[].type` など）に合わせて直す順番。
+9. **横断点検の反映順序**：5.3 節の点検で見つかった問題数・目安時間・前提の連鎖・重なりの直し方と順番（教材そのものの修正は各フォルダの担当作業）。
 10. **修了率の測り方**：進捗が保存されない決まりの下で、ステージごとの全問達成をどう数えるか（教材の外の記録に委ねるか、教材内の表示だけで分けるか）。
 
 ---

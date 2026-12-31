@@ -104,3 +104,16 @@
 | `ses_llm-context-budget` | `llm-context-budget/` | 完成 v1.0.0（2026-12-31） |
 | `ses_pro-postmortem` | `pro-postmortem/` | 完成 v1.0.0（2026-12-31） |
 | `ses_pro-release-judgment` | `pro-release-judgment/` | 完成 v1.0.0（2026-12-31） |
+| `ses_cisco-router` | `cisco-router/`（共通の決まりへの手直し、v1.1.0） | 完成（2026-12-31） |
+| `ses_wireshark` | `wireshark/`（共通の決まりへの手直し、v1.1.0） | 完成（2026-12-31） |
+| `ses_splunk` | `splunk/`（共通の決まりへの手直し、v1.1.0） | 完成（2026-12-31） |
+| `ses_subnet` | `subnet/`（共通の決まりへの手直し、v1.1.0） | 完成（2026-12-31） |
+| `ses_windows-eventlog` | `windows-eventlog/`（共通の決まりへの手直し、v1.1.0） | 完成（2026-12-31） |
+| `ses_net-tls-handshake` | `net-tls-handshake/` | 完成 v1.0.0（2026-12-31） |
+| `ses_sec-account-audit` | `sec-account-audit/` | 完成 v1.0.0（2026-12-31） |
+| `ses_cloud-cost-optimize` | `cloud-cost-optimize/` | 完成 v1.0.0（2026-12-31） |
+| `ses_stats-hypothesis` | `stats-hypothesis/` | 完成 v1.0.0（2026-12-31） |
+| `ses_ml-calibration` | `ml-calibration/` | 完成 v1.0.0（2026-12-31） |
+| `ses_llm-tool-choice` | `llm-tool-choice/` | 完成 v1.0.0（2026-12-31） |
+| `ses_pro-incident-escalation` | `pro-incident-escalation/` | 完成 v1.0.0（2026-12-31） |
+| `ses_pro-drill-evaluation` | `pro-drill-evaluation/` | 完成 v1.0.0（2026-12-31） |

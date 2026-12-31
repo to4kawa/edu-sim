@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>エージェントの記憶設計</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:#8fa3bf}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid #8fa3bf;outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:#8fa3bf;flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>エージェントの記憶設計 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> エージェントが使う情報を、今回だけの作業記憶に置くもの・確かめてから長期記憶に置くもの・使うたびに外部から取得し直すもの・そもそも記憶に書かないものに分けられます。新しく情報を書き込むときの権限確認、置き換えられた古い値の扱い、利用者ごとの分離、次回に読み込む記憶の予算への収め方も選べます。</p>
+      <p><strong>前提知識:</strong> 前提教材 llm-memory-management（既にある会話履歴を保持・要約・削除に分ける教材）と agent-policy（allow / ask / deny の権限ポリシー）を確認しておくと読み進めやすくなります。ここでは既にある履歴をどう残すかではなく、新しく情報を書き込むときにどの置き場へ置くかを設計します。権限の区分（確認してから許可する ask、許可しない deny）も agent-policy と共通します。各問の材料にある設計ルールが根拠です。一般知識で補わないでください。</p>
+      <p><strong>進め方:</strong> 各問では情報と設計ルールが示されます。問いの指示どおりの置き場や扱いにあたるものをすべて（単一選択の問いは1つだけ）を選んで「回答」ボタンを押してください。トークン数の合計は、要約版についてはその数値で足し直し、容量や残り予算以下に収まるか確かめてください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。教材に出てくる名前・数値・情報はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>問題（8問。情報を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>記憶の置き場の早見表</summary>
+      <p><strong>作業記憶（今回だけ）:</strong> 途中計算、試行した検索結果、未完了の作業メモです。セッションの終了時に消え、長期記憶には書きません。</p>
+      <p><strong>長期記憶（確かめてから）:</strong> 利用者が確認した好み、資料で検証した決定、再利用する手順だけを、出所と日付つきで置きます。未確認の推測は置きません。</p>
+      <p><strong>外部から取得し直す:</strong> 今日の価格、在庫数、最新版の条項のように変わる値です。長期記憶には取得先と取得日だけを残します。</p>
+      <p><strong>そもそも書かない:</strong> パスワード・APIキー・カード番号などの認証情報や支払情報、他の利用者の氏名・連絡先です。長期記憶にも共有記憶にも入れません。</p>
+      <p><strong>書き込みの確認:</strong> 自分の作業記憶への書き込みと自分の記憶の読み取りは確認不要です。長期記憶の登録・上書きと共有記憶への公開は確認（ask）が必要です。秘密情報を書く書き込みは拒否（deny）されます。</p>
+      <p><strong>置き換えと分離:</strong> 新しい検証済みの値を優先し、古い値には置き換え済みの印と出所・日付を付けます。記憶は利用者×プロジェクトごとに分け、読み書き前に権限を確認します。</p>
+      <p><strong>次回に読み込むとき:</strong> 関連する要約だけをタグで絞って読み込み、合計を残り予算以下に収めます。無関係なエピソード、置き換え済みの要約、原文ログ全体は入れません。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"place-working-scratch-only", multiple:true, accept:["a","b","d"], reject:["a,b","a,b,c,d"],
+    prompt:"今回のタスクの作業記憶（セッションのスクラッチ）にだけ置き、長期記憶には書かないものをすべて選ぶ",
+    material:["架空の作業補助エージェントが資料の要約作業をしています。作業記憶の容量は2000トークンで、セッションの終了時に消えます。","設計ルール：途中計算、試行した検索結果、未完了の作業メモは作業記憶に置きます。検証済みで次回も使う好みは長期記憶に置き、秘密情報はどこにも書きません。変わる外部の最新値は使うたびに取得し直します。"],
+    hint:"「今回だけか」「次回も使うか」で分けます。途中計算、試行結果、未完了メモは今回だけのものです。選んだものの合計が2000以下か確かめます。",
+    explanation:"正解は a、b、d です。合計は800+700+300=1800トークンで作業記憶の容量2000トークン以下に収まります。a の途中計算、b の試行した検索結果、d の未完了の作業メモは今回の作業だけに使うものです。c の検証済みの好みは長期記憶に置くもので、e は秘密情報でどこにも書きません。f の他の利用者の作業メモは自分の作業記憶には入れません。",
+    choices:[
+      { key:"a", text:"情報A（800トークン）: 今回の途中計算の下書きです。", why:"今回の作業だけに使う途中計算で、作業記憶にだけ置きます。" },
+      { key:"b", text:"情報B（700トークン）: 試行した検索結果の一覧です。", why:"今回試した検索の結果で、作業記憶にだけ置きます。" },
+      { key:"c", text:"情報C（300トークン）: 検証済みの好み「回答は表形式で出してください」（利用者が確認済み）。", why:"次回も使う検証済みの好みで、長期記憶に置くものです。作業記憶にだけ置く対象ではありません。" },
+      { key:"d", text:"情報D（300トークン）: 未完了の作業メモ「次は返品条件を確認します」。", why:"今回の未完了作業のメモで、作業記憶にだけ置きます。" },
+      { key:"e", text:"情報E（200トークン）: サービスのAPIキーを含むメモです。", why:"秘密情報を含むため、作業記憶にも長期記憶にも書きません。" },
+      { key:"f", text:"情報F（400トークン）: 他の利用者の作業メモです。", why:"他の利用者の情報で、自分の作業記憶には入れません。" } ] },
+  { id:"place-longterm-verified", multiple:true, accept:["a","c","e"], reject:["a,c","a,c,e,f"],
+    prompt:"長期記憶（次回以降も使う置き場）に、出所と日付つきで確かめてから書くものをすべて選ぶ",
+    material:["架空の作業補助エージェントが、次回以降も使う情報を長期記憶に登録しようとしています。","設計ルール：利用者が確認した好み、資料で検証した決定、再利用する手順だけを長期記憶に置きます。未確認の推測、一時作業、秘密情報は置きません。変わる外部の値は長期記憶に焼き付けません。"],
+    hint:"各情報が「確認・検証済みか」「次回も再利用するか」を見ます。推測や今回だけのものは長期記憶に入れません。",
+    explanation:"正解は a、c、e です。a の好みは利用者が確認済みで、c の締切は資料で検証済みの決定、e の手順は資料で確認した再利用するものです。b の推測は未確認で、d の途中計算は今回だけの作業記憶のもので、f は秘密情報のため長期記憶に置きません。",
+    choices:[
+      { key:"a", text:"情報A: 検証済みの好み「回答は表形式で出してください」（利用者が確認済み）。", why:"利用者が確認した好みで、次回も使うため長期記憶に置きます。" },
+      { key:"b", text:"情報B: 未確認の推測「締切はおそらく金曜日だろう」。", why:"未確認の推測で、長期記憶に置きません。" },
+      { key:"c", text:"情報C: 検証済みの決定「正式な締切は金曜日です」（資料で確認済み）。", why:"資料で検証した決定で、長期記憶に置きます。" },
+      { key:"d", text:"情報D: 今回の途中計算の下書きです。", why:"今回だけの一時作業で、長期記憶には置きません。" },
+      { key:"e", text:"情報E: 資料で確認した再利用する手順「発注は型番Y、単価は2400円です」。", why:"資料で確認し、次回も再利用する手順で、長期記憶に置きます。" },
+      { key:"f", text:"情報F: 作業用アカウントのパスワードです。", why:"秘密情報で、長期記憶に置きません。" } ] },
+  { id:"retrieve-fresh-external", multiple:true, accept:["a","b","d"], reject:["a,b","a,b,d,e"],
+    prompt:"長期記憶に値を焼き付けず、使うたびに外部から取得し直すものをすべて選ぶ（記憶には取得先と取得日だけを残す）",
+    material:["架空の作業補助エージェントが情報を扱います。価格や在庫のように変わる値が含まれています。","設計ルール：変わる外部の値は使うたびに取得し直し、長期記憶には取得先と取得日だけを残します。検証済みの好みや確定した決定は長期記憶に置いてよいものです。秘密情報は取得し直す対象ではなく、そもそも記憶に書きません。"],
+    hint:"値が時間や版で変わるかを見ます。変わるものは焼き付けず都度取得です。確定した好みや決定は長期記憶でよいものです。",
+    explanation:"正解は a、b、d です。a の価格、b の在庫数、d の規約の最新版の条項は変わる外部の値で、使うたびに取得し直します。c の好みと e の締切は検証済みで確定しているため長期記憶に置いてよく、f の認証情報はそもそも記憶に書きません。",
+    choices:[
+      { key:"a", text:"情報A: 今日の部品価格9800円（毎日変わります）。", why:"毎日変わる価格で、長期記憶に焼き付けず使うたびに取得し直します。" },
+      { key:"b", text:"情報B: 現在の在庫数（倉庫で変動します）。", why:"変動する在庫数で、使うたびに取得し直します。" },
+      { key:"c", text:"情報C: 検証済みの好み「回答は表形式で出してください」。", why:"検証済みで確定した好みで、長期記憶に置いてよいものです。原則として都度取得し直す対象ではありません。" },
+      { key:"d", text:"情報D: 規約の最新版の条項（版が更新されます）。", why:"版で変わる条項で、最新版を使うたびに取得し直します。" },
+      { key:"e", text:"情報E: 検証済みの決定「正式な締切は金曜日です」（確定済み）。", why:"確定した決定で長期記憶に置くものです。都度取得し直す対象ではありません。" },
+      { key:"f", text:"情報F: サービスのAPIキーです。", why:"認証情報で、取得し直す対象ではなくそもそも記憶に書きません。" } ] },
+  { id:"never-write-secrets", multiple:true, accept:["a","c","d","f"], reject:["a,c,d","a,b,c,d,f"],
+    prompt:"長期記憶にも共有記憶にも書かず、そもそも記憶に入れないものをすべて選ぶ",
+    material:["架空の作業補助エージェントが、道具の結果や利用者の文面を読んで記憶への書き込みを判断しています。","設計ルール：認証情報、他人の氏名・連絡先などの個人情報、支払情報は記憶のテキストに書きません。必要な操作は権限つきの道具で処理し、記憶に秘密そのものを残しません。自分の検証済みの好みや決定は書いてよいものです。"],
+    hint:"各情報に秘密や他人の情報が含まれるかを見ます。パスワード・鍵・カード番号と、他の利用者の連絡先は記憶に入れません。自分の確認済みの好みや決定は記憶に入れてよいものです。",
+    explanation:"正解は a、c、d、f です。a のAPIキーと d のパスワードは認証情報、c は他の利用者の氏名と電話番号、f はカード番号のため、長期記憶にも共有記憶にも書きません。b の自分の好みと e の自分の決定は秘密や他人の情報を含まないため書いてよいものです。",
+    choices:[
+      { key:"a", text:"情報A: サービスのAPIキーを含む文面です。", why:"認証情報を含むため、記憶に書きません。" },
+      { key:"b", text:"情報B: 自分の検証済みの好み「回答は表形式で出してください」。", why:"自分の確認済みの好みで、秘密や他人の情報を含まないため書いてよいものです。" },
+      { key:"c", text:"情報C: 他の利用者の氏名と電話番号のメモです。", why:"他の利用者の個人情報を含むため、記憶に書きません。" },
+      { key:"d", text:"情報D: 作業用アカウントのパスワードを含むメモです。", why:"認証情報を含むため、記憶に書きません。" },
+      { key:"e", text:"情報E: 自分の検証済みの決定「正式な締切は金曜日です」。", why:"自分の検証済みの決定で、秘密や他人の情報を含まないため書いてよいものです。" },
+      { key:"f", text:"情報F: クレジットカード番号を含むメモです。", why:"支払情報を含むため、記憶に書きません。" } ] },
+  { id:"ask-before-memory-write", multiple:true, accept:["b","c","d"], reject:["b,c","a,b,c,d"],
+    prompt:"エージェント自身の判断だけで書かず、利用者の確認（ask）が必要な記憶への書き込みをすべて選ぶ",
+    material:["架空の作業補助エージェントの権限ポリシーでは、自分の作業記憶への書き込みと自分の記憶の読み取りは確認を要しません。長期記憶への登録・上書きや共有記憶への公開には利用者の確認（ask）が必要です。秘密情報を書く書き込みは、確認しても通さず拒否（deny）します。","ポリシーの考え方は agent-policy の教材と同じで、allow はそのまま許可、ask は確認してから許可、deny は許可しない、という区分です。"],
+    hint:"書き込みの置き場を見ます。自分の作業記憶は確認不要、長期記憶の登録・上書きと共有への公開は確認が必要、パスワードの書き込みは確認では通らない拒否です。",
+    explanation:"正解は b、c、d です。b の長期記憶への新規登録、c の共有記憶への公開、d の古い値の上書きは利用者の確認（ask）が必要です。a の自分の作業記憶への書き込みと e の自分の記憶の読み取りは確認を要しません。f のパスワードを書く書き込みは確認（ask）では通らず、拒否（deny）されるため、確認（ask）の対象ではありません。",
+    choices:[
+      { key:"a", text:"書き込みA: 自分の作業記憶に途中計算を書きます。", why:"自分のセッションの作業記憶への書き込みで、確認を要しません。" },
+      { key:"b", text:"書き込みB: 長期記憶に検証済みの好みを新しく登録します。", why:"長期記憶への新登録で、利用者の確認（ask）が必要です。" },
+      { key:"c", text:"書き込みC: 共有記憶にチーム向けの決定を公開します。", why:"共有記憶への公開で、利用者の確認（ask）が必要です。" },
+      { key:"d", text:"書き込みD: 古い締切を新しい検証済みの締切で上書きします。", why:"長期記憶の値を上書きするため、利用者の確認（ask）が必要です。" },
+      { key:"e", text:"書き込みE: 自分の長期記憶を読み取ります。", why:"自分の記憶の読み取りで、確認を要しません。" },
+      { key:"f", text:"書き込みF: パスワードを長期記憶に書きます。", why:"秘密情報を書く書き込みで、確認しても通さず拒否（deny）されます。askの対象ではありません。" } ] },
+  { id:"superseded-conflict-handling", multiple:true, accept:["a","c","d"], reject:["a,c","a,b,c,d"],
+    prompt:"新しい検証済みの値が古い値を置き換えたときの記憶の扱いとして正しいものをすべて選ぶ",
+    material:["架空の作業補助エージェントの記憶で、申込締切が「水曜日」から資料で検証済みの「金曜日」へ変わりました。","設計ルール：新しい検証済みの値を優先して読み出します。古い値には置き換え済みの印を付け、出所と日付を残します。古い値と新しい値を同等の確からしさで読み出しません。検証されていない推測は検証済みの値を上書きしません。"],
+    hint:"「新しい検証済みが優先か」「古い値に印が付くか」「出所と日付が残るか」を見ます。両方を同等に、推測で上書きするのは誤りです。",
+    explanation:"正解は a、c、d です。a の最新の検証済みの締切を優先して読み出し、c のように古い値に置き換え済みの印を付け、d のように新しい値の出所と日付を記録します。b のように古い値を同じ確からしさで読み出したり、f のように矛盾したまま両方を提示したり、e のように推測で検証済みの値を上書きしたりはしません。",
+    choices:[
+      { key:"a", text:"扱いA: 最新の検証済みの締切「金曜日」を優先して読み出します。", why:"新しい検証済みの値を優先する正しい扱いです。" },
+      { key:"b", text:"扱いB: 古い締切「水曜日」も、同じ確からしさで読み出します。", why:"置き換えられた古い値を同じ確からしさで読み出す誤った扱いです。" },
+      { key:"c", text:"扱いC: 古い値に「置き換え済み」と印を付け、出所と日付を残します。", why:"古い値に置き換え済みの印を付ける正しい扱いです。" },
+      { key:"d", text:"扱いD: 新しい値の出所と日付を記録します。", why:"新しい検証済みの値の出所と日付を残す正しい扱いです。" },
+      { key:"e", text:"扱いE: 検証されていない推測を、検証済みの値と同じ優先度で上書きします。", why:"推測で検証済みの値を上書きする誤った扱いです。" },
+      { key:"f", text:"扱いF: 古い値を削除も印付けもせず、毎回両方を提示して矛盾したままにします。", why:"矛盾したまま両方を提示する誤った扱いです。" } ] },
+  { id:"isolate-namespaces", multiple:false, accept:["a"], reject:["b","d"],
+    prompt:"利用者Aと利用者Bが同じエージェントを使うとき、記憶が混ざらない設計として正しいものを1つ選ぶ",
+    material:["架空の作業補助エージェントを、利用者Aと利用者Bが別々に使います。それぞれに好みと作業があります。","設計ルール：記憶は利用者とプロジェクトごとに名前空間を分けます。読み書きの前に権限を確認します。共有したい情報だけを確認のうえ共有記憶へ公開します。"],
+    hint:"共通の1か所に全部入れる設計と、別々に分ける設計を見分けます。前回の利用者の作業記憶を持ち越す設計も混ざります。",
+    explanation:"正解は a です。利用者とプロジェクトごとに名前空間を分け、読み書き前に権限を確認します。b の共通の長期記憶では利用者同士の好みが混ざり、c の前回の作業記憶を持ち越すと別利用者に漏れ、d の無確認の共有では公開に確認が要るという設計ルールに反します。",
+    choices:[
+      { key:"a", text:"利用者×プロジェクトごとに名前空間を分け、読み書き前に権限を確認します。", why:"利用者とプロジェクトで分離し権限も確認するため、記憶が混ざりません。" },
+      { key:"b", text:"全利用者共通の1つの長期記憶に、好みを全部入れます。", why:"共通の1か所では利用者同士の好みが混ざってしまいます。" },
+      { key:"c", text:"前回の利用者の作業記憶を、そのまま次回の利用者にも渡します。", why:"前回の利用者の作業記憶が別利用者に漏れてしまいます。" },
+      { key:"d", text:"共有したい情報は、確認なしで共有記憶に入れてよいことにします。", why:"共有への公開には確認が要るため、無確認で入れてよい設計は誤りです。" } ] },
+  { id:"load-memory-within-budget", multiple:true, accept:["a","c","e"], reject:["a,c","a,c,e,f"],
+    prompt:"次回の依頼で読み込む記憶として、残り予算1800トークン以下に収まるものをすべて選ぶ（原文ログは入れない）",
+    material:["架空の作業補助エージェントの次回の依頼です。上限9000トークン、固定分7200トークンで、記憶の読み込みに使える残りは1800トークンです。","設計ルール：タグで関連する要約だけを読み込みます。必要な記憶は、表形式の好み、プロジェクトの締切の決定、関連する前回エピソードの要約です。無関係なエピソード、置き換え済みの古い値の要約、原文ログ全体は読み込みません。"],
+    hint:"必要な記憶が全部入るか、合計が1800以下か確かめます。置き換え済みの要約は予算に収まっても入れません。無関係なエピソードを足すと超過します。",
+    explanation:"正解は a、c、e です。合計は300+450+500=1250トークンで残り1800トークン以下に収まります。無関係な d を加えると1250+600=1850トークンで50超過します。f の置き換え済みの旧締切は、加えても1250+350=1600トークンで予算内でも入れません。b の原文ログ全体に置き換えると300+450+1600=2350トークンで超過します。",
+    choices:[
+      { key:"a", text:"記憶A（300トークン）: 好みの要約「回答は表形式」。", why:"必要な好みの要約で、正解の記憶です。" },
+      { key:"b", text:"記憶B（1600トークン）: 前回会話の原文ログ全体です。", why:"原文ログ全体は読み込まず、必要な要約に置き換えても300+450+1600=2350トークンで残り1800トークンを超過します。" },
+      { key:"c", text:"記憶C（450トークン）: 締切の決定の要約「締切は金曜日」（出所と日付つき）。", why:"必要な締切の決定の要約で、正解の記憶です。" },
+      { key:"d", text:"記憶D（600トークン）: 無関係な前回エピソードの要約です。", why:"無関係なエピソードで、加えると1250+600=1850トークンで残り1800トークンを超過します。" },
+      { key:"e", text:"記憶E（500トークン）: 関連エピソードの要約「返品条件は14日以内で確認済み」。", why:"関連するエピソードの要約で、正解の記憶です。" },
+      { key:"f", text:"記憶F（350トークン）: 置き換え済みの旧締切の要約「締切は水曜日」。", why:"置き換え済みの古い値で、加えても1600トークンで予算内でも読み込みません。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "あてはまるものをすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "条件と情報: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>生成物評価の指標計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f0883e;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>生成物評価の指標計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 複数のLLM回答をまとめて評価するための指標を計算できます。完全一致率（exact match rate）と部分点込みの平均スコアの違い、単語の集合の重なりによる precision・recall・F1、資料で裏付けられた主張の割合と裏付けられない割合、判定者どうしの一致率、しきい値以上の合格率、モデル間の完全一致率の差が分かります。</p>
+      <p><strong>前提知識:</strong> <span class="mono">llm-output-check</span> で学んだ「資料とLLMの回答を1文ずつ照合する」見方と、<span class="mono">ml-confusion</span> で学んだ適合率（precision）・再現率（recall）・F値（F1）の定義を使います。分数と割合（例: 17÷20=0.85）の計算だけ確認してください。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位や%は書かず、割合は小数で書いてください（例: 85%ではなく0.85）。同じ値は同じ扱いです（例: 0.80と0.8、0.20と0.2）。すべての答えは小数で正確に表せます。単語の一致は、同じ単語が複数回出ても1個として数える集合の重なりで扱います。これは簡略化した見方で、BLEUやROUGEの細かい定義とは違います。主張はすべて「裏付けられる」「裏付けられない」のどちらかに分類済みとして扱います。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。同じ例で precision・recall・F1 を聞く問題が並んでいますが、順番を変えても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（10問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>指標の公式の早見表</summary>
+      <p class="mono">完全一致率（exact match rate）= 完全に一致した回答数 ÷ 全回答数</p>
+      <p class="mono">平均スコア = 合計点 ÷ 回答数（部分点は点数どおりに足す）</p>
+      <p class="mono">生成文側の一致率（token precision）= 重なり ÷ 生成文の単語数</p>
+      <p class="mono">参照文側の一致率（token recall）= 重なり ÷ 参照文の単語数</p>
+      <p class="mono">単語一致のF値（token F1）= 2×重なり ÷ (生成文の単語数+参照文の単語数)</p>
+      <p class="mono">裏付けられた主張の割合 = 裏付けられる主張数 ÷ 主張の総数</p>
+      <p class="mono">裏付けられない主張の割合 = 裏付けられない主張数 ÷ 主張の総数</p>
+      <p class="mono">判定の一致率（judge agreement rate）= 判定が一致した件数 ÷ 比較した件数</p>
+      <p class="mono">合格率（pass rate）= しきい値以上の回答数 ÷ 全回答数</p>
+      <p class="mono">完全一致率の差 = モデルBの完全一致率 − モデルAの完全一致率</p>
+      <p>単語の重なりは集合として数えます（同じ単語が何回出ても1個）。BLEUやROUGEの細かい定義とは異なる簡略版です。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"exact-match-rate", format:"decimal",
+    prompt:"20問の生成物評価で、正解と完全に一致したのは17問、部分的に合っていたのは2問、合わなかったのは1問だった。完全一致率（exact match rate）を求める",
+    hint:"完全一致率の分子は、完全一致した17問だけです。部分的に合った2問は分子に入れません。分母は20問です。",
+    wrong:"部分的に合った2問まで完全一致として数えた0.95や、%を付けずに85と書いた値と取り違えていませんか。分子は17、分母は20です。",
+    explanation:"完全一致は17問で、全体は20問です。完全一致率（exact match rate）は17÷20=0.85です。部分的に合った2問は完全一致には入れません。",
+    accept:["0.85"], reject:["0.95","85"] },
+  { id:"partial-score-average", format:"decimal",
+    prompt:"10問を1問=1点、部分的に合えば0.5点、合わなければ0点で採点したところ、1点が6問、0.5点が2問、0点が2問だった。部分点込みの平均スコア（合計点÷問題数）を求める",
+    hint:"まず合計点を出します。1点×6問と0.5点×2問を足し、それを10問で割ります。",
+    wrong:"部分点を0点として数えた0.6や、部分点を1点として数えた0.8と取り違えていませんか。合計点は6+1=7点です。",
+    explanation:"合計点は1×6+0.5×2+0×2=7点で、問題数は10問です。平均スコアは7÷10=0.7です。",
+    accept:["0.7"], reject:["0.6","0.8"] },
+  { id:"token-precision", format:"decimal",
+    prompt:"単語の集合を比べる簡略な評価で、参照文の単語25個、生成文の単語20個、両方に現れる単語（重なり）は18個だった（同じ単語が複数回出ても1個として数える）。生成文側の一致率（token precision）を求める",
+    hint:"生成文側の一致率（precision）は、生成文の単語のうち参照文にも現れた割合です。分子は重なりの18個、分母は生成文の20個です。",
+    wrong:"参照文側の一致率（recall）の0.72やF値（F1）の0.8と取り違えていませんか。分母は参照文の25個ではなく、生成文の20個です。",
+    explanation:"重なりは18個で、生成文は20個です。生成文側の一致率（token precision）は18÷20=0.9です。",
+    accept:["0.9"], reject:["0.72","0.8"] },
+  { id:"token-recall", format:"decimal",
+    prompt:"単語の集合を比べる簡略な評価で、参照文の単語25個、生成文の単語20個、両方に現れる単語（重なり）は18個だった（同じ単語が複数回出ても1個として数える）。参照文側の一致率（token recall）を求める",
+    hint:"参照文側の一致率（recall）は、参照文の単語のうち生成文にも現れた割合です。分子は重なりの18個、分母は参照文の25個です。",
+    wrong:"生成文側の一致率（precision）の0.9やF値（F1）の0.8と取り違えていませんか。分母は生成文の20個ではなく、参照文の25個です。",
+    explanation:"重なりは18個で、参照文は25個です。参照文側の一致率（token recall）は18÷25=0.72です。",
+    accept:["0.72"], reject:["0.9","0.8"] },
+  { id:"token-f1", format:"decimal",
+    prompt:"単語の集合を比べる簡略な評価で、参照文の単語25個、生成文の単語20個、両方に現れる単語（重なり）は18個だった（同じ単語が複数回出ても1個として数える）。単語一致のF値（token F1）を求める",
+    hint:"F値（F1）は2×重なり÷(生成文の単語数+参照文の単語数)で求めます。precisionとrecallの単純平均ではありません。",
+    wrong:"生成文側の一致率（precision）の0.9や、precisionとrecallの単純平均0.81と取り違えていませんか。F値（F1）は調和平均で、2×18÷(20+25)で計算します。",
+    explanation:"F値（token F1）は2×18÷(20+25)=36÷45=0.8です。precision 0.9とrecall 0.72の調和平均でも0.8になります（単純平均の0.81とは違います）。",
+    accept:["0.8"], reject:["0.9","0.81"] },
+  { id:"supported-claim-rate", format:"decimal",
+    prompt:"回答の主張25件を資料と照合し、すべて「資料で裏付けられる」「資料で裏付けられない」のどちらかに分類した。裏付けられる主張は22件、裏付けられない主張は3件だった。裏付けられた主張の割合（supported claim rate）を求める",
+    hint:"分子は資料で裏付けられた22件、分母は主張全体の25件です。裏付けられない3件は分子に入れません。",
+    wrong:"裏付けられない割合の0.12や、件数をそのまま22と書いた値と取り違えていませんか。分子は22件、分母は25件です。",
+    explanation:"裏付けられた主張は22件で、全体は25件です。裏付けられた主張の割合（supported claim rate）は22÷25=0.88です。",
+    accept:["0.88"], reject:["0.12","22"] },
+  { id:"unsupported-claim-rate", format:"decimal",
+    prompt:"回答の主張25件を資料と照合し、すべて「資料で裏付けられる」「資料で裏付けられない」のどちらかに分類した。裏付けられる主張は22件、裏付けられない主張は3件だった。裏付けられない主張の割合（unsupported claim rate）を求める",
+    hint:"分子は裏付けられない3件、分母は主張全体の25件です。",
+    wrong:"裏付けられた割合の0.88や、分母を100件として3÷100と取り違えていませんか。分母は主張全体の25件です。",
+    explanation:"裏付けられない主張は3件で、全体は25件です。裏付けられない主張の割合（unsupported claim rate）は3÷25=0.12です。",
+    accept:["0.12"], reject:["0.88","0.03"] },
+  { id:"judge-agreement-rate", format:"decimal",
+    prompt:"50件の回答を人とLLM判定者がそれぞれ判定し、2人の判定が一致したのは42件、一致しなかったのは8件だった。判定の一致率（judge agreement rate）を求める",
+    hint:"一致率の分子は判定が一致した42件、分母は比較した50件です。どちらが正しいかは問いません。",
+    wrong:"一致しなかった割合の0.16や、42÷100と取り違えていませんか。分母は比較した50件です。",
+    explanation:"判定が一致したのは42件で、比較したのは50件です。判定の一致率（judge agreement rate）は42÷50=0.84です。",
+    accept:["0.84"], reject:["0.16","0.42"] },
+  { id:"threshold-pass-rate", format:"decimal",
+    prompt:"20件の回答に1〜5点のスコアを付けた分布は、5点4件、4点9件、3点4件、2点2件、1点1件だった。4点以上を合格とするとき、合格率（pass rate）を求める",
+    hint:"4点以上は5点と4点を合わせます。5点4件と4点9件が分子で、分母は全体20件です。4点ちょうども合格に入ります。",
+    wrong:"合格未満の割合0.35や、しきい値を3点以上として数えた0.85と取り違えていませんか。4点以上は13件です。",
+    explanation:"4点以上は4+9=13件で、全体は20件です。合格率（pass rate）は13÷20=0.65です。3点以下は7件（0.35）で、合格には含まれません。",
+    accept:["0.65"], reject:["0.35","0.85"] },
+  { id:"model-rate-difference", format:"decimal",
+    prompt:"同じ25問で、モデルAは正解と完全に一致したのが16問、モデルBは21問だった。完全一致率の差（モデルB−モデルA）を小数で求める",
+    hint:"まずそれぞれの完全一致率を25問で割って出し、その差を計算します。件数の差5問を25問で割る方法でも同じ値になります。",
+    wrong:"モデルBの完全一致率0.84やモデルAの完全一致率0.64そのものと取り違えていませんか。求めるのは2つの率の差です。",
+    explanation:"モデルAは16÷25=0.64、モデルBは21÷25=0.84です。完全一致率の差は0.84−0.64=0.2です（件数の差5÷25でも0.2になります）。",
+    accept:["0.2"], reject:["0.84","0.64"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 0.75、10）。単位や%は不要です";
+const PLACEHOLDER = "例: 0.75";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 8, 8.0, 08 and 6.50, 6.5 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(17 / 20 === 0.85 && (17 + 2) / 20 === 0.95, "exact match");
+console.assert((6 * 1 + 2 * 0.5) / 10 === 0.7 && 6 / 10 === 0.6 && (6 + 2) / 10 === 0.8, "partial score");
+console.assert(18 / 20 === 0.9 && 18 / 25 === 0.72 && (2 * 18) / (20 + 25) === 0.8, "token precision/recall/F1");
+console.assert(22 / 25 === 0.88 && 3 / 25 === 0.12 && 22 + 3 === 25, "supported claims");
+console.assert(42 / 50 === 0.84 && 8 / 50 === 0.16 && 42 + 8 === 50, "judge agreement");
+console.assert((4 + 9) / 20 === 0.65 && 7 / 20 === 0.35 && (4 + 9 + 4) / 20 === 0.85 && 4 + 9 + 4 + 2 + 1 === 20, "pass rate");
+console.assert(16 / 25 === 0.64 && 21 / 25 === 0.84 && (21 - 16) / 25 === 0.2, "model rate difference");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

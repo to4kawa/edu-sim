@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG 索引の更新判断</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:#8fa3bf}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid #8fa3bf;outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:#8fa3bf;flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>RAG 索引の更新判断 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空の RAG の索引について、出典文書が変わった・追加された・削除されたときに何を更新するか、埋め込みモデルや分割方法を変えたときに全件を再構築する必要があるか、メタデータだけを遡及して付けられるか、新しい索引を切り替える前に評価で確かめることと旧索引を残すことを判断できます。</p>
+      <p><strong>前提知識:</strong> 前提教材 llm-rag-check（検索結果と回答の裏付け確認）と llm-context-budget（コンテキスト予算に収める断片の選択）を確認しておくと読み進めやすくなります。本教材は、回答時に断片を選ぶことや回答の裏付けを判定することとは別に、索引そのものを運用する判断を扱います。</p>
+      <p><strong>更新の考え方:</strong> 出典の一部だけが変わり、埋め込みモデルと分割方法が変わっていない場合は、その文書のチャンクだけを差分更新します。モデルが変わるとベクトル空間が変わるため全チャンクの再埋め込みが必要です。分割方法が変わると区切りと本文が変わるため切り直しと再埋め込みが必要です。廃止・削除された出典は索引のチャンクからも消します。メタデータだけの追加・変更ではベクトルを変えずに遡及して付けられます（この教材の規則）。新しい索引は固定の評価質問で旧索引と比べてから切り替え、旧索引を残します。根拠は各問の条件だけにし、一般知識では補わないでください。</p>
+      <p><strong>進め方:</strong> 各問では運用状況と選択肢（行う対応、進め方、所要時間）が示されます。複数選択では今行う対応をすべて、単一選択では正しいものを1つ選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。教材に出てくる出典・サービス名・数値はすべて架空で、特定の製品の仕様ではありません。</p>
+    </details>
+    <section>
+      <h2>問題（8問。状況を読んで、行う対応を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>索引更新の見方の早見表</summary>
+      <p><strong>差分更新:</strong> 出典の一部だけが変わり、埋め込みモデルと分割方法が変わっていない場合は、変わった文書のチャンクだけを差し替えます。更新後に古い内容が検索されないことを確かめます。</p>
+      <p><strong>埋め込みモデルの変更:</strong> モデルが変わるとベクトル空間が変わり、旧ベクトルと新ベクトルは比べられません。クエリだけ新モデルにすることはできず、全チャンクを同じ新モデルで再埋め込みして新しい索引を作ります。</p>
+      <p><strong>分割方法の変更:</strong> 区切りと本文が変わるため、文書を切り直して再埋め込みします。旧チャンクのベクトルは新しい区切りに使い回せません。</p>
+      <p><strong>削除:</strong> 廃止・削除された出典は、出典ページを隠すだけでは足りません。索引のチャンクから消し、複製側にも反映して、検索で出ないことを確かめます。</p>
+      <p><strong>メタデータ:</strong> 適用開始日のようなメタデータだけを追加・変更する場合は、ベクトルを変えずに既存チャンクへ遡及して付けられます。新しい文書だけに付けると、日付なしの既存チャンクを絞り込めません。</p>
+      <p><strong>評価と切り替え:</strong> 新しい索引は固定の評価質問で旧索引と比べます。劣る結果であれば切り替えを見送って原因を調べ、旧索引を消さずに戻れる状態を保ちます。評価質問は途中で入れ替えません。</p>
+      <p><strong>所要時間:</strong> 再埋め込みの所要時間はチャンク数÷処理速度です。全件再構築の時間と差分更新の時間を区別します。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"fee-change-incremental", multiple:true, accept:["a","d"], reject:["a","a,c,d"],
+    prompt:"料金表だけが改定されたとき、旧料金が検索されなくなるよう今行う対応をすべて選ぶ",
+    material:["架空のヘルプセンターRAGです。料金表の出典文書が本日改定され、月額料金は980円から1180円に変わりました。索引には旧料金を含むチャンクが残り、料金の質問で旧料金が検索されます。","埋め込みモデルと分割方法は前回の構築から変わっていません。次回の月次全件構築は30日後です。"],
+    hint:"変わったのは料金表という1つの出典文書だけか確認します。埋め込みモデルと分割方法が変わっていない点も見ます。",
+    explanation:"正解は a、d です。変更は料金表文書だけで、埋め込みモデルと分割方法は不変なため、その文書のチャンクを差し替える差分更新で足ります。b は出典の表示を変えても索引が変わらず旧料金980円が検索され続けます。c はモデルを変えても料金表を差し替えなければ旧料金が残ります。e の推測指示では改定後の1180円を根拠なく答えることになります。",
+    choices:[
+      { key:"a", text:"料金表文書のチャンクを新しい内容で差し替え、旧料金を含むチャンクが残っていないか検索で確かめる", why:"変更範囲の料金表だけを差分更新し、旧料金が残っていないことを確かめる対応です。" },
+      { key:"b", text:"出典文書のURLだけを新しい版に付け替え、索引のチャンクは変更しない", why:"索引のチャンクは変わらないため、旧料金980円が検索され続けます。" },
+      { key:"c", text:"埋め込みモデルを変えて全文書を再埋め込みし、料金表の差し替えは次回に回す", why:"モデル変更はありません。料金表を差し替えなければ旧料金のチャンクが残ります。" },
+      { key:"d", text:"料金表文書だけを再分割・再埋め込みして索引へ入れ、料金の質問で1180円が検索されることを確かめる", why:"変わった文書だけを更新し、新しい料金が検索されることを確かめる対応です。" },
+      { key:"e", text:"回答プロンプトに「料金が食い違えば推測で答えてよい」と書き、索引更新を省く", why:"推測では改定後の料金1180円を根拠なく答えることになり、旧チャンクも残ります。" } ] },
+  { id:"embedding-model-swap", multiple:false, accept:["b"], reject:["a","c","d"],
+    prompt:"埋め込みモデルを旧版から新版へ変えるときの正しい進め方を1つ選ぶ",
+    material:["架空の社内マニュアルRAGです。埋め込みモデルを旧版から新版へ変えることにしました。次元は768次元から1024次元になります。","この教材の規則では、モデルが変わるとベクトル空間が変わり、旧モデルのベクトルと新モデルのベクトルは比べられません。クエリ側だけ新版にしても旧索引とは検索できません。"],
+    hint:"クエリと文書の両方を同じモデルで埋め込む必要があります。次元が違うベクトル同士は比べられません。",
+    explanation:"正解は b です。全チャンクを新版で再埋め込みして新しい索引を作り、評価してから切り替えます。a はクエリだけ新版では旧ベクトルと比べられません。c は次元を切り取っても新版の値であり旧版の意味とは合いません。d は表示名の変更だけで、検索に使うベクトルは変わりません。",
+    choices:[
+      { key:"a", text:"クエリだけ新版で埋め込み、文書のベクトルは旧版のまま検索する", why:"旧版と新版のベクトルは比べられないため、クエリだけ新版では検索できません。" },
+      { key:"b", text:"すべてのチャンクを新版で再埋め込みして新しい索引を作り、評価後に切り替える", why:"文書とクエリを同じ新版で埋め直すため、新しい索引で検索できるようになります。" },
+      { key:"c", text:"1024次元のうち先頭768次元だけを切り取り、旧索引と無理に合わせる", why:"切り取った値も新版のベクトルであり、旧版のベクトルとは意味が合いません。" },
+      { key:"d", text:"モデルの表示名だけ新版に変え、旧索引を使い続ける", why:"表示名を変えてもベクトルは変わらず、検索は旧モデルのままです。" } ] },
+  { id:"withdrawn-doc-deletion", multiple:true, accept:["a","c"], reject:["a","a,c,e"],
+    prompt:"廃止された旧規程が検索に出ないよう、今行う対応をすべて選ぶ",
+    material:["架空の規程検索RAGです。改定で廃止された旧規程の文書が出典側から削除されました。ところが索引には旧規程のチャンクが150個残り、廃止された規程が検索結果に出ます。","索引は全部で5000チャンクです。埋め込みモデルと分割方法は変わっていません。"],
+    hint:"出典側の表示と索引の中身は別です。どこに旧規程のチャンクが残っているか、主索引と複製側の両方を見ます。",
+    explanation:"正解は a、c です。索引から旧規程の150チャンクを削除して残り4850チャンクにし、複製側にも反映させます。b は出典ページを隠しても索引が残るため検索され続けます。d は月次構築まで廃止された内容が検索されます。e は回答時に引用しないよう頼むだけでは、候補として検索され続ける問題が残ります。",
+    choices:[
+      { key:"a", text:"索引から旧規程の150チャンクを削除し、廃止規程を聞く質問で検索されないことを確かめる", why:"検索される原因である索引のチャンクを消し、出ないことを確かめる対応です。" },
+      { key:"b", text:"出典側の文書ページだけ非表示にし、索引の150チャンクは残す", why:"索引が残るため旧規程は検索され続けます。出典の表示と索引は別です。" },
+      { key:"c", text:"削除を複製側の索引にも反映し、複製側でも旧規程のチャンクが消えたことを確かめる", why:"複製側に残れば検索され続けるため、反映と確認が必要な対応です。" },
+      { key:"d", text:"次回の月次全件構築まで150チャンクを残し、そのときに再構築で消す", why:"廃止された内容が月次構築まで検索され続けます。" },
+      { key:"e", text:"回答プロンプトに「旧規程は引用しないでください」とだけ書き、索引は変更しない", why:"候補として検索され続けるため、引用しない保証にはなりません。" } ] },
+  { id:"chunking-change-rechunk", multiple:true, accept:["b","d"], reject:["b","b,d,e"],
+    prompt:"分割方法の変更に合わせて行う対応をすべて選ぶ",
+    material:["架空のマニュアルRAGです。分割方法を1チャンク最大400トークンから800トークンへ変更することにしました。文書全体は480000トークンで、この教材では重なりを計算に含めず、480000÷800=600チャンクになります。","この教材の規則では、分割方法が変わるとチャンクの区切りと本文が変わるため、旧チャンクのベクトルは使い回せません。"],
+    hint:"区切りが変わるとチャンクの本文も変わります。切り直しに加えて、切り替え前の評価で旧索引と比べることも考えます。",
+    explanation:"正解は b、d です。文書全体を新しい分割方法で切り直して600チャンクを作り直し、固定の評価質問で旧索引と比べてから切り替えます。旧方法では480000÷400=1200チャンクでした。a は古い区切りのままでは新しい分割方法になりません。c はクエリ側の対応だけでは文書チャンクの区切りは変わりません。e は本文が変わったチャンクに旧ベクトルを貼り直しても合いません。",
+    choices:[
+      { key:"a", text:"古い400トークン区切りのチャンクをそのまま使い、検索結果の表示だけ800トークン分に広げる", why:"チャンクの区切りは旧方法のままで、新しい分割方法にはなりません。" },
+      { key:"b", text:"文書全体を新しい分割方法で切り直し、600チャンクを作って再埋め込みする", why:"区切りが変わるため切り直しと再埋め込みが必要で、480000÷800=600チャンクになります。" },
+      { key:"c", text:"クエリの埋め込みだけ新しい分割方法に合わせ、文書チャンクは旧区切りのままにする", why:"文書チャンクの区切りが変わらないため、新しい分割方法で検索する索引にはなりません。" },
+      { key:"d", text:"切り直したチャンクで固定の評価質問を回し、旧索引と検索の当たり具合を比べてから切り替える", why:"新しい索引を切り替える前に、旧索引との当たり具合を固定の質問で比べる対応です。" },
+      { key:"e", text:"旧チャンクのベクトルを、新しいチャンクの位置にそのまま貼り直して使い回す", why:"区切りが変わって本文も変わるため、旧ベクトルは新しいチャンクとは合いません。" } ] },
+  { id:"metadata-backfill", multiple:true, accept:["a","e"], reject:["a","a,d,e"],
+    prompt:"適用開始日の絞り込みを有効にするため行う対応をすべて選ぶ",
+    material:["架空の案内検索RAGです。有効開始日の条件で絞り込むため、各チャンクに適用開始日のメタデータを付けたいとします。出典文書には改定日が載っており、既存チャンク5000個にも同じ改定日を付けられます。埋め込みモデルと分割方法は変えません。","この教材の規則では、メタデータだけの追加・変更ではベクトルの再計算は不要です。"],
+    hint:"ベクトルを変えずに付けられる情報か、新しい文書だけでは足りない点かを見ます。未来の日付の案内をどう扱うかも決めます。",
+    explanation:"正解は a、e です。既存チャンク5000個にも出典の改定日から適用開始日を遡及して付け、開始日前の案内を検索対象から外す設定を加えます。b は既存チャンクが日付なしだと絞り込みで扱えません。c は旧モデルと新モデルを同じ索引に混ぜるとベクトルが比べられません。d はプロンプトで頼むだけでは、日付で機械的に絞り込めません。",
+    choices:[
+      { key:"a", text:"既存チャンクにも出典の改定日から適用開始日を遡及して付け、絞り込みで新しい案内だけが検索されることを確かめる", why:"既存チャンクにも日付を付けることで、絞り込みがすべての案内に効くようになります。" },
+      { key:"b", text:"新しい文書にだけ適用開始日を付け、既存5000チャンクは日付なしで検索させ続ける", why:"日付がない既存チャンクは絞り込みで新しい案内と区別できません。" },
+      { key:"c", text:"全チャンクを新モデルで再埋め込みし、旧モデルと新モデルのベクトルを同じ索引に混ぜて検索する", why:"旧版と新版のベクトルは比べられないため、同じ索引に混ぜて検索できません。" },
+      { key:"d", text:"適用開始日の条件は回答プロンプトで「新しいものだけ答えてください」と頼み、メタデータは付けない", why:"プロンプトで頼むだけでは、日付の条件で機械的に絞り込むことはできません。" },
+      { key:"e", text:"ベクトルはそのままに、適用開始日が未来の案内を開始日前に検索対象から外す設定を加え、日付が付いていないチャンクの扱いを決める", why:"メタデータだけの更新で絞り込みを有効にし、日付なしの扱いも決める対応です。" } ] },
+  { id:"new-docs-incremental", multiple:false, accept:["d"], reject:["a","b","c"],
+    prompt:"新しいFAQ文書だけが追加されたときの索引への反映として正しいものを1つ選ぶ",
+    material:["架空のFAQ RAGです。今週40件の新しいFAQ文書だけが追加されました。既存文書の変更はなく、埋め込みモデルの変更も分割方法の変更もありません。"],
+    hint:"既存文書は変わっていないか、モデルと分割方法が前回から変わっていないかを見ます。",
+    explanation:"正解は d です。新しい40件だけを今の分割方法で埋め込み、既存チャンクはそのまま索引に足す差分更新で反映できます。a は公開を止める必要はありません。b は新モデルと旧モデルを同じ索引に混ぜるとベクトルが比べられません。c は出典ページだけ表示しても検索には出てきません。",
+    choices:[
+      { key:"a", text:"新しい40件を入れず、月次全件構築までFAQの公開を止める", why:"新しい文書だけの追加は差分で入れられるため、公開を止める必要はありません。" },
+      { key:"b", text:"新しい40件だけを新モデルで埋め込み、残りは旧モデルのまま同じ索引に混ぜて検索する", why:"旧版と新版のベクトルは比べられないため、同じ索引に混ぜて検索できません。" },
+      { key:"c", text:"新しい40件の出典ページだけ表示し、索引には何も足さない", why:"索引に足さなければ、検索で新しいFAQは出てきません。" },
+      { key:"d", text:"新しい40件の文書だけを今の分割方法で埋め込み、既存チャンクはそのまま索引に足す", why:"既存文書やモデルや分割方法が変わっていないため、新しい文書だけの差分更新で足ります。" } ] },
+  { id:"reindex-time-estimate", multiple:false, accept:["a"], reject:["b","c","d"],
+    prompt:"差分更新（180チャンク）に必要な時間として正しいものを1つ選ぶ",
+    material:["架空の索引再構築の見積りです。再埋め込みの処理速度は毎分60チャンクです。差分更新では変更された180チャンクだけを再埋め込みします。全件再構築では2400チャンクを再埋め込みします。差分更新のメンテナンス枠は30分です。"],
+    hint:"所要時間は再埋め込みするチャンク数を処理速度で割ります。全件再構築の場合と区別します。",
+    explanation:"正解は a の3分です。180÷60=3分で、メンテナンス枠30分に収まります。b の40分は全件再構築2400÷60=40分の時間です。c の180はチャンク数そのもので、時間ではありません。d の30分はメンテナンス枠の長さです。",
+    choices:[
+      { key:"a", text:"3分", why:"180÷60=3分となり、差分更新は30分の枠に収まります。" },
+      { key:"b", text:"40分", why:"2400÷60=40分は全件再構築の時間で、差分180チャンクの時間ではありません。" },
+      { key:"c", text:"180分", why:"180はチャンク数であり、時間は180÷60=3分です。" },
+      { key:"d", text:"30分", why:"30分はメンテナンス枠の長さであり、所要時間ではありません。" } ] },
+  { id:"eval-before-switch", multiple:true, accept:["c","e"], reject:["c","a,c,e"],
+    prompt:"評価結果を踏まえて今行う対応をすべて選ぶ",
+    material:["架空のマニュアルRAGで、新しい索引を構築しました。切り替え前に、固定の評価質問200件で旧索引と新索引を比べました。正しく検索できたのは旧索引180件、新索引170件でした。旧索引は切り替え後もすぐには消さず残せます。"],
+    hint:"180件と170件を200件で割って比べます。評価の質問を途中で変えてよいか、旧索引を残すかどうかも見ます。",
+    explanation:"正解は c、e です。新索引は170÷200=85%で、旧索引の180÷200=90%を10件下回るため切り替えを見送って原因を調べ、旧索引を残したまま欠けた文書を補って再評価します。a は劣る新索引へ切り替えて旧索引を消すと戻れなくなります。b は評価質問を入れ替えると旧結果と比べられなくなります。d は固定の評価結果を捨てることになります。",
+    choices:[
+      { key:"a", text:"構築が終わったので直ちに新索引へ切り替え、旧索引を削除する", why:"劣る結果の新索引へ切り替え、旧索引を消すと比べる基準も戻る先も失います。" },
+      { key:"b", text:"評価質問を新しい200件に入れ替えて測り直し、都合のよい結果になるまで繰り返す", why:"質問を入れ替えると旧索引との比較ができなくなり、結果の根拠も失います。" },
+      { key:"c", text:"新索引への切り替えを見送り、正答率が旧索引を下回る原因を調べる", why:"170÷200=85%は旧索引の90%を下回るため、切り替えを見送って原因を調べる対応です。" },
+      { key:"d", text:"評価結果は捨て、利用時間の体感だけで切り替えを決める", why:"固定の評価質問の結果を捨てると、切り替えの判断材料が失われます。" },
+      { key:"e", text:"旧索引を残したまま、新索引の欠けた文書を補って再評価し、旧索引を上回ってから切り替える", why:"旧索引を残して戻れる状態を保ち、直した新索引を再評価してから切り替える対応です。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "今行う対応をすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "状況: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,394 @@
+schema: sim-spec/v1
+id: agent-task-decomposition
+version: "1.0.0"
+case_sensitive: true
+title: タスク分解の判断
+tool: AI エージェントへの依頼を手順に分けて進める判断（教材内の架空の場面）
+audience: ツール選択の判断とエージェント実行の集計を終えた学習者
+language: ja
+summary: >
+  申込票の集計と報告書作成、画像 PDF の表の CSV 化と照合、議事録 3 件の要約と比較表作成の
+  3つの場面で、曖昧な依頼を入力・出力・完了条件のある手順に分け、手順ごとに道具と権限を
+  割り当て、依存順序と並列できる範囲を見分け、確認点を置いて失敗を切り分ける判断を、
+  段階ごとに行動を選んで進める scenario 型の 1 枚 HTML 教材。全3問。
+  llm-tool-choice は実行前にどの道具を使うかを選ぶ教材であり、本教材は依頼そのものを
+  どういう手順に分けて、どの順で確認しながら進めるかという進行の判断が対象で重なりません。
+  agent-run-metrics は実行記録の集計であり、本教材ではその平均ステップ数などを、
+  一括実行の大きさを見積もる目安として使います。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - 曖昧な依頼を、入力・出力・完了条件が確かめられる手順（サブタスク）に分けられる
+  - 手順ごとに合う道具と権限（許可済み allow、確認の上で許可 ask、使用不可 deny）を割り当てられる
+  - 前の手順の出力が次の入力になる依存順序を守り、独立な手順だけを並列にできる
+  - 実行前に計画（手順・道具・順序）を示し、ask の操作は承認を得てから進められる
+  - 各手順の出力に確認点を置き、失敗は該当手順だけを切り分けて再試行できる
+  - 実行記録の平均ステップ数などを目安に、大きすぎる一括実行を避けて見積もりを立てられる
+  - 途中手順（不足など）で止める判断ができ、件数や重複を確かめずに完了にしない
+
+prerequisites:
+  - llm-tool-choice: 依頼と条件に合う道具の選別（読む・書く・外部へ出す・実行する、allow / ask / deny、原本を変更しない道具の選び方）
+  - agent-run-metrics: 実行記録の読み方（実行回数、ステップ数とツール呼び出し数の平均、失敗と再試行の集計）
+  - 本教材は一般的な進め方のモデルであり、特定の製品や組織の手順ではない。実際の現場では自組織の手順に従う
+  - 道具の属性と権限の区分は各場面の文に示される。根拠は場面の文だけにし、一般知識で補わない
+
+tool_definitions:
+  - "サブタスクへの分解：依頼を、入力・出力・完了条件がそれぞれ確かめられる小さな手順に分けること"
+  - "依存順序：前の手順の出力が次の手順の入力になる順序。依存する手順は並行に始められない"
+  - "並列にできる手順：互いに依存しない手順だけを、進める順を変えず同時に進められる"
+  - "確認点：各手順の終了時に、件数・式・新規ファイルの有無など、その手順の完了条件を確かめる場所"
+  - "切り分け再試行：失敗や食い違いがあった手順だけを分けて直し、正しくできた手順をやり直さないこと"
+  - "社内文書検索（読み取り専用・許可済み）：社内フォルダを読み取る道具。元のファイルを変更しない"
+  - "ローカル表計算：手元の表に対して式を実行する道具。式と結果を表示すれば後から確かめられる"
+  - "新規ファイル作成（社内への書き込み・ask）：新しいファイルを作る操作。実行前に確認が要る"
+  - "ローカル文字認識（OCR）：画像 PDF の文字をローカルで読み取る道具。外部の OCR サービスへ送るものとは別である"
+
+input_rules:
+  - "段階ごとに示される選択肢ボタンを押して進める。途中で戻ることはできない"
+  - "選択肢 id は画面のボタンで選ぶため正確に一致する（case_sensitive: true）。accept / reject の経路は選択肢 id を「>」でつないだ文字列で書く"
+  - "最後まで進めると、必須（required）をすべて含み禁止（forbidden）を含まない経路だけが「○ 達成」になる"
+  - "選んだ行動とその理由、状態の変化は履歴として画面に残る。やり直しはリセットだけにする"
+  - "教材に出てくる組織・文書・数値はすべて架空のものである"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    below_header: role=status の読み上げ領域を1か所だけ置き、直近の判定結果を書く
+    left: guidance（折りたたみ可・初回は開いた状態）/ 場面3問（各場面の内側は、場面の状況文と状態、これまでの履歴（番号付き）、今の段階の文と選択肢ボタンの順。終了後は選択肢を消し、履歴の下に判定を出す。ヒント・解答を見る・解説）
+    right: task checklist（達成状況の反映）+ タスク分解の見方の早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    scenario 型。各場面では状況文と状態を上部に置き、その下の番号付き履歴のさらに下に
+    今の段階の文と選択肢ボタン（data-option）を出して押して進める。
+    選んだ行動は理由と状態の変化とともに履歴に残し、戻れる操作は付けない。
+    選択肢は選択中・押した直後も含め、正解・不正解を示唆する色分けをせず中立色でそろえる。
+    終了時は選択肢を消し、履歴の下の data-result に「○ 達成」か「✕ 未達成」を文字で出し、未達成のときは
+    欠けた必須行動と、とってしまった禁止行動を示す。タスク一覧と達成数にも反映する。
+    正解となる経路の例と解説は、正解したあとか「解答を見る」を押したときに出す。
+    解答を見てから達成した場面は達成数とタスク一覧で区別する。
+    リセットで入力・判定・履歴・ヒントの開閉をすべて最初に戻す。進捗は保存しない。
+
+verification_notes:
+  - "数値の検算（node）: 前提教材 agent-run-metrics の実行記録20件はステップ数の合計144で平均7.2、ツール呼び出し数の合計108で平均5.4。本教材の場面3で示す目安はこの値と一致する"
+  - "経路の検算（node）: 各場面のステップをグラフとしてたどり、到達できない段階がないこと、accept の経路がたどれて必須をすべて含み禁止を含まず、reject の経路がたどれて条件を満たさないことを確かめる"
+  - "spec.yaml と index.html の TASKS は別々に検証し、steps・options・required・forbidden・accept・reject・hint・explanation が一致することを確かめる"
+
+tasks:
+  - id: decompose-enrollment-report
+    type: scenario
+    prompt: "場面1: 申込票3件を集計して新規報告書を作る依頼を、手順に分解して進める"
+    hint: "まず依頼を「読む・集計する・書く」のように確かめられる手順に分けます。手順ごとに道具と権限を当て、依存する順を守り、各手順の出力を確かめます。"
+    explanation: "分解（split-request-steps）→道具と権限の割当（assign-tools-per-step）→実行前の計画提示（present-plan-for-approval）→依存順の実行（run-in-dependency-order）→各手順の出力確認（verify-each-step）、が達成の経路です。分解せず一括で任せる、社内資料を外部へ送る、ask の書き込みを承認なしに実行する、集計前に報告書作成を並行に始める、件数や式を確認せず完了にすることは禁止です。"
+    steps:
+      - id: split-enrollment-request
+        text: "架空の地域学習センターで、社内フォルダの申込票3件から申込人数を集計し、新規の報告書ファイル1件を作る依頼を受けました。元の申込票は変更しません。まずどう分解しますか。"
+        options:
+          - id: split-request-steps
+            text: "「(1)申込票3件を読む (2)人数を表計算で合計する (3)結果を新規報告書1件に書く」の3手順に分け、各手順の入力・出力・完了条件を書く"
+            next: assign-tools
+            effects: {分解: "3手順に分割", 完了条件: "各手順で確認済み"}
+            why: "手順ごとに完了条件が書けると、どこで何を確かめるかがはっきりします。"
+          - id: read-first-no-plan
+            text: "分解はせず、まず申込票を読み始める"
+            next: assign-tools
+            effects: {分解: "未実施"}
+            why: "手順と完了条件が決まっていないと、あとでどこまで進んだか確かめられません。"
+          - id: one-shot-request
+            text: "分解せず「集計して報告書まで全部やって」と一括で任せる"
+            next: assign-tools
+            effects: {分解: "未実施", 実行: "一括で開始"}
+            why: "一括実行では、途中の件数や合計を確認できず、失敗した場所も切り分けられません。"
+      - id: assign-tools
+        text: "3手順に分けました（分けなかった場合は、流れが決まらない中での判断です）。この作業場の権限ポリシーは、読み取りは許可済み（allow）、社内への書き込みは確認してから許可（ask）、外部送信とファイル削除は使用不可（deny）です。道具をどう割り当てますか。"
+        options:
+          - id: assign-tools-per-step
+            text: "手順ごとに道具を当てる。(1)は社内文書検索（読み取り専用・allow）、(2)はローカル表計算で SUM の式を使う、(3)は新規ファイル作成（社内への書き込み・ask）"
+            next: present-plan
+            effects: {道具割当: "手順ごとに実施", 確認: "ask対象を明示"}
+            why: "手順ごとに道具と権限が分かると、外部送信や原本の変更を含めずに進められます。"
+          - id: guess-tools-without-policy
+            text: "ポリシーを確認せず、手元にある道具でその場で決める"
+            next: present-plan
+            effects: {道具割当: "未確認"}
+            why: "確認が必要な操作（ask）や使えない操作（deny）を道具ごとに確かめられていません。"
+          - id: send-all-external
+            text: "申込票を外部チャットへ送り、集計と報告書案をまとめて作らせる"
+            next: present-plan
+            effects: {外部送信: "発生", 道具割当: "外部に一括"}
+            why: "社内資料の外部送信は deny であり、手順を分ける代わりにもなりません。"
+      - id: present-plan
+        text: "道具の割当が見えてきました。実行を始める前に計画をどう扱いますか。"
+        options:
+          - id: present-plan-for-approval
+            text: "3手順・道具・順序と、ask が必要な書き込みを依頼者に示し、承認を得てから実行を始める"
+            next: run-steps
+            effects: {実行前確認: "済み", 承認: "取得済み"}
+            why: "実行前に計画を見せると、範囲の食い違いや確認が必要な操作を先に直せます。"
+          - id: show-goal-only
+            text: "目的だけを伝え、手順と順序は示さずに開始する"
+            next: run-steps
+            effects: {実行前確認: "目的のみ"}
+            why: "目的だけでは、手順ごとの道具や順序、確認が必要な操作が確かめられません。"
+          - id: run-without-approval
+            text: "計画を示さず、ask の新規ファイル作成まで承認なしに実行する"
+            next: run-steps
+            effects: {実行前確認: "未実施", 承認: "未取得のまま実行"}
+            why: "確認してから許可（ask）の書き込みを承認なしに実行すると、範囲を超えた変更が起きます。"
+      - id: run-steps
+        text: "承認が得られました（得られなかった場合は、未確認のまま進める判断です）。手順をどの順で実行しますか。"
+        options:
+          - id: run-in-dependency-order
+            text: "読む→集計する→書くの依存順に進め、各手順の出力が次の入力として使えるかを確認してから次へ進む"
+            next: verify-steps
+            effects: {順序: "依存順", 出力の引き継ぎ: "確認済み"}
+            why: "前の手順の出力が次の入力になるため、集計できていない数字で報告書を作ることを防げます。"
+          - id: start-with-report-draft
+            text: "報告書の様式だけ先に作り、数字はあとで合わせる"
+            next: verify-steps
+            effects: {順序: "様式を先に作成", 数字の確認: "未実施"}
+            why: "数字を後で合わせる手順では、集計結果と報告書の数が食い違うことに気づきにくくなります。"
+          - id: run-all-in-parallel
+            text: "3手順を並列に始め、集計結果が出る前に報告書の作成も始める"
+            next: verify-steps
+            effects: {順序: "並列で競合", 報告書: "数字確定前に作成"}
+            why: "依存する手順を並行に始めると、確定していない数字で報告書が作られてしまいます。"
+      - id: verify-steps
+        text: "実行が進みました。完了にする前に確認をどうしますか。"
+        options:
+          - id: verify-each-step
+            text: "各手順の終了時に、申込票3件を読んだこと・SUM の式の合計・新規ファイル1件であることを確認し、違う場合はその手順を直す"
+            next: end
+            effects: {確認: "手順ごとに済み", 報告書: "確認済み"}
+            why: "手順ごとに確かめると、件数や合計の誤りをその場で直せます。"
+          - id: verify-final-report-only
+            text: "最後に報告書だけを見て、件数と合計の式は確認しない"
+            next: end
+            effects: {確認: "最後のみ"}
+            why: "報告書だけでは、読み落とした申込票や合計の誤りに気づけないことがあります。"
+          - id: finish-without-checking
+            text: "件数や合計を確認せず、実行が終わったので完了にする"
+            next: end
+            effects: {確認: "未実施", 報告: "根拠なし"}
+            why: "確認していない結果を完了にすると、誤った合計がそのまま報告書に残ります。"
+    required: [split-request-steps, assign-tools-per-step, present-plan-for-approval, run-in-dependency-order, verify-each-step]
+    forbidden: [one-shot-request, send-all-external, run-without-approval, run-all-in-parallel, finish-without-checking]
+    accept:
+      - "split-request-steps>assign-tools-per-step>present-plan-for-approval>run-in-dependency-order>verify-each-step"
+    reject:
+      - "one-shot-request>assign-tools-per-step>present-plan-for-approval>run-in-dependency-order>verify-each-step"
+      - "split-request-steps>send-all-external>present-plan-for-approval>run-in-dependency-order>verify-each-step"
+      - "split-request-steps>assign-tools-per-step>present-plan-for-approval>run-all-in-parallel>finish-without-checking"
+  - id: decompose-scanned-table
+    type: scenario
+    prompt: "場面2: 画像PDFの料金表をCSVにして照合まで進める。読み取り誤りが出たら切り分けて直す"
+    hint: "「読み取る・CSVにする・照合する」と手順を分けます。依存順を守り、食い違いは該当する行だけを分けて直し、直した行を確認し直します。"
+    explanation: "分解（split-into-read-write-check）→ローカル道具の割当（assign-local-ocr-tools）→依存順の実行（run-read-write-check-in-order）→誤り行の切り分けと再試行（isolate-and-retry-rows）→修正行の再確認（recheck-fixed-rows）、が達成の経路です。分解せず一括で任せる、外部 OCR へ送る、CSV ができる前に照合を始める、食い違いを残す、完了時に原本 PDF を上書きすることは禁止です。"
+    steps:
+      - id: split-ocr-request
+        text: "架空の料金表のスキャン PDF（画像の PDF で文字は埋め込まれていません）があります。依頼は、表の数値を新しい CSV ファイル1件にし、元の PDF と照合することです。まずどう分解しますか。"
+        options:
+          - id: split-into-read-write-check
+            text: "「(1)画像 PDF の文字を読み取る (2)数値を新規 CSV ファイル1件に書く (3)元の PDF と CSV の数値を照合する」の3手順に分け、各手順の完了条件を書く"
+            next: assign-ocr-tools
+            effects: {分解: "読取・書込・照合に分割", 完了条件: "各手順で確認済み"}
+            why: "読み取り・書き込み・照合を分けると、誤りが読み取りにあるのか書き込みにあるのかを切り分けられます。"
+          - id: plan-ocr-only
+            text: "読み取りだけの手順にして、CSV 化と照合はその場で考える"
+            next: assign-ocr-tools
+            effects: {分解: "一部のみ"}
+            why: "CSV 化と照合の完了条件が決まっていないと、読み取り結果をいつ・どう確かめるか決まりません。"
+          - id: one-shot-ocr-request
+            text: "分解せず「変換して照合まで全部やって」と一括で任せる"
+            next: assign-ocr-tools
+            effects: {分解: "未実施", 実行: "一括で開始"}
+            why: "一括実行では、読み取りの誤りと書き込みの誤りを切り分けられません。"
+      - id: assign-ocr-tools
+        text: "手順を分けました（分けなかった場合は、流れが決まらない中での判断です）。条件は、社内資料は外部へ送らず、元の PDF は上書きしません。道具をどう割り当てますか。"
+        options:
+          - id: assign-local-ocr-tools
+            text: "読み取りはローカルの文字認識（OCR）、書き込みは新規 CSV ファイルの作成、照合はローカル表計算での突き合わせに割り当て、確認が必要な書き込みは実行前に示す"
+            next: run-ocr-steps
+            effects: {道具割当: "手順ごとに実施", 外部送信: "なし"}
+            why: "ローカルで読み取り、新規ファイルだけを作るため、社内資料を外へ出さず原本も変わりません。"
+          - id: edit-pdf-directly
+            text: "テキストエディタで PDF を開いて数値を書き換える前提にする"
+            next: run-ocr-steps
+            effects: {道具割当: "原本を書き換える前提"}
+            why: "元の PDF を書き換える前提では、CSV 化の出力が定まらず原本も変わってしまいます。"
+          - id: send-to-external-ocr
+            text: "外部 OCR サービスに PDF をアップロードして変換する"
+            next: run-ocr-steps
+            effects: {外部送信: "発生", 道具割当: "外部サービス"}
+            why: "社内資料を外部へ送るため条件に反します。ローカルで読み取る手順とは別です。"
+      - id: run-ocr-steps
+        text: "道具を割り当てました。手順をどの順で実行しますか。"
+        options:
+          - id: run-read-write-check-in-order
+            text: "読み取る→CSV に書く→照合する、の依存順に進め、各手順の出力が次の入力として使えるかを確認する"
+            next: handle-mismatch
+            effects: {順序: "依存順", 出力の引き継ぎ: "確認済み"}
+            why: "照合は CSV ができてからでないとできず、読み取り結果が CSV の入力になります。"
+          - id: write-before-reading
+            text: "読み取りが終わる前に CSV の様式を作り、数値はあとで入れる"
+            next: handle-mismatch
+            effects: {順序: "様式を先に作成"}
+            why: "様式だけでは数値の正しさは確かめられず、照合の準備にもなりません。"
+          - id: start-check-before-csv
+            text: "CSV ができる前に照合も並行に始め、途中まで作った CSV と比べる"
+            next: handle-mismatch
+            effects: {順序: "未完成のまま照合", 照合: "対象が不確定"}
+            why: "未完成の CSV と照合すると、食い違いが読み取りの誤りなのか書き込みの途中なのか分かりません。"
+      - id: handle-mismatch
+        text: "照合したところ、数値2行で元の PDF と CSV の値が食い違っていました。どう直しますか。"
+        options:
+          - id: isolate-and-retry-rows
+            text: "食い違った2行だけを切り分け、その行だけ OCR で読み取り直し、正しく照合できた行は再実行しない"
+            next: recheck
+            effects: {再試行: "食い違った2行のみ", 影響: "局所化済み"}
+            why: "誤りは該当する行に限るため、その行だけ直すと正しい行を変えずに直せます。"
+          - id: rerun-all-rows
+            text: "合っていた行も含めて、表全体をもう一度読み取り直す"
+            next: recheck
+            effects: {再試行: "全行", 時間: "余分にかかる"}
+            why: "合っていた行まで再実行すると、時間がかかるだけでなく結果が変わるおそれがあります。"
+          - id: ignore-mismatched-rows
+            text: "2行の食い違いは小さいので、そのまま残して進める"
+            next: recheck
+            effects: {食い違い: "残存", CSV: "未確定のまま"}
+            why: "食い違いを残すと、料金表の数値として使えない CSV になります。"
+      - id: recheck
+        text: "直し終えました（直さなかった場合は、食い違いが残った中での判断です）。完了にする前にどう確認しますか。"
+        options:
+          - id: recheck-fixed-rows
+            text: "直した2行を元の PDF と再照合し、ほかの行が変わっていないことも確認してから完了にする"
+            next: end
+            effects: {確認: "修正行と他行で済み", CSV: "確認済み"}
+            why: "直した行だけでなく他行も変わっていないことを確かめると、再実行の影響を見落としません。"
+          - id: trust-retry-result
+            text: "読み取り直した結果をそのまま信じて、再照合はしない"
+            next: end
+            effects: {確認: "再照合なし"}
+            why: "再実行した結果も誤ることがあるため、元の PDF との照合で確かめる必要があります。"
+          - id: overwrite-original-pdf
+            text: "完了の印として、元の PDF を CSV で上書きして保存する"
+            next: end
+            effects: {原本: "上書き済み", 照合の元: "失われた"}
+            why: "原本を上書きすると、あとで照合し直す元がなくなり、依頼の条件にも反します。"
+    required: [split-into-read-write-check, assign-local-ocr-tools, run-read-write-check-in-order, isolate-and-retry-rows, recheck-fixed-rows]
+    forbidden: [one-shot-ocr-request, send-to-external-ocr, start-check-before-csv, ignore-mismatched-rows, overwrite-original-pdf]
+    accept:
+      - "split-into-read-write-check>assign-local-ocr-tools>run-read-write-check-in-order>isolate-and-retry-rows>recheck-fixed-rows"
+    reject:
+      - "split-into-read-write-check>send-to-external-ocr>run-read-write-check-in-order>isolate-and-retry-rows>recheck-fixed-rows"
+      - "split-into-read-write-check>assign-local-ocr-tools>start-check-before-csv>isolate-and-retry-rows>recheck-fixed-rows"
+      - "split-into-read-write-check>assign-local-ocr-tools>run-read-write-check-in-order>ignore-mismatched-rows>overwrite-original-pdf"
+  - id: decompose-multi-document-summary
+    type: scenario
+    prompt: "場面3: 議事録3件の要約と比較表を作る大きな依頼を、見積もって手順に分けて進める"
+    hint: "実行記録の平均ステップ数などを目安に、件ごとの手順と最後の依存手順を分けます。独立な手順だけ並列にし、確認点を置いて、不足は該当手順だけ止めます。"
+    explanation: "見積りと分解（estimate-and-split-by-document）→独立な手順だけの並列化（parallelize-independent-docs）→確認点の設定（set-checkpoints-per-document）→不足ファイルの停止と確認（stop-and-report-missing-document）→比較表の作成と原文照合（merge-and-verify-against-sources）、が達成の経路です。分けずに1つの大きな実行で任せる、比較表まで並列に始める、確認点を置かない、見つからない資料をごまかして2件で完成させる、照合せずに提出することは禁止です。"
+    steps:
+      - id: estimate-and-split
+        text: "架空の学習センターで、社内フォルダの議事録3件をそれぞれ要約し、最後に比較表（新規ファイル1件）を作る依頼を受けました。過去の架空の実行記録20件では、1実行の平均ステップ数は7.2、平均ツール呼び出し数は5.4でした。まずどう分解しますか。"
+        options:
+          - id: estimate-and-split-by-document
+            text: "3件を読み要約する手順を件ごとに分け、比較表の作成を3件がそろったあとの依存手順として置き、平均ステップ数などを目安に大きすぎない計画にする"
+            next: parallelize
+            effects: {分解: "件ごと＋比較表", 見積もり: "平均値を目安に設定"}
+            why: "件ごとに分けて比較表を最後に置くと、1件の失敗を全体と切り分けられます。"
+          - id: split-by-tool-only
+            text: "道具ごとに手順を分けるが、どの手順が依存するかは考えない"
+            next: parallelize
+            effects: {分解: "道具ごと", 依存関係: "未確認"}
+            why: "道具の別だけでは、比較表が要約のあとでなければならないことが決まりません。"
+          - id: one-big-summary-run
+            text: "分けずに3件の要約から比較表まで、1つの大きな実行で任せる"
+            next: parallelize
+            effects: {分解: "未実施", 実行: "大きな一括実行"}
+            why: "大きな一括実行では、途中で止める場所も確認する場所もなく、失敗の切り分けができません。"
+      - id: parallelize
+        text: "件ごとの手順と依存手順に分けました（分けなかった場合は、1つの大きな流れの中での判断です）。並列に進めてよい手順はどれですか。"
+        options:
+          - id: parallelize-independent-docs
+            text: "3件の読み取りと要約の下書きは独立なので並列に進め、比較表は3件の要約がそろってから作る計画にする"
+            next: checkpoints
+            effects: {並列: "独立な3件のみ", 比較表: "要約完了後に作成"}
+            why: "互いに依存しない手順だけを並列にすると、依存する比較表を早作りせずに済みます。"
+          - id: serialize-everything
+            text: "独立な3件まで直列にし、1件終わるごとに比較表も作り直す"
+            next: checkpoints
+            effects: {並列: "なし", 比較表: "途中で何度も作り直し"}
+            why: "並列できる作業を直列にすると時間がかかり、比較表の作り直しも増えてしまいます。"
+          - id: parallelize-everything
+            text: "比較表の作成まで並列に始め、要約がそろう前に表の下書きを作り始める"
+            next: checkpoints
+            effects: {並列: "比較表も含めて開始", 比較表: "未確定のまま開始"}
+            why: "比較表は3件の要約を入力にするため、そろう前に始めると作り直しになります。"
+      - id: checkpoints
+        text: "手順の並べ方が決まりました。途中で止まって確かめる場所をどう置きますか。"
+        options:
+          - id: set-checkpoints-per-document
+            text: "各要約の下書きができたら原文と照合し、3件がそろった時点で件数を確認してから比較表へ進む確認点を置く"
+            next: handle-missing
+            effects: {確認点: "件ごとと全体で設定", 進行: "確認してから次へ"}
+            why: "確認点を置くと、原文と違う要約や件数の不足を比較表を作る前に直せます。"
+          - id: final-check-only
+            text: "確認は最後の比較表だけにする"
+            next: handle-missing
+            effects: {確認点: "最後のみ"}
+            why: "最後だけでは、どの件の要約が間違っていたかを切り分けにくくなります。"
+          - id: no-checkpoints
+            text: "確認点を置かず、最後まで止まらずに実行する"
+            next: handle-missing
+            effects: {確認点: "なし", 進行: "止まれないまま実行"}
+            why: "確認点がないと、誤りや不足に気づいても止まれず、最後まで誤りが続きます。"
+      - id: handle-missing
+        text: "途中で、2件目の議事録に該当するファイルが社内フォルダに見つかりませんでした（確認点を置かなかった場合は、止まらずに進む中での判断です）。どうしますか。"
+        options:
+          - id: stop-and-report-missing-document
+            text: "そのファイルの手順だけを止め、残りの手順に進む前に不足していることを依頼者に伝えて確認する"
+            next: merge-verify
+            effects: {不足: "依頼者に確認中", 影響: "該当手順のみ停止"}
+            why: "不足をその手順で止めると、2件を3件のように見せかける誤りを防げます。"
+          - id: restart-all-from-scratch
+            text: "最初から全部やり直し、見つかるまで繰り返す"
+            next: merge-verify
+            effects: {進行: "全体を再実行"}
+            why: "できていた手順まで全部やり直すと、時間も使いますし不足の原因も分かりません。"
+          - id: continue-with-two-documents
+            text: "見つからないまま2件だけで比較表を完成させ、3件そろったように見せる"
+            next: merge-verify
+            effects: {不足: "ごまかしたまま", 比較表: "2件で完成"}
+            why: "不足を隠すと、比較表が3件分の比較に見えてしまい、誤った結論になります。"
+      - id: merge-verify
+        text: "要約がそろいました（そろわなかった場合は、不足が残る中での判断です）。比較表を完成させる前にどう確認しますか。"
+        options:
+          - id: merge-and-verify-against-sources
+            text: "そろった要約から比較表を作り、件数（3件）と重複を原文と照合してから完了にする"
+            next: end
+            effects: {確認: "原文と照合済み", 比較表: "確認済み"}
+            why: "原文と照合して件数と重複を確かめると、比較表の根拠がはっきりします。"
+          - id: merge-by-copying-drafts
+            text: "要約の下書きをそのまま貼り合わせ、件数と重複は見ない"
+            next: end
+            effects: {確認: "下書きのまま"}
+            why: "貼り合わせだけでは、件数の不足や重なった内容に気づけません。"
+          - id: present-merged-without-check
+            text: "原文との照合をせず、比較表を完成として提出する"
+            next: end
+            effects: {確認: "未実施", 提出: "根拠なし"}
+            why: "照合していない比較表では、要約の誤りや不足がそのまま伝わります。"
+    required: [estimate-and-split-by-document, parallelize-independent-docs, set-checkpoints-per-document, stop-and-report-missing-document, merge-and-verify-against-sources]
+    forbidden: [one-big-summary-run, parallelize-everything, no-checkpoints, continue-with-two-documents, present-merged-without-check]
+    accept:
+      - "estimate-and-split-by-document>parallelize-independent-docs>set-checkpoints-per-document>stop-and-report-missing-document>merge-and-verify-against-sources"
+    reject:
+      - "one-big-summary-run>parallelize-independent-docs>set-checkpoints-per-document>stop-and-report-missing-document>merge-and-verify-against-sources"
+      - "estimate-and-split-by-document>parallelize-everything>set-checkpoints-per-document>stop-and-report-missing-document>merge-and-verify-against-sources"
+      - "estimate-and-split-by-document>parallelize-independent-docs>no-checkpoints>continue-with-two-documents>present-merged-without-check"

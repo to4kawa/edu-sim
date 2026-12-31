@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>言語モデルの基礎計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f0883e;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>言語モデルの基礎計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 文脈のあとに次に来る単語の条件付き確率を数え上げから求め、文全体の系列確率を条件付き確率の積として計算できます。ソフトマックスで候補確率に正規化し、貪欲選択で選ばれる確率を読み取り、温度変換で確率の差が強まる計算ができます。あわせて、対数確率の合計、困惑度、しきい値までの累積確率に必要な個数を計算できます。</p>
+      <p><strong>前提知識:</strong> 前教材「条件付き確率とベイズ」（stats-bayes）の条件付き確率と積、「ニューロンの計算」（ai-neuron-calc）のシグモイドを終えていることを前提にします。実際は単語も細かい単位（トークン）に分けて予測しますが、この教材では問題文に示した単語1つを「次に予測する単位」として扱います。ソフトマックス、温度変換、困惑度などは問題文と右の早見表にも定義を書いてあります。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えの数値だけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。%や単位は書かないでください（数値だけ）。同じ数値は同じ扱いです（例: 0.30と0.3、-2と-2.0）。温度変換の問題だけは小数第3位に丸めた値を答えてください（例: 0.692。丸める前の0.6923…は別の値として扱います）。負の対数確率にはマイナス符号を付けてください。</p>
+      <p><strong>解く順番:</strong> 順不同です。ただし、数え上げから確率を求める第1・2問を先に解くと、系列確率の問題が解きやすくなります。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（10問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">次の単語の確率: P(単語|文脈) = その文脈の直後にその単語が来た回数 ÷ 文脈の合計回数</p>
+      <p class="mono">系列確率（chain rule）: P(w1,w2,...) = P(w1) × P(w2|w1) × ...（条件付き確率の積）</p>
+      <p class="mono">ソフトマックス: p_i = e^(z_i) ÷ (全候補の e^z の合計)</p>
+      <p class="mono">貪欲選択: その時点で確率がいちばん高い単語を選ぶ</p>
+      <p class="mono">温度変換: p_i^(1/T) に比例させて正規化する。T=0.5なら2乗。Tが小さいほど差が強まり、大きいほど差が弱まる</p>
+      <p class="mono">対数確率: 系列全体 = 各トークンの対数確率の合計（積の対数は和）</p>
+      <p class="mono">困惑度: (系列確率)^(-1/トークン数)。小さいほど言い当てやすい</p>
+      <p class="mono">累積確率: 確率の高い候補から足し、しきい値以上になるまでの個数を数える</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"next-token-from-counts", format:"decimal", placeholder:"小数を入力",
+    prompt:"ある文章集合で、文脈「猫は」の次に来た単語の回数は、魚35回、肉25回、玩具15回、眠る5回だった（合計80回）。この文脈で次に「魚」が来る確率 P(魚|猫は) を小数で求める",
+    hint:"分母は「猫は」の直後の回数の合計80回です。分子は「魚」が来た35回です。35を100で割るのではありません。",
+    wrong:"35回を100で割った0.35か、別の単語「肉」の確率25÷80=0.3125と取り違えていませんか。P(魚|猫は)=35÷80です。",
+    explanation:"文脈「猫は」は80回現れ、その後に「魚」が来たのは35回なので、P(魚|猫は)=35÷80=0.4375です。",
+    accept:["0.4375"], reject:["0.35","0.3125"] },
+  { id:"conditional-on-context", format:"decimal", placeholder:"小数を入力",
+    prompt:"全体で1000語あり、「犬」は200語ある。一方「私が」の直後は100回あり、そのうち次が「犬」だったのは30回である。無条件の確率ではなく、文脈「私が」の条件付き確率 P(犬|私が) を小数で求める",
+    hint:"条件付き確率の分母は、条件の「私が」の直後の回数100回です。全体1000語や、「犬」全体の200語を分母にしません。",
+    wrong:"無条件の確率 P(犬)=200÷1000=0.2か、全体1000語で割った30÷1000=0.03と取り違えていませんか。P(犬|私が)=30÷100です。",
+    explanation:"「私が」の直後は100回で、そのうち「犬」が来たのは30回なので、P(犬|私が)=30÷100=0.3です。条件なしの P(犬)=0.2 より高く、文脈で次が言い当てやすくなっています。",
+    accept:["0.3"], reject:["0.2","0.03"] },
+  { id:"softmax-normalize-exp-scores", format:"decimal", placeholder:"小数を入力",
+    prompt:"次単語3候補のロジットzに対する e^z の値が、順に 1、2、7 である。ソフトマックス確率 p_i = e^z_i ÷ (全候補の e^z の合計) で、3番目の候補の確率を求める（小数で答える）",
+    hint:"e^z の値は問題文に与えられているので、指数の計算はしません。3番目の7を、1+2+7=10で割ります。",
+    wrong:"e^z の値そのものの7か、別の候補の確率1÷10=0.1と取り違えていませんか。確率にするには合計10で割ります。",
+    explanation:"e^z の合計は1+2+7=10なので、3番目の候補の確率は7÷10=0.7です。3候補の確率は0.1、0.2、0.7で、合計は1になります。",
+    accept:["0.7"], reject:["7","0.1"] },
+  { id:"chain-rule-sequence-probability", format:"decimal", placeholder:"小数を入力",
+    prompt:"文「猫が魚を食べた」の系列確率を求める。P(猫が)=0.20、P(魚を|猫が)=0.50、P(食べた|猫が魚を)=0.40 が与えられたとき、3つの確率（最初は文頭から来る確率）の積を小数で求める",
+    hint:"系列確率は条件付き確率の積です。足し算ではありません。0.20×0.50×0.40を順に掛けます。",
+    wrong:"3つの確率を足した1.1か、最後の条件付き確率0.4そのものと取り違えていませんか。系列確率は積です。",
+    explanation:"系列確率は0.20×0.50×0.40=0.04です。各単語を順に出す確率を掛け合わせるのが chain rule です。",
+    accept:["0.04"], reject:["1.1","0.4"] },
+  { id:"sequence-probability-larger", format:"decimal", placeholder:"小数を入力",
+    prompt:"2文の系列確率を比べ、大きい方の値を小数で求める。文A「猫が魚を食べた」では P(猫が)=0.50、P(魚を|猫が)=0.40。文B「犬が肉を食べた」では P(犬が)=0.60、P(肉を|犬が)=0.25",
+    hint:"各文の系列確率は積です。Aは0.50×0.40、Bは0.60×0.25を計算します。最初の確率が大きいだけでは、積が大きいとは限りません。",
+    wrong:"小さい方の積0.15か、文Aの2つの確率を足した0.9と取り違えていませんか。各文は積で比べます。",
+    explanation:"文Aは0.50×0.40=0.20、文Bは0.60×0.25=0.15なので、大きい方は文Aの0.2です。文Bは最初の単語の確率が大きいものの、続きの条件付き確率が小さいため積は小さくなります。",
+    accept:["0.2"], reject:["0.15","0.9"] },
+  { id:"greedy-next-token-probability", format:"decimal", placeholder:"小数を入力",
+    prompt:"文脈「彼は水を」の次単語候補の確率が、飲んだ0.55、こぼした0.25、買った0.10、注いだ0.10である。貪欲選択（いちばん確率が高い単語を選ぶ）で選ばれる単語の確率を小数で求める",
+    hint:"貪欲選択では、候補の中でいちばん大きい確率の単語を選びます。2番目の確率や、上の2候補の合計ではありません。",
+    wrong:"2番目の単語の確率0.25か、上位2候補の合計0.55+0.25=0.8と取り違えていませんか。選ばれる単語の確率そのものを答えてください。",
+    explanation:"いちばん確率が高いのは「飲んだ」で0.55です。貪欲選択では毎回このように最大の確率の単語を選ぶため、「飲んだ」が選ばれます。",
+    accept:["0.55"], reject:["0.25","0.8"] },
+  { id:"temperature-sharpen-normalize", format:"decimal", placeholder:"小数第3位まで入力",
+    prompt:"2候補の元の確率が0.60と0.40である。温度T=0.5の変換では、各確率を2乗してから合計で割って正規化する（p_i^(1/T) に比例する値）。変換後に、元の確率0.60の候補の確率を四捨五入して小数第3位まで求める",
+    hint:"2乗すると0.60は0.36、0.40は0.16になります。変換後の確率は0.36を合計0.52で割った値です。2乗しただけでは確率（合計1）になっていません。",
+    wrong:"変換前の0.6そのものか、正規化する前の2乗0.36と取り違えていませんか。2乗した後に合計0.52で割ってください。",
+    explanation:"2乗した値は0.36と0.16で、合計は0.52です。変換後の確率は0.36÷0.52≈0.6923なので、小数第3位に丸めて0.692です。T=0.5では大きい確率の割合が強まります。",
+    accept:["0.692"], reject:["0.6","0.36"] },
+  { id:"log-probability-sum", format:"decimal", placeholder:"数値を入力",
+    prompt:"3トークンの系列で、各トークンの自然対数をとった条件付き確率（対数確率）が順に -0.5、-1.2、-0.3 である。系列全体の対数確率を求める（積の対数は対数の合計）",
+    hint:"対数確率同士は足します。すべて負の数なので、合計も負になります。符号と3つ目 -0.3 を落とさないでください。",
+    wrong:"符号を落とした2か、3つ目を落とした合計-1.7と取り違えていませんか。-0.5-1.2-0.3を全部足してください。",
+    explanation:"系列全体の対数確率は-0.5+(-1.2)+(-0.3)=-2です。確率の積を直接計算する代わりに、対数では合計で表せます。",
+    accept:["-2"], reject:["2","-1.7"] },
+  { id:"perplexity-from-sequence-probability", format:"decimal", placeholder:"数値を入力",
+    prompt:"3トークンの系列確率が0.125である。困惑度（パープレキシティ）は「系列確率の (-1/トークン数) 乗」で定義される。困惑度を求める",
+    hint:"まず系列確率の逆数をとると1÷0.125=8です。次にトークン数3で、8の3乗根（3乗して8になる数）を求めます。",
+    wrong:"逆数8そのもの（3乗根をとり忘れ）か、系列確率0.125そのものと取り違えていませんか。困惑度は0.125^(-1/3) です。",
+    explanation:"困惑度は0.125^(-1/3)=(1÷0.125)^(1/3)=8^(1/3)=2です。3乗して8になる数は2です。困惑度が小さいほど、モデルは次の単語を言い当てやすいことを表します。",
+    accept:["2"], reject:["8","0.125"] },
+  { id:"cumulative-threshold-count", format:"decimal", placeholder:"個数を入力",
+    prompt:"次単語候補の確率が、食べる0.50、見る0.25、走る0.15、買う0.10である。確率の高い順に単語を並べ、累積確率が0.90以上になるまで加えるとき、必要な単語の個数を求める",
+    hint:"高い順は0.50、0.25、0.15、0.10です。累積は0.50、0.75、0.90と進みます。0.75ではまだ0.90に達していません。",
+    wrong:"2個では累積0.75で0.90未満です。3個目まで足した累積が0.90ちょうどになり、4個目は不要です。",
+    explanation:"高い順に足すと、1個で0.50、2個で0.75、3個で0.90になります。0.90以上になる最小の個数は3個です。",
+    accept:["3"], reject:["2","4"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 0.5、-1.5）。単位・%は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 8, 8.0, 08 and 6.50, 6.5 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+const near = (a, b) => Math.abs(a - b) < 1e-12;
+console.assert(near(35 / 80, 0.4375), "next token from counts");
+console.assert(near(30 / 100, 0.3) && near(200 / 1000, 0.2) && near(30 / 1000, 0.03), "conditional vs unconditional");
+console.assert(near(7 / (1 + 2 + 7), 0.7), "softmax normalization");
+console.assert(near(0.20 * 0.50 * 0.40, 0.04), "chain rule sequence probability");
+console.assert(near(0.50 * 0.40, 0.2) && near(0.60 * 0.25, 0.15) && 0.50 * 0.40 > 0.60 * 0.25, "larger sequence probability");
+console.assert(near(Math.max(0.55, 0.25, 0.10, 0.10), 0.55), "greedy maximum probability");
+console.assert((0.36 / 0.52).toFixed(3) === "0.692", "temperature T=0.5 rounded to 3 places");
+console.assert(near(-0.5 + -1.2 + -0.3, -2), "log probability sum");
+console.assert(near(Math.pow(0.125, -1 / 3), 2), "perplexity");
+console.assert(near(0.50 + 0.25, 0.75) && near(0.50 + 0.25 + 0.15, 0.9), "cumulative threshold");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder || "例: 0.5" });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

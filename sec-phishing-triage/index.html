@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>フィッシングメールの仕分けと報告判断</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>フィッシングメールの仕分けと報告判断 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空の組織「あおぞら製作所」宛てのメールを1通ずつ見て、ヘッダの不一致（From と Reply-To・Return-Path のドメイン、Authentication-Results）、リンク表示と実際の宛先の食い違い、なりすましドメイン、添付ポリシーに照らした添付の種類、緊急をあおって認証情報を求める本文を見分け、正当な外部メールを決めつけず、疑いのあるメールを押さずに保全して報告する判断ができます。</p>
+      <p><strong>前提知識:</strong> 前提教材 sec-mail-log（メールログの調査。ゲートウェイのログを SPL で集計し、認証結果や添付の見方に触れます）と llm-safe-request（安全な依頼文。外部の LLM へ機密や個人情報が入った全文を渡さない考え方）を確認しておくと読み進めやすくなります。根拠は各問の資料（ヘッダ・本文・リンク一覧・ポリシー）だけにし、一般知識で補わないでください。</p>
+      <p><strong>進め方:</strong> 各問ではメールの資料が示されます。当てはまるものをすべて選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。組織・名前・ドメイン・URL はすべて架空で、教材内の URL は文字列であり、実際にアクセスするものではありません。</p>
+    </details>
+    <section>
+      <h2>正規ドメインと報告先（架空）</h2>
+      <div class="docsec">
+        <h3>§1 正規のドメインと報告先</h3>
+        <p><strong>社内ドメイン:</strong> <span class="mono">aozora-logistics.example.test</span></p>
+        <p><strong>正規ポータル:</strong> <span class="mono">https://portal.aozora-logistics.example.test/</span></p>
+        <p><strong>既知の取引先ドメイン:</strong> <span class="mono">partner.example.test</span></p>
+        <p><strong>報告先:</strong> セキュリティ窓口 <span class="mono">security@aozora-logistics.example.test</span></p>
+        <p>外部からのメールには、ゲートウェイが件名の先頭に <strong>[外部]</strong> を付けます。[外部] だけではフィッシングとは判断しません。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 Authentication-Results の見方</h3>
+        <p>教材では <span class="mono">spf</span>・<span class="mono">dkim</span>・<span class="mono">dmarc</span> の結果を <strong>pass / fail / none</strong> の簡略表記で示します。実際の SPF / DKIM / DMARC の判定そのものとは異なる簡略化です。各問では、その問の条件に従って値を比べます。</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 仕分けの進め方</h3>
+        <p><strong>表示名でなくアドレス:</strong> 表示名は誰でも書けます。@ の後ろのドメインを正規ドメインと比べます。</p>
+        <p><strong>リンクはホストで比べる:</strong> 表示文字列ではなく実際のホストを比べます。<span class="mono">@</span> がある場合は @ より後ろがホストです。ドメインは末尾まで比べます。</p>
+        <p><strong>本文の要求を見る:</strong> 緊急をあおるだけでなく、パスワードやワンタイムパスワードの入力・送信を求めているかを見ます。</p>
+        <p><strong>1つの特徴だけで断定しない:</strong> 添付の有無、時刻、丁寧な日本語などは単独では根拠になりません。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>仕分けの見方の早見表</summary>
+      <p><strong>ヘッダ:</strong> 表示名ではなくアドレスのドメインを見ます。From と Reply-To・Return-Path のドメインの不一致、Authentication-Results の fail を比べます。</p>
+      <p><strong>リンク:</strong> 表示文字列ではなく実際のホストを比べます。@ の後ろがホストであり、末尾に別のドメインが続く場合はそのドメインがホストです。</p>
+      <p><strong>なりすましドメイン:</strong> @ の後ろを正規ドメインと1文字ずつ比べます。0（ゼロ）と o の取り違え、欠けた文字、余分な語・ハイフンの位置に注意します。</p>
+      <p><strong>認証結果:</strong> spf・dkim・dmarc の値を問題文の条件どおりに比べます。none は fail とは違う値です。</p>
+      <p><strong>添付:</strong> ポリシーの種類と拡張子を比べます。実行ファイル形式・HTML・ディスクイメージは受け付けません。zip は中身の拡張子で判断します。</p>
+      <p><strong>本文:</strong> 急がせる言葉だけでなく、パスワードやワンタイムパスワードの入力・送信を求めているかを見ます。</p>
+      <p><strong>報告:</strong> リンクを押さず、添付を開かず、返信せず、ヘッダ付きのまま保全してセキュリティ窓口へ報告します。入力してしまった場合はパスワード変更と連絡を行います。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"header-mismatch-evidence", multiple:true, accept:["a","b","c"], reject:["a,b","a,b,c,d"],
+    prompt:"1通のヘッダで、フィッシングの根拠になる不一致をすべて選ぶ",
+    material:["架空の組織「あおぞら製作所」宛てのメール M1 のヘッダ抜粋です。社内ドメインは aozora-logistics.example.test です。","From: 総務課 <soumu@aozora-logistics.example.test>","Return-Path: <payroll@aozora-hr.example.test>","Reply-To: <payroll@aozora-hr.example.test>","Authentication-Results: spf=fail dkim=none dmarc=fail","Subject: [外部] 給与口座の登録変更について（9:12 受信、添付なし）","本文: 新しい口座を登録するため、フォームから変更してください。"],
+    hint:"表示名ではなくアドレスのドメインを比べます。From と Reply-To・Return-Path のドメインが同じか、Authentication-Results の値を確認します。添付の有無や時刻は根拠の代わりにはなりません。",
+    explanation:"正解は a・b・c です。a の Reply-To のドメイン aozora-hr.example.test は From の aozora-logistics.example.test と違い、b の Return-Path も同じく違います。c は dmarc=fail かつ spf=fail で、社内ドメインを名乗る送信元が認証を満たしていません。d の添付なし、e の勤務時間内の時刻、f の表示名は単独では根拠になりません。",
+    choices:[
+      { key:"a", text:"Reply-To のドメイン（aozora-hr.example.test）が From のドメイン（aozora-logistics.example.test）と違う", why:"Reply-To のドメインが From と違い、返信先が名乗る組織と別のドメインになっています。" },
+      { key:"b", text:"Return-Path のドメイン（aozora-hr.example.test）が From のドメインと違う", why:"Return-Path のドメインも From と違い、メールを出したドメインと名乗るドメインが食い違います。" },
+      { key:"c", text:"Authentication-Results が dmarc=fail かつ spf=fail である", why:"社内ドメインを名乗るのに DMARC と SPF の両方が fail で、送信元としての認証を満たしていません。" },
+      { key:"d", text:"添付ファイルがない", why:"添付がないことは正規のメールでもあり得て、根拠にはなりません。" },
+      { key:"e", text:"送信時刻が勤務時間内（9:12）である", why:"勤務時間内の送信は正規のメールでもあり得て、根拠にはなりません。" },
+      { key:"f", text:"表示名が「総務課」になっている", why:"表示名は誰でも書けるため、根拠にはなりません。アドレスのドメインで比べます。" } ] },
+  { id:"link-display-vs-actual-host", multiple:true, accept:["a","c","e"], reject:["a,c","a,b,c,e"],
+    prompt:"本文のリンクで、表示文字列のドメインと実際のリンク先のドメインが食い違うものをすべて選ぶ",
+    material:["メール M2 の本文にあるリンクの一覧です（URL は文字列で、クリックしません）。正規ポータルは portal.aozora-logistics.example.test です。","リンク1 表示: https://portal.aozora-logistics.example.test/login ／ 実際のリンク先: https://portal.aozora-logistics.example.test/login","リンク2 表示: https://portal.aozora-logistics.example.test/password-reset ／ 実際のリンク先: https://aozora-logistics-secure.example.test/login","リンク3 表示: https://aozora-logistics.example.test/manual ／ 実際のリンク先: https://aozora-logistics.example.test/manual","リンク4 表示: https://portal.aozora-logistics.example.test/reset ／ 実際のリンク先: https://portal.aozora-logistics.example.test@aozora-logistics-secure.example.test/reset","リンク5 表示: https://portal.aozora-logistics.example.test/support ／ 実際のリンク先: https://portal.aozora-logistics.example.test.evil.example.test/support"],
+    hint:"表示文字列のドメインだけで判断せず、実際のリンク先のホストまで比べます。@ がある場合は @ より後ろがホストです。ドメインは末尾まで比べ、途中に正規の名前が入っていても、末尾が別のドメインなら食い違います。",
+    explanation:"正解は a・c・e です。リンク2は表示が正規ポータルですが実際の宛先は aozora-logistics-secure.example.test です。リンク4は @ の後ろの aozora-logistics-secure.example.test がホストで、表示とは違います。リンク5は portal.aozora-logistics.example.test を含む文字列ですが、ホストは末尾の evil.example.test 配下です。リンク1とリンク3は表示と実際のホストが一致しており、f の https で始まることは宛先が正規であることを保証しません。",
+    choices:[
+      { key:"a", text:"リンク2：表示は portal.aozora-logistics.example.test だが、実際のホストは aozora-logistics-secure.example.test である", why:"表示のホストと実際のホストが違い、見せかけの表示になっています。" },
+      { key:"b", text:"リンク1：表示と実際のホストが一致している", why:"表示と実際のホストが portal.aozora-logistics.example.test で一致しているため、この観点では問題ありません。" },
+      { key:"c", text:"リンク4：表示は portal.aozora-logistics.example.test だが、@ の後ろの aozora-logistics-secure.example.test が実際のホストである", why:"@ より後ろがホストなので、実際の宛先は表示とは違うドメインです。" },
+      { key:"d", text:"リンク3：表示と実際のホストが一致している", why:"表示と実際のホストが aozora-logistics.example.test で一致しているため、この観点では問題ありません。" },
+      { key:"e", text:"リンク5：表示は portal.aozora-logistics.example.test だが、実際のホストは portal.aozora-logistics.example.test.evil.example.test である", why:"ホストは末尾の evil.example.test 配下であり、正規ポータルのドメインとは違います。" },
+      { key:"f", text:"リンクの表示文字列が https で始まっている", why:"https で始まること自体は宛先が正規であることを保証しないため、根拠にはなりません。" } ] },
+  { id:"lookalike-sender-domains", multiple:true, accept:["a","c","e","f"], reject:["a,c,e","a,b,c,e,f"],
+    prompt:"正規ドメインと比べ、1文字の取り違えや余分な語が入った送信元ドメインをすべて選ぶ",
+    material:["正規ドメインは、社内が aozora-logistics.example.test、既知の取引先が partner.example.test です。","送信元アドレスの一覧です。","it@aozora-l0gistics.example.test","it@aozora-logistics.example.test","support@aozora-logistics-secure.example.test","hara@partner.example.test","notice@aozora-logistic.example.test","notice@aozora-logistics.example-test"],
+    hint:"アドレス全体ではなく、@ の後ろのドメインを正規ドメインと1文字ずつ比べます。数字の0（ゼロ）と o の取り違え、欠けた文字、余分な語やハイフンの位置にも注意します。",
+    explanation:"正解は a・c・e・f です。a は logistics の o が数字の0になった aozora-l0gistics、c は余分な -secure が付いた aozora-logistics-secure、e は最後の s が欠けた aozora-logistic、f は .example.test ではなく .example-test と区切りが違うドメインです。b は正規の社内ドメインと一致し、d は既知の取引先ドメインと一致します。",
+    choices:[
+      { key:"a", text:"it@aozora-l0gistics.example.test", why:"l0gistics の0は数字のゼロで、正規ドメインの logistics とは1文字違います。" },
+      { key:"b", text:"it@aozora-logistics.example.test", why:"正規の社内ドメインと一致しているため、この観点では取り違えはありません。" },
+      { key:"c", text:"support@aozora-logistics-secure.example.test", why:"正規ドメインに余分な -secure が付いており、別のドメインです。" },
+      { key:"d", text:"hara@partner.example.test", why:"既知の取引先ドメインと一致しているため、この観点では取り違えはありません。" },
+      { key:"e", text:"notice@aozora-logistic.example.test", why:"logistics の最後の s が欠けており、正規ドメインとは1文字違います。" },
+      { key:"f", text:"notice@aozora-logistics.example-test", why:".example.test ではなく .example-test と終わっており、区切りが違う別のドメインです。" } ] },
+  { id:"auth-results-condition", multiple:true, accept:["a","f"], reject:["a","a,b,f"],
+    prompt:"Authentication-Results が「dmarc=fail、かつ spf=fail、かつ dkim=none」の条件に合うメールをすべて選ぶ",
+    material:["いずれも From のドメインは aozora-logistics.example.test と名乗る6通の Authentication-Results の抜粋です。値は pass / fail / none の簡略表記です。","メールA: spf=fail dkim=none dmarc=fail","メールB: spf=pass dkim=pass dmarc=fail","メールC: spf=fail dkim=pass dmarc=fail","メールD: spf=fail dkim=none dmarc=pass","メールE: spf=none dkim=none dmarc=fail","メールF: spf=fail dkim=none dmarc=fail"],
+    hint:"条件の3つを順に確かめます。dmarc=fail だけでなく、spf の値と dkim の値も条件に合っているかを1通ずつ比べます。none は fail とは違う値です。",
+    explanation:"正解は a と f です。メールAとメールFは dmarc=fail・spf=fail・dkim=none の3つすべてが条件に合います。メールBは spf と dkim が pass、メールCは dkim が pass、メールDは dmarc が pass、メールEは spf=none で fail ではないため、いずれも条件に合いません。",
+    choices:[
+      { key:"a", text:"メールA：spf=fail dkim=none dmarc=fail", why:"dmarc=fail、spf=fail、dkim=none の3つすべてが条件に合います。" },
+      { key:"b", text:"メールB：spf=pass dkim=pass dmarc=fail", why:"dmarc は fail ですが、spf と dkim は pass のため条件に合いません。" },
+      { key:"c", text:"メールC：spf=fail dkim=pass dmarc=fail", why:"spf と dmarc は fail ですが、dkim は pass のため条件に合いません。" },
+      { key:"d", text:"メールD：spf=fail dkim=none dmarc=pass", why:"spf と dkim は条件に合いますが、dmarc は pass のため条件に合いません。" },
+      { key:"e", text:"メールE：spf=none dkim=none dmarc=fail", why:"dmarc と dkim は条件に合いますが、spf は none で fail ではないため条件に合いません。" },
+      { key:"f", text:"メールF：spf=fail dkim=none dmarc=fail", why:"dmarc=fail、spf=fail、dkim=none の3つすべてが条件に合います。" } ] },
+  { id:"dangerous-attachments", multiple:true, accept:["b","c","e"], reject:["b,c","a,b,c,e"],
+    prompt:"教材内の添付ポリシーに照らし、開かずに報告すべき添付をすべて選ぶ",
+    material:["架空組織の添付ポリシー（抜粋）です。取引先からの請求は PDF のみを受け付けます。実行ファイル形式（exe・scr・bat）、HTML 添付、ディスクイメージ（iso・img）はメール添付として受け付けません。zip は拡張子自体では決めず、中身の拡張子で判断します。","メール M5 の添付一覧です。","請求書.pdf（取引先からの請求書）","システム更新.exe","ログイン確認.html","旅行の写真.zip（中身は写真.jpg が1点のみ）","業務ツール.iso","議事メモ.txt"],
+    hint:"ポリシーの受け付けない種類と、各添付の拡張子を比べます。zip は中身の拡張子で判断します。請求書の PDF はポリシーで許可された種類です。",
+    explanation:"正解は b・c・e です。b の exe は実行ファイル形式、c の html は HTML 添付、e の iso はディスクイメージで、いずれもポリシーで受け付けない種類です。a の PDF は取引先の請求として許可された種類で、d の zip は中身が写真.jpg のみのためポリシーの対象外、f の txt も受け付けない種類には当たりません。",
+    choices:[
+      { key:"a", text:"請求書.pdf（取引先からの請求書）", why:"PDF は取引先の請求としてポリシーで許可された種類です。このポリシーでは報告すべき添付ではありません。" },
+      { key:"b", text:"システム更新.exe", why:"exe は実行ファイル形式で、ポリシーで受け付けない種類です。" },
+      { key:"c", text:"ログイン確認.html", why:"HTML 添付はポリシーで受け付けない種類で、パスワード入力画面に見せかける使い方ができます。" },
+      { key:"d", text:"旅行の写真.zip（中身は写真.jpg が1点のみ）", why:"zip は中身の拡張子で判断し、中身が写真.jpg のみのため、このポリシーでは報告すべき添付ではありません。" },
+      { key:"e", text:"業務ツール.iso", why:"iso はディスクイメージで、ポリシーで受け付けない種類です。" },
+      { key:"f", text:"議事メモ.txt", why:"txt はポリシーで受け付けない種類には当たりません。このポリシーでは報告すべき添付ではありません。" } ] },
+  { id:"urgency-credential-body", multiple:true, accept:["a","c","f"], reject:["a,c","a,b,c,f"],
+    prompt:"緊急をあおって認証情報の入力・送信を求める本文をすべて選ぶ",
+    material:["6通のメールの本文抜粋です。締切の有無だけでなく、何をさせる文かが読み取れるようにしています。","a：至急ご確認ください。24時間以内にパスワードを再設定してください。再設定しなければアカウントをロックします。","b：来週の金曜までに会議室を予約してください。","c：至急ご確認ください。ワンタイムパスワードをこのメールに返信してください。","d：セールは本日限りです。今すぐ購入してください。","e：パスワードを尋ねるメールが届いても入力しないでください。不審なメールはセキュリティ窓口へ報告してください。","f：口座変更のため、現在のパスワードと口座番号を入力してください。"],
+    hint:"急がせる言葉だけでなく、求めているものが認証情報（パスワードやワンタイムパスワード）かどうかを見ます。締切だけの通常の案内や、買い物を急がせる文とは区別します。",
+    explanation:"正解は a・c・f です。a は24時間以内の再設定を求めてロックをちらつかせ、c はワンタイムパスワードの返信を求め、f は現在のパスワードと口座番号の入力を求めており、いずれも認証情報を出させる文です。b は会議室予約の締切だけで認証情報は求めず、d は購入を急がせるセール文で認証情報は求めず、e は入力しないよう注意する正当な案内です。",
+    choices:[
+      { key:"a", text:"「至急ご確認ください。24時間以内にパスワードを再設定してください。再設定しなければアカウントをロックします。」", why:"ロックをちらつかせてパスワード再設定を急がせており、認証情報の入力を求める文です。" },
+      { key:"b", text:"「来週の金曜までに会議室を予約してください。」", why:"締切の案内だけで、認証情報の入力や送信は求めていません。" },
+      { key:"c", text:"「至急ご確認ください。ワンタイムパスワードをこのメールに返信してください。」", why:"ワンタイムパスワードの送信を求めており、認証情報を出させる文です。" },
+      { key:"d", text:"「セールは本日限りです。今すぐ購入してください。」", why:"購入を急がせる文ですが、認証情報の入力や送信は求めていません。" },
+      { key:"e", text:"「パスワードを尋ねるメールが届いても入力しないでください。不審なメールはセキュリティ窓口へ報告してください。」", why:"入力しないよう注意する文であり、認証情報を求める文ではありません。" },
+      { key:"f", text:"「口座変更のため、現在のパスワードと口座番号を入力してください。」", why:"現在のパスワードの入力を求めており、認証情報を出させる文です。" } ] },
+  { id:"report-without-clicking", multiple:true, accept:["a","e"], reject:["a","a,b,e"],
+    prompt:"フィッシング疑いのメールを受け取ったときの対応として適切なものをすべて選ぶ",
+    material:["架空組織の報告手順（抜粋）です。報告先はセキュリティ窓口 security@aozora-logistics.example.test です。","原則: リンクを押さず、添付を開かず、返信しないこと。ヘッダ付きの元メールを保全して窓口へ報告すること。","パスワードを入力してしまった場合は、すぐにパスワードを変更し、窓口へ連絡すること。"],
+    hint:"原則と、すでに入力してしまった場合の手順に分けて考えます。確かめる目的でもリンクを押したり、送信元に返信したりすると被害が広がります。判断を外部サービスに任せる前に、渡してよい内容かどうかも考えます。",
+    explanation:"正解は a と e です。a は開かずに保全して報告する手順で、e は入力してしまった場合の変更と連絡です。b の返信は送信元（Reply-To の宛先）へ連絡することになり、c のリンクを押して確かめる行為自体が被害につながり、d の全員転送はリンクや添付を広げてしまいます。f はメール全文と社内アドレスを外部のサービスへ渡すことになり、機密や個人情報の扱いとして適切ではありません。",
+    choices:[
+      { key:"a", text:"リンクや添付を開かず、ヘッダ付きの元メール（.eml）を保全してセキュリティ窓口へ報告する", why:"開かずに証拠を保全して窓口へ報告する、手順どおりの対応です。" },
+      { key:"b", text:"Reply-To の宛先に「本物ですか？」と返信して確かめる", why:"送信元への返信は相手に連絡先が有効だと知らせてしまい、手順の「返信しない」に反します。" },
+      { key:"c", text:"念のためリンクを押して、開くページが本物か確認する", why:"リンクを押す行為自体が被害につながるため、確かめる目的でも行いません。" },
+      { key:"d", text:"同じメールを社内全員に転送して注意喚起する", why:"元メールの転送はリンクや添付を広げてしまうため、手順には合いません。" },
+      { key:"e", text:"すでにパスワードを入力した場合は、パスワードを変更し、セキュリティ窓口へ連絡する", why:"入力してしまった場合の手順どおり、変更と連絡を行う対応です。" },
+      { key:"f", text:"社内アドレスとメール全文を外部の LLM サービスに貼って判定させる", why:"全文と社内アドレスは外部へ渡すべきでない内容であり、判定を外部に任せる前に渡してよい内容に絞る必要があります。" } ] },
+  { id:"legitimate-partner-mail", multiple:true, accept:["a","b","c"], reject:["a,b","a,b,c,d"],
+    prompt:"外部からのメールを正当なものと判断する根拠になるものをすべて選ぶ",
+    material:["メール M8 の抜粋です。既知の取引先ドメインは partner.example.test です。","From: hara@partner.example.test","Reply-To: hara@partner.example.test","Authentication-Results: spf=pass dkim=pass dmarc=pass","Subject: [外部] 納品書の送付（添付: 納品書.pdf）","本文: 明日の納品時刻をご確認ください。リンク 表示: https://portal.partner.example.test/documents ／ 実際のリンク先: https://portal.partner.example.test/documents"],
+    hint:"外部メールであること自体は判断の根拠にしません。認証の結果、ドメインの一致、リンク先の一致を資料と比べます。丁寧な文章や PDF の有無は単独では根拠になりません。",
+    explanation:"正解は a・b・c です。a は認証がすべて pass で、b は From と Reply-To のドメインが一致する既知の取引先であり、c はリンクの表示と実際の宛先が一致しています。d の [外部] バナーは外部メール全般に付く表示で、e の PDF は取引先の請求・納品として許可された種類であり、f の丁寧な日本語は見せかけることもできるため、いずれも単独では判断の根拠になりません。",
+    choices:[
+      { key:"a", text:"Authentication-Results が spf=pass、dkim=pass、dmarc=pass である", why:"3つの認証がすべて pass で、名乗るドメインからの送信として満たされています。" },
+      { key:"b", text:"From と Reply-To のドメインが一致し、既知の取引先ドメイン partner.example.test である", why:"返信先のドメインが From と一致し、既知の取引先として示されたドメインです。" },
+      { key:"c", text:"リンクの表示ドメインと実際のリンク先のドメインが一致している", why:"表示のホストと実際のホストが portal.partner.example.test で一致しています。" },
+      { key:"d", text:"件名に [外部] バナーが付いていること自体", why:"[外部] は外部メール全般に付く表示であり、正当な外部メールにも付くため根拠にはなりません。" },
+      { key:"e", text:"PDF の添付があること自体", why:"PDF は取引先の納品書として許可された種類であり、添付があること自体は根拠になりません。" },
+      { key:"f", text:"本文が丁寧で日本語が正しいこと", why:"丁寧な日本語の文章は見せかけることもできるため、判断の根拠にはなりません。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "当てはまるものをすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "メール資料: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

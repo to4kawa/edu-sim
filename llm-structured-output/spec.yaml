@@ -1,0 +1,362 @@
+schema: sim-spec/v1
+id: llm-structured-output
+version: "1.0.0"
+case_sensitive: true
+title: 構造化出力の検証
+tool: 架空の出力スキーマと LLM が返した JSON フィールドの照合（型と列挙値の違反）
+audience: プロンプトの組み立てとコンテキスト予算を終えた学習者
+language: ja
+summary: >
+  架空のスキーマ（必須キー・型・列挙値・数値の範囲・配列の要素・入れ子の必須キー・文字列の形式）を各問に示し、
+  LLM が返した JSON のフィールドと突き合わせて、スキーマに違反する項目をすべて選ぶ choice 型の教材。全8問（すべて複数選択）。
+  対象は生成された出力側の検証であり、llm-prompt-slots が扱う依頼文側の要素とキー不足の指定とは重ならない。
+  名前・数値・コードはすべて架空である。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - "文字列 \"18\" と整数 18、文字列 \"false\" と論理値 false、数値 1 と論理値 true のように、見た目が似ても型が違う値を区別できる"
+  - "列挙値の表にない値や、大文字小文字の違う列挙値（JA と ja）を違反として選べる"
+  - "null は欠落と同じではないこと、必須キーの欠落だけが違反になり任意キーの欠落は違反でないことを区別できる"
+  - "定義されていないキーが出力に混ざった場合を、スキーマに「定義外キーは使えない」とあるときだけ違反として選べる"
+  - "数値の範囲（下限ちょうどは違反でないこと）、配列の要素数と要素の型、入れ子のオブジェクトの中の必須キーと型を確かめられる"
+  - "文字列に形式が指定されている場合は、英字の大文字・数字の桁数・日付の区切りまで形式に合うか確かめられる"
+  - "正しいフィールドを誤って選ばないよう、フィールドごとに型・列挙値・必須・範囲・形式を確かめて選べる"
+
+prerequisites:
+  - llm-prompt-slots（依頼文の側で指示・文脈・制約・出力形式を分け、JSON のキー名の不足を見分ける教材。本教材は生成された出力側の検証を扱う）
+  - llm-context-budget（文脈の断片を予算に収めて選ぶ教材。本教材でスキーマの定義を読むための前提）
+  - JSON の基本形：文字列は引用符で囲み、整数は小数なしの数値、論理値は true / false、null は値の 1 つ（各問の根拠と早見表にも示す）
+  - 根拠は各問のスキーマだけにすること（一般知識で補わない）
+
+output_schema_rules:
+  - "文字列は引用符で囲まれた値、整数は小数なしの数値、論理値は true / false だけが該当する。文字列 \"18\" は整数ではなく、数値 1 は論理値 true ではない"
+  - "列挙値の指定があるフィールドは、表にある文字列と完全に一致するときだけ違反でない。大文字小文字も区別する（case_sensitive: true）"
+  - "必須キーが出力にない場合は違反にする。任意キーがない場合は違反にしないが、任意キーを出す場合は定義された型・範囲・形式に合わせる"
+  - "定義されていないキー（定義外キー）は、各問のスキーマに「定義されていないキーは使えません」とある場合だけ違反にする"
+  - "数値の範囲や配列の要素数の指定がある場合は、型が合っていても範囲・要素数の外なら違反にする。下限ちょうどの値は範囲内として違反にしない"
+  - "配列の要素や入れ子のオブジェクトの中も同じスキーマで検証する。入れ子の中の必須キーが欠けても違反にする"
+  - "文字列に形式（大文字英字と数字の桁数、日付の区切りなど）が指定されている場合は、文字列であっても形式に合わなければ違反にする"
+  - "null は欠落とは別の値であり、文字列・整数・論理値としては扱わない。null が許されるかどうかは各問のスキーマの定義に従う"
+
+input_rules:
+  - "choice 型。すべての問で複数選択（multiple: true）であり、スキーマに違反する項目をすべて選んで「回答」ボタンを押す"
+  - "選択肢は LLM が返した JSON のフィールドである（欠けた必須キーは、その旨を示す選択肢で表す）。スキーマに合うフィールドは選ばない"
+  - "未選択のときは判定しない。選択を書き直したら、その問題の判定は消える"
+  - "複数選択の accept は key をカンマで区切った文字列（例: \"a,c\"）で、順不同で比べる"
+  - "根拠は各問のスキーマだけにする。一般知識や実際の製品の細部で補わない"
+  - "選択中の表示は正誤を示唆しない中立の色にする"
+  - "教材に出てくるスキーマ・名前・数値・コードはすべて架空である"
+
+verification_notes:
+  - "正解の検算は、タスクの JavaScript の判定（選択集合の比較）とは別に、node の独立検証器で各フィールドをスキーマ（型・列挙値・必須・範囲・配列要素・入れ子の必須・文字列の形式）の順に検証して求めた違反集合が、accept と一致することを確かめて行った"
+  - "node 検証: inventory-type-extra の違反は b,e（reject の b / a,b,e は正解集合と一致しない）"
+  - "node 検証: ticket-enum-null-bool の違反は b,c,d（reject の b,c / a,b,c,d は正解集合と一致しない）"
+  - "node 検証: reservation-nested-array-element の違反は b,d,e（reject の b,d / a,b,d,e は正解集合と一致しない）"
+  - "node 検証: book-empty-tags-nested-age の違反は b,c,e（reject の b,c / a,b,c,e は正解集合と一致しない）"
+  - "node 検証: product-range-bool-null の違反は b,d,e（reject の b,d / a,b,d,e は正解集合と一致しない）"
+  - "node 検証: profile-missing-required の違反は b,c,e,f（reject の b,c,e / a,b,c,e,f は正解集合と一致しない）"
+  - "node 検証: order-items-delivery-nested の違反は b,c,e（reject の b,c / a,b,c,e は正解集合と一致しない）"
+  - "node 検証: course-code-format-range の違反は a,b,d（reject の a,b / a,b,c,d は正解集合と一致しない）"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    below_header: role=status の読み上げ領域を1か所だけ置き、直近の判定結果を書く
+    left: guidance（折りたたみ可・初回は開いた状態）/ 問題8問（スキーマ・選択肢（出力のフィールド）・回答ボタン・判定・選んだ選択肢の理由・ヒント・解答を見る・解説）
+    right: task checklist（達成状況の反映）+ 検証の見方の早見表（折りたたみ）
+  style: dark palette, no external assets
+  feedback: >
+    choice 型。各問の容器に data-task、選べる要素に data-choice（複数選択はチェックボックス）、
+    判定結果の要素に data-result を付け、「回答」ボタンで判定し「○ 正解」/「✕ 不正解」を文字でも出す。
+    選択中の表示は正誤を示唆しない中立色にする。不正解のときは選んだ選択肢ごとに
+    choices[].why を1行ずつ出す。未選択では判定せず、選択を書き直すと判定は消える。
+    正解と解説は、正解したあとか「解答を見る」を押したときに出す。解答を見てから達成した問題は
+    「解答後」として達成数とタスク一覧で区別する。リセットで選択・判定・ヒントの開閉を最初に戻す。
+    進捗は保存しない。
+
+tasks:
+  - id: "inventory-type-extra"
+    type: choice
+    multiple: true
+    prompt: "在庫確認の出力で、スキーマに違反するフィールドをすべて選ぶ"
+    material:
+      - "架空の在庫確認メモの出力スキーマです。選択肢は LLM が返した JSON のフィールドです。"
+      - "必須：item_name（文字列）、quantity（整数・0以上）、status（文字列の列挙値 in_stock / low / sold_out）"
+      - "任意：memo（文字列）、checked_at（文字列）。任意キーを出す場合は型も合わせます"
+      - "定義されていないキーは使えません。列挙値は大文字小文字を区別し、表にない値は使えません"
+    hint: "各フィールドを、必須か任意か、型は何か、列挙値なら表にあるか、定義されたキーか、の順に確かめます。値は見た目が数字でも、引用符で囲まれていれば文字列です。"
+    explanation: "正解は b、e です。b の quantity は整数ではなく文字列の \"18\" で、型がスキーマと違います。e の warehouse_code は定義されていないキーです。a・c・d・f は型と列挙値がスキーマどおりです。"
+    choices:
+      - key: "a"
+        text: "item_name: \"ボールペン（黒）\""
+        why: "item_name は必須の文字列で、値も文字列です。違反ではありません。"
+      - key: "b"
+        text: "quantity: \"18\""
+        why: "quantity は整数の指定ですが、値は文字列 \"18\" で型が違います。"
+      - key: "c"
+        text: "status: \"low\""
+        why: "status は列挙値 low で、指定された列挙値の中にあります。違反ではありません。"
+      - key: "d"
+        text: "memo: \"棚B-2\""
+        why: "memo は任意ですが、出す場合は文字列で、値も文字列です。違反ではありません。"
+      - key: "e"
+        text: "warehouse_code: \"A-3\""
+        why: "warehouse_code はスキーマに定義されていないキーで、定義外のキーは使えません。"
+      - key: "f"
+        text: "checked_at: \"2026-11-04\""
+        why: "checked_at は任意の文字列で、値も文字列です。違反ではありません。"
+    accept:
+      - "b,e"
+    reject:
+      - "b"
+      - "a,b,e"
+  - id: "ticket-enum-null-bool"
+    type: choice
+    multiple: true
+    prompt: "サポートチケットの出力で、スキーマに違反するフィールドをすべて選ぶ"
+    material:
+      - "架空のサポートチケットの出力スキーマです。選択肢は LLM が返した JSON のフィールドです。"
+      - "必須：ticket_id（文字列）、priority（文字列の列挙値 low / normal / high）、assignee（文字列）、resolved（論理値 true / false）、score（整数・0から100）"
+      - "任意：category（文字列）。任意キーを出す場合は型も合わせます"
+      - "null は「値がない」ではなく JSON の値の 1 つで、文字列や整数としては扱いません。定義されていないキーは使えません"
+    hint: "文字列 \"false\" と論理値 false は違います。null も文字列ではありません。各フィールドの型の定義と比べます。"
+    explanation: "正解は b、c、d です。b の priority は列挙値 low / normal / high の外の urgent です。c の assignee は文字列ではなく null です。d の resolved は論理値ではなく文字列の \"false\" です。a・e・f は型と範囲がスキーマどおりです。"
+    choices:
+      - key: "a"
+        text: "ticket_id: \"T-1042\""
+        why: "ticket_id は必須の文字列で、値も文字列です。違反ではありません。"
+      - key: "b"
+        text: "priority: \"urgent\""
+        why: "priority は列挙値 low / normal / high の指定ですが、urgent は表にありません。"
+      - key: "c"
+        text: "assignee: null"
+        why: "assignee は文字列の指定ですが、値は null で文字列ではありません。"
+      - key: "d"
+        text: "resolved: \"false\""
+        why: "resolved は論理値 true / false の指定ですが、値は文字列の \"false\" で型が違います。"
+      - key: "e"
+        text: "score: 87"
+        why: "score は整数で 0 から 100 の範囲内です。違反ではありません。"
+      - key: "f"
+        text: "category: \"配送\""
+        why: "category は任意の文字列で、値も文字列です。違反ではありません。"
+    accept:
+      - "b,c,d"
+    reject:
+      - "b,c"
+      - "a,b,c,d"
+  - id: "reservation-nested-array-element"
+    type: choice
+    multiple: true
+    prompt: "宿泊予約の出力で、スキーマに違反するフィールドをすべて選ぶ"
+    material:
+      - "架空の宿泊予約の出力スキーマです。選択肢は LLM が返した JSON のフィールドです。payment は入れ子のオブジェクト、extras は文字列の配列です。"
+      - "必須：guest_name（文字列）、nights（整数・1以上）、room_type（文字列の列挙値 single / double / twin）、payment（オブジェクト）、extras（文字列の配列）"
+      - "payment の中は必須：city（文字列）、zip（文字列）。extras の要素はすべて文字列です"
+      - "任意：coupon_code（文字列）。定義されていないキーは使えません"
+    hint: "入れ子の中のフィールドも同じスキーマで確かめます。extras は配列そのものだけでなく、中の要素も全部文字列か確かめます。"
+    explanation: "正解は b、d、e です。b の nights は整数ではなく小数 2.5 です。d は payment の中の zip が文字列ではなく数値です。e は extras の 2 番目の要素が文字列ではなく数値 300 です。a・c・f はスキーマどおりです。"
+    choices:
+      - key: "a"
+        text: "guest_name: \"高村 葵\""
+        why: "guest_name は必須の文字列で、値も文字列です。違反ではありません。"
+      - key: "b"
+        text: "nights: 2.5"
+        why: "nights は整数の指定ですが、値は小数 2.5 で整数ではありません。"
+      - key: "c"
+        text: "room_type: \"double\""
+        why: "room_type は列挙値 double で、指定された列挙値の中にあります。違反ではありません。"
+      - key: "d"
+        text: "payment: {\"city\":\"京都市\",\"zip\":6040981}"
+        why: "payment の中の zip は文字列の指定ですが、値は数値 6040981 で型が違います。"
+      - key: "e"
+        text: "extras: [\"朝食\",300]"
+        why: "extras は文字列の配列ですが、2 番目の要素が数値 300 で、要素の型が違います。"
+      - key: "f"
+        text: "coupon_code: \"SPRING10\""
+        why: "coupon_code は任意の文字列で、値も文字列です。違反ではありません。"
+    accept:
+      - "b,d,e"
+    reject:
+      - "b,d"
+      - "a,b,d,e"
+  - id: "book-empty-tags-nested-age"
+    type: choice
+    multiple: true
+    prompt: "書籍レコードの出力で、スキーマに違反するフィールドをすべて選ぶ"
+    material:
+      - "架空の書籍レコードの出力スキーマです。選択肢は LLM が返した JSON のフィールドです。author は入れ子のオブジェクトです。"
+      - "必須：title（文字列）、tags（文字列の配列・1個以上）、author（オブジェクト）、language（文字列の列挙値 ja / en）"
+      - "author の中は必須：name（文字列）、age（整数）。任意：published_year（整数）、rating（整数・1から5）"
+      - "列挙値は大文字小文字を区別します（ja と JA は違います）。定義されていないキーは使えません"
+    hint: "配列は空でないか、中身の型はどうかを確かめます。author の中も、name と age をそれぞれ型で確かめます。"
+    explanation: "正解は b、c、e です。b の tags は空の配列で「1個以上」の指定に合いません。c は author の中の age が整数ではなく文字列の \"31\" です。e の language は大文字の EN で、列挙値 en と完全には一致しません（大文字小文字も区別します）。a・d・f は型・範囲がスキーマどおりです。"
+    choices:
+      - key: "a"
+        text: "title: \"山歩きのはじめ方\""
+        why: "title は必須の文字列で、値も文字列です。違反ではありません。"
+      - key: "b"
+        text: "tags: []"
+        why: "tags は文字列の配列で 1 個以上と定義されていますが、値は空の配列です。"
+      - key: "c"
+        text: "author: {\"name\":\"森 凛\",\"age\":\"31\"}"
+        why: "author の中の age は整数の指定ですが、値は文字列の \"31\" で型が違います。"
+      - key: "d"
+        text: "rating: 4"
+        why: "rating は整数で 1 から 5 の範囲内です。違反ではありません。"
+      - key: "e"
+        text: "language: \"EN\""
+        why: "language は列挙値 ja / en の指定ですが、値は大文字の EN で、列挙値と完全には一致しません。"
+      - key: "f"
+        text: "published_year: 2023"
+        why: "published_year は任意の整数で、値も整数です。違反ではありません。"
+    accept:
+      - "b,c,e"
+    reject:
+      - "b,c"
+      - "a,b,c,e"
+  - id: "product-range-bool-null"
+    type: choice
+    multiple: true
+    prompt: "商品レコードの出力で、スキーマに違反するフィールドをすべて選ぶ"
+    material:
+      - "架空の商品レコードの出力スキーマです。選択肢は LLM が返した JSON のフィールドです。"
+      - "必須：product_code（文字列）、price（整数・1以上）、stock（整数・0以上）、available（論理値 true / false）"
+      - "任意：category（文字列）、note（文字列。出す場合は文字列のみで、null は使えません）"
+      - "数値の範囲もスキーマの一部です。定義されていないキーは使えません"
+    hint: "型が合っていても、数値が範囲の外なら違反です。逆に stock の 0 は「0以上」の下限ちょうどで違反ではありません。"
+    explanation: "正解は b、d、e です。b の price は -500 で「1以上」の範囲から外れています。d の available は論理値ではなく数値の 1 です。e の note は文字列ではなく null で、このスキーマでは使えません。a・c・f はスキーマどおりで、c の stock 0 は下限ちょうどです。"
+    choices:
+      - key: "a"
+        text: "product_code: \"PN-778\""
+        why: "product_code は必須の文字列で、値も文字列です。違反ではありません。"
+      - key: "b"
+        text: "price: -500"
+        why: "price は整数ですが、-500 は指定された範囲（1以上）から外れています。"
+      - key: "c"
+        text: "stock: 0"
+        why: "stock は整数で、0 は「0以上」の下限ちょうどです。違反ではありません。"
+      - key: "d"
+        text: "available: 1"
+        why: "available は論理値の指定ですが、値は数値の 1 で、true とは別の型です。"
+      - key: "e"
+        text: "note: null"
+        why: "note は任意ですが、出す場合は文字列に限ると定義されており、null は使えません。"
+      - key: "f"
+        text: "category: \"文具\""
+        why: "category は任意の文字列で、値も文字列です。違反ではありません。"
+    accept:
+      - "b,d,e"
+    reject:
+      - "b,d"
+      - "a,b,d,e"
+  - id: "profile-missing-required"
+    type: choice
+    multiple: true
+    prompt: "利用者プロフィールの出力で、スキーマに違反する項目をすべて選ぶ"
+    material:
+      - "架空の利用者プロフィールの出力スキーマです。選択肢は LLM が返した JSON のフィールドです。"
+      - "必須：user_id（文字列）、email（文字列）、role（文字列の列挙値 admin / editor / viewer）、active（論理値 true / false）"
+      - "任意：avatar_url（文字列）。任意キーを出す場合は型も合わせます"
+      - "必須キーがなければ、その時点で違反です（任意キーとは違います）。定義されていないキーは使えません"
+    hint: "「キーがない」ことが違反になるのは必須キーだけです。任意キーがないのは違反ではありませんが、出す場合は型を合わせます。"
+    explanation: "正解は b、c、e、f です。b は必須キー email が出力にありません。c の role は列挙値 admin / editor / viewer の外の owner です。e の avatar_url は文字列ではなく数値の 404 です。f の display_name は定義されていないキーです。a・d はスキーマどおりです。"
+    choices:
+      - key: "a"
+        text: "user_id: \"user_5821\""
+        why: "user_id は必須の文字列で、値も文字列です。違反ではありません。"
+      - key: "b"
+        text: "キー「email」は出力にありません"
+        why: "email は必須キーですが出力にありません。必須キーの欠落は違反です。"
+      - key: "c"
+        text: "role: \"owner\""
+        why: "role は列挙値 admin / editor / viewer の指定ですが、owner は表にありません。"
+      - key: "d"
+        text: "active: true"
+        why: "active は論理値 true で、指定された論理値です。違反ではありません。"
+      - key: "e"
+        text: "avatar_url: 404"
+        why: "avatar_url は任意ですが、値は数値の 404 で、指定された文字列の型と違います。"
+      - key: "f"
+        text: "display_name: \"川島\""
+        why: "display_name はスキーマに定義されていないキーで、定義外のキーは使えません。"
+    accept:
+      - "b,c,e,f"
+    reject:
+      - "b,c,e"
+      - "a,b,c,e,f"
+  - id: "order-items-delivery-nested"
+    type: choice
+    multiple: true
+    prompt: "注文の出力で、スキーマに違反するフィールドをすべて選ぶ"
+    material:
+      - "架空の注文出力のスキーマです。選択肢は LLM が返した JSON のフィールドです。items はオブジェクトの配列、delivery は入れ子のオブジェクトです。"
+      - "必須：order_id（文字列）、items（オブジェクトの配列）、delivery（オブジェクト）、total（整数・0以上）"
+      - "items の各要素は必須：sku（文字列）、qty（整数・1以上）。delivery の中は必須：method（文字列の列挙値 standard / express）、city（文字列）"
+      - "任意：customer_note（文字列）。定義されていないキーは使えません"
+    hint: "配列の中の 2 番目の要素も確かめます。delivery は method だけでなく、city も必須です。"
+    explanation: "正解は b、c、e です。b は items の 2 件目の qty が整数ではなく文字列の \"1\" です。c は delivery の中に必須の city がありません。e の gift_wrap は定義されていないキーです。a・d・f はスキーマどおりです。"
+    choices:
+      - key: "a"
+        text: "order_id: \"ORD-90317\""
+        why: "order_id は必須の文字列で、値も文字列です。違反ではありません。"
+      - key: "b"
+        text: "items: [{\"sku\":\"BK-221\",\"qty\":2},{\"sku\":\"BK-305\",\"qty\":\"1\"}]"
+        why: "items の 2 件目の qty は整数の指定ですが、値は文字列の \"1\" で型が違います。"
+      - key: "c"
+        text: "delivery: {\"method\":\"express\"}"
+        why: "delivery の中では city も必須ですが、city がありません。入れ子の中の必須キー欠落です。"
+      - key: "d"
+        text: "total: 4860"
+        why: "total は整数で 0 以上です。違反ではありません。"
+      - key: "e"
+        text: "gift_wrap: \"なし\""
+        why: "gift_wrap はスキーマに定義されていないキーで、定義外のキーは使えません。"
+      - key: "f"
+        text: "customer_note: \"午前中希望\""
+        why: "customer_note は任意の文字列で、値も文字列です。違反ではありません。"
+    accept:
+      - "b,c,e"
+    reject:
+      - "b,c"
+      - "a,b,c,e"
+  - id: "course-code-format-range"
+    type: choice
+    multiple: true
+    prompt: "講座申込の出力で、スキーマに違反するフィールドをすべて選ぶ"
+    material:
+      - "架空の講座申込の出力スキーマです。選択肢は LLM が返した JSON のフィールドです。"
+      - "必須：course_code（文字列・形式は大文字英字2文字、ハイフン、数字4桁。例 CD-2048）、seats（整数・1以上）、level（文字列の列挙値 beginner / intermediate / advanced）、start_date（文字列・形式 YYYY-MM-DD。例 2027-03-01）、online（論理値 true / false）"
+      - "任意：instructor（文字列）。形式を指定した文字列は、指定の形でなければ違反です"
+    hint: "文字列でも、形式（英字の大文字・数字の桁数・日付の区切り）が決まっていれば、その形でないものは違反です。"
+    explanation: "正解は a、b、d です。a の course_code は小文字の cd-2048 で「大文字英字2文字、ハイフン、数字4桁」の形式に合いません。b の seats は 0 で「1以上」の範囲から外れています。d の start_date はスラッシュ区切りで「YYYY-MM-DD」の形式に合いません。c・e・f はスキーマどおりです。"
+    choices:
+      - key: "a"
+        text: "course_code: \"cd-2048\""
+        why: "course_code は大文字英字2文字で始まる形式ですが、値は小文字の cd-2048 で形式に合いません。"
+      - key: "b"
+        text: "seats: 0"
+        why: "seats は整数ですが、0 は指定された範囲（1以上）から外れています。"
+      - key: "c"
+        text: "level: \"intermediate\""
+        why: "level は列挙値 intermediate で、指定された列挙値の中にあります。違反ではありません。"
+      - key: "d"
+        text: "start_date: \"2027/03/01\""
+        why: "start_date は YYYY-MM-DD 形式の指定ですが、値はスラッシュ区切りの 2027/03/01 で形式に合いません。"
+      - key: "e"
+        text: "online: true"
+        why: "online は論理値 true で、指定された論理値です。違反ではありません。"
+      - key: "f"
+        text: "instructor: \"山田 彩\""
+        why: "instructor は任意の文字列で、値も文字列です。違反ではありません。"
+    accept:
+      - "a,b,d"
+    reject:
+      - "a,b"
+      - "a,b,c,d"

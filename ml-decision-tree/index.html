@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>決定木の分割計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f0883e;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:var(--panel2);border:1px solid var(--line);border-radius:5px;color:var(--text);padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>決定木の分割計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 学習用ノードのクラス件数から、エントロピー（情報量）とジニ係数を計算し、分割後の子の不純度を件数で重み付けして、情報量ゲインとジニゲインを求められるようになります。複数の分割候補からゲインが最も大きいものを選ぶことと、葉ノードでの多数クラス予測の誤分類率も求められます。</p>
+      <p><strong>前提知識:</strong> 前教材「混同行列と評価指標」（ml-confusion）で、クラス件数と割合の読み方を確認してください。「データの分割と交差検証」（ml-split）で、学習用とテスト用の役割の違いを思い出してください。ここで数える件数はすべて<strong>分割後の学習データ</strong>のノードの件数です（テストデータは数えず、分割選びにも使いません）。</p>
+      <p><strong>この教材の定義:</strong> エントロピーは「H = -Σ p_i log2 p_i」で、底は2（単位はビット）です。自然ログ（底e）ではありません。ジニ係数は「G = 1 - Σ p_i²」です。子の不純度は「子の件数 ÷ 親の合計件数」の重みで平均します（単純平均ではありません）。情報量ゲインは「親のH − 子の重み付き平均H」、ジニゲインは「親のG − 子の重み付き平均G」です。葉ノードでは多数クラスで予測します。log2の値は右の早見表に小数第6位まで示します。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えだけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください。同じ値は同じ扱いです（例: 1と1.0、0.5と0.50は同じ値として判定します）。丸めを指定していない問題の答えは正確に表せます。丸めを指定した問題では、小数第4位まで四捨五入した値を入力してください（四捨五入前の長い小数は正解になりません）。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし、エントロピー（1〜3問目）とジニ係数（4〜5問目）を先に解くと、ゲインと分割候補の問題で式を確認し直しを省けます。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（9問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>定義と式・log2 の値の早見表</summary>
+      <p class="mono">エントロピー H = -Σ p_i log2 p_i（底は2、p_i=0 の項は0）</p>
+      <p class="mono">ジニ係数 G = 1 - Σ p_i²</p>
+      <p class="mono">子の重み付き平均 = Σ （子の件数 ÷ 親の合計件数）×（子の指標）</p>
+      <p class="mono">情報量ゲイン = 親のH − 子の重み付き平均H</p>
+      <p class="mono">ジニゲイン = 親のG − 子の重み付き平均G</p>
+      <p class="mono">純粋なノード（1クラスだけ）: H=0、G=0</p>
+      <p class="mono">葉の予測: 多数クラス。誤分類の割合 = 1 − 多数クラスの割合</p>
+      <p class="mono">log2(1/2)=-1.000000、log2(1/4)=-2.000000、log2(1/8)=-3.000000</p>
+      <p class="mono">log2(3/4)=-0.415037、log2(3/8)=-1.415037、log2(5/8)=-0.678072、log2(7/8)=-0.192645</p>
+      <p class="mono">log2(1/3)=-1.584963、log2(2/3)=-0.584963</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"entropy-binary-balanced", placeholder:"エントロピーを入力",
+    prompt:"ある学習用ノードに、クラスAが5件・クラスBが5件ある。このノードのエントロピー（情報量）Hを求める。定義は H = -Σ p_i log2 p_i（底は2、p_iはそのクラスの割合）とする",
+    hint:"合計は10件で、どちらの割合も0.5です。log2(0.5)=-1です。各項は -（割合×log2(割合)) で、2クラス分を足します。",
+    wrong:"0は純粋なノード（1クラスだけ）のエントロピー、0.5はこのノードのジニ係数です。エントロピーの式に割合0.5を入れると1になります。",
+    explanation:"割合はどちらも5÷10=0.5です。H=-(0.5×log2(0.5)+0.5×log2(0.5))=-(0.5×(-1)+0.5×(-1))=1です。2クラスでは半々が最も混ざっており、エントロピーは最大の1になります。",
+    accept:["1"], reject:["0","0.5"] },
+  { id:"entropy-three-class-exact", placeholder:"エントロピーを入力",
+    prompt:"ある学習用ノードは3クラスで、クラスXが8件・クラスYが4件・クラスZが4件ある（合計16件）。このノードのエントロピーHを定義 H = -Σ p_i log2 p_i（底は2）で求める",
+    hint:"割合は0.5、0.25、0.25です。log2(0.5)=-1、log2(0.25)=-2です。各割合にその絶対値を掛けて、3クラス分を足します。",
+    wrong:"1は2クラス半々のときのエントロピー、0.625はこのノードのジニ係数です。3クラス分の項をすべて足してください。",
+    explanation:"H=-(0.5×(-1)+0.25×(-2)+0.25×(-2))=0.5+0.5+0.5=1.5です。ジニ係数で計算すると1-(0.5²+0.25²+0.25²)=0.625となり、別の指標です。",
+    accept:["1.5"], reject:["1","0.625"] },
+  { id:"entropy-skewed-rounded", placeholder:"エントロピーを入力（小数第4位まで）",
+    prompt:"ある学習用ノードに、クラスAが6件・クラスBが2件ある（合計8件）。このノードのエントロピーHを定義 H = -Σ p_i log2 p_i（底は2）で求める。答えは小数第4位まで四捨五入する",
+    hint:"割合は0.75と0.25です。log2(0.75)とlog2(0.25)は右の早見表（小数第6位まで）で確かめます。",
+    wrong:"0.375はこのノードのジニ係数、0.5623は底を2ではなく自然数 e としたときの値（自然ログ版）を小数第4位に丸めた数です。底は2です。",
+    explanation:"H=-(0.75×log2(0.75)+0.25×log2(0.25))=-(0.75×(-0.415037…)+0.25×(-2))=0.311278…+0.5=0.811278…です。小数第4位で四捨五入すると0.8113です。ジニ係数は1-(0.75²+0.25²)=0.375です。",
+    accept:["0.8113"], reject:["0.375","0.5623"] },
+  { id:"gini-binary-5-3", placeholder:"ジニ係数を入力",
+    prompt:"ある学習用ノードに、クラスAが5件・クラスBが3件ある（合計8件）。このノードのジニ係数（Gini impurity）Gを求める。定義は G = 1 - Σ p_i² とする",
+    hint:"割合は5/8と3/8です。まず各割合を2乗して足し、1から引きます。エントロピーではありません。",
+    wrong:"0.9544はこのノードのエントロピーを小数第4位に丸めた値、0.5は半々のときのジニ係数です。ジニ係数は割合の2乗の和を1から引く定義です。",
+    explanation:"割合は0.625と0.375です。G=1-(0.625²+0.375²)=1-(0.390625+0.140625)=1-0.53125=0.46875です。",
+    accept:["0.46875"], reject:["0.9544","0.5"] },
+  { id:"gini-three-class", placeholder:"ジニ係数を入力",
+    prompt:"ある学習用ノードは3クラスで、クラスXが5件・クラスYが2件・クラスZが1件ある（合計8件）。このノードのジニ係数Gを定義 G = 1 - Σ p_i² で求める",
+    hint:"割合は5/8、2/8、1/8です。3クラス分の2乗をすべて足します（2クラスにまとめて計算しないでください）。",
+    wrong:"0.46875はクラスYとZを合わせて3件とした2クラスのジニ係数、1.2988はこのノードのエントロピーを小数第4位に丸めた値です。3クラスのまま2乗の和を取ります。",
+    explanation:"G=1-((5/8)²+(2/8)²+(1/8)²)=1-(25+4+1)/64=1-30/64=34/64=0.53125です。YとZをまとめると(5/8,3/8)の0.46875になってしまいます。",
+    accept:["0.53125"], reject:["0.46875","1.2988"] },
+  { id:"information-gain-balanced-children", placeholder:"情報量ゲインを入力（小数第4位まで）",
+    prompt:"親ノードは合計16件でクラスAが8件・クラスBが8件である。これを分割すると、左子ノードはA6件・B2件、右子ノードはA2件・B6件になる（どちらも8件）。情報量ゲイン（information gain）の定義は「親のエントロピー − 子のエントロピーの重み付き平均」で、重みは子の件数÷親の合計件数、エントロピーの底は2とする。情報量ゲインを求める。答えは小数第4位まで四捨五入する",
+    hint:"親16件は半々なのでH=1です。各子の割合は0.75と0.25で、エントロピーは同じになります。子のエントロピーを子の件数で重み付けしてから、親のHから引きます。log2(0.75)は早見表で確かめます。",
+    wrong:"0.8113は子のエントロピー（重み付き平均）そのもので、親のHから引いていません。0.125はジニ係数で計算したゲインで、指標を取り違えています。",
+    explanation:"親のHは1です。各子のHは-(0.75×(-0.415037…)+0.25×(-2))=0.811278…で、重みはどちらも8÷16=0.5なので重み付き平均も0.811278…です。ゲインは1-0.811278…=0.188721…で、小数第4位で四捨五入すると0.1887です。",
+    accept:["0.1887"], reject:["0.8113","0.125"] },
+  { id:"gini-gain-unequal-children", placeholder:"ジニゲインを入力（小数第4位まで）",
+    prompt:"親ノードは合計16件でクラスAが10件・クラスBが6件である。これを分割すると、左子ノードは合計10件でA9件・B1件、右子ノードは合計6件でA1件・B5件になる。ジニゲイン（Gini gain）の定義は「親のジニ係数G − 子のジニ係数の重み付き平均」で、重みは子の件数÷親の合計件数とする。ジニゲインを求める。答えは小数第4位まで四捨五入する",
+    hint:"親・左子・右子のジニ係数をそれぞれ定義 G=1-Σ p_i² で求めます。子の重みは左子が10/16、右子が6/16で、半々の単純平均ではありません。",
+    wrong:"0.2167は子のジニ係数の重み付き平均そのもので、親のジニ係数から引いていません。0.2399は子のジニ係数を単純平均（重みなし）にして親から引いた値です。重みは子の件数÷16です。",
+    explanation:"親のGは1-((10/16)²+(6/16)²)=1-(100+36)/256=120/256=0.46875です。左子のGは1-((9/10)²+(1/10)²)=1-82/100=0.18、右子のGは1-((1/6)²+(5/6)²)=1-26/36=10/36≈0.277778です。重み付き平均は(10×0.18+6×(10/36))/16=(1.8+1.666…)/16=0.216666…です。ジニゲインは0.46875-0.216666…=0.252083…で、小数第4位で四捨五入すると0.2521です。",
+    accept:["0.2521"], reject:["0.2167","0.2399"] },
+  { id:"best-split-by-info-gain", placeholder:"候補番号を入力（1〜3）",
+    prompt:"親ノードは合計16件でクラスAが8件・クラスBが8件である。次の3つの候補の分割について、情報量ゲイン（親のエントロピー − 子のエントロピーの重み付き平均、底は2）が最も大きい候補の番号を答える。候補1：左子ノード A4件、右子ノード A4件・B8件。候補2：左子ノード A6件・B2件、右子ノード A2件・B6件。候補3：左子ノード A7件・B1件、右子ノード A1件・B7件。候補の番号だけを入力する",
+    hint:"親のHは1で共通です。各候補について、子ごとのエントロピーを子の件数÷16で重み付けします。候補1は左子が純粋でも、右子は12件あることに注意してください。log2の値は早見表で確かめます。",
+    wrong:"その候補は情報量ゲインが最大ではありません。子のエントロピーを件数で重み付けして、3候補すべて比べ直してください（純粋な子が1つあるだけでは、重み付きでは最大にならないことがあります）。",
+    explanation:"親のHは1です。候補1の重み付きHは(4×0+12×0.918296…)/16=0.688722…でゲインは約0.3113です。候補2はどちらの子もH=0.811278…なのでゲインは約0.1887です。候補3はどちらの子もH=0.543564…なのでゲインは約0.4564で最大です。したがって答えは候補3です。",
+    accept:["3"], reject:["1","2"] },
+  { id:"leaf-majority-error", placeholder:"誤分類の割合を入力",
+    prompt:"ある学習用ノードは合計16件で、クラスAが9件・クラスBが4件・クラスCが3件ある。このノードを葉ノードとして、最も多いクラスで予測する（多数クラス予測）。学習データに対する誤分類の割合（誤って予測する学習例の割合）を求める",
+    hint:"予測は最も多いクラスAになります。誤分類になるのはA以外の学習例です。割合の分母は合計16件です。",
+    wrong:"0.5625は正しく予測できる割合（クラスAの割合）です。求めるのは誤分類の割合なので、A以外の件数を合計で割ります。0.5859はこのノードのジニ係数を小数第4位に丸めた値で、別の指標です。",
+    explanation:"多数クラスはA（9件）です。誤分類になるのはB4件とC3件で合計7件です。誤分類の割合は7÷16=0.4375です。",
+    accept:["0.4375"], reject:["0.5625","0.5859"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 0.46875、3、0.8113）。単位は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Entropy (base 2) and Gini impurity from class counts.
+const entropy = counts => {
+  const n = counts.reduce((s, c) => s + c, 0);
+  return counts.reduce((s, c) => {
+    if (c === 0) return s;
+    const p = c / n;
+    return s - p * Math.log2(p);
+  }, 0);
+};
+const gini = counts => {
+  const n = counts.reduce((s, c) => s + c, 0);
+  return 1 - counts.reduce((s, c) => s + (c / n) * (c / n), 0);
+};
+const weighted = (children, metric) => {
+  const total = children.reduce((s, c) => s + c.reduce((a, b) => a + b, 0), 0);
+  return children.reduce((s, c) => s + (c.reduce((a, b) => a + b, 0) / total) * metric(c), 0);
+};
+const round4 = x => Math.round(x * 10000) / 10000;
+const eq = (a, b) => Math.abs(a - b) < 1e-12;
+
+// Independent arithmetic self-checks for the answers above.
+{
+  console.assert(eq(entropy([5, 5]), 1) && eq(gini([5, 5]), 0.5), "task1 balanced entropy and gini reject");
+  console.assert(eq(entropy([8, 4, 4]), 1.5) && eq(gini([8, 4, 4]), 0.625), "task2 three-class entropy");
+  console.assert(round4(entropy([6, 2])) === 0.8113 && eq(gini([6, 2]), 0.375), "task3 skewed entropy");
+  console.assert(round4(-((6 / 8) * Math.log(6 / 8) + (2 / 8) * Math.log(2 / 8))) === 0.5623, "task3 natural-log reject");
+  console.assert(eq(gini([5, 3]), 0.46875) && round4(entropy([5, 3])) === 0.9544, "task4 binary gini");
+  console.assert(eq(gini([5, 2, 1]), 0.53125) && round4(entropy([5, 2, 1])) === 1.2988, "task5 three-class gini");
+  console.assert(eq(gini([5, 3]), 0.46875), "task5 merged-class reject");
+  const gain6 = entropy([8, 8]) - weighted([[6, 2], [2, 6]], entropy);
+  console.assert(round4(gain6) === 0.1887 && eq(gini([8, 8]) - weighted([[6, 2], [2, 6]], gini), 0.125), "task6 information gain");
+  const parent7 = gini([10, 6]), w7 = weighted([[9, 1], [1, 5]], gini);
+  console.assert(eq(parent7, 0.46875) && round4(w7) === 0.2167 && round4(parent7 - w7) === 0.2521, "task7 gini gain");
+  console.assert(round4(parent7 - (gini([9, 1]) + gini([1, 5])) / 2) === 0.2399, "task7 unweighted reject");
+  const gains8 = [
+    entropy([8, 8]) - weighted([[4, 0], [4, 8]], entropy),
+    entropy([8, 8]) - weighted([[6, 2], [2, 6]], entropy),
+    entropy([8, 8]) - weighted([[7, 1], [1, 7]], entropy)
+  ];
+  console.assert(round4(gains8[0]) === 0.3113 && round4(gains8[1]) === 0.1887 && round4(gains8[2]) === 0.4564, "task8 candidate gains");
+  console.assert(gains8[2] > gains8[0] && gains8[0] > gains8[1], "task8 best candidate is 3");
+  console.assert(eq(7 / 16, 0.4375) && eq(9 / 16, 0.5625) && round4(gini([9, 4, 3])) === 0.5859, "task9 leaf error");
+}
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 20, 20.0, 020 and 0.05, 0.050 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

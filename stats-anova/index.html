@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>分散分析の計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#db61a2;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 6px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 12px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:var(--panel2);border:1px solid var(--line);border-radius:5px;color:var(--text);padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>分散分析の計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 3群以上の平均の比較を一元配置の分散分析で計算できるようになります。群間平方和SSBと群内平方和SSW、自由度（群間・群内）、平均平方MSB・MSW、F統計量を求め、臨界値と比べて仮説を判定します。人数が群ごとに違うデータでは、人数で重み付けした全体平均とSSBも求められます。</p>
+      <p><strong>前提知識:</strong> 前教材「代表値とばらつき」（stats-summary）で、平均と分散（偏差の2乗）を思い出してください。「仮説検定とp値の判定」（stats-hypothesis）で、帰無仮説・対立仮説・有意水準と「棄却する／しない」の考え方を確認してください。本教材では2群までの検定を、3群以上の比較に広げます。</p>
+      <p><strong>この教材の定義:</strong> 帰無仮説H0は「すべての群の母平均は等しい」、対立仮説は「少なくとも1つの群の母平均が異なる」です。SSBは「群ごとに人数×（群平均−全体平均）²を足したもの」、SSWは「個人ごとに（得点−自分の群の平均）²をすべて足したもの」で、SST=SSB+SSWが成り立ちます。自由度は群間dfB=k−1、群内dfW=N−k（kは群の数、Nは合計人数）です。F=（SSB÷dfB）÷（SSW÷dfW）で、問題文に与えた臨界値より大きければH0を棄却します。p値は計算しません。</p>
+      <p><strong>進め方:</strong> 下のデータA・Bの表を見ながら、各問の入力欄に答えだけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください（例: 点や人は付けず数値だけ）。同じ値は同じ扱いです（例: 288と288.0は同じ値として判定します）。すべての答えは正確に表せる値で、丸めは不要です（近似の19.67などは正解になりません）。棄却判定の8問目では、帰無仮説を棄却する場合は1、棄却しない場合は0だけを入力します。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし、データAの分散分析を1〜8問目の順に追うと、平方和からF判定まで一続きで確認できます。9〜10問目は、人数が違うデータBの重み付けです。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>データA・B（確認テスト30点満点の得点）</h2>
+      <p class="note">データAは3種類の学習方法を学んだ各4人（合計12人）です。データBは別の集団で、群の人数が3人・4人・5人と違います（合計は同じ12人）。得点の順序は測定した順で、群内では並べ替えていません。</p>
+      <div class="tablewrap"><table id="dataATable"></table></div>
+      <div class="tablewrap"><table id="dataBTable"></table></div>
+    </section>
+    <section>
+      <h2>問題（10問。「回答」かEnterで判定）</h2>
+      <p class="note">1〜8問目はデータA、9〜10問目はデータBです。棄却判定（8問目）はFと臨界値の比較だけで行い、p値は使いません。</p>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>定義と式の早見表</summary>
+      <p class="mono">全体平均: 人数が同じときは群平均の平均、違うときは人数で重み付けた平均</p>
+      <p class="mono">SSB（群間）= Σ ni×(群平均−全体平均)²</p>
+      <p class="mono">SSW（群内）= ΣΣ(個人の得点−自分の群の平均)²</p>
+      <p class="mono">SST（全体）= SSB+SSW</p>
+      <p class="mono">自由度: 群間 dfB=k−1、群内 dfW=N−k、全体 dfT=N−1</p>
+      <p class="mono">MSB=SSB÷dfB、MSW=SSW÷dfW、F=MSB÷MSW</p>
+      <p class="mono">F判定: F&gt;臨界値ならH0（全群の母平均が等しい）を棄却</p>
+      <p class="mono">棄却しても「どの群が違うか」は分からない（多重比較などが別途要る）</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"ssb-between-groups", placeholder:"SSBを入力",
+    prompt:"データA（3種類の学習方法A・B・Cを学んだ各4人の確認テスト30点満点）について、群間の平方和SSBを求める。方法Aの平均は10点、方法Bの平均は16点、方法Cの平均は22点、全体の平均は16点で、各群4人である。SSB=Σ ni×(群平均−全体平均)²（niはその群の人数）で計算する",
+    hint:"各群で『群平均と全体平均の差』を2乗し、その群の人数4を掛けてから3群分を足します。人数を掛け忘れると72になります。",
+    wrong:"人数ni=4を掛けずに36+0+36=72としていませんか。また全体の平方和SST=342と取り違えていませんか。SSBは群平均のずれに人数を掛けた合計です。",
+    explanation:"SSB=4×(10−16)²+4×(16−16)²+4×(22−16)²=4×36+0+4×36=288です。72は人数4を掛け忘れた値で、342は群内も含めた全体の平方和SSTです。",
+    accept:["288"], reject:["72","342"] },
+  { id:"ssw-within-groups", placeholder:"SSWを入力",
+    prompt:"データA（方法Aは7,10,11,12点、方法Bは13,15,17,19点、方法Cは23,19,25,21点で、各群の平均は10点・16点・22点）について、群内の平方和SSWを求める。各個人について（得点−自分の群の平均）²を求め、群ごとに合計してから3群分を足す",
+    hint:"群ごとに、その群の平均との差を2乗して足します（方法Aは14、方法Bは20、方法Cは20になります）。最後に3群分を足します。",
+    wrong:"1群分だけ（20）で止まっていませんか。また群間の平方和288と取り違えていませんか。SSWは3群すべてについて群内のずれを足したものです。",
+    explanation:"方法Aは(7−10)²+(10−10)²+(11−10)²+(12−10)²=9+0+1+4=14、方法Bは9+1+1+9=20、方法Cも20で、SSW=14+20+20=54です。288はSSBで、54+288=342が全体の平方和SSTになります。",
+    accept:["54"], reject:["288","20"] },
+  { id:"df-between-groups", placeholder:"dfBを入力",
+    prompt:"データAは3群で合計12人である。一元配置の分散分析で、群間の自由度dfB=k−1（kは群の数）を求める",
+    hint:"群の数は3です。自由度は群の数そのものではなく、群の数から1を引いた数です。",
+    wrong:"群の数そのもの3や、群内の自由度9と取り違えていませんか。群間の自由度はk−1=2です。",
+    explanation:"k=3なのでdfB=3−1=2です。群内の自由度はN−k=12−3=9で、全体の自由度はN−1=11（dfB+dfW=2+9=11）になります。",
+    accept:["2"], reject:["3","9"] },
+  { id:"df-within-groups", placeholder:"dfWを入力",
+    prompt:"データAは3群で合計12人である（群の数k=3、合計人数N=12）。一元配置の分散分析で、群内の自由度dfW=N−kを求める",
+    hint:"合計人数12から群の数3を引いた数が、群内の自由度です。各群の中で平均との差として数える人数の合計から、群ごとに1つずつ引くイメージです。",
+    wrong:"合計人数12そのものや、全体の自由度11と取り違えていませんか。群内の自由度はN−k=9です。",
+    explanation:"dfW=12−3=9です。群間dfB=2と合わせて2+9=11で、全体の自由度N−1=11に一致します。",
+    accept:["9"], reject:["11","12"] },
+  { id:"ms-between-groups", placeholder:"MSBを入力",
+    prompt:"データAの分散分析で、群間平方和SSB=288、群間の自由度dfB=2だった。群間平均平方MSB=SSB÷dfBを求める",
+    hint:"平方和288を、群間の自由度2で割ります。288そのものがMSBではありません。",
+    wrong:"SSBそのもの288や、群内の自由度9で割った288÷9=32と取り違えていませんか。MSBはSSBをdfB=2で割ります。",
+    explanation:"MSB=288÷2=144です。32はSSBを群内の自由度9で割ってしまった値で、割る自由度を間違えています。",
+    accept:["144"], reject:["288","32"] },
+  { id:"ms-within-groups", placeholder:"MSWを入力",
+    prompt:"データAの分散分析で、群内平方和SSW=54、群内の自由度dfW=9だった。群内平均平方MSW=SSW÷dfWを求める",
+    hint:"平方和54を、群内の自由度9で割ります。54そのものがMSWではありません。",
+    wrong:"SSWそのもの54や、群間の自由度2で割った54÷2=27と取り違えていませんか。MSWはSSWをdfW=9で割ります。",
+    explanation:"MSW=54÷9=6です。群内のばらつきを自由度で平均した値で、27は割る自由度を取り違えた値です。",
+    accept:["6"], reject:["54","27"] },
+  { id:"f-statistic", placeholder:"Fの値を入力",
+    prompt:"データAの分散分析で、群間平均平方MSB=144、群内平均平方MSW=6だった。F統計量F=MSB÷MSWを求める",
+    hint:"群間を群内で割る向きを確認します。144÷6です。",
+    wrong:"MSB144やMSW6そのもので止まっていませんか。FはMSB÷MSWという比です。",
+    explanation:"F=144÷6=24です。群間のずれ（群平均の違いを含む）が、群内のばらつきの24倍になっていることを表します。",
+    accept:["24"], reject:["144","6"] },
+  { id:"f-decision-reject-null", placeholder:"棄却する場合は1、しない場合は0",
+    prompt:"データAの分散分析でF=24だった。帰無仮説H0は「3つの学習方法の母平均はすべて等しい」、対立仮説は「少なくとも1つの群の母平均が異なる」とする。有意水準5%の臨界値は自由度(2,9)で4.26である（Fが臨界値より大きければ棄却域に入る）。帰無仮説を棄却する場合は1、棄却しない場合は0を入力する",
+    hint:"F=24を臨界値4.26と比べます。大きい側が棄却域です。",
+    wrong:"Fが大きいのに棄却しないとしていませんか。24>4.26なので棄却域に入ります。棄却できるのは『すべての群の母平均が等しい』という仮説で、どの群が違うかまではFだけでは分かりません。",
+    explanation:"|F|=24で24>4.26なので帰無仮説を棄却し、答えは1です。少なくとも1群の平均が異なる根拠になりますが、どの群同士が違うかはこのF検定だけでは特定できません（その後の多重比較などで分けます）。",
+    accept:["1"], reject:["0"] },
+  { id:"weighted-grand-mean-unequal-groups", placeholder:"全体平均を入力",
+    prompt:"データBは学習方法X・Y・Zで人数が違う。各群の平均はXが16点（3人）、Yが23点（4人）、Zが20点（5人）である。全体の平均を求める。人数が違う場合、全体の平均は人数で重み付けして（3×16+4×23+5×20）÷(3+4+5)で求める",
+    hint:"群平均をそのまま3つで平均する単純平均とは違います。各群平均に人数を掛けてから、合計人数12で割ります。",
+    wrong:"群平均の単純平均（16+23+20）÷3≈19.67や、最大の群平均23で止まっていませんか。人数が違うときは人数で重み付けします。",
+    explanation:"(3×16+4×23+5×20)÷12=(48+92+100)÷12=240÷12=20です。単純平均は19.666…で、人数の重みを無視しています。",
+    accept:["20"], reject:["19.67","23"] },
+  { id:"ssb-unequal-groups", placeholder:"SSBを入力",
+    prompt:"データB（方法Xは3人・平均16点、方法Yは4人・平均23点、方法Zは5人・平均20点、全体の平均は20点）について、群間の平方和SSB=Σ ni×(群平均−全体平均)²を求める。人数niは群ごとに違う",
+    hint:"各群で『群平均−全体平均』の2乗に、その群の人数を掛けます。Z群は平均が全体平均と同じ20点なので、その項は0になります。",
+    wrong:"人数を掛けずに(16−20)²+(23−20)²+(20−20)²=25としていませんか。また全体の平方和SST=144と取り違えていませんか。",
+    explanation:"SSB=3×(16−20)²+4×(23−20)²+5×(20−20)²=3×16+4×9+0=48+36=84です。25は人数の重みを落とした値で、144は群内SSW=60も含めた全体の平方和SSTです。",
+    accept:["84"], reject:["25","144"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 288）。単位は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Scores (30-point test). A: 4 per group, means 10/16/22, grand mean 16.
+// B: 3/4/5 per group, means 16/23/20, weighted grand mean 20.
+const A_GROUPS = [
+  { label:"方法A", scores:[7, 10, 11, 12] },
+  { label:"方法B", scores:[13, 15, 17, 19] },
+  { label:"方法C", scores:[23, 19, 25, 21] }
+];
+const B_GROUPS = [
+  { label:"方法X", scores:[14, 15, 19] },
+  { label:"方法Y", scores:[20, 22, 24, 26] },
+  { label:"方法Z", scores:[17, 18, 20, 22, 23] }
+];
+const meanOf = xs => xs.reduce((s, v) => s + v, 0) / xs.length;
+function anovaOf(groups){
+  const all = groups.flatMap(g => g.scores);
+  const grand = meanOf(all);
+  const ssb = groups.reduce((s, g) => s + g.scores.length * (meanOf(g.scores) - grand) ** 2, 0);
+  const ssw = groups.reduce((s, g) => { const m = meanOf(g.scores); return s + g.scores.reduce((t, x) => t + (x - m) ** 2, 0); }, 0);
+  const sst = all.reduce((s, x) => s + (x - grand) ** 2, 0);
+  return { nTotal: all.length, k: groups.length, grand, ssb, ssw, sst,
+           dfB: groups.length - 1, dfW: all.length - groups.length, dfT: all.length - 1 };
+}
+
+// Independent arithmetic self-checks for the answers above.
+// F critical value: for numerator df 2 the survival function is
+// P(F>f) = (1 + 2f/nu)^(-nu/2), so the exact 5% point for nu=9 is
+// (9/2)*(0.05^(-2/9)-1) = 4.2564..., whose table value is 4.26.
+{
+  const close = (a, b, t) => Math.abs(a - b) < (t === undefined ? 1e-12 : t);
+  const a = anovaOf(A_GROUPS), b = anovaOf(B_GROUPS);
+  console.assert(a.nTotal === 12 && a.k === 3 && close(a.grand, 16), "A size and grand mean");
+  console.assert(close(meanOf(A_GROUPS[0].scores), 10) && close(meanOf(A_GROUPS[1].scores), 16) && close(meanOf(A_GROUPS[2].scores), 22), "A group means");
+  console.assert(close(a.ssb, 288) && close(a.ssw, 54) && close(a.sst, 342) && close(a.ssb + a.ssw, a.sst), "A sums of squares");
+  console.assert(a.dfB === 2 && a.dfW === 9 && a.dfT === 11 && a.dfB + a.dfW === a.dfT, "A degrees of freedom");
+  console.assert(close(a.ssb / a.dfB, 144) && close(a.ssw / a.dfW, 6) && close((a.ssb / a.dfB) / (a.ssw / a.dfW), 24), "A mean squares and F");
+  console.assert(close(4 * 36, 144) && close((10 - 16) ** 2 + (16 - 16) ** 2 + (22 - 16) ** 2, 72), "A SSB rejects (unweighted 72)");
+  console.assert(close(288 / 9, 32) && close(54 / 2, 27), "A MSB/MSW rejects (wrong df)");
+  console.assert(close(A_GROUPS[0].scores.reduce((s, x) => s + (x - 10) ** 2, 0), 14), "A group A SSW part");
+  const sf2 = (f, nu) => Math.pow(1 + 2 * f / nu, -nu / 2);
+  console.assert(close(sf2(4.26, 9), 0.05, 1e-3), "F 5% critical value 4.26 for df (2,9)");
+  console.assert(24 > 4.26 && sf2(24, 9) < 0.05, "F decision rejects H0");
+  console.assert(b.nTotal === 12 && b.k === 3 && close(b.grand, 20), "B size and weighted grand mean");
+  console.assert(close(meanOf(B_GROUPS[0].scores), 16) && close(meanOf(B_GROUPS[1].scores), 23) && close(meanOf(B_GROUPS[2].scores), 20), "B group means");
+  console.assert(close((3 * 16 + 4 * 23 + 5 * 20) / 12, 20) && close((16 + 23 + 20) / 3, 19.6667, 1e-4), "B grand mean rejects (unweighted)");
+  console.assert(close(b.ssb, 84) && close(b.ssw, 60) && close(b.sst, 144) && close(b.ssb + b.ssw, b.sst), "B sums of squares");
+  console.assert(close((16 - 20) ** 2 + (23 - 20) ** 2 + (20 - 20) ** 2, 25), "B SSB reject (unweighted 25)");
+}
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 288, 288.0, 0288 are the same value.
+// Non-numeric input is returned unchanged so it never collides with "0".
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  if (!DECIMAL_RE.test(s)) return s;
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+function renderGroupTable(tableId, caption, groups){
+  const head = el("tr", {},
+    el("th", {}, "群"), el("th", {}, "得点"), el("th", { className:"num" }, "人数"), el("th", { className:"num" }, "群平均"));
+  const rows = groups.map(g => el("tr", {},
+    el("td", {}, g.label),
+    el("td", {}, g.scores.join("、")),
+    el("td", { className:"num" }, String(g.scores.length)),
+    el("td", { className:"num" }, String(meanOf(g.scores)))));
+  $(tableId).append(
+    el("caption", {}, caption),
+    el("thead", {}, head),
+    el("tbody", {}, ...rows));
+}
+renderGroupTable("dataATable", "データA 学習方法A・B・Cの確認テスト（各群4人、合計12人、全体平均16点）", A_GROUPS);
+renderGroupTable("dataBTable", "データB 学習方法X・Y・Zの確認テスト（3人・4人・5人、合計12人。全体平均は9問目で求める）", B_GROUPS);
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

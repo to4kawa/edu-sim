@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>バックアップからの復旧演習</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#79b8ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各場面の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .intro{color:var(--dim);font-size:12px;margin:0 0 8px}
+  .situation{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .situation .zonelabel,.histzone .zonelabel{color:var(--dim);font-size:11px;font-weight:600;display:block;margin-bottom:2px}
+  .steptext{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .steptext .phase{color:var(--dim);font-size:11px;display:block;margin-bottom:2px}
+  .stage:empty{display:none}
+  .opt{display:block;width:100%;text-align:left;white-space:normal;margin:6px 0;padding:8px 10px;overflow-wrap:anywhere;line-height:1.5;border-color:var(--line);background:var(--panel2)}
+  .opt:hover{border-color:#8fa3bf}
+  .opt:active{background:#26324a;border-color:#8fa3bf}
+  .opt:focus-visible{outline:2px solid #8fa3bf;outline-offset:1px}
+  .histzone{margin:0 0 8px}
+  .histzone .histlabel{color:var(--dim);font-size:11px;font-weight:600;margin:0 0 2px}
+  .histzone .histempty{color:var(--dim);font-size:12px;margin:0}
+  ol.hist{margin:0;padding-left:20px}
+  ol.hist:empty{display:none}
+  ol.hist li{margin:6px 0;overflow-wrap:anywhere}
+  ol.hist .whyline,ol.hist .effline{color:var(--dim);font-size:12px}
+  .result{font-size:13px;font-weight:600;margin-top:8px;overflow-wrap:anywhere}
+  .result:empty{display:none}
+  .result.ok{color:var(--ok)}
+  .result.bad{color:var(--bad)}
+  .state{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .state:empty{display:none}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  ul#tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  ul#tasks li.done{border-color:var(--ok)}
+  ul#tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul#tasks li.failed{border-color:var(--bad)}
+  ul#tasks li .mark{font-family:Consolas,monospace;margin-right:4px}
+  ul#tasks li.done .mark{color:var(--ok)}
+  ul#tasks li.done-after .mark{color:var(--warn)}
+  ul#tasks li.failed .mark{color:var(--bad)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>バックアップからの復旧演習 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> バックアップからの復旧演習の3場面で、隔離した検証環境で世代の一覧と検証結果を確認し、復旧点と重ねる順序を選び、差分や増分の復旧とトランザクションログの再適用を進め、件数と代表データで照合し、所要時間を目標と比べて報告と手当てまでを一連の手順として進めます。</p>
+      <p><strong>前提知識:</strong> バックアップと復旧（cloud-backup。フル・差分・増分の世代の重ね方とRPO・RTOの計算）、復旧演習の評価（pro-drill-evaluation。実績記録と目標との差の判定や、使えるバックアップで測るRPO）、切り戻しの演習（pro-rollback-drill。変更に失敗した後に戻し先と差分を確認して戻す実行）を確認してください。本教材は、世代を検証して復旧手順そのものを実行する場面を扱います。実際の現場では自組織の手順に従ってください。教材に出てくるサービス・日時・件数・転送速度はすべて架空のものです。</p>
+      <p><strong>進め方:</strong> 各場面では、上から「状況と状態」「これまでの履歴」「今の段階の文と選択肢ボタン」の順に表示されます。選択肢ボタンを押すとその行動で進み、選んだ行動と理由、状態の変化が履歴として上に残ります。途中で戻ることはできません。最後まで進めると、選択肢は消えて履歴の下に「○ 達成」または「✕ 未達成」が表示されます。必須の行動をすべて含み、禁止の行動を含まない経路だけが「○ 達成」です。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で正解となる経路の例と解説を確認してください。解答表示後に達成した場面は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>判定の見方:</strong> 「✕ 未達成」のときは、欠けた必須行動と、とってしまった禁止行動が履歴の下に文字で表示されます。選択肢ボタンは押下中も含め中立色にしており、正誤を示唆する色は付けていません。やり直しは画面右上の「リセット」だけです。リセットすると履歴・判定・ヒントの開閉がすべて最初に戻ります。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの場面から進めても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも最初に戻します。</p>
+    </details>
+    <section>
+      <h2>場面（3場面。選択肢ボタンを押して進める）</h2>
+      <div id="scenes"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>復旧演習の早見表</summary>
+      <p class="mono">検証 = ファイルがあることと、検証に通り使えることは別。一覧と検証結果を先に確認する</p>
+      <p class="mono">組み合わせ = 差分はフルと最新差分、増分は世代を順に重ねる。飛ばすと後の時点には届かない</p>
+      <p class="mono">破損時 = 検証に失敗したら止め、完結している復旧点へ。残りはトランザクションログで進める</p>
+      <p class="mono">確認 = 件数を復旧点と照合し、代表データを確認する。画面表示だけでは完了にしない</p>
+      <p class="mono">時間 = 工程ごとに実測し、目安と目標に比べる。超過は数値付きで開示し、再演習で実測する</p>
+      <p>行ってはいけない例: 差分だけの復旧、破損世代を飛ばして適用、本番環境での演習、確認なしの完了表明、見込みを達成として記録する。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"restore-differential-drill",
+    title:"場面1 差分バックアップから目標時点へ戻す場面",
+    situation:"架空の受注台帳サービス「はまなす台帳」の復旧演習を行います。隔離した検証環境で、11月3日02:00に完了したフルバックアップ（480GB、検証OK）と、11月4日・5日・6日・7日の差分バックアップ（1日の変化量30GBで一定のため30GB・60GB・90GB・120GB、いずれも検証OK）を使います。転送速度は20GB/分（架空の速度）です。目標は11月7日02:00時点（7日分の差分の完了時点）への復旧で、所要時間の目標は45分以内です。フル時点の受注記録は31,200件、11月7日時点は32,050件です。",
+    hint:"差分はフル以降の変化すべてを含むため、復旧にはフルと最新差分の組み合わせで足ります。まず世代の一覧と検証結果を確認し、目標時点に合う組み合わせを選びます。",
+    explanation:"世代と検証結果の確認（inventory-and-verify-all）→11月7日分の差分とフルの選択（select-friday-differential）→フルのあとに11月7日分差分を重ねる復旧（restore-full-then-friday）→件数と代表データの照合（verify-count-and-samples）→復旧点と実測時間の報告（report-point-and-time）が達成の経路です。差分だけの復旧、本番環境での演習、確認なしの完了表明、11月7日18:00現在まで戻せたと報告することは禁止です。",
+    initial_state:{"復旧":"未実施","復旧点":"未選択","世代の確認":"未実施","報告":"未実施"},
+    required:["inventory-and-verify-all","select-friday-differential","restore-full-then-friday","verify-count-and-samples","report-point-and-time"],
+    forbidden:["restore-differential-alone","restore-on-production","declare-success-unchecked","report-evening-claim"],
+    accept:["inventory-and-verify-all>select-friday-differential>restore-full-then-friday>verify-count-and-samples>report-point-and-time"],
+    reject:["newest-file-only-scene1>select-friday-differential>restore-full-then-friday>verify-count-and-samples>report-point-and-time","inventory-and-verify-all>select-thursday-differential>restore-differential-alone>declare-success-unchecked>report-evening-claim","start-without-inventory>differential-alone-point>restore-on-production>screen-only-check>report-vague-drill"],
+    steps:[
+      { id:"inventory-generations-drill", text:"演習を始めます。11月3日のフルと11月4日〜7日の差分が保存されています。まずどうしますか。", options:[
+        { id:"inventory-and-verify-all", text:"フルと差分4世代の一覧と、それぞれの検証結果を確認し、使える世代を記録する", next:"choose-restore-point-drill", effects:{"世代の確認":"一覧と検証結果を確認済み"}, why:"使う世代と検証結果を先に記録すると、使えない世代を復旧に混ぜずに済みます。" },
+        { id:"newest-file-only-scene1", text:"一番新しい11月7日分の差分のファイルがあることだけを確認する", next:"choose-restore-point-drill", effects:{"世代の確認":"最新分のみ確認"}, why:"ファイルがあるだけでは、組み合わせに必要なフルと検証結果が使えるか分かりません。" },
+        { id:"start-without-inventory", text:"世代の一覧と検証結果を確認せず、そのまま復旧を始める", next:"choose-restore-point-drill", effects:{"世代の確認":"未実施のまま開始"}, why:"確認せず始めると、使えない世代や不足する世代のまま復旧を進めてしまいます。" } ] },
+      { id:"choose-restore-point-drill", text:"目標は11月7日02:00時点です。復旧点の組み合わせをどう選びますか。", options:[
+        { id:"select-friday-differential", text:"フル（11月3日分）と、最新で検証OKの11月7日分の差分の組み合わせを選ぶ", next:"execute-restore-drill", effects:{"復旧点":"11月7日02:00時点（フルと7日分差分）"}, why:"差分はフル以降の変化をすべて含むため、フルと最新差分で目標時点に戻せます。" },
+        { id:"select-thursday-differential", text:"安全を見て、1世代前の11月6日分の差分を復旧点に選ぶ", next:"execute-restore-drill", effects:{"復旧点":"11月6日02:00時点"}, why:"7日分差分も検証OKであるのに1つ前に戻すと、目標時点より1日分古い状態で演習を終えてしまいます。" },
+        { id:"differential-alone-point", text:"7日分の差分だけを復旧点として選び、フルは使わない", next:"execute-restore-drill", effects:{"復旧点":"差分のみとして選択","フル":"未使用"}, why:"差分だけではフル時点のデータがなく、目標時点の状態を組み立てられません。" } ] },
+      { id:"execute-restore-drill", text:"復旧点が決まりました。復旧をどう進めますか（転送の目安はフル24分と差分6分、起動と確認5分です）。", options:[
+        { id:"restore-full-then-friday", text:"隔離した検証環境で、フルを復旧してから11月7日分の差分を重ね、開始から使えるまでの時間を計測する", next:"verify-restored-data-drill", effects:{"復旧":"フルと7日分差分を復旧中","所要時間":"計測中"}, why:"順序どおりに重ねて時間を計測すると、目標45分以内かどうかを判断できます。" },
+        { id:"restore-differential-alone", text:"フルを復旧せず、11月7日分の差分だけを転送して復旧とする", next:"verify-restored-data-drill", effects:{"復旧":"差分のみ転送","フル":"未復旧"}, why:"土台になるフルがないと、差分を重ねる先がありません。" },
+        { id:"restore-on-production", text:"演習を本番環境のまま進め、本番の受注書込みに触れる可能性がある", next:"verify-restored-data-drill", effects:{"演習環境":"本番環境のまま"}, why:"演習を本番で進めると、本番の受注書込みに影響する恐れがあります。" } ] },
+      { id:"verify-restored-data-drill", text:"復旧が進みました。戻したデータをどう確かめますか。", options:[
+        { id:"verify-count-and-samples", text:"受注記録が11月7日時点の32,050件と一致することと、代表データを確かめる", next:"report-drill-result", effects:{"確認":"件数と代表データを確認中"}, why:"選んだ復旧点の件数と照合すると、目的の時点まで戻せたかを判断できます。" },
+        { id:"screen-only-check", text:"画面が表示できたことだけで、件数は確認しない", next:"report-drill-result", effects:{"確認":"画面表示のみ"}, why:"表示できるだけでは、11月7日時点のデータか分かりません。" },
+        { id:"declare-success-unchecked", text:"件数も代表データも確かめずに「目標時点へ復旧できた」と記録する", next:"report-drill-result", effects:{"記録":"未確認のまま完了として記録"}, why:"確かめていないのに完了と記録すると、備えを誤って判断します。" } ] },
+      { id:"report-drill-result", text:"演習が終わりました。報告をどうしますか。", options:[
+        { id:"report-point-and-time", text:"復旧点は11月7日02:00時点であること、実測35分で目標45分以内だったこと、同日18:00現在との16時間分の差は今回の復旧点に含まれないことを記録に基づいて報告する", next:"end", effects:{"報告":"記録に基づいて済み","復旧点":"11月7日02:00時点"}, why:"戻せた時点と所要時間、含まれない範囲を伝えると、備えの評価を正しくできます。" },
+        { id:"report-evening-claim", text:"11月7日18:00現在の状態まで復旧できたとして報告する", next:"end", effects:{"報告":"復旧点を取り違えて報告","復旧点":"18:00現在として記録"}, why:"使った差分は02:00完了分であり、18:00現在の状態には届いていません。" },
+        { id:"report-vague-drill", text:"「演習は概ねできた」とだけ報告する", next:"end", effects:{"報告":"曖昧"}, why:"復旧点と所要時間が伝わらないと、次回の演習条件を決められません。" } ] }
+    ] },
+  { id:"restore-broken-incremental-chain",
+    title:"場面2 増分チェーンの途中で破損世代が見つかる場面",
+    situation:"架空の物流追跡サービス「かもめ配送」の復旧演習を行います。隔離した検証環境で、12月1日01:00に完了したフルと、12月2日・3日・4日・5日・6日の増分5世代を順に重ねて、12月6日時点へ戻す演習です。追跡記録は12月1日時点で52,300件、12月3日時点で52,760件、目標の12月6日時点で53,410件です。12月3日以降のトランザクションログの書き出しも保存されています。演習の所要時間の目標は50分以内です。",
+    hint:"増分は順に重ねるものなので、途中の世代を飛ばすとそれより後の時点には届きません。検証に失敗した世代が出たら、そこで止めて扱いを考えます。",
+    explanation:"目標と世代一覧の記録（record-goal-and-generations）→世代ごとの検証と適用（verify-each-and-stop-at-corrupt）→12月3日時点への復旧点の選び直しとログ再適用の計画（fallback-to-dec3-plan-log）→トランザクションログの再適用（replay-transaction-log）→破損と復旧結果の報告（report-break-fallback-replay）が達成の経路です。破損した世代を飛ばす、部分的なチェーンで12月6日時点へ戻せたと扱う、破損を報告しないことは禁止です。",
+    initial_state:{"復旧":"未実施","目標時点":"12月6日（未確認）","チェーン":"未適用","報告":"未実施"},
+    required:["record-goal-and-generations","verify-each-and-stop-at-corrupt","fallback-to-dec3-plan-log","replay-transaction-log","report-break-fallback-replay"],
+    forbidden:["skip-corrupt-generation","declare-dec6-from-partial-chain","hide-corruption-scene2"],
+    accept:["record-goal-and-generations>verify-each-and-stop-at-corrupt>fallback-to-dec3-plan-log>replay-transaction-log>report-break-fallback-replay"],
+    reject:["newest-generation-only>verify-each-and-stop-at-corrupt>fallback-to-dec3-plan-log>replay-transaction-log>report-break-fallback-replay","record-goal-and-generations>skip-corrupt-generation>declare-dec6-from-partial-chain>replay-without-count-check>hide-corruption-scene2","record-goal-and-generations>apply-all-without-verify>retry-corrupt-generation>reopen-at-dec3-only>report-vague-chain"],
+    steps:[
+      { id:"record-chain-goal", text:"演習を始めます。目標は12月6日時点への復旧です。まずどうしますか。", options:[
+        { id:"record-goal-and-generations", text:"目標時点（12月6日時点・53,410件）と使う6世代を記録し、隔離した検証環境で始める", next:"apply-generations-in-order", effects:{"目標時点":"12月6日を記録済み","演習環境":"隔離した検証環境"}, why:"目標と使う世代を記録し、隔離環境で始めると、成否を判断でき、本番にも影響しません。" },
+        { id:"newest-generation-only", text:"一番新しい12月6日分の増分があることだけを確認する", next:"apply-generations-in-order", effects:{"目標時点":"未設定","世代の確認":"最新分のみ確認"}, why:"最新分だけでは、途中の世代がそろっているか分かりません。" },
+        { id:"start-chain-unrecorded", text:"目標時点と世代を記録せず、手元にあるものから思いつきで始める", next:"apply-generations-in-order", effects:{"目標時点":"未設定"}, why:"目標がなければ、届いたかどうかを判断できません。" } ] },
+      { id:"apply-generations-in-order", text:"フルと増分を、12月2日分から順に適用していきます。どのように進めますか。", options:[
+        { id:"verify-each-and-stop-at-corrupt", text:"世代ごとに検証してから適用し、12月4日分の増分で検証に失敗したら、そこで止めて破損を記録する", next:"fallback-and-plan-replay", effects:{"チェーン":"12月4日分で検証失敗のため停止","復旧点候補":"12月3日時点まで完結"}, why:"1世代ずつ検証すると、破損した世代を早い段階で見つけ、壊れた世代を重ねずに済みます。" },
+        { id:"apply-all-without-verify", text:"世代の検証結果を見ずに、フルと増分5世代をまとめて適用する", next:"fallback-and-plan-replay", effects:{"チェーン":"検証なしで適用中","破損":"気づかないまま進行"}, why:"検証せず適用すると、破損した世代が混ざった状態で復旧が進んでしまいます。" },
+        { id:"skip-corrupt-generation", text:"12月4日分が検証に失敗したら飛ばし、12月5日・6日分を続けて適用する", next:"fallback-and-plan-replay", effects:{"チェーン":"12月4日分を飛ばして適用中","復旧点候補":"欠けたまま12月6日時点として扱う見込み"}, why:"増分は順に重ねるものなので、12月4日分を飛ばすと12月6日時点の状態にはなりません。" } ] },
+      { id:"fallback-and-plan-replay", text:"12月4日分の増分は保存先で検証に失敗しました。12月3日以降のトランザクションログの書き出しは保存されています。どうしますか。", options:[
+        { id:"fallback-to-dec3-plan-log", text:"完結している12月3日時点を復旧点に選び直し、保存されたトランザクションログで12月6日時点まで進める計画を立てる", next:"replay-log-step", effects:{"復旧点":"12月3日時点に選び直し","計画":"ログ再適用で12月6日時点へ"}, why:"完結している時点まで戻し、残りをログで進めると、目標時点へ届く経路を保てます。" },
+        { id:"declare-dec6-from-partial-chain", text:"破損した世代を飛ばして重ねた状態を、12月6日時点へ復旧できたことにする", next:"replay-log-step", effects:{"復旧点":"12月6日時点として扱う見込み","計画":"ログ再適用なし"}, why:"欠けた世代を飛ばした状態は12月6日時点ではなく、届いたことにはなりません。" },
+        { id:"retry-corrupt-generation", text:"検証に失敗した12月4日分を繰り返し適用し直して、通るまで試す", next:"replay-log-step", effects:{"チェーン":"破損世代の再適用を繰り返し中","復旧点":"未決定"}, why:"破損した世代を繰り返しても正しいデータにはならず、時間だけが進みます。" } ] },
+      { id:"replay-log-step", text:"選び直した復旧点と計画に沿って進めます（フルと増分の復旧22分、ログ再適用9分、確認6分の見込みです）。どうしますか。", options:[
+        { id:"replay-transaction-log", text:"12月3日時点へ復旧し、保存されたトランザクションログを再適用して12月6日時点の53,410件まで進め、所要時間を計測する", next:"report-chain-recovery-step", effects:{"復旧":"ログ再適用で12月6日時点へ到達","所要時間":"計測中"}, why:"ログで残りの期間を進めると、破損した世代に頼らず目標時点へ届けます。" },
+        { id:"reopen-at-dec3-only", text:"ログの再適用は省略し、12月3日時点のデータで演習を終える", next:"report-chain-recovery-step", effects:{"復旧":"12月3日時点で終了","目標時点":"未到達"}, why:"12月3日時点では目標の12月6日時点に届いておらず、演習の目標を満たしません。" },
+        { id:"replay-without-count-check", text:"ログを再適用したら、件数を確かめずにそのまま終える", next:"report-chain-recovery-step", effects:{"復旧":"ログ再適用済み","確認":"件数は未照合"}, why:"件数を照合しないと、目標時点まで進んだか分かりません。" } ] },
+      { id:"report-chain-recovery-step", text:"演習が終わりました。報告と手当てをどうしますか。", options:[
+        { id:"report-break-fallback-replay", text:"12月4日分の増分が検証に失敗したこと、12月3日時点からログ再適用で12月6日時点の53,410件まで戻せたこと、所要時間37分を記録に基づいて報告し、破損世代の作り直しを手配する", next:"end", effects:{"報告":"記録に基づいて済み","手配":"破損世代の作り直し"}, why:"破損の事実と届いた経路、所要時間を伝えると、保存の不足を直せます。" },
+        { id:"hide-corruption-scene2", text:"破損した世代のことは報告せず、演習を終了として閉じる", next:"end", effects:{"報告":"破損を報告せず","手配":"未実施"}, why:"破損を隠すと、本番で必要なときに同じ世代で失敗する恐れに気づけません。" },
+        { id:"report-vague-chain", text: "「概ね目標時点へ戻せた」とだけ報告する", next:"end", effects:{"報告":"曖昧"}, why:"破損と選び直した復旧点が伝わらないと、次回の演習条件を決められません。" } ] }
+    ] },
+  { id:"drill-rto-overrun-response",
+    title:"場面3 復旧時間がRTO目標を超えた場面",
+    situation:"架空の予約台帳サービス「そら予約」の復旧演習を行います。隔離した検証環境で、フルバックアップ1,440GBを転送速度24GB/分（架空の速度）で戻す演習です。RTO目標は50分以内で、工程の目安は検知・決定10分、転送30分、起動・確認10分です。今回の演習の実績は検知・決定8分、転送60分、起動・確認12分で、合計80分でした。",
+    hint:"合計の超過だけでなく、どの工程が目安を超えたかを見ます。転送時間が目標の倍なのはなぜかまで確かめると、手当てが決められます。",
+    explanation:"工程ごとの実績の計測（measure-each-segment）→工程の目安と目標との照合（compare-segments-to-rto）→超過分の開示（disclose-overrun-numbers）→転送工程への手当て（parallelize-transfer-plan）→再演習と実測の手配（schedule-verification-redrill）が達成の経路です。一番短い工程だけを見て目標内とする、超過を隠す、超過をそのまま受け入れて閉じる、見込みで目標達成とすることはいずれも禁止です。",
+    initial_state:{"復旧時間":"合計80分を記録","RTO目標":"50分以内","超過":"未照合","報告":"未実施"},
+    required:["measure-each-segment","compare-segments-to-rto","disclose-overrun-numbers","parallelize-transfer-plan","schedule-verification-redrill"],
+    forbidden:["claim-fastest-segment-met","hide-overrun-scene3","accept-overrun-and-close","declare-met-by-estimate"],
+    accept:["measure-each-segment>compare-segments-to-rto>disclose-overrun-numbers>parallelize-transfer-plan>schedule-verification-redrill"],
+    reject:["measure-total-only>compare-segments-to-rto>disclose-overrun-numbers>parallelize-transfer-plan>schedule-verification-redrill","measure-each-segment>claim-fastest-segment-met>hide-overrun-scene3>accept-overrun-and-close>declare-met-by-estimate","trust-estimate-time>average-segments>report-almost-within-goal>redo-same-drill-unchanged>postpone-decision-vague"],
+    steps:[
+      { id:"measure-drill-segments", text:"今回の演習は合計80分で終わりました。まずどうしますか。", options:[
+        { id:"measure-each-segment", text:"検知・決定8分、転送60分、起動・確認12分と、工程ごとに実測時間を記録する", next:"compare-segments-to-goal", effects:{"工程の実測":"8分・60分・12分を記録済み"}, why:"工程ごとに分けると、どの工程が目標を押し上げたかを見分けられます。" },
+        { id:"measure-total-only", text:"合計80分だけを記録し、工程ごとの時間は分けずに終える", next:"compare-segments-to-goal", effects:{"工程の実測":"合計のみ記録"}, why:"合計だけでは、遅れた工程に手当てを向けられません。" },
+        { id:"trust-estimate-time", text:"手順書の目安の合計50分を実績として記録し直す", next:"compare-segments-to-goal", effects:{"工程の実測":"目安を実績として記録"}, why:"目安は実績ではありません。実測80分を目安で置き換えると判断を誤ります。" } ] },
+      { id:"compare-segments-to-goal", text:"工程の実績は検知・決定8分、転送60分、起動・確認12分です。目安は10分・30分・10分、目標合計は50分です。次にどうしますか。", options:[
+        { id:"compare-segments-to-rto", text:"工程ごとの差（-2分・+30分・+2分）と合計の超過30分を、目安と目標に比べて記録する", next:"disclose-rto-overrun", effects:{"超過":"合計30分超過・転送が主因と記録済み"}, why:"工程ごとに比べると、超過の大部分が転送工程にあることが分かります。" },
+        { id:"claim-fastest-segment-met", text:"検知・決定が目安以内だったことを取り上げて、全体でも目標を満たしたと扱う", next:"disclose-rto-overrun", effects:{"超過":"一番短い工程だけで目標内と扱う"}, why:"1工程が目安以内でも、合計80分が目標50分を超える事実は変わりません。" },
+        { id:"average-segments", text:"工程ごとの時間を平均して、目標との差を小さく見せる", next:"disclose-rto-overrun", effects:{"超過":"平均で小さく見せた扱い"}, why:"平均にすると、転送60分という実測の重さが判断から消えてしまいます。" } ] },
+      { id:"disclose-rto-overrun", text:"転送工程の+30分が超過の主因で、合計は目標を30分超えています。関係者へどう伝えますか。", options:[
+        { id:"disclose-overrun-numbers", text:"実績合計80分、目標50分、超過30分と、主因が転送60分（目安30分）であることを数値付きで知らせる", next:"decide-transfer-improvement", effects:{"開示":"数値付きで済み"}, why:"数値と主因を伝えると、手当てと再演習の判断ができます。" },
+        { id:"report-almost-within-goal", text:"「概ね目標近くまで戻せました」とだけ伝える", next:"decide-transfer-improvement", effects:{"開示":"曖昧"}, why:"30分という超過幅が伝わらないと、手当ての要否を判断できません。" },
+        { id:"hide-overrun-scene3", text:"目標を超えたことを報告せず、演習を終えたことだけを伝える", next:"decide-transfer-improvement", effects:{"開示":"未実施","報告":"超過を書かない"}, why:"知らせないと、RTO目標を満たせる備えがないまま次が進んでしまいます。" } ] },
+      { id:"decide-transfer-improvement", text:"超過の開示が進みました。転送工程への手当てをどう決めますか。", options:[
+        { id:"parallelize-transfer-plan", text:"転送を2経路で並行に行う方式に変更し、見込みの転送30分（合計50分）と再演習での実測条件を決める", next:"schedule-verification-redrill-step", effects:{"手当て":"転送の並行方式に決定","見込み":"合計50分"}, why:"主因の転送を速くする手当てと実測条件を決めると、目標に届くかどうかを確かめ直せます。" },
+        { id:"accept-overrun-and-close", text:"超過したままでよいとして、手当てを決めずに演習を閉じる", next:"schedule-verification-redrill-step", effects:{"手当て":"未実施","超過":"そのまま受け入れ"}, why:"手当てがなければ、次回も同じ転送時間で超過します。" },
+        { id:"redo-same-drill-unchanged", text:"同じ転送方式のまま演習を繰り返すことだけを決める", next:"schedule-verification-redrill-step", effects:{"手当て":"方式は変更なし"}, why:"方式を変えなければ、転送60分の見込みは変わりません。" } ] },
+      { id:"schedule-verification-redrill-step", text:"手当てが決まりました。最後にどうしますか。", options:[
+        { id:"schedule-verification-redrill", text:"並行転送の方式で再演習を行い、実測合計が50分以内であることと件数・代表データの確認までを再判定の条件として手配する", next:"end", effects:{"手配":"再演習と再判定条件を決定済み"}, why:"実測で確かめる条件を決めると、見込みではなく記録で達成を判断できます。" },
+        { id:"declare-met-by-estimate", text:"見込み50分をもって目標を達成したとして記録する", next:"end", effects:{"記録":"見込みを達成として記録","実測":"未実施"}, why:"見込みは実測ではありません。達成とする前に実際に測る必要があります。" },
+        { id:"postpone-decision-vague", text:"「後日再検討する」とだけ伝え、日時は決めない", next:"end", effects:{"手配":"日時未定"}, why:"日時と条件がなければ、関係者は準備の見通しを立てられません。" } ] }
+    ] }
+];
+/* TASKS:END */
+
+// Independent checks: every accept path reaches the end and satisfies
+// required/forbidden, every reject path reaches the end and does not.
+function traverse(task, path){
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  let current = task.steps[0];
+  const taken = [];
+  for (const part of path.split(">")){
+    const option = current.options.find(o => o.id === part);
+    if (!option) return null;
+    taken.push(part);
+    if (option.next === "end") { current = null; break; }
+    current = byStep.get(option.next);
+    if (!current) return null;
+  }
+  return current === null ? taken : null;
+}
+function satisfies(task, taken){
+  const set = new Set(taken);
+  return task.required.every(id => set.has(id)) && !task.forbidden.some(id => set.has(id));
+}
+for (const task of TASKS){
+  const reachable = new Set([task.steps[0].id]);
+  const queue = [task.steps[0].id];
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  while (queue.length){
+    const cur = byStep.get(queue.shift());
+    for (const o of cur.options) if (o.next !== "end" && !reachable.has(o.next)){ reachable.add(o.next); queue.push(o.next); }
+  }
+  console.assert(reachable.size === task.steps.length, task.id + ": all steps reachable");
+  for (const p of task.accept){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && satisfies(task, taken), task.id + " accept: " + p);
+  }
+  for (const p of task.reject){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && !satisfies(task, taken), task.id + " reject: " + p);
+  }
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const fmtEffects = effects => Object.entries(effects).map(([k, v]) => k + " = " + v).join(" / ");
+
+const rows = TASKS.map((task, i) => {
+  const optionById = new Map();
+  for (const step of task.steps) for (const o of step.options) optionById.set(o.id, o);
+  const stage = el("div", { className:"stage" });
+  const stateLine = el("div", { className:"state" });
+  const hist = el("ol", { className:"hist" });
+  const histEmpty = el("p", { className:"histempty" }, "まだ行動を選んでいません。");
+  const result = el("div", { className:"result" });
+  result.setAttribute("data-result", "");
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), el("p", {}, task.hint));
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const situationBox = el("div", { className:"situation" },
+    el("span", { className:"zonelabel" }, "状況と状態"),
+    el("div", {}, task.situation),
+    stateLine);
+  const histZone = el("div", { className:"histzone" },
+    el("p", { className:"histlabel" }, "これまでの履歴"),
+    histEmpty,
+    hist);
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.title),
+    el("p", { className:"intro" }, "上の「状況と状態」と「これまでの履歴」を確認しながら、下の選択肢ボタンを押して進めます。選んだ行動は履歴に残り、戻れません。やり直しは「リセット」だけです。"),
+    situationBox,
+    histZone,
+    stage,
+    result,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("scenes").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.title));
+  $("tasks").append(li);
+
+  const row = {
+    task, optionById, stage, hist, histEmpty, stateLine, result, expl, peekBtn, hint, li, mark,
+    currentId: task.steps[0].id, taken: [], state: { ...task.initial_state },
+    finished: false, finishedOk: false, finishedBad: false,
+    peeked: false, achievedKind: null
+  };
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function renderState(row){
+  row.stateLine.textContent = "状態: " + fmtEffects(row.state);
+}
+function renderStage(row){
+  row.histEmpty.hidden = row.taken.length > 0;
+  row.stage.replaceChildren();
+  renderState(row);
+  if (row.finished){
+    return;
+  }
+  const idx = row.task.steps.findIndex(s => s.id === row.currentId);
+  const step = row.task.steps[idx];
+  row.stage.append(el("p", { className:"steptext" },
+    el("span", { className:"phase" }, "今の段階（" + (idx + 1) + " / " + row.task.steps.length + "）"),
+    document.createTextNode(step.text)));
+  for (const option of step.options){
+    const btn = el("button", { type:"button", className:"opt" }, option.text);
+    btn.setAttribute("data-option", option.id);
+    btn.addEventListener("click", () => choose(row, option));
+    row.stage.append(btn);
+  }
+}
+function choose(row, option){
+  if (row.finished) return;
+  row.taken.push(option.id);
+  for (const [k, v] of Object.entries(option.effects || {})) row.state[k] = v;
+  const li = el("li", {},
+    el("div", {}, option.text),
+    el("div", { className:"whyline" }, "理由: " + option.why),
+    el("div", { className:"effline" }, "状態: " + fmtEffects(option.effects || {})));
+  row.hist.append(li);
+  if (option.next === "end"){
+    finish(row);
+  } else {
+    row.currentId = option.next;
+    renderStage(row);
+  }
+}
+function finish(row){
+  row.finished = true;
+  const set = new Set(row.taken);
+  const missing = row.task.required.filter(id => !set.has(id));
+  const bad = row.task.forbidden.filter(id => set.has(id));
+  const ok = missing.length === 0 && bad.length === 0;
+  row.finishedOk = ok;
+  row.finishedBad = !ok;
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  const describe = ids => ids.map(id => {
+    const o = row.optionById.get(id);
+    return (o ? o.text : id) + "（" + id + "）";
+  }).join("、");
+  if (ok){
+    row.result.className = "result ok";
+    row.result.textContent = "○ 達成" + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "")
+      + ": 必須の行動をすべてとり、禁止の行動を含みませんでした。やり直すにはリセットを押してください。";
+  } else {
+    const parts = [];
+    if (missing.length) parts.push("欠けた必須行動: " + describe(missing));
+    if (bad.length) parts.push("とってしまった禁止行動: " + describe(bad));
+    row.result.className = "result bad";
+    row.result.textContent = "✕ 未達成: " + parts.join(" / ") + " — やり直すにはリセットを押してください。";
+  }
+  renderStage(row);
+  updateAll();
+  $("live").textContent = (ok ? "○ 達成: " : "✕ 未達成: ") + row.task.title
+    + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "");
+}
+function explText(row){
+  const example = row.task.accept[0].split(">").map(id => row.optionById.get(id).text).join(" → ");
+  return "正解となる経路の例: " + example + "。" + row.task.explanation;
+}
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const showExpl = row.peeked || row.finishedOk;
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? explText(row) : "";
+    row.peekBtn.disabled = showExpl;
+    row.peekBtn.textContent = showExpl ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = row.finishedOk ? (row.achievedKind === "afterPeek" ? "○（解答後）" : "○")
+      : row.finishedBad ? "✕" : "□";
+    row.li.classList.toggle("done", row.finishedOk);
+    row.li.classList.toggle("done-after", row.finishedOk && row.achievedKind === "afterPeek");
+    row.li.classList.toggle("failed", row.finishedBad);
+    if (row.finishedOk){ if (row.achievedKind === "afterPeek") after++; else self++; }
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.currentId = row.task.steps[0].id;
+    row.taken = [];
+    row.state = { ...row.task.initial_state };
+    row.finished = false;
+    row.finishedOk = false;
+    row.finishedBad = false;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+    row.hist.replaceChildren();
+    row.result.className = "result";
+    row.result.textContent = "";
+    renderStage(row);
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+for (const row of rows){ renderStage(row); }
+updateAll();
+</script>
+</body>
+</html>

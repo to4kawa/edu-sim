@@ -117,3 +117,11 @@
 | `ses_llm-tool-choice` | `llm-tool-choice/` | 完成 v1.0.0（2026-12-31） |
 | `ses_pro-incident-escalation` | `pro-incident-escalation/` | 完成 v1.0.0（2026-12-31） |
 | `ses_pro-drill-evaluation` | `pro-drill-evaluation/` | 完成 v1.0.0（2026-12-31） |
+| `ses_net-http-request` | `net-http-request/` | 完成 v1.0.0（2026-12-31） |
+| `ses_sec-phishing-triage` | `sec-phishing-triage/` | 完成 v1.0.0（2026-12-31） |
+| `ses_cloud-storage-tier` | `cloud-storage-tier/` | 完成 v1.0.0（2026-12-31） |
+| `ses_stats-anova` | `stats-anova/` | 完成 v1.0.0（2026-12-31） |
+| `ses_ml-decision-tree` | `ml-decision-tree/` | 完成 v1.0.0（2026-12-31） |
+| `ses_llm-structured-output` | `llm-structured-output/` | 完成 v1.0.0（2026-12-31） |
+| `ses_pro-alert-tuning` | `pro-alert-tuning/` | 完成 v1.0.0（2026-12-31） |
+| `ses_pro-backup-restore-drill` | `pro-backup-restore-drill/` | 完成 v1.0.0（2026-12-31） |

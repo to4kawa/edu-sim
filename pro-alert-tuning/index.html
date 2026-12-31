@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>アラートしきい値の見直し</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>アラートしきい値の見直し <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空のチケット予約サービスの発火履歴と事後に確定した障害記録から、誤検知が多いアラート、利用者影響のある障害の見逃し、通常範囲に入り込むしきい値下げ、過去の障害を検出できなくするしきい値上げ、一時スパイクでも発火する継続時間、本当の障害まで止める通知の抑制、精度と検出率の計算誤り、試算・観察・戻す基準のない見直し手順を選べます。</p>
+      <p><strong>前提知識:</strong> 前提教材 pro-ops-automation（運用作業の自動化）と cloud-healthcheck（ヘルスチェックと切り替え）を確認しておくと読み進めやすくなります。用語（精度・検出率・誤検知・見逃し）は下の概要と各問の資料、右側の早見表に示します。根拠は教材内の履歴・記録・見直し案だけにし、一般知識で補わないでください。</p>
+      <p><strong>進め方:</strong> 各問では観点と目安（精度25%未満、通常範囲の最大値との比較、過去ピークとの比較、継続時間、抑制の範囲、手順の3点）が示されます。問題のあるアラート・見直し案・記述をすべて選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。サービス名・数値はすべて架空で、特定の製品や組織の監視設定ではありません。</p>
+    </details>
+    <section>
+      <h2>対象と用語（架空）</h2>
+      <div class="docsec">
+        <h3>§1 対象と期間</h3>
+        <p>架空のチケット予約サイト<strong>「はるかぜチケット」</strong>の主要なアラートを対象に、<strong>2026年11月1日から2026年11月30日まで（30日）</strong>の発火履歴と、事後の記録で確定した障害を見直します。</p>
+        <p>各問では、対象のサブシステム（サイト全体・決済まわり・検索・通知・バッチ登録など）の記録と見直し案を示します。同じ指標名が別の問に出ることがありますが、各問の資料の数値と目安で判定してください。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 用語と計算</h3>
+        <p><strong>本当の発火:</strong> 発火したアラートのうち、事後の記録で実際に障害だったもの</p>
+        <p><strong>誤検知:</strong> 発火したが実際には障害でなかったもの（発火総数 − 本当の発火）</p>
+        <p><strong>見逃し:</strong> 実際に起きた障害のうち、アラートが発火しなかった件数（実際の障害総数 − 検出した件数）</p>
+        <p><strong>精度:</strong> 本当の発火 ÷ 発火総数（発火したもののうち本当だった割合）。分母は発火総数です</p>
+        <p><strong>検出率:</strong> 検出した本当の障害 ÷ 実際に起きた障害総数（起きた障害のうち検出できた割合）。分母は見逃しを含みます。精度と検出率は分母が違います</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 しきい値と見直しの見方</h3>
+        <p>各問では、指標が<strong>しきい値以上</strong>（大きいほど悪い方向）になると発火する条件とします。しきい値を下げれば検出しやすくなりますが、誤検知も増えやすくなります。上げれば誤検知は減りやすくなりますが、見逃しも増えやすくなります。</p>
+        <p>見直し案は、通常範囲・過去の障害の値・継続時間・抑制の範囲・進め方（過去ログでの試算・1条件だけの変更と観察・戻す基準）と比べます。具体的な目安は各問の資料に示します。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>見直しの見方の早見表</summary>
+      <p><strong>精度:</strong> 本当の発火 ÷ 発火総数。分母は発火した総数です。</p>
+      <p><strong>検出率:</strong> 検出した本当の障害 ÷ 実際に起きた障害総数。分母は見逃しを含みます。精度と取り違えないでください。</p>
+      <p><strong>誤検知と見逃し:</strong> 誤検知は発火総数 − 本当の発火、見逃しは実際の障害総数 − 検出した件数です。</p>
+      <p><strong>しきい値下げ:</strong> 提案値が通常範囲の最大値以下なら、通常時にも発火しうるため問題です。</p>
+      <p><strong>しきい値上げ:</strong> 提案値が過去の本当の障害のピークより大きい場合、その障害では発火しなかったことになります。</p>
+      <p><strong>継続時間:</strong> 提案する継続時間が、障害なしスパイクの最大継続時間以下（等しい場合を含む）なら、一時スパイクでも発火しうるため問題です。</p>
+      <p><strong>抑制:</strong> 利用ピーク・重要な期間・別種別まで広く止める抑制は問題です。同一障害の重複をまとめること、開始と終了を決めた作業対象だけを止めることは問題としません。</p>
+      <p><strong>手順:</strong> 過去ログでの試算、1条件だけの変更と観察期間、戻す基準の3点を求めます。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"false-alert-heavy", multiple:true, accept:["a","e"], reject:["a","a,c,e"],
+    prompt:"30日の発火履歴から、誤検知が多く見直しを優先すべきアラートをすべて選ぶ",
+    material:["架空のチケット予約サイト「はるかぜチケット」の主要アラート6種について、2026年11月1日から30日までの発火記録です","精度 = 本当の発火 ÷ 発火総数とします。本教材では精度が25%未満のアラートを、誤検知が多く見直しを優先すべきものとします"],
+    hint:"各アラートについて、本当の発火を発火総数で割ります。25%ちょうどは「未満」には入りません。",
+    explanation:"正解は a、e です。a は4÷50=8%、e は3÷42≈7.14%で、いずれも25%未満です。b は18÷36=50%、c は7÷28=25%（未満ではないため対象外）、d は9÷12=75%、f は6÷6=100%です。",
+    choices:[
+      { key:"a", text:"CPU使用率90%以上が5分続くアラート：30日で50回発火し、うち本当の発火は4回だった", why:"精度は4÷50=8%で25%未満です。誤検知が多く、見直しを優先すべきです。" },
+      { key:"b", text:"応答時間p95が2000ms以上を5分続くアラート：30日で36回発火し、うち本当の発火は18回だった", why:"精度は18÷36=50%です。25%未満ではありません。" },
+      { key:"c", text:"エラー率5%以上が5分続くアラート：30日で28回発火し、うち本当の発火は7回だった", why:"精度は7÷28=25%で25%ちょうどです。「25%未満」には入りません。" },
+      { key:"d", text:"ディスク使用率90%以上を検知するアラート：30日で12回発火し、うち本当の発火は9回だった", why:"精度は9÷12=75%です。25%未満ではありません。" },
+      { key:"e", text:"メモリ使用率92%以上が5分続くアラート：30日で42回発火し、うち本当の発火は3回だった", why:"精度は3÷42≈7.14%で25%未満です。誤検知が多く、見直しを優先すべきです。" },
+      { key:"f", text:"証明書の残り日数が7日になったことを知らせるアラート：30日で6回発火し、うち本当の発火は6回だった", why:"精度は6÷6=100%です。25%未満ではありません。" } ] },
+  { id:"missed-user-impact", multiple:true, accept:["a","d"], reject:["a","a,b,d"],
+    prompt:"実際に起きた障害のうち利用者影響があったものを見逃したアラートをすべて選ぶ",
+    material:["決済・注文まわりのアラートについて、事後に障害と確定した事象と、利用者影響の有無を調べた記録です","見逃し = 実際に起きた障害総数 − 検出した件数です。資料では、利用者が注文・決済の失敗や遅れを体感したと記録に明記されたものを「利用者影響あり」とします","ここでは「利用者影響があった見逃しがあるアラート」を選ぶものとします。発火回数や検出した件数の多さだけでは選びません"],
+    hint:"まず実際の障害総数から検出した件数を引き、見逃しの件数を出します。次に、その見逃しの中に利用者影響ありと記録されたものがあるかを見ます。",
+    explanation:"正解は a、d です。a は見逃し3件（9−6）のうち利用者影響ありが2件、d は見逃し6件（14−8）のうち利用者影響ありが3件あります。b は見逃し1件（11−10）ですが利用者影響なしと記録され、f も見逃し1件（6−5）ですが利用者影響ありが0件です。c と e は見逃しが0件です。",
+    choices:[
+      { key:"a", text:"決済エラー率5%のアラート：実際に起きた障害9件中6件を検出した。見逃し3件のうち、利用者影響ありは2件（決済の失敗を伴った）", why:"見逃しは9−6=3件あり、そのうち利用者影響ありが2件あります。選ぶべきものです。" },
+      { key:"b", text:"CPU使用率90%のアラート：実際に起きた障害11件中10件を検出した。見逃し1件は利用者影響なし（夜間の内部集計の遅れのみ）", why:"見逃しは11−10=1件ですが、利用者影響なしと記録されています。ここでは選ばないものとします。" },
+      { key:"c", text:"ディスク使用率90%のアラート：実際に起きた障害4件中4件を検出した。見逃しは0件", why:"見逃しがありません。利用者影響のある見逃しもありません。" },
+      { key:"d", text:"応答時間p95 2000msのアラート：実際に起きた障害14件中8件を検出した。見逃し6件のうち、利用者影響ありは3件（注文完了の遅れを伴った）", why:"見逃しは14−8=6件あり、そのうち利用者影響ありが3件あります。選ぶべきものです。" },
+      { key:"e", text:"メモリ使用率92%のアラート：実際に起きた障害7件中7件を検出した。見逃しは0件", why:"見逃しがありません。利用者影響のある見逃しもありません。" },
+      { key:"f", text:"サインイン失敗率のアラート：実際に起きた障害6件中5件を検出した。見逃し1件のうち、利用者影響ありは0件（見逃しはログイン成功に影響なしと記録された短時間の試行集中）", why:"見逃しは6−5=1件ありますが、利用者影響ありが0件です。ここでは選ばないものとします。" } ] },
+  { id:"lowering-into-normal-range", multiple:true, accept:["a","b","e"], reject:["b,e","a,b,c,e"],
+    prompt:"しきい値を下げる見直し案のうち、通常時の範囲に入り込み誤検知を増やしてしまうものをすべて選ぶ",
+    material:["検索サービスのアラートのしきい値下げ案です。いずれの指標も大きいほど悪い方向で、値がしきい値以上になると発火します","各案には、障害がなかった日の通常範囲の最大値と、本当に障害だったときの最小値を示します","本教材では、提案するしきい値が通常範囲の最大値以下なら、通常時にも発火しうるため問題とします"],
+    hint:"提案値を、通常範囲の最大値と比べます。提案値が最大値以下なら通常時にも届いてしまいます。通常範囲と障害時の最小値の間にある案は、問題としません。",
+    explanation:"正解は a、b、e です。a は提案60%が通常最大78%以下、b は提案1200msが通常最大1450ms以下、e は提案300件が通常最大360件以下です。c（3%>1.8%で障害時最小4.2%未満）、d（20分>12分で障害時最小24分未満）、f（350件>210件で障害時最小390件未満）は通常範囲と障害時の最小値の間にあるため、この基準では問題としません。",
+    choices:[
+      { key:"a", text:"検索用CPU使用率：現在90%から60%へ下げる。障害がなかった日の通常最大は78%、本当の障害時の最小は89%", why:"提案60%は通常最大78%以下です。通常時にも発火しうるため問題です。" },
+      { key:"b", text:"検索の応答時間p95：現在2000msから1200msへ下げる。障害がなかった日の通常最大は1450ms、本当の障害時の最小は2100ms", why:"提案1200msは通常最大1450ms以下です。通常時にも発火しうるため問題です。" },
+      { key:"c", text:"検索エラー率：現在5%から3%へ下げる。障害がなかった日の通常最大は1.8%、本当の障害時の最小は4.2%", why:"提案3%は通常最大1.8%より大きく、障害時最小4.2%より小さいため、この基準では問題ではありません。" },
+      { key:"d", text:"インデックス更新の遅延：現在30分から20分へ下げる。障害がなかった日の通常最大は12分、本当の障害時の最小は24分", why:"提案20分は通常最大12分より大きく、障害時最小24分より小さいため、この基準では問題ではありません。" },
+      { key:"e", text:"同時検索クエリ数：現在400件から300件へ下げる。障害がなかった日の通常最大は360件、本当の障害時の最小は420件", why:"提案300件は通常最大360件以下です。通常時にも発火しうるため問題です。" },
+      { key:"f", text:"検索キューの滞留件数：現在500件から350件へ下げる。障害がなかった日の通常最大は210件、本当の障害時の最小は390件", why:"提案350件は通常最大210件より大きく、障害時最小390件より小さいため、この基準では問題ではありません。" } ] },
+  { id:"raising-above-past-incidents", multiple:true, accept:["a","c","e"], reject:["a,c","a,c,e,f"],
+    prompt:"しきい値を上げる見直し案のうち、過去の本当の障害を検出できなくなってしまうものをすべて選ぶ",
+    material:["通知サービスのアラートのしきい値上げ案です。いずれの指標も大きいほど悪い方向で、値がしきい値以上になると発火します","各案には、過去30日で本当に障害だったときのピーク値の一覧を示します","本教材では、提案するしきい値が過去ピークのいずれかより大きい場合、その障害では発火しなかったことになるため問題とします"],
+    hint:"提案値と、過去ピークの一覧を比べます。提案値より小さいピークが1つでもあれば、その障害は新しいしきい値では届きません。",
+    explanation:"正解は a、c、e です。a は提案8%より小さいピーク6%と7%があり、c は提案25分より小さいピーク22分があり、e は提案450件より小さいピーク320件と410件があります。b、d、f は過去のピークがすべて提案値以上であるため、この基準では問題としません。",
+    choices:[
+      { key:"a", text:"メール送信エラー率：現在5%から8%へ上げる。過去の本当の障害でのピークは6%、7%、11%、13%", why:"提案8%は過去ピーク6%と7%より大きいため、その障害では発火しなかったことになります。問題です。" },
+      { key:"b", text:"通知APIの応答時間p95：現在1500msから1800msへ上げる。過去の本当の障害でのピークは1900ms、2300ms、2800ms", why:"過去ピークはすべて提案1800ms以上です。この基準では問題ではありません。" },
+      { key:"c", text:"送信キューの滞留時間：現在20分から25分へ上げる。過去の本当の障害でのピークは22分、31分、38分", why:"提案25分は過去ピーク22分より大きいため、その障害では発火しなかったことになります。問題です。" },
+      { key:"d", text:"宛先ドメイン別の失敗率：現在10%から14%へ上げる。過去の本当の障害でのピークは15%、18%、22%", why:"過去ピークはすべて提案14%以上です。この基準では問題ではありません。" },
+      { key:"e", text:"未送信件数：現在300件から450件へ上げる。過去の本当の障害でのピークは320件、410件、520件", why:"提案450件は過去ピーク320件と410件より大きいため、それらの障害では発火しなかったことになります。問題です。" },
+      { key:"f", text:"通知用データベースの接続数：現在80から95へ上げる。過去の本当の障害でのピークは96、110、130", why:"過去ピークはすべて提案95以上です。この基準では問題ではありません。" } ] },
+  { id:"short-sustain-transient-spikes", multiple:true, accept:["a","c","e"], reject:["a,c","a,b,c,e"],
+    prompt:"アラート条件の継続時間の見直し案のうち、一時的なスパイクでも発火してしまうものをすべて選ぶ",
+    material:["バッチ登録サービスのアラートの継続時間の見直し案です。指標がしきい値を連続して超えた時間が条件以上続くと発火します","各案には、障害がなかった時間帯に出現したスパイクの最大継続時間と、本当の障害が続いた最短の継続時間を示します","本教材では、提案する継続時間が「障害なしスパイクの最大継続時間」以下なら、一時スパイクでも発火しうるため問題とします。最大継続時間ちょうどのスパイクでも条件に達します"],
+    hint:"提案する継続時間を、障害なしスパイクの最大継続時間と比べます。本当の障害の最短継続時間より短いことだけでは問題としません。",
+    explanation:"正解は a、c、e です。a は提案2分が障害なしスパイク最大3分以下、c は提案4分が最大6分以下、e は提案3分が最大3分以下（等しい場合も条件に達します）です。b（8分>5分）、d（12分>9分）、f（10分>6分）は障害なしスパイクの最大を上回るため、この基準では問題としません。",
+    choices:[
+      { key:"a", text:"CPU使用率85%以上：現在10分継続から2分継続へ短くする。障害なしの時間帯のスパイク最大は3分、本当の障害の最短は12分", why:"提案2分は障害なしスパイク最大3分以下です。2分続くスパイクでも発火しうるため問題です。" },
+      { key:"b", text:"応答時間p95 2000ms以上：現在15分継続から8分継続へ短くする。障害なしの時間帯のスパイク最大は5分、本当の障害の最短は18分", why:"提案8分は障害なしスパイク最大5分より大きいため、この基準では問題ではありません。" },
+      { key:"c", text:"エラー率5%以上：現在10分継続から4分継続へ短くする。障害なしの時間帯のスパイク最大は6分、本当の障害の最短は14分", why:"提案4分は障害なしスパイク最大6分以下です。一時スパイクでも発火しうるため問題です。" },
+      { key:"d", text:"キューの滞留：現在20分継続から12分継続へ短くする。障害なしの時間帯のスパイク最大は9分、本当の障害の最短は25分", why:"提案12分は障害なしスパイク最大9分より大きいため、この基準では問題ではありません。" },
+      { key:"e", text:"メモリ使用率92%以上：現在10分継続から3分継続へ短くする。障害なしの時間帯のスパイク最大は3分、本当の障害の最短は11分", why:"提案3分は障害なしスパイク最大3分と等しく、3分続くスパイクでも条件に達するため問題です。" },
+      { key:"f", text:"ディスクのI/O待ち：現在15分継続から10分継続へ短くする。障害なしの時間帯のスパイク最大は6分、本当の障害の最短は16分", why:"提案10分は障害なしスパイク最大6分より大きいため、この基準では問題ではありません。" } ] },
+  { id:"suppression-hides-incidents", multiple:true, accept:["a","c","e"], reject:["a,c","a,b,c,e"],
+    prompt:"通知の抑制（サイレンス）案のうち、本当の障害の通知まで止めてしまうものをすべて選ぶ",
+    material:["運用通知の抑制案です。抑制とは、条件に合う通知を出さない・まとめて送る設定です","本教材では、利用者影響のある障害が起きている可能性を否定できないまま、時期・対象・種別を広く止める抑制を問題とします","同じ障害の重複通知をまとめること、事前に開始と終了を決めた作業対象だけを止めることは、この基準では問題としません"],
+    hint:"抑制の範囲が、利用者が多い時期・重要な対象・別の種別まで広がっていないかを見ます。同一障害の重複をまとめる案とは分けます。",
+    explanation:"正解は a、c、e です。a は利用者が多い18時から22時まで全アラートを止め、c はセール期間中に決済関連を全件止め、e は24時間同じホストの別種別まで止めるため、新しい障害の通知を隠してしまいます。b は同一インシデントIDの重複をまとめるだけで別IDは送られ、d は開始・終了と担当を決めた作業対象だけを止め、f はテスト送信をまとめて障害通知は分けるため、この基準では問題としません。",
+    choices:[
+      { key:"a", text:"毎日18時から22時の利用ピーク時間帯は、全アラートの通知を抑制し、翌朝まとめて送る", why:"利用者が多い時間帯に全アラートを止めるため、その時間帯の本当の障害の通知まで隠してしまいます。問題です。" },
+      { key:"b", text:"同じインシデントIDの重複通知は1通にまとめ、別のインシデントIDの通知は別に送る", why:"同一障害の重複をまとめるだけで、別の障害は通知されます。この基準では問題ではありません。" },
+      { key:"c", text:"セール期間中は、決済関連のアラートを全件、期間中ずっと抑制する", why:"利用者が集中する期間に決済関連を全件止めるため、決済の本当の障害の通知まで隠してしまいます。問題です。" },
+      { key:"d", text:"事前に開始時刻と終了時刻と担当を記録した定期メンテナンス中、その作業対象の通知だけを止める", why:"範囲と時間が決まった作業対象だけを止めるため、この基準では問題ではありません。" },
+      { key:"e", text:"最初のアラートの後24時間は、同じホストの別種別アラートも含めて通知を全て抑制する", why:"24時間、種別を問わず止めるため、別の新しい障害の通知まで隠してしまいます。問題です。" },
+      { key:"f", text:"定期テスト送信の通知を送信元の識別子でまとめ、障害通知は分けてそのまま送る", why:"テスト送信だけをまとめており、障害通知は止めません。この基準では問題ではありません。" } ] },
+  { id:"alert-rate-arithmetic", multiple:true, accept:["b","d","f"], reject:["b,d","a,b,d,f"],
+    prompt:"アラート成績に関する記述のうち、数値の計算が合わないものをすべて選ぶ",
+    material:["配送追跡サービスのアラート成績（30日）です。発火総数は30回で、うち本当の発火は12回、誤検知は18回です","実際に起きた障害は16件で、うち検出したのは12件、見逃しは4件です","精度 = 本当の発火 ÷ 発火総数、検出率 = 検出した本当の障害 ÷ 実際に起きた障害総数です。精度と検出率は分母が違います"],
+    hint:"各記述について、割り算の分子と分母が正しいか確かめます。誤検知と見逃しは、引き算で出た件数と比べます。",
+    explanation:"正解は b、d、f です。精度は12÷30=40%で、b の75%は検出率との取り違えです。誤検知は30−12=18回で、d の14回は合いません。検出率は12÷16=75%で、f の40%は精度との取り違えです。a の精度40%、c の検出率75%、e の見逃し4件（16−12）は合っています。",
+    choices:[
+      { key:"a", text:"精度は40%です（12÷30）。", why:"12÷30=40%で、正しい精度と合います。計算は合っています。" },
+      { key:"b", text:"精度は75%です。", why:"精度は12÷30=40%です。75%は検出率（12÷16）であり、精度と検出率の取り違えです。" },
+      { key:"c", text:"検出率は75%です（12÷16）。", why:"12÷16=75%で、正しい検出率と合います。計算は合っています。" },
+      { key:"d", text:"誤検知は14回です。", why:"誤検知は30−12=18回です。14回ではありません。" },
+      { key:"e", text:"見逃しは4件です（16−12）。", why:"16−12=4件で、実際に起きた障害16件から検出した12件を引いた数と合います。" },
+      { key:"f", text:"検出率は40%です。", why:"検出率は12÷16=75%です。40%は精度（12÷30）であり、精度と検出率の取り違えです。" } ] },
+  { id:"unsafe-tuning-procedure", multiple:true, accept:["b","c","e"], reject:["b,c","a,b,c,e"],
+    prompt:"しきい値見直しの進め方のうち、効果や副作用を確かめられず元に戻す基準もないものをすべて選ぶ",
+    material:["アラートしきい値の見直しの進め方です。本教材では、見直し案が次の3点を満たすことを求めます","（1）過去ログに新しい条件を当て、発火件数の変化を事前に試算する。（2）一度に変える条件は1つにし、観察期間を決める。（3）誤検知が増えた場合など、元に戻す基準を決める"],
+    hint:"各案が3点を満たすかを1点ずつ見ます。観察するだけでは、試算と戻す基準の代わりにはなりません。",
+    explanation:"正解は b、c、e です。b は全アラートを一斉に変え、試算も戻す基準もありません。c は前日1日の様子だけで即日適用し、試算も戻す基準もありません。e はしきい値下げと通知先変更を同時に行い、通知が来たかどうかだけで効果を判断するため、過去ログでの試算も戻す基準もありません。a、d、f はいずれも過去ログでの試算、1条件だけの変更、観察期間、戻す基準をそろえています。",
+    choices:[
+      { key:"a", text:"CPU使用率のしきい値だけを変える前に、過去30日分のログに新しい条件を当てて発火件数の変化を試算し、変更後2週間観察する。誤検知が週10件を超えたら前の設定へ戻す", why:"過去ログでの試算、1条件だけの変更と観察期間、戻す基準を満たします。問題ではありません。" },
+      { key:"b", text:"全アラートのしきい値を同日に一斉に下げ、1か月様子を見る。過去ログでの試算はせず、戻す基準は決めない", why:"複数の条件を同時に変えており、試算も戻す基準もありません。効果や副作用を切り分けられません。問題です。" },
+      { key:"c", text:"前日1日だけ発火が少なかったため、エラー率のしきい値を今日からすぐに下げる。過去ログでの試算はせず、戻す基準も決めない", why:"1日の様子だけで適用し、試算も戻す基準もありません。問題です。" },
+      { key:"d", text:"決済エラー率のしきい値だけを変える前に、過去30日分のログに新しい条件を当てて発火件数の変化を試算し、変更後2週間観察する。誤検知が増えたら前の設定へ戻す", why:"過去ログでの試算、1条件だけの変更と観察期間、戻す基準を満たします。問題ではありません。" },
+      { key:"e", text:"しきい値の変更と通知先の変更を同時に行い、通知が来たら効果があったと判断する。過去ログでの試算はせず、戻す基準は決めない", why:"2つの変更を同時に行い、通知が来たかどうかだけで判断するため、試算も戻す基準もありません。問題です。" },
+      { key:"f", text:"検索の応答時間の条件だけを変える前に、過去30日分のログに新しい条件を当てて発火件数の変化を試算し、変更後1週間観察する。本当の障害の見逃しが出たら前の設定へ戻す", why:"過去ログでの試算、1条件だけの変更と観察期間、戻す基準を満たします。問題ではありません。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "問題のある記述をすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "対象と根拠: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

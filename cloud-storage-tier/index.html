@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ストレージ階層と取り出しコスト</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#79b8ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 6px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 12px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:var(--panel2);border:1px solid var(--line);border-radius:5px;color:var(--text);padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>ストレージ階層と取り出しコスト <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 作成からの経過日数で決まる階層への自動移行（移行まで残り日数と階層にいる期間）、階層ごとの保存料金の合計、アーカイブからの取り出し料金、最低保存期間を満たす前に削除したときの日割の削除料金、取り出し料金を含めた階層の比較と損益分岐の取り出し量、月途中に移行した月の日割の保存料金を計算できるようになります。</p>
+      <p><strong>前提知識:</strong> 前教材「クラウドの容量と料金」（cloud-size）で、容量（GB）に単価を掛けて料金を求める考え方と、転送量に単価を掛ける形を確認してください。「バックアップと復旧」（cloud-backup）で、保存対象の容量や期間の数え方を思い出してください。ここではバックアップの世代数や復旧時間ではなく、階層の移行と取り出しを数えます。</p>
+      <p><strong>この教材の決まり:</strong> 料金と最低保存期間はすべて<strong>架空の値</strong>で、実在のクラウドの料金ではありません。3階層の保存料金・取り出し料金・最低保存期間は下の料金表で定義します。ライフサイクルルールは「作成から30日経過で低頻度階層へ、低頻度階層へ移ってから90日経過でアーカイブ階層へ」です。最低保存期間を満たす前の削除では残り日数分を日割（月額単価÷30日）で払い、月途中の移行では保存料金を階層ごとに日割します（1か月を30日とします）。</p>
+      <p><strong>進め方:</strong> 下の料金表と各問題文を見ながら、各問の入力欄に答えだけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位（日・GB・円など）、カンマ（桁区切り）、% は書かないでください（数値だけ）。同じ値は同じ扱いです（例: 3400と3400.0は同じ値として判定します）。すべての答えは整数で表せます（丸めは不要です）。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし、移行日数の問題（1〜2問目）を先に解くと、月途中の移行（8問目）で日数の数え方を確認しやすくなります。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>料金表（架空の単価）</h2>
+      <p class="note">すべての問題でこの3階層を使います。各問題文にも、その問題で使う単価や日数が書いてあります。</p>
+      <div class="tablewrap"><table>
+        <caption>階層ごとの保存料金・取り出し料金・最低保存期間</caption>
+        <thead><tr><th>階層</th><th class="num">保存料金（円/GB・月）</th><th class="num">取り出し料金（円/GB）</th><th>最低保存期間</th></tr></thead>
+        <tbody>
+          <tr><td>標準階層</td><td class="num">6</td><td class="num">0</td><td>なし</td></tr>
+          <tr><td>低頻度階層</td><td class="num">3</td><td class="num">2</td><td>30日</td></tr>
+          <tr><td>アーカイブ階層</td><td class="num">1</td><td class="num">8</td><td>90日</td></tr>
+        </tbody>
+      </table></div>
+      <p class="note">ライフサイクルルール: 作成から30日経過で低頻度階層へ、低頻度階層へ移ってから90日経過でアーカイブ階層へ自動移行します。</p>
+    </section>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">移行までの残り日数 = 移行時点までの日数 − 経過日数</p>
+      <p class="mono">階層にいる期間 = 次の移行までの日数（作成からの合計とは分ける）</p>
+      <p class="mono">保存料金 = GB数 × 保存単価（階層ごとに足す）</p>
+      <p class="mono">取り出し料金 = 取り出すGB数 × 取り出し単価（保存料金とは分ける）</p>
+      <p class="mono">最低保存期間前の削除料金 = GB数 ×（月額単価÷30日）× 残り日数</p>
+      <p class="mono">階層の1か月合計 = 保存料金 ＋ 取り出し料金</p>
+      <p class="mono">損益分岐の取り出し量 = 保存料金の差 ÷ 取り出し単価の差</p>
+      <p class="mono">月途中の移行 = 階層ごとに GB数 ×（月額単価÷30日）× 日数、で足す</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"days-until-infrequent-tier", placeholder:"あと何日か入力（単位は日）",
+    prompt:"架空のライフサイクルルールでは、オブジェクトは作成から30日経過すると標準階層から低頻度階層へ自動移行する。あるオブジェクトは作成後12日経過している。低頻度階層へ移行するまであと何日か（単位は日）",
+    hint:"移行する時点は作成から30日目です。経過した12日を30日から引きます。すでに経過した分ではなく、残りを求めます。",
+    wrong:"移行までの期間30日そのものや、経過した12日になっていませんか。求めるのは残りです。",
+    explanation:"30−12=18日です。30日は移行時点までの全期間、12日はすでに経過した分です。",
+    accept:["18"], reject:["30","12"] },
+  { id:"days-in-infrequent-tier", placeholder:"期間を入力（単位は日）",
+    prompt:"架空のライフサイクルルールでは、オブジェクトは作成から30日経過すると標準階層から低頻度階層へ移行し、低頻度階層へ移ってから90日経過するとアーカイブ階層へ移行する。低頻度階層にいる期間は何日か（単位は日）",
+    hint:"アーカイブへの移行は「低頻度階層へ移ってから90日後」です。作成からの合計ではなく、低頻度階層の中にいる長さを求めます。",
+    wrong:"作成からアーカイブまで120日（30+90）や、標準階層にいる30日になっていませんか。求めるのは低頻度階層にいる期間です。",
+    explanation:"低頻度階層へ移ってから90日でアーカイブ階層へ行くので、低頻度階層にいる期間は90日です。作成からアーカイブまでは30+90=120日かかりますが、それは低頻度階層の期間ではありません。",
+    accept:["90"], reject:["120","30"] },
+  { id:"mixed-tier-monthly-storage-cost", placeholder:"合計を入力（単位は円）",
+    prompt:"架空の料金で、標準階層（1GBあたり月額6円）に150GB、低頻度階層（1GBあたり月額3円）に700GB、アーカイブ階層（1GBあたり月額1円）に400GBを1か月保存する。合計の保存料金を求める（単位は円）",
+    hint:"階層ごとに「GB数 × その階層の月額単価」を求め、3つの金額を足します。合計GB数1250GBに1つの単価を掛けるのではありません。",
+    wrong:"全部を標準階層として計算した7500円や、標準階層分の900円だけになっていませんか。階層ごとに単価が違うので分けて足します。",
+    explanation:"標準階層は150×6=900円、低頻度階層は700×3=2100円、アーカイブ階層は400×1=400円で、合計は900+2100+400=3400円です。7500円は1250GB全部を6円で計算した数です。",
+    accept:["3400"], reject:["7500","900"] },
+  { id:"archive-retrieval-cost", placeholder:"取り出し料金を入力（単位は円）",
+    prompt:"架空の料金で、アーカイブ階層（取り出し料金は1GBあたり8円）に保存しているデータを320GB取り出す。取り出し料金を求める（単位は円）。保存料金はこの計算には含めない。",
+    hint:"取り出し料金は「取り出すGB数 × 取り出し単価」です。アーカイブ階層の保存単価（1GBあたり月額1円）とは掛ける単価が違います。",
+    wrong:"低頻度階層の取り出し単価2円で計算した640円や、GB数の320になっていませんか。この問題はアーカイブ階層からの取り出しです。",
+    explanation:"320×8=2560円です。640円は低頻度階層の取り出し単価2円で掛けた数で、320はGB数そのものです。",
+    accept:["2560"], reject:["640","320"] },
+  { id:"early-deletion-fee-infrequent", placeholder:"削除料金を入力（単位は円）",
+    prompt:"架空のルールでは、低頻度階層（保存料金は1GBあたり月額3円、最低保存期間は30日）で最低期間を満たす前にデータを削除すると、残り日数分の保存料金を日割（30日を1か月とする）で払う。350GBを低頻度階層へ移ってから10日で削除したときの削除料金を求める（単位は円）",
+    hint:"残り日数は30日から経過10日を引いた20日です。料金は「350GB ×（月額3円÷30日）× 残り20日」です。",
+    wrong:"1か月分全体の1050円や、経過10日分で計算した350円になっていませんか。払うのは残り20日分です。",
+    explanation:"残りは30−10=20日です。日割は3÷30=0.1円/GB・日なので、350×0.1×20=700円です。1050円は1か月分、350円は経過10日分です。",
+    accept:["700"], reject:["1050","350"] },
+  { id:"cheaper-tier-monthly-with-retrieval", placeholder:"安い方の合計を入力（単位は円）",
+    prompt:"架空の料金で、600GBを1か月間ずっと保持し、その間に100GBを取り出す。低頻度階層は保存料金1GBあたり月額3円・取り出し料金1GBあたり2円、アーカイブ階層は保存料金1GBあたり月額1円・取り出し料金1GBあたり8円である。2つの階層の1か月合計（保存料金＋取り出し料金）を比べ、安い方の合計を求める（単位は円）",
+    hint:"階層ごとに保存分と取り出し分を足します。保存料金だけが安い階層が、取り出しを含めても安いとは限りません。",
+    wrong:"もう一方の階層の合計2000円や、アーカイブ階層の保存分だけの600円になっていませんか。安い方の合計は取り出し分も含みます。",
+    explanation:"低頻度階層は600×3+100×2=1800+200=2000円、アーカイブ階層は600×1+100×8=600+800=1400円です。安いのはアーカイブ階層で1400円です。600円はアーカイブ階層の保存分だけです。",
+    accept:["1400"], reject:["2000","600"] },
+  { id:"breakeven-retrieval-gb", placeholder:"取り出し量を入力（単位はGB）",
+    prompt:"架空の料金で、900GBを1か月間保持する。低頻度階層は保存料金1GBあたり月額3円・取り出し料金1GBあたり2円、アーカイブ階層は保存料金1GBあたり月額1円・取り出し料金1GBあたり8円である。取り出す量をxGBとするとき、2つの階層の1か月合計（保存料金＋取り出し料金）がちょうど同じになる取り出し量を求める（単位はGB）",
+    hint:"まず900GBの保存料金を階層ごとに求めます（低頻度階層2700円、アーカイブ階層900円）。保存料金の差を、取り出し単価の差で割る形になります。",
+    wrong:"保持量900GBそのものや、900÷6=150になっていませんか。割る前に、保存料金の差（2700−900=1800円）を求めます。",
+    explanation:"低頻度階層の合計は900×3+2x=2700+2x、アーカイブ階層は900×1+8x=900+8xです。2700+2x=900+8xを解くと6x=1800で、x=300GBです。このときどちらの合計も3300円になります。150GBでは低頻度階層3000円、アーカイブ階層2100円でそろいません。",
+    accept:["300"], reject:["900","150"] },
+  { id:"mid-month-tier-move-monthly-cost", placeholder:"その月の合計を入力（単位は円）",
+    prompt:"架空の料金で、1か月を30日とし、保存料金は日割とする。300GBを、ある月の最初の10日間は標準階層（1GBあたり月額6円）で保存し、10日目に低頻度階層（1GBあたり月額3円）へ移して残り20日間は低頻度階層で保存した。その月の保存料金の合計を求める（単位は円）。取り出し料金は含めない。",
+    hint:"階層ごとに「GB数 ×（月額単価÷30日）× その階層にいた日数」を求めて足します。月全体をどちらか一方の階層で計算しません。",
+    wrong:"月全体を標準階層として計算した1800円や、月全体を低頻度階層として計算した900円になっていませんか。10日間は標準階層、20日間は低頻度階層です。",
+    explanation:"標準階層の日割は6÷30=0.2円/GB・日で、300×0.2×10=600円です。低頻度階層の日割は3÷30=0.1円/GB・日で、300×0.1×20=600円です。合計は1200円です。",
+    accept:["1200"], reject:["1800","900"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 3400）。単位・カンマは不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Fictional tier prices used above. Storage: standard 6, infrequent 3,
+// archive 1 yen/GB/month. Retrieval: standard 0, infrequent 2, archive 8 yen/GB.
+const STD_STORAGE = 6, IA_STORAGE = 3, ARC_STORAGE = 1;
+const IA_RETRIEVAL = 2, ARC_RETRIEVAL = 8;
+
+// Independent arithmetic self-checks for the answers above.
+{
+  console.assert(30 - 12 === 18 && 30 === 30 && 12 === 12, "days until infrequent tier");
+  console.assert(90 === 90 && 30 + 90 === 120 && 30 === 30, "days in infrequent tier");
+  console.assert(150 * STD_STORAGE + 700 * IA_STORAGE + 400 * ARC_STORAGE === 3400, "mixed-tier monthly cost");
+  console.assert((150 + 700 + 400) * STD_STORAGE === 7500 && 150 * STD_STORAGE === 900, "mixed-tier rejects");
+  console.assert(320 * ARC_RETRIEVAL === 2560 && 320 * IA_RETRIEVAL === 640 && 320 === 320, "archive retrieval");
+  console.assert(350 * (IA_STORAGE / 30) * (30 - 10) === 700, "early deletion fee");
+  console.assert(350 * IA_STORAGE === 1050 && 350 * (IA_STORAGE / 30) * 10 === 350, "early deletion rejects");
+  const low6 = 600 * IA_STORAGE + 100 * IA_RETRIEVAL;
+  const arc6 = 600 * ARC_STORAGE + 100 * ARC_RETRIEVAL;
+  console.assert(low6 === 2000 && arc6 === 1400 && Math.min(low6, arc6) === 1400, "cheaper tier with retrieval");
+  const x = (900 * IA_STORAGE - 900 * ARC_STORAGE) / (ARC_RETRIEVAL - IA_RETRIEVAL);
+  console.assert(x === 300 && 900 * IA_STORAGE + x * IA_RETRIEVAL === 3300
+    && 900 * ARC_STORAGE + x * ARC_RETRIEVAL === 3300, "breakeven retrieval");
+  console.assert(900 / (ARC_RETRIEVAL - IA_RETRIEVAL) === 150
+    && 900 * IA_STORAGE + 150 * IA_RETRIEVAL === 3000
+    && 900 * ARC_STORAGE + 150 * ARC_RETRIEVAL === 2100, "breakeven reject");
+  console.assert(300 * (STD_STORAGE / 30) * 10 + 300 * (IA_STORAGE / 30) * 20 === 1200, "mid-month move");
+  console.assert(300 * STD_STORAGE === 1800 && 300 * IA_STORAGE === 900, "mid-month rejects");
+}
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 3400, 3400.0 and 03400 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

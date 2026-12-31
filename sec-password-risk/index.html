@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>パスワードの強さの見積もり</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f85149;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>パスワードの強さの見積もり <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 文字種と長さからパスワードの数（組み合わせ数）を見積もり、エントロピー（ビット）に換算できます。架空の試行速度を使った全探索の時間、辞書攻撃で候補が何分の1になるか、ソルトとストレッチングの役割の違いも計算・説明できます。</p>
+      <p><strong>前提知識:</strong> <span class="mono">10^2=10×10=100</span> のような累乗（同じ数を何回も掛けること）と、<span class="mono">2^10=1024</span> のような2の累乗、四則演算を確認してください。英小文字はa〜zの26種、英大文字はA〜Zの26種、数字は0〜9の10種です。各問題で使う式は問題文に書いてあります。</p>
+      <p><strong>決まり（この教材での数え方）:</strong> パスワードの数 =（1文字の選択肢の数）<sup>（長さ）</sup> です。同じ文字の繰り返しも数え、文字の順序が違えば別のパスワードとして数えます。エントロピーは <span class="mono">log2（組み合わせ数）</span>、つまり「組み合わせ数が2の何乗か」です。全探索時間は <span class="mono">組み合わせ数 ÷ 1秒あたりの試行回数</span> で求めます。見つかるまでの平均（ランダムな順番なら全探索時間の半分程度）ではなく、<strong>すべて試しきる時間</strong>でそろえます。試行速度は現実の値ではなく、各問題に明記した<strong>架空の値</strong>を使います。</p>
+      <p><strong>辞書攻撃・ソルト・ストレッチング:</strong> 辞書攻撃は候補を辞書の言葉だけに絞りますが、<strong>パスワードが辞書になければ見つかりません</strong>。ソルトはユーザーごとのランダムな値で、同じパスワードでもハッシュ（計算で変換した値）を変え、事前に計算した表を使い回せなくします。ソルト自体は1回の試行を遅くしません。1回の試行を重くして遅くするのは、ハッシュ計算を何回も繰り返す<strong>ストレッチング</strong>です（回数は問題文に明記します）。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白とカンマ（桁区切り）は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください（数値だけ）。同じ値は同じ扱いです（例: 10000と10000.0は同じ値として判定します）。すべての答えは整数で正確に表せます（丸めは不要です）。</p>
+      <p><strong>解く順番:</strong> 順不同です。ただし、1〜3の組み合わせ数、4〜5のエントロピー、6〜8の全探索時間・辞書攻撃・ストレッチングの順に解くと、前の考え方が次の問題で使えます。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">パスワードの数（並び）=（1文字の選択肢の数）^（長さ）</p>
+      <p class="mono">英小文字26種・英大文字26種・数字10種・16進文字16種</p>
+      <p class="mono">エントロピー（ビット）= log2（組み合わせ数）=「2の何乗か」</p>
+      <p class="mono">16種は1文字4ビット（16=2^4）、32種は1文字5ビット（32=2^5）</p>
+      <p class="mono">全探索時間（秒）= 組み合わせ数 ÷ 1秒あたりの試行回数（平均ではなく全部試す時間）</p>
+      <p class="mono">辞書攻撃: 候補を辞書だけに絞る。辞書になければ見つからない</p>
+      <p class="mono">ストレッチング: ハッシュ計算をN回繰り返すと試行速度は1/N、時間はN倍</p>
+      <p class="mono">ソルト: ユーザーごとに違うランダム値。事前計算表を使い回せなくする（遅くはしない）</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"combos-digits-4", format:"decimal",
+    prompt:"数字だけ（0〜9の10種）を4文字使うパスワードの数（文字の並びの数、重複可・先頭が0でもよい）を求める。式は（文字種の数）^（長さ）を使う",
+    hint:"1文字目が10通り、2文字目も10通り…と、位置ごとに掛け算します。最後まで4回掛けます。10に4を掛けるのではありません。",
+    wrong:"40は10×4で、長さで掛ける回数を数え間違えた値です。1000は10を3回掛けた値で、長さが1つ足りません。各位置で10通りずつ独立に選べるので、10を4回掛けます。",
+    explanation:"10^4=10×10×10×10=10000です。0000のような先頭0の並びも含めて10000通りあります。",
+    accept:["10000"], reject:["40","1000"] },
+  { id:"combos-lowercase-3", format:"decimal",
+    prompt:"英小文字だけ（a〜zの26種）を3文字使うパスワードの数（並びの数、重複可）を求める。式は（文字種の数）^（長さ）を使う",
+    hint:"まず26×26を計算し、その結果にさらに26を掛けます。26に3を掛けるのではありません。",
+    wrong:"78は26×3、676は26^2（2文字分）です。3文字なら26を3回掛けます。676に26を掛けるところまで進めてください。",
+    explanation:"26^3=676×26=17576です。",
+    accept:["17576"], reject:["78","676"] },
+  { id:"combos-upper-lower-digits-2", format:"decimal",
+    prompt:"英大文字26種・英小文字26種・数字10種のすべてが使えるパスワードを2文字使うときの数（並びの数、重複可）を求める。1文字の選択肢の数は、使える文字種の合計として数える",
+    hint:"まず1文字に使える種類を合計します（大文字だけ、小文字だけ、数字だけに分けません）。その合計を2回掛けます。",
+    wrong:"124は62×2です。1296は36^2で、大文字を忘れて小文字と数字だけ（36種）で数えた値です。1文字の選択肢は26+26+10=62種で、それを2回掛けます。",
+    explanation:"1文字の選択肢は26+26+10=62種で、2文字なら62^2=3844通りです。",
+    accept:["3844"], reject:["124","1296"] },
+  { id:"entropy-hex-5", format:"decimal",
+    prompt:"16進文字（0〜9とa〜fの16種）を5文字使うパスワードのエントロピー（ビット）を求める。エントロピーは、組み合わせ数（並びの数）が2の何乗かで表す。つまり log2（組み合わせ数）である",
+    hint:"組み合わせ数は16^5です。16は2^4なので、16^5は（2^4）^5と書き換えられます。最後に指数どうしを掛けます。",
+    wrong:"80は16×5で、組み合わせ数1048576そのものではありません。エントロピーは組み合わせ数が2の何乗かです。16^5=2^20であることを確認してください。",
+    explanation:"組み合わせ数は16^5=1048576=2^20です。したがってエントロピーは20ビットです（16進1文字あたり4ビット×5文字でも20ビットです）。",
+    accept:["20"], reject:["80","1048576"] },
+  { id:"entropy-base32-3", format:"decimal",
+    prompt:"英大文字A〜Zの26種と数字2〜7の6種を合わせた32種の文字から3文字を選ぶパスワードのエントロピー（ビット）を求める（base32風の数え方）。エントロピーは log2（組み合わせ数）とする",
+    hint:"文字種は26+6で数えます。32は2^5なので、組み合わせ数32^3を2の累乗に書き換えます。",
+    wrong:"96は32×3です。32768は組み合わせ数そのもので、ビット数ではありません。32^3=32768=2^15なので、答えは右辺の15です。",
+    explanation:"文字種は26+6=32種で、組み合わせ数は32^3=32768=2^15です。したがってエントロピーは15ビットです（1文字あたり5ビット×3文字でも15ビットです）。",
+    accept:["15"], reject:["96","32768"] },
+  { id:"brute-force-all-seconds", format:"decimal",
+    prompt:"組み合わせ数が1000000通り（10^6通り）のパスワード空間を、攻撃者が1秒あたり10000回試す（架空の速度）。平均ではなく、すべて試しきるのにかかる時間は何秒か。式は 組み合わせ数 ÷ 1秒あたりの試行回数 を使う",
+    hint:"試す回数の合計を、1秒間に試せる回数で割り算します。掛け算で増やすのではありません。",
+    wrong:"1000000は組み合わせ数そのもの、10000は1秒あたりの試行回数そのものです。時間は割り算で求めます（1000000÷10000）。",
+    explanation:"1000000÷10000=100です。すべて試しきるには100秒かかります。見つかるまでの平均は、順番がランダムならこの半分の50秒程度ですが、この問題では全探索時間を求めています。",
+    accept:["100"], reject:["1000000","10000"] },
+  { id:"dictionary-candidates-ratio", format:"decimal",
+    prompt:"8桁の数字パスワードの全組み合わせは100000000通り（10^8通り）である。攻撃者は辞書にある200000語だけを試すことにする（パスワードがその辞書の中にある場合だけ見つかる）。辞書の200000語は、全組み合わせの何分の1か。答えは「500」のように数値だけで書く",
+    hint:"小さい数（辞書の候補数）で大きい数（全組み合わせ）を割った結果が、何分の1になるかを求めます。割り算の桁数をそろえてください。",
+    wrong:"200000は辞書の候補数そのものです。50は0の数え違いです。100000000÷200000を計算し直してください。辞書攻撃は速い代わりに、辞書になければ見つかりません。",
+    explanation:"100000000÷200000=500です。つまり辞書だけを試す場合は全探索の500分の1の候補数で済みます。ただしパスワードが辞書に含まれていない場合は、いくら試しても見つかりません。",
+    accept:["500"], reject:["200000","50"] },
+  { id:"stretching-time", format:"decimal",
+    prompt:"組み合わせ数が1000000通りのパスワードに対し、攻撃者はストレッチなしなら1秒あたり10000回試せる（架空の速度）。ストレッチング（1回の試行でハッシュ計算を1000回繰り返す。ストレッチ回数1000回）を使うと、すべて試しきる時間は何秒になるか",
+    hint:"ストレッチなしの全探索時間（1000000÷10000）を先に求めます。ハッシュ計算が1000回になった分だけ、試せる速度は遅くなります。",
+    wrong:"100はストレッチなしの時間です。1000はストレッチ回数そのものです。1回の試行が1000回分の計算になるので、時間も1000倍になります。",
+    explanation:"ストレッチなしでは1000000÷10000=100秒です。ストレッチ回数1000回の分だけ1回の試行が重くなるので、時間は100×1000=100000秒になります。なお、ソルトはユーザーごとのランダム値で、同じパスワードでもハッシュを変えて事前計算表を使い回せなくしますが、1回の試行自体を遅くはしません。遅くするのはストレッチングです。",
+    accept:["100000"], reject:["100","1000"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 17576）。単位は不要で、カンマは無視します";
+const PLACEHOLDER = "例: 10000";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace and commas.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "").replace(/,/g, "");
+}
+// Numeric equality: 10000, 10000.0 and 010000 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(10**4 === 10000 && 10**3 === 1000 && 10*4 === 40, "combos digits");
+console.assert(26**3 === 17576 && 26*26 === 676 && 676*26 === 17576, "combos lowercase");
+console.assert(26+26+10 === 62 && 62**2 === 3844 && 62*2 === 124 && 36**2 === 1296, "combos mixed");
+console.assert(16**5 === 1048576 && 2**20 === 1048576 && Math.log2(16**5) === 20, "entropy hex");
+console.assert(26+6 === 32 && 32**3 === 32768 && 2**15 === 32768 && Math.log2(32**3) === 15, "entropy base32");
+console.assert(1000000/10000 === 100, "brute force seconds");
+console.assert(100000000/200000 === 500 && 200000*500 === 100000000, "dictionary ratio");
+console.assert(1000000/(10000/1000) === 100000 && 100*1000 === 100000, "stretching time");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

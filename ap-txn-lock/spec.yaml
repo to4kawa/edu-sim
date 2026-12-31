@@ -1,0 +1,483 @@
+schema: sim-spec/v1
+id: ap-txn-lock
+version: "1.0.0"
+case_sensitive: false
+title: トランザクションとロック
+tool: トランザクションと行ロック（教材内の簡易実行環境）
+audience: 応用情報技術者試験（科目 B・データベース）の受験者（fe-sql を終えた人）
+language: ja
+summary: >
+  セッション A と B の操作を交互に実行し、行ロックの待ち、デッドロック、
+  ロールバック、分離レベル（ダーティリード・反復不能読み取り・ファントム）を
+  実行ログと最後にコミット済みの表で確認する 1 枚 HTML の教材。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - SELECT … FOR UPDATE の専有ロックで相手の UPDATE が待たされ、COMMIT 後に実行されることを確認できる
+  - 互いに相手の行をロックして更新するとデッドロックになり、輪を閉じた側がロールバックされることを確認できる
+  - ロック取得の順序をそろえる／一方を先に終えると、待たずに両方が COMMIT できることを確認できる
+  - ROLLBACK で未コミットの変更が消え、READ_COMMITTED では相手の変更が見えないことを確認できる
+  - READ_UNCOMMITTED のダーティリード、READ_COMMITTED の反復不能読み取りを確認できる
+  - REPEATABLE_READ でもファントムは起こり、SERIALIZABLE では INSERT を待たせて防げることを確認できる（この教材のモデル）
+
+prerequisites:
+  - fe-sql の SELECT / WHERE / ORDER BY と、UPDATE / INSERT の形を読むこと
+  - トランザクションの BEGIN / COMMIT / ROLLBACK の意味（未コミットは相手に見えないのが基本、という前提）
+
+dataset:
+  table: items
+  columns: [id, name, price, stock]
+  rows:
+    - { id: 1, name: "ノートPC", price: 88000, stock: 10 }
+    - { id: 2, name: "タブレット", price: 42000, stock: 5 }
+    - { id: 3, name: "マウス", price: 2800, stock: 30 }
+  notes:
+    - "初期状態はすべてコミット済み。price の 88000 と 42000 は各タスクの「変更されたかどうか」の目印"
+    - "INSERT できる新しい行は id=4（ファントムのタスクで使う）"
+
+txn_subset:
+  - "実行欄には 1 行に 1 文ずつ、行頭に A: か B: を付けて書く（セッション A と B の文を上から順に実行する。改行区切りの複数文が 1 回の回答になる）"
+  - "BEGIN / COMMIT / ROLLBACK（BEGIN ISOLATION … の形も可）"
+  - "SET ISOLATION READ_UNCOMMITTED|READ_COMMITTED|REPEATABLE_READ|SERIALIZABLE（BEGIN の前だけ。既定は READ_COMMITTED）"
+  - "SELECT * FROM items [WHERE 列 比較演算子 値] [FOR UPDATE|FOR SHARE]"
+  - "UPDATE items SET price|stock|name = 値 WHERE 列 比較演算子 値（id は更新不可）"
+  - "INSERT INTO items VALUES (id, '名前', price, stock) / DELETE FROM items WHERE …"
+  - "キーワードは大文字小文字を区別しない（case_sensitive: false）。文末の ; は任意"
+
+model:
+  - "行ロックは行単位。SELECT … FOR UPDATE と UPDATE / INSERT / DELETE は専有ロック X、SELECT … FOR SHARE は共有ロック S を取る。X は相手の S・X と取れず、S は相手の X と取れない。ロックは COMMIT / ROLLBACK まで保持される"
+  - "取れない文は待機して保留される。そのセッションの次の文も保留文の後で実行され、相手がロックを解放（COMMIT / ROLLBACK）した時点で保留文が直後に実行される"
+  - "待機の輪（A は B を待ち、B は A を待つ）ができたらデッドロック。この教材では輪を閉じた側のトランザクションをロールバックし（変更は消える）、相手の保留文を実行する"
+  - "READ_UNCOMMITTED は相手の未コミットの変更も見える。READ_COMMITTED はコミット済みと自分の変更だけを見る。REPEATABLE_READ は通常の SELECT でも読んだ行に S を取る（相手の UPDATE は待たされる）が、INSERT は止めない。SERIALIZABLE はさらに、SELECT した表への相手の INSERT を待たせる形でモデル化し、ファントムを防ぐ"
+  - "BEGIN なしの SELECT / UPDATE / INSERT / DELETE / COMMIT / ROLLBACK、トランザクション中の SET ISOLATION、重複する id の INSERT などはエラーにする"
+  - "特定の製品（PostgreSQL や InnoDB など）の細部には寄せていない。一般的な行ロックと分離レベルの考え方を、このモデルのルールとして画面に明記する"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た実行ログ（各文の結果: 実行されたか、ロック待ちになったか、
+    待機後に実行されたか、デッドロックになったか）、各 SELECT が実際に読んだ行、
+    ロック待ちの一覧、最後にコミット済みの items 表をタスクごとに照らす。
+    判定は結果で行い、文の書き方の細部（空白、; の有無、大文字小文字、価格などの具体値）は
+    問いわない。一度達成したタスクの ○ はリセットまで消えない。
+    解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    ロックを取る側と待つ側、待機が輪になるかどうかは文の順序で決まる。
+    同じ内容の文でも、相手の COMMIT の前後で結果（待つ／待たない）が変わるため、
+    順序を含めた実行ログで判定する。
+
+input_rules:
+  - "シナリオはテキスト欄に 1 行に 1 文ずつ、行頭に A: か B: を付けて書く（複数行の回答は改行で区切る）"
+  - "キーワードの大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ items 表（初期状態）/ シナリオ入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 実行ログと最後にコミット済みの表
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ 書き方の早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: lock-wait-then-proceed
+    type: command
+    prompt: "セッションAが SELECT … FOR UPDATE で商品1をロックし、BのUPDATEが待たされ、AのCOMMIT後にBが実行されてコミットされ、商品1の価格がBの値になる流れを作る"
+    hint: "A の FOR UPDATE の直後に B の UPDATE を置くと、B は待機します。次に A: COMMIT と書くとロックが解放され、保留された B の UPDATE が実行されます。最後に B: COMMIT を書きます。"
+    accept:
+      - |-
+        A: BEGIN
+        A: SELECT * FROM items WHERE id = 1 FOR UPDATE
+        B: BEGIN
+        B: UPDATE items SET price = 90000 WHERE id = 1
+        A: COMMIT
+        B: COMMIT
+      - |-
+        A: BEGIN
+        A: SELECT * FROM items WHERE id = 1 FOR UPDATE;
+        B: BEGIN
+        B: UPDATE items SET price = 95000 WHERE id = 1;
+        A: COMMIT
+        B: COMMIT
+    reject:
+      - |-
+        B: BEGIN
+        B: UPDATE items SET price = 90000 WHERE id = 1
+        B: COMMIT
+        A: BEGIN
+        A: SELECT * FROM items WHERE id = 1 FOR UPDATE
+        A: COMMIT
+      - |-
+        A: BEGIN
+        A: SELECT * FROM items WHERE id = 1 FOR UPDATE
+        B: BEGIN
+        B: UPDATE items SET price = 90000 WHERE id = 1
+        A: ROLLBACK
+        B: COMMIT
+    reference_query: |-
+      A: BEGIN
+      A: SELECT * FROM items WHERE id = 1 FOR UPDATE
+      B: BEGIN
+      B: UPDATE items SET price = 90000 WHERE id = 1
+      A: COMMIT
+      B: COMMIT
+    explanation: "実行ログで B の UPDATE が「ロック待ち」になり、A の COMMIT の後に「待機後に実行」と出て、最後の表で price=90000 になります。A が ROLLBACK する書き方では、解放までは同じでも A がコミットしていないためこのタスクにはなりません。"
+  - id: deadlock-occurs
+    type: command
+    prompt: "Aは商品1、Bは商品2をロックした後、互いに相手の行をUPDATEしてデッドロックを起こす（輪を閉じた側がロールバックされ、残った側はCOMMITまで進める）"
+    hint: "A が id=1、B が id=2 を FOR UPDATE で取り、A が id=2 を、B が id=1 を更新する順に書きます。2文目ではなく、輪を閉じる最後の UPDATE でデッドロックと表示されます。"
+    accept:
+      - |-
+        A: BEGIN
+        B: BEGIN
+        A: SELECT * FROM items WHERE id = 1 FOR UPDATE
+        B: SELECT * FROM items WHERE id = 2 FOR UPDATE
+        A: UPDATE items SET price = 43000 WHERE id = 2
+        B: UPDATE items SET price = 44000 WHERE id = 1
+        A: COMMIT
+      - |-
+        B: BEGIN
+        A: BEGIN
+        A: SELECT * FROM items WHERE id = 1 FOR UPDATE
+        B: SELECT * FROM items WHERE id = 2 FOR UPDATE
+        A: UPDATE items SET price = 43500 WHERE id = 2
+        B: UPDATE items SET price = 44500 WHERE id = 1
+        A: COMMIT
+    reject:
+      - |-
+        A: BEGIN
+        A: SELECT * FROM items WHERE id = 1 FOR UPDATE
+        A: SELECT * FROM items WHERE id = 2 FOR UPDATE
+        A: UPDATE items SET price = 43000 WHERE id = 1
+        A: UPDATE items SET price = 43500 WHERE id = 2
+        A: COMMIT
+        B: BEGIN
+        B: SELECT * FROM items WHERE id = 1 FOR UPDATE
+        B: UPDATE items SET price = 44000 WHERE id = 1
+        B: COMMIT
+      - |-
+        A: BEGIN
+        A: SELECT * FROM items WHERE id = 1 FOR UPDATE
+        A: COMMIT
+        B: BEGIN
+        B: SELECT * FROM items WHERE id = 2 FOR UPDATE
+        B: UPDATE items SET price = 44000 WHERE id = 1
+        B: COMMIT
+        A: BEGIN
+        A: UPDATE items SET price = 43000 WHERE id = 2
+        A: COMMIT
+    reference_query: |-
+      A: BEGIN
+      B: BEGIN
+      A: SELECT * FROM items WHERE id = 1 FOR UPDATE
+      B: SELECT * FROM items WHERE id = 2 FOR UPDATE
+      A: UPDATE items SET price = 43000 WHERE id = 2
+      B: UPDATE items SET price = 44000 WHERE id = 1
+      A: COMMIT
+    explanation: "A の UPDATE（id=2）は待機し、B の UPDATE（id=1）が待機の輪を閉じてデッドロックになります。B がロールバックされ、A の保留文が実行されて A が COMMIT します。最後の表では id=2 が 43000 になり、B の変更（44000）は残りません。"
+  - id: ordered-both-commit
+    type: command
+    prompt: "どちらも待たずに（ロック待ちもデッドロックもなしに）両セッションとも変更をCOMMITできる順序にする"
+    hint: "1つのセッションがロックも更新も終えて COMMIT してから、もう一方を始めます。または、両方が同じ順番（id=1 の次に id=2）でロックを取り、途中で相手の文を挟まないようにします。"
+    accept:
+      - |-
+        A: BEGIN
+        A: SELECT * FROM items WHERE id = 1 FOR UPDATE
+        A: SELECT * FROM items WHERE id = 2 FOR UPDATE
+        A: UPDATE items SET price = 86000 WHERE id = 1
+        A: UPDATE items SET price = 41000 WHERE id = 2
+        A: COMMIT
+        B: BEGIN
+        B: SELECT * FROM items WHERE id = 1 FOR UPDATE
+        B: UPDATE items SET price = 87000 WHERE id = 1
+        B: COMMIT
+      - |-
+        A: BEGIN
+        A: SELECT * FROM items WHERE id = 1 FOR UPDATE
+        A: SELECT * FROM items WHERE id = 2 FOR UPDATE
+        A: UPDATE items SET price = 86000 WHERE id = 1
+        A: UPDATE items SET price = 41000 WHERE id = 2
+        A: COMMIT
+        B: BEGIN
+        B: SELECT * FROM items WHERE id = 2 FOR UPDATE
+        B: UPDATE items SET price = 41500 WHERE id = 2
+        B: COMMIT
+    reject:
+      - |-
+        A: BEGIN
+        B: BEGIN
+        A: SELECT * FROM items WHERE id = 1 FOR UPDATE
+        B: SELECT * FROM items WHERE id = 2 FOR UPDATE
+        A: UPDATE items SET price = 43000 WHERE id = 2
+        B: UPDATE items SET price = 44000 WHERE id = 1
+        A: COMMIT
+      - |-
+        A: BEGIN
+        A: SELECT * FROM items WHERE id = 1 FOR UPDATE
+        A: UPDATE items SET price = 86000 WHERE id = 1
+        B: BEGIN
+        B: UPDATE items SET price = 87000 WHERE id = 1
+        A: COMMIT
+        B: COMMIT
+    reference_query: |-
+      A: BEGIN
+      A: SELECT * FROM items WHERE id = 1 FOR UPDATE
+      A: SELECT * FROM items WHERE id = 2 FOR UPDATE
+      A: UPDATE items SET price = 86000 WHERE id = 1
+      A: UPDATE items SET price = 41000 WHERE id = 2
+      A: COMMIT
+      B: BEGIN
+      B: SELECT * FROM items WHERE id = 1 FOR UPDATE
+      B: UPDATE items SET price = 87000 WHERE id = 1
+      B: COMMIT
+    explanation: "実行ログにロック待ちが1件もなく、A と B の両方が変更を COMMIT します。最後の表は id=1 が 87000（B が後から更新）、id=2 が 41000（A の更新）です。待ってから進む書き方では「待たずに」の条件に合いません。"
+  - id: rollback-discards-update
+    type: command
+    prompt: "Aが商品1の価格を更新したままROLLBACKし、その間にBが更新前のコミット済み価格を読み、最後の表でも元の価格のままにする"
+    hint: "A が UPDATE した後、B が BEGIN して SELECT します。既定の READ_COMMITTED では未コミットの変更は見えません。その後 A: ROLLBACK と書きます。"
+    accept:
+      - |-
+        A: BEGIN
+        A: UPDATE items SET price = 70000 WHERE id = 1
+        B: BEGIN
+        B: SELECT * FROM items WHERE id = 1
+        B: COMMIT
+        A: ROLLBACK
+      - |-
+        A: BEGIN
+        A: UPDATE items SET price = 71000 WHERE id = 1
+        B: BEGIN
+        B: SELECT * FROM items WHERE stock >= 5
+        B: COMMIT
+        A: ROLLBACK
+    reject:
+      - |-
+        A: BEGIN
+        A: UPDATE items SET price = 70000 WHERE id = 1
+        B: BEGIN
+        B: SELECT * FROM items WHERE id = 1
+        B: COMMIT
+        A: COMMIT
+      - |-
+        A: BEGIN
+        A: UPDATE items SET price = 70000 WHERE id = 1
+        A: ROLLBACK
+    reference_query: |-
+      A: BEGIN
+      A: UPDATE items SET price = 70000 WHERE id = 1
+      B: BEGIN
+      B: SELECT * FROM items WHERE id = 1
+      B: COMMIT
+      A: ROLLBACK
+    explanation: "B の SELECT は price=88000 を読みます（A の 70000 は未コミットなので見えません）。ROLLBACK で A の変更は消え、最後の表も 88000 のままです。COMMIT してしまうと最後の表が 70000 になり、このタスクにはなりません。"
+  - id: dirty-read-uncommitted
+    type: command
+    prompt: "分離レベル READ_UNCOMMITTED のBが、Aの未コミットの価格更新を読んで（ダーティリード）、AのROLLBACK後にBが読み直すと元の価格に戻っていることを示す"
+    hint: "SET ISOLATION は BEGIN の前に書きます。B は READ_UNCOMMITTED で BEGIN し、A が更新した直後に SELECT します。A を ROLLBACK してから B がもう一度 SELECT します。"
+    accept:
+      - |-
+        A: BEGIN
+        A: UPDATE items SET price = 75000 WHERE id = 1
+        B: SET ISOLATION READ_UNCOMMITTED
+        B: BEGIN
+        B: SELECT * FROM items WHERE id = 1
+        A: ROLLBACK
+        B: SELECT * FROM items WHERE id = 1
+        B: COMMIT
+      - |-
+        A: BEGIN
+        A: UPDATE items SET price = 76000 WHERE id = 1
+        B: SET ISOLATION READ_UNCOMMITTED
+        B: BEGIN
+        B: SELECT * FROM items
+        A: ROLLBACK
+        B: SELECT * FROM items WHERE id = 1
+        B: COMMIT
+    reject:
+      - |-
+        A: BEGIN
+        A: UPDATE items SET price = 75000 WHERE id = 1
+        B: SET ISOLATION READ_COMMITTED
+        B: BEGIN
+        B: SELECT * FROM items WHERE id = 1
+        A: ROLLBACK
+        B: SELECT * FROM items WHERE id = 1
+        B: COMMIT
+      - |-
+        A: BEGIN
+        A: UPDATE items SET price = 75000 WHERE id = 1
+        A: COMMIT
+        B: SET ISOLATION READ_UNCOMMITTED
+        B: BEGIN
+        B: SELECT * FROM items WHERE id = 1
+        B: COMMIT
+    reference_query: |-
+      A: BEGIN
+      A: UPDATE items SET price = 75000 WHERE id = 1
+      B: SET ISOLATION READ_UNCOMMITTED
+      B: BEGIN
+      B: SELECT * FROM items WHERE id = 1
+      A: ROLLBACK
+      B: SELECT * FROM items WHERE id = 1
+      B: COMMIT
+    explanation: "1回目の B の SELECT は未コミットの price=75000 を読みます。ROLLBACK の後、2回目は price=88000 に戻ります。READ_COMMITTED の B は最初から 88000 しか読みません。"
+  - id: nonrepeatable-read-committed
+    type: command
+    prompt: "READ_COMMITTED のAが商品1を読み、Bが更新してCOMMITした後、Aが読み直すと値が変わっている（反復不能読み取り）ことを示す"
+    hint: "A が SELECT した後に、B が UPDATE して COMMIT します。A はトランザクションを続けたまま、もう一度 SELECT します。FOR UPDATE は付けません（付けると B が待たされます）。"
+    accept:
+      - |-
+        A: BEGIN
+        A: SELECT * FROM items WHERE id = 1
+        B: BEGIN
+        B: UPDATE items SET price = 90000 WHERE id = 1
+        B: COMMIT
+        A: SELECT * FROM items WHERE id = 1
+        A: COMMIT
+      - |-
+        A: BEGIN
+        A: SELECT * FROM items WHERE id = 1
+        B: BEGIN
+        B: UPDATE items SET price = 91000 WHERE id = 1
+        B: COMMIT
+        A: SELECT * FROM items WHERE id = 1
+        A: COMMIT
+    reject:
+      - |-
+        A: SET ISOLATION REPEATABLE_READ
+        A: BEGIN
+        A: SELECT * FROM items WHERE id = 1
+        B: BEGIN
+        B: UPDATE items SET price = 90000 WHERE id = 1
+        B: COMMIT
+        A: SELECT * FROM items WHERE id = 1
+        A: COMMIT
+      - |-
+        A: BEGIN
+        A: SELECT * FROM items WHERE id = 1
+        B: BEGIN
+        B: UPDATE items SET price = 90000 WHERE id = 1
+        A: SELECT * FROM items WHERE id = 1
+        B: ROLLBACK
+        A: COMMIT
+    reference_query: |-
+      A: BEGIN
+      A: SELECT * FROM items WHERE id = 1
+      B: BEGIN
+      B: UPDATE items SET price = 90000 WHERE id = 1
+      B: COMMIT
+      A: SELECT * FROM items WHERE id = 1
+      A: COMMIT
+    explanation: "A の1回目は price=88000、2回目は B がコミットした 90000 になります。REPEATABLE_READ では A の SELECT が共有ロックを取り、B の UPDATE が待たされるため、読み直しても値は変わりません。"
+  - id: phantom-read-repeatable
+    type: command
+    prompt: "REPEATABLE_READ のAが条件に合う行を読んだ後、Bが新しい行をINSERTしてCOMMITし、Aが読み直すと行が増えている（ファントム）ことを示す"
+    hint: "A は REPEATABLE_READ で SELECT … WHERE stock >= 5 をします。読み取った既存の行には共有ロックが付きますが、新しい行（id=4）の INSERT は止まりません。A が読み直すと4行になります。"
+    accept:
+      - |-
+        A: SET ISOLATION REPEATABLE_READ
+        A: BEGIN
+        A: SELECT * FROM items WHERE stock >= 5
+        B: BEGIN
+        B: INSERT INTO items VALUES (4, 'キーボード', 5000, 15)
+        B: COMMIT
+        A: SELECT * FROM items WHERE stock >= 5
+        A: COMMIT
+      - |-
+        A: SET ISOLATION REPEATABLE_READ
+        A: BEGIN
+        A: SELECT * FROM items WHERE stock > 0
+        B: BEGIN
+        B: INSERT INTO items VALUES (4, 'モニタ', 18000, 7)
+        B: COMMIT
+        A: SELECT * FROM items WHERE stock > 0
+        A: COMMIT
+    reject:
+      - |-
+        A: SET ISOLATION SERIALIZABLE
+        A: BEGIN
+        A: SELECT * FROM items WHERE stock >= 5
+        B: BEGIN
+        B: INSERT INTO items VALUES (4, 'キーボード', 5000, 15)
+        B: COMMIT
+        A: SELECT * FROM items WHERE stock >= 5
+        A: COMMIT
+      - |-
+        A: SET ISOLATION REPEATABLE_READ
+        A: BEGIN
+        A: SELECT * FROM items WHERE stock >= 5
+        B: BEGIN
+        B: INSERT INTO items VALUES (4, 'キーボード', 5000, 15)
+        B: ROLLBACK
+        A: SELECT * FROM items WHERE stock >= 5
+        A: COMMIT
+    reference_query: |-
+      A: SET ISOLATION REPEATABLE_READ
+      A: BEGIN
+      A: SELECT * FROM items WHERE stock >= 5
+      B: BEGIN
+      B: INSERT INTO items VALUES (4, 'キーボード', 5000, 15)
+      B: COMMIT
+      A: SELECT * FROM items WHERE stock >= 5
+      A: COMMIT
+    explanation: "A の1回目は3行、2回目は id=4 が加わって4行になります。REPEATABLE_READ は既存行の読み直しを守りますが、新規行の出現（ファントム）は防ぎません。"
+  - id: serializable-prevents-phantom
+    type: command
+    prompt: "SERIALIZABLE のAが条件に合う行を読んでいる間はBのINSERTが待たされ、Aが読み直しても行は増えず、AのCOMMIT後にBのINSERTが実行されてコミットされることを示す"
+    hint: "A は SERIALIZABLE で SELECT … WHERE stock >= 5 をします。B が INSERT すると待機します。A がもう一度 SELECT してから COMMIT すると、B の INSERT が実行されます。"
+    accept:
+      - |-
+        A: SET ISOLATION SERIALIZABLE
+        A: BEGIN
+        A: SELECT * FROM items WHERE stock >= 5
+        B: BEGIN
+        B: INSERT INTO items VALUES (4, 'キーボード', 5000, 15)
+        B: COMMIT
+        A: SELECT * FROM items WHERE stock >= 5
+        A: COMMIT
+      - |-
+        A: SET ISOLATION SERIALIZABLE
+        A: BEGIN
+        A: SELECT * FROM items WHERE stock > 0
+        B: BEGIN
+        B: INSERT INTO items VALUES (4, 'モニタ', 18000, 7)
+        B: COMMIT
+        A: SELECT * FROM items WHERE stock > 0
+        A: COMMIT
+    reject:
+      - |-
+        A: SET ISOLATION REPEATABLE_READ
+        A: BEGIN
+        A: SELECT * FROM items WHERE stock >= 5
+        B: BEGIN
+        B: INSERT INTO items VALUES (4, 'キーボード', 5000, 15)
+        B: COMMIT
+        A: SELECT * FROM items WHERE stock >= 5
+        A: COMMIT
+      - |-
+        A: SET ISOLATION SERIALIZABLE
+        A: BEGIN
+        A: SELECT * FROM items WHERE stock >= 5
+        A: COMMIT
+        B: BEGIN
+        B: INSERT INTO items VALUES (4, 'キーボード', 5000, 15)
+        B: COMMIT
+    reference_query: |-
+      A: SET ISOLATION SERIALIZABLE
+      A: BEGIN
+      A: SELECT * FROM items WHERE stock >= 5
+      B: BEGIN
+      B: INSERT INTO items VALUES (4, 'キーボード', 5000, 15)
+      B: COMMIT
+      A: SELECT * FROM items WHERE stock >= 5
+      A: COMMIT
+    explanation: "B の INSERT はロック待ちになり、A の2回目の SELECT は3行のままです。A の COMMIT 後に B の INSERT が実行され、B も COMMIT して最後の表に id=4 が入ります。REPEATABLE_READ では INSERT が待たされず、ファントムが起こります。"

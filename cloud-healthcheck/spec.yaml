@@ -1,0 +1,200 @@
+schema: sim-spec/v1
+id: cloud-healthcheck
+version: "1.0.0"
+case_sensitive: false
+title: ヘルスチェックと切り替え
+tool: ロードバランサのヘルスチェック（教材独自の短い設定書式・教材内の簡易シミュレータ）
+audience: クラウド入門者（fe-availability と windows-eventlog を終えた人）
+language: ja
+summary: >
+  ロードバランサのヘルスチェック設定を書いて実行し、あらかじめ用意した 3 台のサーバの
+  応答の時系列に対して、探査結果・正常/異常の判定・振り分けの停止と再開の判定表を確認する
+  1 枚 HTML の教材。間隔と異常・正常のしきい値の回数から判定と復帰の時刻を求め、
+  タイムアウトと探査パスで誤検知や見逃しを減らす設定を練習する。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - "healthcheck path=... interval=... timeout=... unhealthy=... healthy=... の設定を書ける"
+  - "探査の間隔としきい値の回数から、正常から異常への判定の時刻を求められる"
+  - "異常になったサーバの振り分けが止まり、正常しきい値の回数の成功で復帰することを判定表で確認できる"
+  - "タイムアウトの不足による誤検知（遅い正常サーバの切り離し）と、間隔が大きいことによる障害の見逃しを説明できる"
+  - "アプリ側の探査パス（/health）を使い、一時的な失敗や遅い応答でも誤って切り離さない最終設定を書ける"
+
+prerequisites:
+  - "fe-availability: 稼働率や「正常/異常」の状態の考え方"
+  - "windows-eventlog: 時系列の出来事（時刻つきの変化）を順に追う読み方"
+  - "ロードバランサは正常と判定したサーバにだけリクエストを振り分け、異常になったサーバを振り分けから外すこと"
+
+dataset:
+  horizon_seconds: 240
+  initial_state: "全台 healthy（正常）"
+  servers:
+    - name: web1
+      segments:
+        - { from: 0, to: 50, response: "正常（0.2秒で 200）" }
+        - { from: 50, to: 60, response: "応答なし（一時的な失敗）" }
+        - { from: 60, to: 100, response: "正常（0.2秒で 200）" }
+        - { from: 100, to: 160, response: "応答なし（障害）" }
+        - { from: 160, to: 240, response: "正常（0.2秒で 200、復帰）" }
+    - name: web2
+      segments:
+        - { from: 0, to: 240, response: "4秒で 200（/ も /health も。応答が遅い）", latency_seconds: 4 }
+    - name: web3
+      segments:
+        - { from: 0, to: 70, response: "正常（0.2秒で 200）" }
+        - { from: 70, to: 240, response: "アプリ異常：/health は 500、/（静的ページ）は 200" }
+  notes:
+    - "区間は [from, to) とし、探査時刻が区間の開始時刻ちょうどのときは新しい区間の応答で判定する（例: 100秒の探査は web1 の障害中）"
+    - "正常なサーバの応答時間は 0.2 秒。タイムアウトの最小値 1 秒でも成功する"
+    - "web2 は常時、応答に 4 秒かかる。タイムアウトが 4 秒以上なら成功し（4秒ちょうども成功）、3秒以下なら毎回失敗する（タイムアウトの判別子）"
+    - "web3 は 70 秒からアプリが異常になるが、/ では 200 が返るため、path=/ では検知できない（パスの判別子）"
+    - "web1 の一時的な失敗は 50 秒からの 10 秒間だけ。10秒間隔では探査は 50 秒の 1 回だけが失敗する（誤検知の判別子）"
+    - "web1 の本障害は 100 秒から 160 秒の 60 秒間。30秒間隔・しきい値3回では失敗が 2 回までしか続かず見逃す（間隔の判別子）"
+
+healthcheck_subset:
+  - "書式は教材独自のもので、特定の製品の書式とは言わない。healthcheck で始まる 1 行だけを書く"
+  - "healthcheck path=/health|/ interval=<5〜60> timeout=<1〜10> unhealthy=<1〜5> healthy=<1〜5>（path は /health か /。interval と timeout は秒、unhealthy と healthy は回数の整数）"
+  - "5 つのキー（path, interval, timeout, unhealthy, healthy）をすべて書く。順序は自由。重複・未知のキー・キー不足はエラー"
+  - "探査は interval 秒ごとに interval, 2*interval, ..., 240秒まで行う。最初は全台 healthy"
+  - "探査の成功条件: その時刻の区間でサーバが応答し、応答時間が timeout 以下で、探査先パスに対してエラーでないこと。応答なしは常に失敗。web2 は応答時間 4 秒。web3 のアプリ異常時は /health が失敗し / が成功する"
+  - "判定: 連続失敗が unhealthy 回に達した探査の時刻に unhealthy（異常）になり振り分けが止まる。連続成功が healthy 回に達した探査の時刻に healthy（正常）へ戻り振り分けが再開する。逆の結果で連続回数は数え直す"
+  - "キーワードとパスの大文字小文字は区別しない（case_sensitive: false）。空行は読み飛ばすが、設定が複数行になる場合はエラー"
+  - "エラー表示: 書式違い、未知・重複・不足のキー、範囲外の値、複数行は赤いエラー行に出し、クラッシュしない"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た状態変化の一覧（時刻・サーバ・異常/正常への変化の並びと最終状態）が
+    タスクの期待する一覧と一致し、かつ tasks[].required_features の要素をすべて満たしたときに達成する。
+    required_features は次のとおり: interval30 は interval=30 であること（interval30-healthcheck）、
+    healthy3 は healthy=3 であること（healthy-threshold-3-recovery。このタスクと interval30-healthcheck は
+    状態変化の一覧が同一になるが、ここで区別する）、timeout-lt4 は timeout が 4 秒未満であること
+    （timeout-too-short）、timeout-ge4 は timeout が 4 秒以上であること（integrated-healthcheck）。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    状態変化の時刻は探査の時刻にしか現れないため、間隔を変えると時刻そのものが変わる。
+    タイムアウトが 4 秒ちょうどの設定も、5 秒の設定と同じ判定表になる（accept 参照）。
+
+input_rules:
+  - "設定は入力欄に 1 行で書く（複数行の回答はエラー）"
+  - "キーワードとパスの大文字小文字は区別しない（case_sensitive: false。小文字にそろえる）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ サーバの応答の表（3台の時系列）/ 設定の入力欄と実行・クリアボタン・エラー行・role=status の判定文 / 判定表（時刻ごとの探査結果・状態・振り分け先と状態変化の一覧）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ ヘルスチェック設定の早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Enter（変換確定の Enter は除く）で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: interval30-healthcheck
+    type: command
+    prompt: "30秒間隔で探査し、web3を90秒に異常、web1を120秒に異常・180秒に正常へ戻す判定にする。web2は異常にしない"
+    hint: "探査時刻は30、60、90、…と進みます。web1の障害が始まってから最初に失敗する探査と、異常に必要な連続失敗回数、復帰に必要な連続成功回数を考えます。web2の応答時間とタイムアウトの関係も確認してください。"
+    required_features: [interval30]
+    accept:
+      - "healthcheck path=/health interval=30 timeout=5 unhealthy=1 healthy=1"
+      - "healthcheck healthy=1 unhealthy=1 timeout=4 interval=30 path=/health"
+    reject:
+      - "healthcheck path=/health interval=30 timeout=5 unhealthy=3 healthy=2"
+      - "healthcheck path=/health interval=10 timeout=5 unhealthy=1 healthy=1"
+    reference_query: "healthcheck path=/health interval=30 timeout=5 unhealthy=1 healthy=1"
+    explanation: "探査は30秒間隔です。web3は70秒から失敗し、90秒の探査で異常になります（しきい値1回）。web1は100秒から応答がなく、120秒の探査で異常になり、160秒に復帰したあと180秒の探査で成功1回により正常へ戻ります。web2は4秒で応答し、タイムアウト5秒以内なので正常のままです。間隔30秒・しきい値1回は確認用の設定で、一時的な失敗にも弱い面があります。"
+  - id: unhealthy-threshold-2
+    type: command
+    prompt: "web3を80秒に異常、web1を110秒に異常・170秒に正常へ戻す判定にする。web2は異常にしない"
+    hint: "10秒間隔なら、障害の開始時刻ちょうどの探査から数えられます。連続失敗が何回で異常になるか、連続成功が何回で復帰するかを変えてみます。"
+    accept:
+      - "healthcheck path=/health interval=10 timeout=5 unhealthy=2 healthy=2"
+      - "healthcheck timeout=4 healthy=2 unhealthy=2 interval=10 path=/health"
+    reject:
+      - "healthcheck path=/health interval=10 timeout=5 unhealthy=3 healthy=2"
+      - "healthcheck path=/health interval=10 timeout=5 unhealthy=1 healthy=2"
+    reference_query: "healthcheck path=/health interval=10 timeout=5 unhealthy=2 healthy=2"
+    explanation: "10秒間隔で異常しきい値2回です。web3は70秒と80秒の失敗で80秒に異常、web1は100秒と110秒の失敗で110秒に異常になります。web1が160秒に復帰したあと、160秒と170秒の成功2回で170秒に正常へ戻ります。しきい値1回（前の確認）より一時的な失敗に強く、3回（最後の設定）より早く検知します。"
+  - id: transient-failure-threshold-1
+    type: command
+    prompt: "50秒からの一時的な失敗でもweb1を異常にして70秒に正常へ戻す判定にする（一時的な失敗で誤って切り離してしまうことを確認する）。web3は70秒に異常、web1は100秒から再び異常になり170秒に復帰する"
+    hint: "50秒の失敗は次の探査で成功に変わります。異常になるまでに必要な連続失敗が何回かで、一時的な失敗への反応が変わります。"
+    accept:
+      - "healthcheck path=/health interval=10 timeout=5 unhealthy=1 healthy=2"
+      - "healthcheck timeout=4 healthy=2 unhealthy=1 interval=10 path=/health"
+    reject:
+      - "healthcheck path=/health interval=10 timeout=5 unhealthy=2 healthy=2"
+      - "healthcheck path=/health interval=10 timeout=5 unhealthy=3 healthy=2"
+    reference_query: "healthcheck path=/health interval=10 timeout=5 unhealthy=1 healthy=2"
+    explanation: "異常しきい値が1回だと、50秒の探査で1回失敗しただけでweb1が50秒に異常になります。60秒と70秒の成功2回で70秒に正常へ戻ります。その後web1は100秒の失敗で再び異常になり、170秒に復帰します。1回の失敗で切り替えると、一時的な不調でも振り分けが止まってしまいます。"
+  - id: timeout-too-short
+    type: command
+    prompt: "生きているweb2を30秒に異常にする判定にする（タイムアウトが短すぎる誤検知を確認する）。web1は120秒に異常・170秒に正常へ戻り、web3は90秒に異常になる"
+    hint: "web2は応答に4秒かかります。タイムアウトが応答時間より短いとき、その探査は失敗として数えます。タイムアウトの値に注目してください。"
+    required_features: [timeout-lt4]
+    accept:
+      - "healthcheck path=/health interval=10 timeout=3 unhealthy=3 healthy=2"
+      - "healthcheck path=/health interval=10 timeout=2 unhealthy=3 healthy=2"
+    reject:
+      - "healthcheck path=/health interval=10 timeout=5 unhealthy=3 healthy=2"
+      - "healthcheck path=/health interval=10 timeout=4 unhealthy=3 healthy=2"
+    reference_query: "healthcheck path=/health interval=10 timeout=3 unhealthy=3 healthy=2"
+    explanation: "タイムアウトを3秒にすると、web2の4秒の応答は毎回タイムアウトして失敗になります。10秒間隔で3回失敗した30秒に異常です。タイムアウト4秒ちょうどでは応答時間以下になるため成功し、誤検知しません（応答時間4秒に対して timeout が4以上なら成功）。実務では応答時間のゆれを見て余裕のある値にします。"
+  - id: path-root-misses-app-failure
+    type: command
+    prompt: "web1だけを120秒に異常・170秒に正常へ戻し、web3のアプリ障害は検知しない判定にする。web2は異常にしない"
+    hint: "サーバの応答表で、web3のアプリ異常時に200が返るパスと500になるパスを比べます。探査先のパスを変えると、検知できる障害が変わります。"
+    accept:
+      - "healthcheck path=/ interval=10 timeout=5 unhealthy=3 healthy=2"
+      - "healthcheck timeout=4 healthy=2 unhealthy=3 interval=10 path=/"
+    reject:
+      - "healthcheck path=/health interval=10 timeout=5 unhealthy=3 healthy=2"
+      - "healthcheck path=/ interval=10 timeout=3 unhealthy=3 healthy=2"
+    reference_query: "healthcheck path=/ interval=10 timeout=5 unhealthy=3 healthy=2"
+    explanation: "パスを/にすると、web3の静的ページは200を返すため成功が続き、アプリの異常を検知できません。web1は応答がないため/でも失敗し、120秒に異常・170秒に復帰します。アプリの状態を見るには、アプリ側が返す/healthを使います。"
+  - id: interval-30-misses-outage
+    type: command
+    prompt: "web1の100秒から160秒の障害を見逃し、web3だけを150秒に異常にする判定にする。web2は異常にしない"
+    hint: "30秒間隔では、障害の間に探査できる回数が限られます。異常になる前の連続失敗が、復帰後の成功で数え直される点にも注目してください。"
+    accept:
+      - "healthcheck path=/health interval=30 timeout=5 unhealthy=3 healthy=2"
+      - "healthcheck timeout=4 healthy=2 unhealthy=3 interval=30 path=/health"
+    reject:
+      - "healthcheck path=/health interval=30 timeout=5 unhealthy=2 healthy=2"
+      - "healthcheck path=/health interval=30 timeout=5 unhealthy=1 healthy=1"
+    reference_query: "healthcheck path=/health interval=30 timeout=5 unhealthy=3 healthy=2"
+    explanation: "30秒間隔・異常しきい値3回では、web1は120秒と150秒で2回失敗しますが、次の180秒には復帰して成功するため、3回に達せず異常になりません。web3は90秒・120秒・150秒と失敗が続き150秒に異常になります。間隔が大きいほど、短い障害を取り逃すことがあります。"
+  - id: healthy-threshold-3-recovery
+    type: command
+    prompt: "web1の異常判定を120秒とし、復帰を成功3回で180秒に正常へ戻す判定にする。web3は90秒に異常、web2は異常にしない"
+    hint: "復帰は、障害が終わったあとの成功探査を数えます。正常に戻るまでに必要な連続成功回数を増やすと、復帰時刻を後ろにずらすことができます。"
+    required_features: [healthy3]
+    accept:
+      - "healthcheck path=/health interval=10 timeout=5 unhealthy=3 healthy=3"
+      - "healthcheck timeout=4 healthy=3 unhealthy=3 interval=10 path=/health"
+    reject:
+      - "healthcheck path=/health interval=10 timeout=5 unhealthy=3 healthy=2"
+      - "healthcheck path=/health interval=10 timeout=5 unhealthy=3 healthy=1"
+    reference_query: "healthcheck path=/health interval=10 timeout=5 unhealthy=3 healthy=3"
+    explanation: "異常しきい値3回によりweb1は120秒に異常になります。160秒に復帰したあと、160秒・170秒・180秒と成功が3回続いて初めて180秒に正常へ戻ります。成功2回では170秒に戻ります（最後の設定）。復帰の確認を厳しくすると、回復した直後の不安定な状態を避けられますが、戻る時刻は遅くなります。"
+  - id: integrated-healthcheck
+    type: command
+    prompt: "最終設定：web3を90秒に異常、web1を120秒に異常・170秒に正常へ戻し、web2と一時的な失敗ではweb1を異常にしない"
+    hint: "これまでの確認を組み合わせます。一時的な失敗で異常にしない連続失敗回数、web2の応答時間より長いタイムアウト、web3のアプリ異常を検知できるパス、復帰後に成功が続く回数をそろえます。"
+    required_features: [timeout-ge4]
+    accept:
+      - "healthcheck path=/health interval=10 timeout=5 unhealthy=3 healthy=2"
+      - "healthcheck timeout=4 healthy=2 unhealthy=3 interval=10 path=/health"
+    reject:
+      - "healthcheck path=/health interval=10 timeout=3 unhealthy=3 healthy=2"
+      - "healthcheck path=/ interval=10 timeout=5 unhealthy=3 healthy=2"
+    reference_query: "healthcheck path=/health interval=10 timeout=5 unhealthy=3 healthy=2"
+    explanation: "間隔10秒・異常しきい値3回・正常しきい値2回・タイムアウト5秒・パス/healthです。web1の一時的な失敗は50秒の1回だけなので異常になりません。web3は70秒・80秒・90秒の失敗で90秒に異常、web1は100秒・110秒・120秒の失敗で120秒に異常になり振り分けが止まります。160秒に復帰したあと成功2回で170秒に戻ります。web2は4秒応答でタイムアウト以内なので正常を維持します。"

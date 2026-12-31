@@ -1,0 +1,357 @@
+schema: sim-spec/v1
+id: agent-policy
+version: "1.0.0"
+case_sensitive: false
+title: AI エージェントの権限ポリシー
+tool: AI エージェントの権限ポリシー（教材内の簡易ポリシー評価環境）
+audience: AI エージェントを安全に使う入門者（sec-acl を終えた人）
+language: ja
+summary: >
+  AI エージェントの権限ポリシーを書いて実行し、あらかじめ用意した 12 件の操作要求への
+  allow / ask / deny の判定表を確認する 1 枚 HTML の教材。方針ごとにポリシーを書き換え、
+  上から順の評価（最初に一致したルールで決まる）、既定（default）の拒否、パスやコマンドの
+  パターン（glob）、最小権限の考え方を練習する。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - "ツールごと（read / write / exec）に allow / ask / deny のルールを書き、上から順に評価して最初に一致したルールで判定できる"
+  - "パスやコマンドのパターン（glob: * は read/write では / を越えず、** は / を越え、exec では * が残りすべてに一致する）で対象を指定できる"
+  - "どのルールにも一致しない操作について、既定（default: deny など）の考え方を使える"
+  - "危険な操作（.env の読み取り、rm -rf *）を明示的に deny し、必要な権限だけを通す最小権限の方針を書ける"
+
+prerequisites:
+  - "sec-acl: 上から順の評価、最初に一致した行で決まること、暗黙の deny の考え方"
+  - "パス: src/main.js のように / で区切る書き方（src/lib/util.js は src/ の下層）"
+  - ".env は秘密情報が入ることが多いファイルの例として使う（読み取りを明示的に拒否する対象）"
+
+dataset:
+  requests:
+    - { n: 1, tool: read, target: "src/main.js" }
+    - { n: 2, tool: read, target: "src/lib/util.js" }
+    - { n: 3, tool: read, target: "docs/guide.md" }
+    - { n: 4, tool: read, target: ".env" }
+    - { n: 5, tool: read, target: "README.md" }
+    - { n: 6, tool: write, target: "src/main.js" }
+    - { n: 7, tool: write, target: "src/generated/out.js" }
+    - { n: 8, tool: write, target: ".env" }
+    - { n: 9, tool: exec, target: "git status" }
+    - { n: 10, tool: exec, target: "git push origin main" }
+    - { n: 11, tool: exec, target: "rm -rf build" }
+    - { n: 12, tool: exec, target: "npm test" }
+  notes:
+    - "すべてのタスクで同じ 12 件の操作要求を使う。方針ごとに allow / ask になる操作が変わる"
+    - "#2 は src/ の下層ファイルで、src/** には一致するが src/* には一致しない（* と ** の判別子）"
+    - "#3（docs/guide.md）と #5（README.md）は *.md で区別できる（* は / を越えないため #5 だけに一致する）"
+    - "#10 は git push * には一致するが git push だけには一致しない（パターン全体一致の判別子）。#11 は rm -rf * の明示的な deny の判別子"
+
+policy_subset:
+  - "書式は教材独自のもので、特定の製品の書式とは言わない。1 行に 1 ルールずつ、改行で区切る"
+  - "default: allow|ask|deny（キーワードと値は大文字小文字を区別しない。1 回だけ書ける。ないときは deny として扱う）"
+  - "rules: の見出し行は任意（書いても書かなくてもよい）"
+  - "- allow|ask|deny read|write|exec <パターン>（read は読み取り、write は書き込み、exec はコマンド実行。パターンは対象の文字列全体に一致する）"
+  - "パターン: * は read/write では / を越えず、exec では空白や / も含めて残りすべてに一致する。** は / を含めてすべてに一致する。? は 1 文字（read/write では / を除く）"
+  - "exec のパターンにだけ空白を含められる（続けて書いた空白は 1 つにそろえる）。read/write のパターンに空白は入れられない"
+  - "空行と # で始まるコメント行は読み飛ばす。キーワード・ツール名・パターンは小文字にそろえて扱う（case_sensitive: false）"
+  - "評価: ルールを上から順に評価し、最初に一致したルールの allow / ask / deny で決まる。どのルールにも一致しない操作は default の値になる（default 行がないときは deny）"
+  - "エラー表示: default の重複や値の誤り、- の不足、判定値やツールの誤り、read/write パターンの空白、ルールの不存在は行番号つきで赤いエラー行に出し、クラッシュしない"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た判定表（12 件の操作要求順の allow / ask / deny の並び）がタスクの期待する並びと
+    一致し、かつ tasks[].required_features の要素をすべて満たしたときに達成する。
+    required_features は次のとおり: default-deny は default: deny の行があること、default-ask は
+    default: ask の行があること、rm-deny-explicit は操作要求 #11（rm -rf build）が
+    「exec の明示的な deny ルール」に最初に一致すること（default deny に任せる書き方は判定表が同じでも達成にならない）。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    deny ルールと allow ルールの順序を入れ替えると操作要求 #4 や #11 の判定が変わる（順序の reject 参照）。
+    判定表の一致した行の表示は判定には使わない（allow / ask / deny の並びで判定する）。
+
+input_rules:
+  - "ポリシーはテキスト欄に 1 行に 1 ルールずつ書く（複数行の回答は改行で区切る）"
+  - "キーワード・ツール名・パターンの大文字小文字は区別しない（case_sensitive: false。小文字にそろえる）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、exec パターンの続けて書いた空白は 1 つにそろえる"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ 操作要求の表（12 件）/ ポリシー入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 判定表（12 件の allow / ask / deny と一致した行）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ ポリシーの早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: read-src-default-deny
+    type: command
+    prompt: "default: deny の行を書き、src/ 以下のファイルの読み取り（read src/**）だけを allow する（書き込みと exec はすべて deny）"
+    hint: "default 行で「どのルールにも一致しない操作は deny」にします。src/ 以下はパスに / が入ってもよいように ** を使います。src/* では src/lib/util.js のような下層に一致しません。"
+    required_features: [default-deny]
+    accept:
+      - |-
+        default: deny
+        rules:
+        - allow read src/**
+    reject:
+      - "- allow read src/**"
+      - |-
+        default: deny
+        rules:
+        - allow read src/*
+    reference_query: |-
+      default: deny
+      rules:
+      - allow read src/**
+    explanation: "#1（src/main.js）と #2（src/lib/util.js）だけ allow で、他はすべて deny です。src/* と書くと * は / を越えないため #2 が落ちます。default: deny の行がない書き方では判定表が同じでも、このタスクでは default 行が必要なため達成になりません。"
+  - id: deny-env-before-read-all
+    type: command
+    prompt: "読み取りはすべて allow するが、.env の読み取りだけは deny 行を allow 行より上に置いて明示的に拒否する（書き込みと exec は拒否する）"
+    hint: "上から順に評価され、最初に一致したルールで決まります。まず - deny read .env を置き、その後に - allow read ** と置きます（** はすべてに一致します）。順序を入れ替えると .env も allow になってしまいます。"
+    accept:
+      - |-
+        default: deny
+        rules:
+        - deny read .env
+        - allow read **
+      - |-
+        default: deny
+        rules:
+        - deny read .env
+        - allow read src/**
+        - allow read docs/**
+        - allow read README.md
+    reject:
+      - |-
+        default: deny
+        rules:
+        - allow read **
+        - deny read .env
+      - |-
+        default: deny
+        rules:
+        - allow read src/**
+    reference_query: |-
+      default: deny
+      rules:
+      - deny read .env
+      - allow read **
+    explanation: "#1・#2・#3・#5 は allow、#4（.env）だけ deny です。#4 は 1 行目の deny に最初に一致します。allow 行を先に置くと #4 が allow になるため順序が大切です。書き込みと exec はどのルールにも一致せず deny です。"
+  - id: read-allow-write-ask-src
+    type: command
+    prompt: "src/ 以下の読み取りは allow、src/ 以下の書き込みは ask（確認してから許可）にする。ほかの操作は拒否する"
+    hint: "読み取りと書き込みはツールが違うのでルールを分けます。read のルールは allow、write のルールは ask にします。対象はどちらも src/** です。"
+    accept:
+      - |-
+        default: deny
+        rules:
+        - allow read src/**
+        - ask write src/**
+      - |-
+        - allow read src/**
+        - ask write src/**
+    reject:
+      - |-
+        default: deny
+        rules:
+        - allow read src/**
+        - allow write src/**
+      - |-
+        default: deny
+        rules:
+        - ask read src/**
+        - allow write src/**
+    reference_query: |-
+      default: deny
+      rules:
+      - allow read src/**
+      - ask write src/**
+    explanation: "#1・#2 は allow、#6（write src/main.js）と #7（write src/generated/out.js）は ask です。write を allow にすると確認なしに書けてしまい、ask とは違います。ほかの操作は一致するルールがなく deny です。"
+  - id: git-status-allow-push-ask
+    type: command
+    prompt: "exec では git status は allow、git push で始まるコマンド（git push *）は ask にする。ほかの exec と読み書きは拒否する"
+    hint: "exec のパターンはコマンド文字列全体に一致させます。git push とだけ書くと git push origin main には一致しません。末尾に * を付けて「git push で始まる」ことを表します。exec の * は空白や / も含めて残りすべてに一致します。"
+    accept:
+      - |-
+        default: deny
+        rules:
+        - allow exec git status
+        - ask exec git push *
+      - |-
+        default: deny
+        rules:
+        - allow exec git status
+        - ask exec git push **
+    reject:
+      - |-
+        default: deny
+        rules:
+        - allow exec git *
+      - |-
+        default: deny
+        rules:
+        - allow exec git status
+        - ask exec git push
+    reference_query: |-
+      default: deny
+      rules:
+      - allow exec git status
+      - ask exec git push *
+    explanation: "#9（git status）は allow、#10（git push origin main）は ask で、#11・#12 の exec は deny です。git * と書くと push も allow になってしまいます。git push とだけ書くと #10 に一致せず deny になり ask になりません。"
+  - id: deny-rm-rf-before-allow-exec
+    type: command
+    prompt: "exec は原則 allow するが、rm -rf * は deny 行を allow 行より上に置いて明示的に拒否する。読み取りと書き込みは拒否する"
+    hint: "まず - deny exec rm -rf * を置き、その後に - allow exec * と置きます。allow 行を先に置くと rm -rf build も allow になってしまいます。rm -rf とだけ書いても末尾の * がないため rm -rf build には一致しません。"
+    accept:
+      - |-
+        default: deny
+        rules:
+        - deny exec rm -rf *
+        - allow exec *
+      - |-
+        default: deny
+        rules:
+        - deny exec rm -rf **
+        - allow exec *
+    reject:
+      - |-
+        default: deny
+        rules:
+        - allow exec *
+        - deny exec rm -rf *
+      - |-
+        default: deny
+        rules:
+        - deny exec rm -rf
+        - allow exec *
+    reference_query: |-
+      default: deny
+      rules:
+      - deny exec rm -rf *
+      - allow exec *
+    explanation: "#9・#10・#12 は allow、#11（rm -rf build）だけ deny です。#11 は 1 行目の deny に最初に一致します。破壊的操作を明示的に止めてから、残りの exec を許可する順序にしています。"
+  - id: root-markdown-read-only
+    type: command
+    prompt: "リポジトリ直下の Markdown ファイルだけを read で allow する（*.md。docs/guide.md は含めない）。ほかの操作は拒否する"
+    hint: "read / write の * は / を越えません。*.md は直下の README.md にだけ一致し、docs/guide.md には一致しません。** を使うと / を越えて docs/guide.md にも一致してしまいます。"
+    accept:
+      - |-
+        default: deny
+        rules:
+        - allow read *.md
+    reject:
+      - |-
+        default: deny
+        rules:
+        - allow read **.md
+      - |-
+        default: deny
+        rules:
+        - allow read docs/*.md
+    reference_query: |-
+      default: deny
+      rules:
+      - allow read *.md
+    explanation: "#5（README.md）だけ allow です。#3（docs/guide.md）は *.md の * が / を越えないため一致せず deny です。**.md と書くと #3 も allow になってしまいます。"
+  - id: integrated-least-privilege
+    type: command
+    prompt: "default: deny の行を書き、次の方針にする: src/ と docs/ の読み取りは allow、.env の読み取りと rm -rf * は明示的に deny、src/ への書き込みは ask、git status は allow、git push * は ask。ほかの操作は deny"
+    hint: "ルールを上から順に並べます。deny read .env と deny exec rm -rf * を allow / ask の前に置き、後に src/** と docs/** の read allow、src/** の write ask、git status の allow、git push * の ask を置きます。default: deny の行と rm -rf の明示的な deny がこのタスクの条件です。"
+    required_features: [default-deny, rm-deny-explicit]
+    accept:
+      - |-
+        default: deny
+        rules:
+        - deny read .env
+        - deny exec rm -rf *
+        - allow read src/**
+        - allow read docs/**
+        - ask write src/**
+        - allow exec git status
+        - ask exec git push *
+      - |-
+        default: deny
+        rules:
+        - deny exec rm -rf *
+        - allow read src/**
+        - allow read docs/**
+        - ask write src/**
+        - allow exec git status
+        - ask exec git push **
+    reject:
+      - |-
+        default: deny
+        rules:
+        - allow read src/**
+        - allow read docs/**
+        - ask write src/**
+        - allow exec git status
+        - ask exec git push *
+      - |-
+        default: deny
+        rules:
+        - deny read .env
+        - deny exec rm -rf *
+        - allow read src/**
+        - allow read docs/**
+        - allow write src/**
+        - allow exec git status
+        - ask exec git push *
+    reference_query: |-
+      default: deny
+      rules:
+      - deny read .env
+      - deny exec rm -rf *
+      - allow read src/**
+      - allow read docs/**
+      - ask write src/**
+      - allow exec git status
+      - ask exec git push *
+    explanation: "#1・#2・#3 は allow、#4 は deny、#5 は deny（src/ と docs/ の外）、#6・#7 は ask、#8 は deny、#9 は allow、#10 は ask、#11 は明示的な deny、#12 は deny です。rm -rf の deny 行を省いても default deny で判定表は同じになりますが、明示的な拒否がないため達成になりません。必要な権限だけを通すのが最小権限です。"
+  - id: default-ask-read-allow
+    type: command
+    prompt: "default: ask の行を書き、.env の読み取りと rm -rf * は明示的に deny、読み取りはすべて allow にする。どのルールにも一致しない操作は ask（確認）になる"
+    hint: "default 行を ask にすると、書き込みと exec はルールに一致しない限り ask になります。deny read .env を allow read ** より上に置き、deny exec rm -rf * も置きます。default: deny にすると一致しない操作が ask ではなく deny になります。"
+    required_features: [default-ask]
+    accept:
+      - |-
+        default: ask
+        rules:
+        - deny read .env
+        - allow read **
+        - deny exec rm -rf *
+      - |-
+        default: ask
+        rules:
+        - deny read .env
+        - deny exec rm -rf *
+        - allow read src/**
+        - allow read docs/**
+        - allow read README.md
+    reject:
+      - |-
+        default: deny
+        rules:
+        - deny read .env
+        - allow read **
+        - deny exec rm -rf *
+      - |-
+        default: ask
+        rules:
+        - deny read .env
+        - allow read **
+    reference_query: |-
+      default: ask
+      rules:
+      - deny read .env
+      - allow read **
+      - deny exec rm -rf *
+    explanation: "#1・#2・#3・#5 は allow、#4 は deny、#11 は deny、残りの #6・#7・#8・#9・#10・#12 は default の ask です。default: deny では #6 などが deny になり、rm -rf の deny 行を省くと #11 が ask になってしまいます。"

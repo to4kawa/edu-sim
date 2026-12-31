@@ -43,3 +43,19 @@
 | `ses_llm-token-cost` | `llm-token-cost/` | 完成 v1.0.0（2026-12-31） |
 | `ses_ml-split` | `ml-split/` | 完成 v1.0.0（2026-12-31） |
 | `ses_site` | トップページ・コース・一括ダウンロード | 完了（2026-12-31、未コミット） |
+| `ses_py-pandas-groupby` | `py-pandas-groupby/` | 完成 v1.0.0（2026-12-31） |
+| `ses_cloud-scaling` | `cloud-scaling/` | 完成 v1.0.0（2026-12-31） |
+| `ses_cloud-cli-sandbox` | `cloud-cli-sandbox/` | 完成 v1.0.0（2026-12-31） |
+| `ses_agent-log-triage` | `agent-log-triage/` | 完成 v1.0.0（2026-12-31） |
+| `ses_ap-throughput` | `ap-throughput/` | 完成 v1.0.0（2026-12-31） |
+| `ses_ap-txn-lock` | `ap-txn-lock/` | 完成 v1.0.0（2026-12-31） |
+| `ses_agent-policy` | `agent-policy/` | 完成 v1.0.0（2026-12-31） |
+| `ses_net-routing` | `net-routing/` | 完成 v1.0.0（2026-12-31） |
+| `ses_net-vlan` | `net-vlan/` | 完成 v1.0.0（2026-12-31） |
+| `ses_net-dns` | `net-dns/` | 完成 v1.0.0（2026-12-31） |
+| `ses_sec-password-risk` | `sec-password-risk/` | 完成 v1.0.0（2026-12-31） |
+| `ses_cloud-healthcheck` | `cloud-healthcheck/` | 完成 v1.0.0（2026-12-31） |
+| `ses_data-join` | `data-join/` | 完成 v1.0.0（2026-12-31） |
+| `ses_stats-sampling` | `stats-sampling/` | 完成 v1.0.0（2026-12-31） |
+| `ses_ml-threshold` | `ml-threshold/` | 完成 v1.0.0（2026-12-31） |
+| `ses_llm-prompt-slots` | `llm-prompt-slots/` | 完成 v1.0.0（2026-12-31） |

@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>スループットと応答時間の設計</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim);font-size:12px}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>スループットと応答時間の設計 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> リトルの法則（L=λW）で系内の平均依頼数や平均応答時間を求め、到着率と処理能力・目標使用率から必要なサーバ台数を設計できます。M/M/1 では、目標とする平均応答時間を満たす最大の到着率や、必要な処理率を逆算できます。複数段の系ではボトルネック（最も処理能力の低い段）を見つけ、全体のスループットとその段の利用率を求められます。</p>
+      <p><strong>前提知識:</strong> 記号 λ（到着率：単位時間あたりに届く依頼の平均数）、μ（処理率：1台が単位時間あたりに処理できる依頼の平均数）、W（平均応答時間：依頼が到着してから処理が終わるまでの平均時間）を使います。M/M/1 の平均応答時間 W=1÷(μ−λ) は、前提教材「ネットワーク計算と待ち行列」で扱ったものです。計算するときは、到着率と処理率の単位をそろえます（件/秒と件/分を混ぜないこと）。台数の切り上げは、小数を次の整数にする（例: 3.75台分→4台）ことです。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください（数値だけ）。同じ値は同じ扱いです（例: 20と20.0、0.6と0.60は同じ値として判定します）。「整数で答えなさい」「小数第2位まで」と書かれた問題では、その形で答えてください。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">リトルの法則: L = λ × W（L は系内にいる依頼の平均数）</p>
+      <p class="mono">平均応答時間: W = L ÷ λ</p>
+      <p class="mono">必要台数: ceil(λ ÷ (μ × 目標使用率))（1台あたり μ × 目標使用率まで担当できる）</p>
+      <p class="mono">使用率: ρ = λ ÷ (台数 × μ)（1を超えると依頼がさばき切れない）</p>
+      <p class="mono">M/M/1 の平均応答時間: W = 1 ÷ (μ − λ)（λ &lt; μ であることが必要）</p>
+      <p class="mono">目標応答時間 Wmax のとき: λ の上限 = μ − 1 ÷ Wmax、μ の下限 = λ + 1 ÷ Wmax</p>
+      <p class="mono">ボトルネック: 各段の処理能力の最小値。全体の最大スループット = その最小値</p>
+      <p class="mono">ボトルネックの利用率 = λ ÷ その段の処理能力</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"littles-law-mean-number", format:"decimal",
+    prompt:"到着率 λ=4件/秒、平均応答時間（滞留時間）W=5秒の系で、リトルの法則 L=λ×W により、系内にいる依頼の平均数（平均系内数）L を求める。単位は件とし、整数で答えなさい（単位は書かないこと）。",
+    hint:"λとWをそのまま掛け合わせます。割り算ではありません。",
+    wrong:"λ÷W や W÷λ のような割り算になっていませんか。リトルの法則は L=λ×W です。",
+    explanation:"L=4×5=20件です。",
+    accept:["20"], reject:["0.8","1.25"] },
+  { id:"littles-law-mean-response", format:"decimal",
+    prompt:"平均系内数 L=18件、到着率 λ=3件/秒の系で、リトルの法則 L=λ×W を使って、平均応答時間 W を求める。単位は秒とし、整数で答えなさい（単位は書かないこと）。",
+    hint:"L=λ×W をWについて解くと W=L÷λ です。18を3で割ります。",
+    wrong:"L×λ=54 のような掛け算や、Lそのものになっていませんか。W=L÷λ です。",
+    explanation:"W=18÷3=6秒です。",
+    accept:["6"], reject:["54","18"] },
+  { id:"servers-needed-target", format:"decimal",
+    prompt:"到着率 λ=120件/分、1台の処理能力 μ=40件/分、使用率の目標を0.80以下とする。1台あたり上限は μ×0.80 件/分で、必要台数は λ÷(μ×0.80) の切り上げ（天井）で求める。必要なサーバ台数を求める。整数で答えなさい（単位は書かないこと）。",
+    hint:"まず1台あたり上限 40×0.80=32件/分を求め、120÷32=3.75を切り上げます。",
+    wrong:"目標使用率0.80を掛けるのを忘れて120÷40=3になっていたり、3.75のまま切り上げを忘れたりしていませんか。",
+    explanation:"1台あたりの上限は40×0.80=32件/分で、120÷32=3.75台分です。3.75台では賄えないため切り上げて4台です。",
+    accept:["4"], reject:["3","3.75"] },
+  { id:"servers-utilization", format:"decimal",
+    prompt:"到着率 λ=90件/分、1台の処理能力 μ=40件/分、サーバ3台で分担する。全体の処理能力は台数×μで、使用率は λ÷(台数×μ) で求める。現在の使用率を小数第2位までで答えなさい（単位は書かないこと）。",
+    hint:"全体の能力は3×40=120件/分です。90÷120を計算します。",
+    wrong:"90÷40=2.25 のように台数で割るのを忘れたり、空きの割合1−使用率=0.25と取り違えたりしていませんか。",
+    explanation:"使用率は90÷(3×40)=90÷120=0.75です。",
+    accept:["0.75"], reject:["2.25","0.25"] },
+  { id:"mm1-max-arrival", format:"decimal",
+    prompt:"M/M/1系で、処理率 μ=12件/秒、目標とする平均応答時間 W は1秒以下。平均応答時間は W=1÷(μ−λ) である。目標を満たす最大の到着率 λ（件/秒）を求める。整数で答えなさい（単位は書かないこと）。",
+    hint:"1÷(μ−λ)≤1 を解きます。μ−λは1以上にする必要があり、λの上限は μ−1÷Wmax です。",
+    wrong:"μそのもの12や、1÷W=1そのものになっていませんか。λの上限は μ−1÷Wmax で、μ未満になります。",
+    explanation:"λ≤μ−1÷Wmax=12−1÷1=11件/秒です（λ=11でW=1÷(12−11)=1秒となり、目標ちょうどです）。",
+    accept:["11"], reject:["12","1"] },
+  { id:"mm1-min-service-rate", format:"decimal",
+    prompt:"M/M/1系で、到着率 λ=6件/秒、目標とする平均応答時間 W は2秒以下。平均応答時間は W=1÷(μ−λ) である。目標を満たすために必要な1台の処理率 μ（件/秒）の最小値を求める。小数第1位までの数で答えなさい（単位は書かないこと）。",
+    hint:"μ−λは1÷Wmax以上にする必要があります。必要なμは λ+1÷Wmax です。",
+    wrong:"λそのもの6や、1÷W=0.5そのものになっていませんか。必要なμは λ+1÷Wmax です。",
+    explanation:"必要なμは6+1÷2=6.5件/秒です（μ=6.5でW=1÷(6.5−6)=2秒となり、目標ちょうどです）。",
+    accept:["6.5"], reject:["6","0.5"] },
+  { id:"bottleneck-throughput", format:"decimal",
+    prompt:"3段直列の処理系で、各段の処理能力は第1段15件/秒、第2段8件/秒、第3段20件/秒である。全体のスループットは各段の能力の最小値で決まる。継続して処理できる最大のスループット（件/秒）を求める。整数で答えなさい（単位は書かないこと）。",
+    hint:"最も遅い段に全体が引っ張られます。各段の能力のうち最も小さい値を選びます。",
+    wrong:"最大の20や合計43と取り違えていませんか。直列では最小値が全体の上限です。",
+    explanation:"最小値は第2段の8件/秒です。これを超える速さでは第2段に依頼が滞留し続けます。",
+    accept:["8"], reject:["20","43"] },
+  { id:"bottleneck-utilization", format:"decimal",
+    prompt:"3段直列の処理系で、各段の処理能力は第1段が12件/秒、第2段が8件/秒、第3段が16件/秒である。到着率は平均4.8件/秒で安定している。ボトルネック（最も処理能力が低い段）の利用率は、到着率÷ボトルネックの能力で求める。小数第2位までで答えなさい（単位は書かないこと）。",
+    hint:"まず最小の能力8を持つ第2段がボトルネックです。その利用率は4.8÷8です。",
+    wrong:"第1段で割った0.4や第3段で割った0.3になっていませんか。割るのは最小能力の段、8です。",
+    explanation:"ボトルネックは第2段（8件/秒）で、利用率は4.8÷8=0.60です。",
+    accept:["0.6"], reject:["0.4","0.3"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 6.5、-1.5）。単位は不要です";
+const PLACEHOLDER = "例: 6.5";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 8, 8.0, 08 and 6.50, 6.5 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(4*5 === 20, "little L");
+console.assert(18/3 === 6, "little W");
+console.assert(Math.ceil(120/(40*0.80)) === 4 && 120/(40*0.80) === 3.75, "servers needed");
+console.assert(90/(3*40) === 0.75, "utilization");
+console.assert(12-1/1 === 11 && 1/(12-11) === 1, "mm1 max arrival");
+console.assert(6+1/2 === 6.5 && 1/(6.5-6) === 2, "mm1 min service rate");
+console.assert(Math.min(15,8,20) === 8, "bottleneck throughput");
+console.assert(Math.min(12,8,16) === 8 && 4.8/8 === 0.6, "bottleneck utilization");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

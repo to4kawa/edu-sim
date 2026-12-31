@@ -1,0 +1,200 @@
+schema: sim-spec/v1
+id: cloud-cli-sandbox
+version: "1.0.0"
+case_sensitive: true
+title: クラウド CLI の操作
+tool: AWS CLI 風 ec2 コマンド（教材内の簡易実行環境、架空アカウント）
+audience: クラウド初学者（cloud-size と intro-csv を終えた人）
+language: ja
+summary: >
+  AWS CLI 風の ec2 コマンドを書いて実行し、JSON 出力と現在のインスタンス一覧で
+  起動・絞り込み・停止/起動/終了・タグ付け・セキュリティグループへの ingress 追加を
+  確認する 1 枚 HTML の教材。実在の AWS CLI の引数名と出力の形（JSON）に合わせ、
+  架空のアカウント（123456789012）で外部通信はしない。未対応の操作・オプションはエラー。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - run-instances で --image-id / --instance-type / --count / --security-group-ids / --tag-specifications を指定してインスタンスを起動できる
+  - describe-instances を --filters（Name=tag:Env,Values=…、instance-state-name など）で絞り込める
+  - --query（JMESPath の部分集合）で必要な項目だけを取り出せる
+  - stop-instances / start-instances / terminate-instances で状態を遷移させ、状態の違い（stopped は再起動可、terminated は不可）を説明できる
+  - create-tags で既存インスタンスにタグを追加できる
+  - authorize-security-group-ingress で --group-id / --protocol / --port / --cidr を指定して ingress ルールを追加できる
+
+prerequisites:
+  - cloud-size: インスタンスタイプ（t3.micro など）と台数の考え方
+  - intro-csv: コマンドラインの基本操作（コマンド名とオプション、クォート）
+  - コマンド・オプション名・ID・タグの値は大文字小文字を区別する（case_sensitive: true）
+
+dataset:
+  account_id: "123456789012"
+  ami: "ami-0a1b2c3d4e5f60718"
+  instances:
+    - { id: "i-10000000000000001", name: "web-1", type: "t3.micro", state: running, tags: { Name: "web-1", Env: "prod", Role: "web" }, sg: "sg-20000000000000001" }
+    - { id: "i-10000000000000002", name: "api-1", type: "t3.micro", state: running, tags: { Name: "api-1", Env: "prod", Role: "api" }, sg: "sg-20000000000000001" }
+    - { id: "i-10000000000000003", name: "db-1", type: "t3.small", state: running, tags: { Name: "db-1", Env: "prod", Role: "db" }, sg: "sg-20000000000000002" }
+    - { id: "i-10000000000000004", name: "web-staging", type: "t3.micro", state: stopped, tags: { Name: "web-staging", Env: "staging", Role: "web" }, sg: "sg-20000000000000001" }
+    - { id: "i-10000000000000005", name: "batch-1", type: "t3.small", state: stopped, tags: { Name: "batch-1", Env: "dev", Role: "batch" }, sg: "sg-20000000000000001" }
+    - { id: "i-10000000000000006", name: "legacy-1", type: "t3.micro", state: running, tags: { Name: "legacy-1", Env: "dev", Role: "legacy" }, sg: "sg-20000000000000001" }
+    - { id: "i-10000000000000007", name: "old-test", type: "t3.micro", state: running, tags: { Name: "old-test", Env: "dev", Role: "test" }, sg: "sg-20000000000000001" }
+  security_groups:
+    - { id: "sg-20000000000000001", name: "web-sg", ingress: ["tcp 80 0.0.0.0/0", "tcp 443 0.0.0.0/0"] }
+    - { id: "sg-20000000000000002", name: "db-sg", ingress: ["tcp 5432 from sg-20000000000000001"] }
+  notes:
+    - "新規インスタンスの ID は i-10000000000000008 から順に決定的に割り当てられる（リセットで戻る）"
+    - "停止/起動/終了の対象（i-…004・006・007）は Env=prod ではないため、describe のタスクは順不同で解ける"
+    - "prod のインスタンス（i-…001〜003）はどのタスクでも状態が変わらない"
+
+cli_subset:
+  - "aws ec2 describe-instances [--instance-ids <id>…] [--filters Name=<名前>,Values=<値>[,<値>…] …] [--query <式>] [--output json]"
+  - "aws ec2 describe-security-groups [--group-ids <id>…] [--query <式>] [--output json]"
+  - "aws ec2 run-instances --image-id <ami> [--instance-type t3.micro|t3.small|t3.medium] [--count 1〜5] [--security-group-ids <id>…] [--tag-specifications 'ResourceType=instance,Tags=[{Key=<名前>,Value=<値>},…]'] [--query <式>] [--output json]（--instance-type 省略時は t3.micro、--count 省略時は1、--security-group-ids 省略時は web-sg。使える AMI は画面の ami-0a1b2c3d4e5f60718 だけ）"
+  - "aws ec2 stop-instances|start-instances|terminate-instances --instance-ids <id>… [--query <式>] [--output json]（状態の遷移は即時。stop は running→stopped、start は stopped→running、terminate は running|stopped→terminated。条件に合わないIDがあれば全部実行せずエラー）"
+  - "aws ec2 create-tags --resources <id>… --tags Key=<名前>,Value=<値>… [--query <式>] [--output json]（出力は空の JSON {}。terminated には付けられない）"
+  - "aws ec2 authorize-security-group-ingress (--group-id <id>|--group-name <名前>) --protocol tcp|udp --port <番号|範囲> (--cidr <IP/プレフィックス>|--source-group <id|名前>) [--query <式>] [--output json]（同じルールの重複はエラー）"
+  - "--filters の名前は instance-state-name / instance-type / instance-id / image-id / tag:<タグ名> / tag-key（複数条件は AND、同じ条件の Values は OR）"
+  - "--query は JMESPath の部分集合（フィールドアクセス、[] と [*] の投影、[0] などの添字、[?フィールド=='値'] / [?フィールド!='値'] のフィルタ式）"
+  - "クォート: シングルクォート '…' とダブルクォート \"…\" が使える（閉じられていない引用符はエラー）。空行と # で始まる行は読み飛ばす"
+  - "エラー表示: 未対応の操作・オプション・フィルタ名・JMESPath 式、存在しないID、状態遷移の条件違い、AMI やタイプや CIDR の誤りは赤いエラー行に出し、クラッシュしない。複数行の実行は途中のエラーで止まり、前の行は適用済み"
+
+judging:
+  type: command
+  semantics: >
+    実行した各行の結果（JSON 出力と実行後の状態）を全タスクと照らす。describe の2タスクは
+    出力 JSON が期待結果と完全一致し、かつタスク文で指定された書き方（--filters、--query）を
+    使っているときに達成する。それ以外のタスクは、操作の種類と実行後の状態（新規インスタンスの
+    内容、対象IDの状態、タグ、追加されたルール）が条件を満たすときに達成する。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    停止/起動/終了とタグ付けの対象は prod 以外（タグ付けは db-1 だが Env は prod のまま）に
+    固定されているため、describe の期待結果はタスクの解く順番に影響されない。
+    terminated のインスタンスも describe の結果に残る（教材の決まり）。
+
+input_rules:
+  - "コマンドは aws ec2 … の形で書く（1行に1コマンド。複数行は上から順に実行）"
+  - "コマンド・オプション名・ID・タグの値は大文字小文字を区別する（case_sensitive: true）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ 現在のインスタンス一覧 / セキュリティグループ一覧 / コマンド入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / JSON 出力（pre）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ コマンドの早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉と、ワールド（インスタンスと
+    セキュリティグループ）をすべて初期状態に戻す。
+
+tasks:
+  - id: run-worker-instance
+    type: command
+    prompt: "run-instances でインスタンスを1台起動し、--tag-specifications で Name=worker-1、Env=dev、Role=worker のタグを付ける（image-id は ami-0a1b2c3d4e5f60718、security-group-ids は web-sg の GroupId）"
+    hint: "起動に必要なのは --image-id（画面の AMI）と --instance-type t3.micro です。タグは --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=worker-1},{Key=Env,Value=dev},{Key=Role,Value=worker}]' の形で付けます。今回は --count は1台の意味なので省略してもかまいません。"
+    required_markers: [tag_specifications]
+    accept:
+      - "aws ec2 run-instances --image-id ami-0a1b2c3d4e5f60718 --instance-type t3.micro --count 1 --security-group-ids sg-20000000000000001 --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=worker-1},{Key=Env,Value=dev},{Key=Role,Value=worker}]'"
+      - "aws ec2 run-instances --image-id ami-0a1b2c3d4e5f60718 --instance-type t3.micro --security-group-ids sg-20000000000000001 --tag-specifications 'ResourceType=instance,Tags=[{Key=Role,Value=worker},{Key=Name,Value=worker-1},{Key=Env,Value=dev}]'"
+    reject:
+      - "aws ec2 run-instances --image-id ami-0a1b2c3d4e5f60718 --instance-type t3.small --count 1 --security-group-ids sg-20000000000000001 --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=worker-1},{Key=Env,Value=dev},{Key=Role,Value=worker}]'"
+      - "aws ec2 run-instances --image-id ami-0a1b2c3d4e5f60718 --instance-type t3.micro --count 1 --security-group-ids sg-20000000000000001"
+    reference_query: "aws ec2 run-instances --image-id ami-0a1b2c3d4e5f60718 --instance-type t3.micro --count 1 --security-group-ids sg-20000000000000001 --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=worker-1},{Key=Env,Value=dev},{Key=Role,Value=worker}]'"
+    explanation: "新しいインスタンス i-10000000000000008 が running で起動し、Name=worker-1、Env=dev、Role=worker の3つのタグが付きます。タグは起動時に --tag-specifications でまとめて付けることも、後から create-tags で付けることもできます。"
+  - id: describe-filter-prod
+    type: command
+    prompt: "--filters で Env=prod のインスタンスだけを表示する（Name=tag:Env,Values=prod）"
+    hint: "describe-instances に --filters Name=tag:Env,Values=prod と付けます。タグで絞るフィルタ名は tag:<タグ名> です。状態も一緒に絞る場合は Name=instance-state-name,Values=running を続けて書けます。"
+    required_markers: [filters]
+    accept:
+      - "aws ec2 describe-instances --filters Name=tag:Env,Values=prod"
+      - "aws ec2 describe-instances --filters Name=instance-state-name,Values=running Name=tag:Env,Values=prod"
+    reject:
+      - "aws ec2 describe-instances --filters Name=tag:Env,Values=staging"
+      - "aws ec2 describe-instances"
+    reference_query: "aws ec2 describe-instances --filters Name=tag:Env,Values=prod"
+    explanation: "Env=prod の web-1（i-10000000000000001）、api-1（i-10000000000000002）、db-1（i-10000000000000003）の3件だけが出ます。フィルタなしだと全7件、staging で絞ると web-staging の1件だけになります。"
+  - id: describe-query-ids
+    type: command
+    prompt: "--filters で Env=prod かつ running に絞り、--query \"Reservations[].Instances[].InstanceId\" でインスタンスIDの一覧だけを表示する"
+    hint: "--filters は2つ続けて書けます（Name=tag:Env,Values=prod と Name=instance-state-name,Values=running）。--query の式はダブルクォートで囲みます。Reservations[].Instances[].InstanceId で、各予約の各インスタンスから InstanceId だけを取り出します。"
+    required_markers: [filters, query]
+    accept:
+      - 'aws ec2 describe-instances --filters Name=instance-state-name,Values=running Name=tag:Env,Values=prod --query "Reservations[].Instances[].InstanceId"'
+      - 'aws ec2 describe-instances --filters Name=tag:Env,Values=prod --query "Reservations[].Instances[?State.Name==''running''].InstanceId"'
+    reject:
+      - "aws ec2 describe-instances --filters Name=instance-state-name,Values=running Name=tag:Env,Values=prod"
+      - 'aws ec2 describe-instances --filters Name=instance-state-name,Values=running Name=tag:Env,Values=prod --query "Reservations[].Instances[].State.Name"'
+    reference_query: 'aws ec2 describe-instances --filters Name=instance-state-name,Values=running Name=tag:Env,Values=prod --query "Reservations[].Instances[].InstanceId"'
+    explanation: "出力は [\"i-10000000000000001\", \"i-10000000000000002\", \"i-10000000000000003\"] の3つのIDだけになります。--query は JSON の中から必要な項目だけを取り出す JMESPath で、フィルタ式 Reservations[].Instances[?State.Name=='running'].InstanceId と書いても同じ結果になります。"
+  - id: stop-legacy-instance
+    type: command
+    prompt: "stop-instances で legacy-1（i-10000000000000006）を停止する"
+    hint: "対象は --instance-ids で指定します。legacy-1 は表で running になっているもので、停止すると stopped になります。すでに stopped のインスタンスを stop しようとするとエラーになることに注意してください。"
+    required_markers: []
+    accept:
+      - "aws ec2 stop-instances --instance-ids i-10000000000000006"
+      - "aws ec2 stop-instances --instance-ids i-10000000000000006 --output json"
+    reject:
+      - "aws ec2 stop-instances --instance-ids i-10000000000000001"
+      - "aws ec2 stop-instances --instance-ids i-10000000000000004"
+    reference_query: "aws ec2 stop-instances --instance-ids i-10000000000000006"
+    explanation: "i-10000000000000006 が running から stopped（State Code 64）になります。停止中は料金がかからず、ディスクやタグは残るため、後で start-instances で再起動できます。"
+  - id: start-staging-web
+    type: command
+    prompt: "start-instances で web-staging（i-10000000000000004、停止中）を起動して running にする"
+    hint: "対象は --instance-ids で指定します。web-staging は初期状態では stopped です。すでに running のインスタンスを start しようとするとエラーになります。"
+    required_markers: []
+    accept:
+      - "aws ec2 start-instances --instance-ids i-10000000000000004"
+      - "aws ec2 start-instances --instance-ids i-10000000000000004 --output json"
+    reject:
+      - "aws ec2 start-instances --instance-ids i-10000000000000005"
+      - "aws ec2 start-instances --instance-ids i-10000000000000001"
+    reference_query: "aws ec2 start-instances --instance-ids i-10000000000000004"
+    explanation: "i-10000000000000004 が stopped から running（State Code 16）になります。停止していたインスタンスは、タグ・ディスク・セキュリティグループのまま起動できます。"
+  - id: terminate-old-test
+    type: command
+    prompt: "terminate-instances で old-test（i-10000000000000007）を終了する"
+    hint: "対象は --instance-ids で指定します。終了すると terminated になり、もう起動はできません（stop との違いに注意してください）。"
+    required_markers: []
+    accept:
+      - "aws ec2 terminate-instances --instance-ids i-10000000000000007"
+      - "aws ec2 terminate-instances --instance-ids i-10000000000000007 --output json"
+    reject:
+      - "aws ec2 terminate-instances --instance-ids i-10000000000000006"
+      - "aws ec2 terminate-instances --instance-ids i-10000000000000004"
+    reference_query: "aws ec2 terminate-instances --instance-ids i-10000000000000007"
+    explanation: "i-10000000000000007 が terminated（State Code 48）になります。終了は stop と違って取り消せません。この教材では terminated のインスタンスも一覧と describe に残ります。"
+  - id: tag-db-backup
+    type: command
+    prompt: "create-tags で db-1（i-10000000000000003）に Key=Backup,Value=daily のタグを付ける"
+    hint: "対象のリソースは --resources で、タグは --tags Key=Backup,Value=daily の形で指定します。付け終わったらインスタンス一覧の db-1 の行か、describe-instances --instance-ids i-10000000000000003 の Tags で確認できます。"
+    required_markers: []
+    accept:
+      - "aws ec2 create-tags --resources i-10000000000000003 --tags Key=Backup,Value=daily"
+      - "aws ec2 create-tags --resources i-10000000000000003 --tags Key=Name,Value=db-1 Key=Backup,Value=daily --output json"
+    reject:
+      - "aws ec2 create-tags --resources i-10000000000000003 --tags Key=Backup,Value=weekly"
+      - "aws ec2 create-tags --resources i-10000000000000001 --tags Key=Backup,Value=daily"
+    reference_query: "aws ec2 create-tags --resources i-10000000000000003 --tags Key=Backup,Value=daily"
+    explanation: "db-1 に Backup=daily が追加されます。出力は {}（空の JSON）で、実際の AWS CLI でも create-tags の出力は空です。既存の Name / Env / Role のタグはそのまま残ります。"
+  - id: authorize-ssh-from-office
+    type: command
+    prompt: "authorize-security-group-ingress で web-sg（sg-20000000000000001）に TCP 22 を 203.0.113.10/32 から許可するルールを追加する"
+    hint: "グループは --group-id sg-20000000000000001、許可する通信は --protocol tcp --port 22 --cidr 203.0.113.10/32 です。/32 は1台だけの範囲です。0.0.0.0/0 は全世界からの許可になってしまうため、このタスクでは使いません。"
+    required_markers: []
+    accept:
+      - "aws ec2 authorize-security-group-ingress --group-id sg-20000000000000001 --protocol tcp --port 22 --cidr 203.0.113.10/32"
+      - "aws ec2 authorize-security-group-ingress --group-name web-sg --cidr 203.0.113.10/32 --port 22 --protocol tcp"
+    reject:
+      - "aws ec2 authorize-security-group-ingress --group-id sg-20000000000000001 --protocol tcp --port 22 --cidr 0.0.0.0/0"
+      - "aws ec2 authorize-security-group-ingress --group-id sg-20000000000000001 --protocol tcp --port 3389 --cidr 203.0.113.10/32"
+    reference_query: "aws ec2 authorize-security-group-ingress --group-id sg-20000000000000001 --protocol tcp --port 22 --cidr 203.0.113.10/32"
+    explanation: "web-sg の ingress に tcp 22 / 203.0.113.10/32 のルールが追加されます。--group-id の代わりに --group-name web-sg と書いても同じです。SSH（22番）を全世界に開ける 0.0.0.0/0 は危険なので、この教材では事務所の1台（/32）からのみにしています。"

@@ -1,0 +1,238 @@
+schema: sim-spec/v1
+id: net-dns
+version: "1.0.0"
+case_sensitive: false
+title: DNS の名前解決
+tool: dig（教材内の簡易 dig・架空ゾーン example.test）
+audience: ネットワーク初学者（wireshark で DNS パケットを見た人）
+language: ja
+summary: >
+  架空ゾーン example.test を教材内に持ち、dig の部分集合（dig 名前 レコード型、
+  +short、+noall +answer、@サーバ、+trace の段階）で A・AAAA・CNAME・MX・NS・TXT・PTR を
+  問い合わせて、TTL とキャッシュ、再帰と権威の違い、CNAME の連鎖を確認する 1 枚 HTML の教材。
+  全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - "dig 名前 レコード型 の形で問い合わせ、型を省略すると既定の A になることを使える"
+  - "A・AAAA・CNAME・MX・NS・TXT・PTR の内容と、ANSWER SECTION の読み方を区別できる"
+  - "+short と +noall +answer の違い（前者は内容だけ、後者は名前・TTL・型・内容の行だけ）を切り替えられる"
+  - "@サーバ で権威サーバへ直接問い合わせることと、既定の再帰サーバに問い合わせることの違いを flags と TTL で確認できる"
+  - "TTL はキャッシュに残っている秒数で、元の TTL から減っていくこと、期限切れで取り直すことを確認できる"
+  - "CNAME の連鎖（docs → www → web）をたどって最後の A アドレスまで確認できる"
+  - "+trace でルート→test TLD→example.test 権威という段階（referral と glue）を追跡できる"
+
+prerequisites:
+  - "wireshark: DNS の問い合わせと応答のパケットを画面で見たことがあること"
+  - "ドットで区切る名前（web.example.test のように、右ほど上位の階層になること）"
+  - "IPv4 アドレス（192.0.2.20 のような4つの数）と IPv6 アドレスに触れたことがあること"
+
+dataset:
+  zone: example.test
+  reverse_zone: 2.0.192.in-addr.arpa
+  records:
+    - { name: "example.test", type: A, ttl: 3600, rdata: "192.0.2.10" }
+    - { name: "example.test", type: AAAA, ttl: 3600, rdata: "2001:db8::10" }
+    - { name: "example.test", type: NS, ttl: 86400, rdata: "ns1.example.test." }
+    - { name: "example.test", type: NS, ttl: 86400, rdata: "ns2.example.test." }
+    - { name: "example.test", type: MX, ttl: 3600, rdata: "10 mail.example.test." }
+    - { name: "example.test", type: TXT, ttl: 3600, rdata: "\"v=spf1 -all\"" }
+    - { name: "example.test", type: SOA, ttl: 3600, rdata: "ns1.example.test. hostmaster.example.test. 2026123101 7200 3600 1209600 3600" }
+    - { name: "web.example.test", type: A, ttl: 300, rdata: "192.0.2.20" }
+    - { name: "web.example.test", type: AAAA, ttl: 300, rdata: "2001:db8::20" }
+    - { name: "www.example.test", type: CNAME, ttl: 300, rdata: "web.example.test." }
+    - { name: "docs.example.test", type: CNAME, ttl: 300, rdata: "www.example.test." }
+    - { name: "mail.example.test", type: A, ttl: 3600, rdata: "192.0.2.30" }
+    - { name: "mail.example.test", type: AAAA, ttl: 3600, rdata: "2001:db8::30" }
+    - { name: "api.example.test", type: A, ttl: 60, rdata: "192.0.2.40" }
+    - { name: "api.example.test", type: AAAA, ttl: 60, rdata: "2001:db8::40" }
+    - { name: "ns1.example.test", type: A, ttl: 86400, rdata: "192.0.2.53" }
+    - { name: "ns1.example.test", type: AAAA, ttl: 86400, rdata: "2001:db8::53" }
+    - { name: "ns2.example.test", type: A, ttl: 86400, rdata: "192.0.2.54" }
+    - { name: "resolver.example.test", type: A, ttl: 86400, rdata: "192.0.2.100" }
+    - { name: "20.2.0.192.in-addr.arpa", type: PTR, ttl: 300, rdata: "web.example.test." }
+    - { name: "10.2.0.192.in-addr.arpa", type: PTR, ttl: 3600, rdata: "example.test." }
+    - { name: "30.2.0.192.in-addr.arpa", type: PTR, ttl: 3600, rdata: "mail.example.test." }
+    - { name: "2.0.192.in-addr.arpa", type: SOA, ttl: 3600, rdata: "ns1.example.test. hostmaster.example.test. 2026123101 7200 3600 1209600 3600" }
+  servers:
+    - { role: 既定の再帰サーバ, name: "resolver.example.test", ip: "192.0.2.100", flags: "qr rd ra", note: "@ を付けない問い合わせ先。キャッシュを持つ" }
+    - { role: example.test の権威サーバ, name: "ns1.example.test", ip: "192.0.2.53", flags: "qr aa rd", note: "@192.0.2.53 か @ns1.example.test で直接問い合わせる。ns2.example.test（192.0.2.54）も権威サーバとして使える" }
+    - { role: ルートサーバ（+trace の段階1）, name: "", ip: "192.0.2.200", flags: "", note: "test の権威 ns.test を案内（referral）する" }
+    - { role: test TLD サーバ（+trace の段階2）, name: "ns.test", ip: "192.0.2.201", flags: "", note: "example.test の権威 ns1/ns2 を glue 付きで案内する。直接の問い合わせ先としては使わない" }
+  trace_stages:
+    - { stage: 1, server: "ルートサーバ 192.0.2.200", result: "test. の NS ns.test（TTL 172800）と glue ns.test A 192.0.2.201 の referral" }
+    - { stage: 2, server: "test TLD サーバ ns.test 192.0.2.201", result: "example.test. の NS ns1/ns2（TTL 172800）と glue A 192.0.2.53 / 192.0.2.54 の referral" }
+    - { stage: 3, server: "example.test 権威サーバ ns1.example.test 192.0.2.53", result: "ゾーンのレコードそのもの（NS なら TTL 86400）の回答" }
+  cache_seed:
+    - { name: "api.example.test", type: A, original_ttl: 60, remaining_ttl: 25, rdata: "192.0.2.40", note: "再帰サーバのキャッシュに残り25秒で入っている。権威サーバへ直接問うと TTL 60 が返る。模擬時刻を進めると残りが減り、期限切れ後は次の再帰問い合わせで取り直す（TTL 60）" }
+  notes:
+    - "IP アドレスは RFC 5737 の TEST-NET-1（192.0.2.0/24）と RFC 3849 のドキュメント用 IPv6（2001:db8::/32）、名前は予約名 example.test を使った架空のゾーンである"
+    - "www と docs は CNAME しか持たない。名前解決では CNAME をたどって先のレコードまで返る。docs を A で問うと docs→www→web の2段の CNAME と web の A が返る"
+    - "名前がゾーンにあっても型がなければ NODATA（NOERROR で回答0件、権威セクションに SOA）、名前自体がなければ NXDOMAIN になる"
+
+dig_subset:
+  - "dig [@サーバ] 名前 [レコード型] [+オプション] の形で1行で書く。+オプションと @サーバは名前の前後（型の後ろでもよい）のどこに置いてもよいが、名前はレコード型より前に書く"
+  - "レコード型は A・AAAA・CNAME・MX・NS・TXT・PTR・SOA。省略すると既定の A になる（実物の dig と同じ）。名前を省略した問い合わせはできない"
+  - "末尾にドットを付けた名前（web.example.test.）も同じ名前として扱う。名前とレコード型と @サーバ名の大文字小文字は区別しない。一方、コマンド名 dig と +オプションは小文字で書く（実物の dig では +SHORT はエラーになる）"
+  - "使える +オプションは +short・+noall・+answer・+trace だけ。+noall と +answer を両方付けると答えのレコード行だけが表示され、+noall だけだと何も表示されない。+trace と他の +オプションの併用はエラーにする"
+  - "@サーバは IP（192.0.2.53 / 192.0.2.54 / 192.0.2.100）のほか名前（ns1.example.test など）でもよい。指定しなければ既定の再帰サーバ 192.0.2.100 になる"
+  - "逆引きは dig -x 192.0.2.20 の形も使える（これは dig 20.2.0.192.in-addr.arpa PTR と同じ）。-x は IP アドレスの前に書く。逆引き名への +trace は未対応でエラーにする"
+  - "ゾーン外の名前、未対応の型・オプション・サーバ、余分な語句は赤いエラー行に出し、クラッシュしない。実物の dig の表示から OPT PSEUDOSECTION と DNSSEC の記録は省略している"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た結果（status、答えのレコードの名前・型・TTL・内容、trace の段階、
+    応答したサーバの種類）と tasks[].required_features の要素を全タスクと照らす。
+    required_features は次のとおり: explicit-type はレコード型を省略せずに書いたこと、
+    ttl-visible は +short でも +noall だけでもなく TTL が見える表示であること、short は +short であること、
+    noall-answer は +noall と +answer の両方があること、server-authoritative / server-recursive は
+    @サーバまたは既定サーバの種類、cache-hit はキャッシュから返ったこと（api の A の残り TTL は
+    模擬時刻で変わるため、このタスクだけ TTL の値そのものは比べない。キャッシュに当たったこと、
+    再帰サーバであること、TTL が見える表示であることで判定する）、trace は +trace で段階をたどったこと。
+    +noall だけの表示（何も見えない）はどのタスクにも達成しない。一度達成したタスクの ○ はリセットまで消えない。
+    解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    表示のしかた（+short か、+noall +answer か、普通表示か）は結果の見た目を変えるため、
+    タスク文で指定した表示でないと達成にならない（たとえば +short を付けないタスクで
+    +short を付けると、答えのアドレスは合っていても達成にならない）。応答の記録の順序は
+    ゾーンの定められた順（NS は ns1、ns2 の順、CNAME は連鎖の順）で比べる。
+
+input_rules:
+  - "dig コマンドは入力欄に1行で書く"
+  - "名前・レコード型・@サーバ名の大文字小文字は区別しない（case_sensitive: false）。コマンド名 dig と +オプション（+short など）は小文字で書く"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白（タブを含む）は1つの区切りとして扱う"
+  - "空欄は判定しない。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ ゾーンのレコード表 / サーバ・追跡段階・キャッシュの表（模擬時刻ボタン付き）/ dig 入力欄と実行・クリアボタン・エラー行・role=status の判定文 / dig 出力（プリフォームドテキスト）と応答元の注記
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ dig の早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Enter（変換確定の Enter は除く）で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉・模擬時刻とキャッシュをすべて戻す。
+
+tasks:
+  - id: a-record-web
+    type: command
+    prompt: "web.example.test の A レコードを、型 A を書いて普通の表示で調べる（+short は付けない）"
+    hint: "dig の後に名前と型を書きます。型を書かないと既定の A で問うことになりますが、このタスクでは A と書くことを条件にしています。+short を付けると TTL が見えなくなります。"
+    required_features: [explicit-type, ttl-visible]
+    accept:
+      - "dig web.example.test A"
+      - "dig web.example.test. A"
+      - "dig WEB.example.test A"
+    reject:
+      - "dig web.example.test AAAA"
+      - "dig web.example.test"
+      - "dig mail.example.test A"
+    reference_query: "dig web.example.test A"
+    explanation: "web.example.test. の A は 192.0.2.20 です（TTL 300）。末尾ドットはあってもなくても同じ名前です。AAAA は IPv6 の 2001:db8::20 で、型を取り違えると別の答えになります。型を省略した場合は既定の A で同じ答えになりますが、このタスクでは型 A を書くことが条件です。"
+  - id: aaaa-short-web
+    type: command
+    prompt: "web.example.test の AAAA レコードを +short で、アドレスだけを表示する"
+    hint: "+short を付けると、ヘッダやセクション名が消えて答えの内容だけが表示されます。+オプションは名前や型の前・後ろのどちらに置いても構いません。"
+    required_features: [short]
+    accept:
+      - "dig web.example.test AAAA +short"
+      - "dig +short web.example.test AAAA"
+    reject:
+      - "dig web.example.test AAAA"
+      - "dig web.example.test A +short"
+    reference_query: "dig web.example.test AAAA +short"
+    explanation: "表示されるのは 2001:db8::20 だけです。+short がないとヘッダや QUESTION SECTION なども含む普通表示になります。A +short は IPv4 の 192.0.2.20 になるため、AAAA のタスクにはなりません。"
+  - id: cname-chain-docs
+    type: command
+    prompt: "docs.example.test の A レコードを調べ、docs → www → web の CNAME の連鎖と最後の A アドレスを確認する"
+    hint: "docs は CNAME だけで、www を指しています。www も CNAME で web を指しています。A で問うと、たどった CNAME がすべて ANSWER SECTION に並び、最後に web の A が返ります。"
+    accept:
+      - "dig docs.example.test A"
+      - "dig docs.example.test"
+      - "dig docs.example.test A +short"
+    reference_query: "dig docs.example.test A"
+    reject:
+      - "dig docs.example.test CNAME"
+      - "dig www.example.test A"
+      - "dig docs.example.test AAAA"
+    explanation: "ANSWER SECTION は docs.example.test. CNAME www.example.test.、www.example.test. CNAME web.example.test.、web.example.test. A 192.0.2.20 の3件です。型を CNAME にすると最初の1件だけで終わり、www から始めると docs の CNAME が欠けます。AAAA で問うと最後の答えは 2001:db8::20 になります。"
+  - id: mx-via-authoritative
+    type: command
+    prompt: "権威サーバ 192.0.2.53（ns1.example.test）に直接問い合わせて、example.test の MX レコードを調べる"
+    hint: "@ の後にサーバを付けます。今回は権威サーバ（IP でも名前でもよい）を指定します。既定のサーバは再帰サーバで、応答に aa フラグは付きません。MX の内容は IP ではなく優先度とメールサーバ名です。"
+    required_features: [server-authoritative]
+    accept:
+      - "dig @192.0.2.53 example.test MX"
+      - "dig @ns1.example.test example.test MX"
+      - "dig @192.0.2.53 example.test. MX +noall +answer"
+    reject:
+      - "dig example.test MX"
+      - "dig @192.0.2.53 example.test NS"
+      - "dig @192.0.2.100 example.test MX"
+    reference_query: "dig @192.0.2.53 example.test MX"
+    explanation: "example.test. の MX は「10 mail.example.test.」です（TTL 3600、aa フラグ付きで返ります）。10 は優先度で小さいほど優先されます。mail の IP 192.0.2.30 は MX の内容ではなく、mail.example.test の A レコードです。既定サーバへの問い合わせでは同じ MX が返っても、権威サーバへの直接の問い合わせにはならないためこのタスクでは達成になりません。"
+  - id: txt-answer-only
+    type: command
+    prompt: "example.test の TXT レコードを +noall +answer で、答えのレコード行だけを表示する"
+    hint: "+noall で全部消し、+answer で答えだけを戻します。+short ではありません（名前・TTL・型も残ります）。順序は +answer +noall でも構いません。"
+    required_features: [noall-answer]
+    accept:
+      - "dig example.test TXT +noall +answer"
+      - "dig +noall +answer example.test TXT"
+      - "dig example.test TXT +answer +noall"
+    reject:
+      - "dig example.test TXT"
+      - "dig example.test MX +noall +answer"
+      - "dig example.test TXT +short"
+    reference_query: "dig example.test TXT +noall +answer"
+    explanation: "表示されるのは example.test. 3600 IN TXT \"v=spf1 -all\" の1行だけです。これは SPF の宣言で、このドメインから送る正規のメールサーバ以外を認めない（-all）という意味です。普通表示ではヘッダなども出て、+short では引用符つきの文字列だけになります。"
+  - id: ptr-reverse-web
+    type: command
+    prompt: "192.0.2.20 の PTR レコード（逆引き）を調べる。逆引き名 20.2.0.192.in-addr.arpa を指定するか、dig -x 192.0.2.20 を使う"
+    hint: "逆引きでは IP アドレスの4つの数を逆順にして in-addr.arpa を付けます（192.0.2.20 → 20.2.0.192.in-addr.arpa）。-x に IP を渡す形でも同じ問い合わせになります。"
+    accept:
+      - "dig 20.2.0.192.in-addr.arpa PTR"
+      - "dig -x 192.0.2.20"
+      - "dig 20.2.0.192.in-addr.arpa. PTR +short"
+    reject:
+      - "dig 30.2.0.192.in-addr.arpa PTR"
+      - "dig web.example.test PTR"
+      - "dig 20.2.0.192.in-addr.arpa A"
+    reference_query: "dig 20.2.0.192.in-addr.arpa PTR"
+    explanation: "20.2.0.192.in-addr.arpa. の PTR は web.example.test. です（TTL 300）。30.2.0.192... は mail.example.test. で、web の名前自体には PTR がないため NODATA になります。逆引き名を A で問うても答えは返りません。"
+  - id: cache-ttl-recursive-api
+    type: command
+    prompt: "再帰サーバ（既定の 192.0.2.100、または @192.0.2.100）で api.example.test の A を調べ、キャッシュに残っている TTL 25 秒の回答を確認する（+short は付けない）"
+    hint: "api の A の元の TTL は 60 秒ですが、この教材の再帰サーバのキャッシュには残り25秒で入っています。権威サーバへ直接問うと TTL 60 と aa フラグが返ります。模擬時刻を進めるボタンで残りが減る様子も確認できます。"
+    required_features: [server-recursive, cache-hit, ttl-visible]
+    accept:
+      - "dig api.example.test A"
+      - "dig @192.0.2.100 api.example.test A"
+      - "dig @resolver.example.test api.example.test A"
+    reject:
+      - "dig @192.0.2.53 api.example.test A"
+      - "dig @192.0.2.100 api.example.test A +short"
+      - "dig api.example.test AAAA"
+    reference_query: "dig @192.0.2.100 api.example.test A"
+    explanation: "キャッシュからは api.example.test. A 192.0.2.40 が TTL 25 で返ります（フラグは qr rd ra）。表示される TTL はキャッシュに残っている残り時間で、元の60秒から減っていきます。期限が切れると次に再帰サーバへ聞いたときに権威サーバから取り直し、TTL 60 から数え直します。権威サーバへの直接の問い合わせは TTL 60 で aa フラグが付き、キャッシュの回答にはなりません。画面の模擬時刻を進めると残りが 25→15→5 と減り、切れたあとの問い合わせでは取り直しが見られます。"
+  - id: trace-ns-example
+    type: command
+    prompt: "dig +trace で example.test の NS レコードを調べ、ルート→test TLD→example.test 権威サーバという段階と最後の NS 回答を確認する"
+    hint: "+trace を付けると、再帰サーバに任せずに段階を追います。まずルートが test を案内し、次に test TLD が example.test の権威を glue 付きで案内し、最後に権威サーバが NS を返します。"
+    required_features: [trace]
+    accept:
+      - "dig +trace example.test NS"
+      - "dig example.test NS +trace"
+    reject:
+      - "dig example.test NS"
+      - "dig +trace example.test MX"
+      - "dig +trace www.example.test A"
+    reference_query: "dig +trace example.test NS"
+    explanation: "段階1ではルートサーバ（192.0.2.200）が test. NS ns.test. と glue ns.test. A 192.0.2.201 を返し（referral、TTL 172800）、段階2では test TLD サーバが example.test. NS ns1/ns2 と glue A 192.0.2.53 / 192.0.2.54 を返し、段階3で権威サーバ ns1 が example.test. NS ns1.example.test. / ns2.example.test. を返します（TTL 86400）。+trace がない場合は再帰サーバから最後の2件だけが返り、段階は見えません。"

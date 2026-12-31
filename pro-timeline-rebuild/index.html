@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>時系列の再構築</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>時系列の再構築 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空の障害の断片（時刻付きログ・チャット・メール・電話メモ・付箋）を、絶対時刻の順序、UTCからJSTへの換算（＋9時間）、「○○の5分前」等の相対表現の置き直し、同じ出来事の重複のまとめ、時計のずれの校正によって、時刻順の時系列に並べ直せます。一次記録と食い違う断片や、置けない断片を要確認として扱うことも含みます。</p>
+      <p><strong>前提知識:</strong> 前提教材 pro-incident-response（セキュリティインシデント対応）と pro-outage-report（障害報告の見直し）を確認しておくと読み進めやすくなります。UTCからJSTへの換算（＋9時間）だけは一般の決まりとして使い、根拠は教材内の断片だけにしてください。</p>
+      <p><strong>進め方:</strong> 下部の断片の一覧（F01〜F22、表示は元の受け取り順で時系列ではありません）と校正の決まりが、各問の対象です。各問では関連する断片が示されます。複数選択では正しい前後関係や扱いをすべて、単一選択では正しい並べ直しを1つ選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。断片のサービス名・時刻はすべて架空で、特定の組織の記録ではありません。</p>
+    </details>
+    <section>
+      <h2>断片の一覧（架空。F01〜F22。表示は元の受け取り順で、時系列ではありません）</h2>
+      <div class="docsec">
+        <h3>図書館サービス障害の断片（2026年11月18日。設定投入でキャッシュTTLが300秒から30秒に変更され、その後の切り戻しで解消）</h3>
+        <p><strong>F01</strong> <span class="mono">国内監視（JST）07:15</span> アラートALT-118発火</p>
+        <p><strong>F02</strong> <span class="mono">海外サポート（UTC）11月17日22:22</span> 最初の問い合わせ受付</p>
+        <p><strong>F03</strong> <span class="mono">チャット（時刻なし）</span> 「ステータス告知（07:35）の5分前にチャンネルを作成した」</p>
+        <p><strong>F04</strong> <span class="mono">運用メール 07:15受信</span> 「監視通知ALT-118」</p>
+        <p><strong>F05</strong> <span class="mono">海外CI（UTC）11月17日21:50</span> 設定投入完了（キャッシュTTL 300秒→30秒）</p>
+        <p><strong>F06</strong> <span class="mono">アプリA（JST）07:12</span> DB接続タイムアウトの最初の記録</p>
+        <p><strong>F07</strong> <span class="mono">電話メモ（時刻なし・話者不明）</span> 「もう少しで直る見込みと聞いた」</p>
+        <p><strong>F08</strong> <span class="mono">アプリB（時計の表示）08:01</span> エラー率が通常に戻った。校正メモ：サーバBの時計は標準時刻より3分進んでいた</p>
+        <p><strong>F09</strong> <span class="mono">運用チャット（JST）07:30</span> インシデントチャンネル作成</p>
+        <p><strong>F10</strong> <span class="mono">ステータスページ（JST）07:35</span> 告知掲載</p>
+        <p><strong>F11</strong> <span class="mono">運用ログ（JST）07:48</span> 切り戻し開始（TTLを300秒に戻す）、<span class="mono">07:55</span> 切り戻し完了</p>
+        <p><strong>F12</strong> <span class="mono">指標サーバA（正確な時計）07:58</span> エラー率が通常に戻った</p>
+        <p><strong>F13</strong> <span class="mono">後のまとめメモ</span> 「07:30にロールバック開始、07:35に告知した」</p>
+        <p><strong>F14</strong> <span class="mono">付箋（時刻なし）</span> 「切り戻し完了の直後にエラー率を確認した」</p>
+        <p><strong>F15</strong> <span class="mono">運用記録（JST）08:10</span> 検証完了・終了宣言</p>
+        <p><strong>F16</strong> <span class="mono">チャット 07:16</span> 「07:15のアラート、見ました」</p>
+        <p><strong>F17</strong> <span class="mono">伝聞メモ（時刻なし）</span> 「エラー率は07:48に通常に戻ったと聞いた」</p>
+        <p><strong>F18</strong> <span class="mono">メール 07:36受信</span> 「07:35の告知を見ました」</p>
+        <p><strong>F19</strong> <span class="mono">紙メモ（時刻なし・書き手不明）</span> 「原因は設定だと思う」</p>
+        <p><strong>F20</strong> <span class="mono">チャンネル開設直後の画面キャプチャに写る投稿（投稿時刻なし）</span> 「作業手順を確認します」</p>
+        <p><strong>F21</strong> <span class="mono">サポートメモ（時刻なし）</span> 「アラート発火（07:15）の7分後に最初の問い合わせを受け付けた」</p>
+        <p><strong>F22</strong> <span class="mono">チャット（時刻なし）</span> 「切り戻し完了の3分後にエラー率が通常に戻った」</p>
+      </div>
+    </section>
+    <section>
+      <h2>校正の決まり（各問で使う基準）</h2>
+      <div class="docsec">
+        <h3>時刻の換算とまとめ方</h3>
+        <p><strong>UTC→JST:</strong> JSTはUTCより9時間進んでいます。UTC21:50は翌06:50 JST、UTC22:22は翌07:22 JSTです。</p>
+        <p><strong>時計のずれ:</strong> サーバBの時計は標準時刻より3分進んでいました。記録08:01は実際より3分大きいので、校正は3分引いて07:58にします。</p>
+        <p><strong>同じ出来事:</strong> 発火（F01）・通知受信（F04）・「見た」（F16）は同じアラートALT-118で、時系列では1件にまとめます。</p>
+        <p><strong>一次記録を基準に:</strong> 時刻付きログ（F01、F09、F10、F11、F12、F15）の「出来事と時刻の組」を基準にし、食い違う断片（F13、F17）は順序の根拠にせず要確認として残します。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>再構築の見方の早見表</summary>
+      <p><strong>絶対時刻:</strong> 同じ時計・同じタイムゾーンの断片は、時刻の小さい順に並べます。</p>
+      <p><strong>UTC:</strong> UTCの時刻に9時間を足してJSTに直します。日付が翌日に変わることを確かめます。</p>
+      <p><strong>相対表現:</strong> 「○○の5分前」「○○の7分後」「○○の直後」は、基準の時刻に足し引きするか、基準より後／前と置きます。</p>
+      <p><strong>同じ出来事:</strong> 発火・通知・「見た」は同じ出来事を指すことがあります。番号や内容が同じなら時系列では1件にまとめます。</p>
+      <p><strong>時計のずれ:</strong> 時計が進んでいたら記録時刻は実際より大きく、校正は引きます。逆に足してはいけません。</p>
+      <p><strong>置けない断片:</strong> 時刻も基準もない断片は前後関係を決められません。無理に並べず要確認として残します。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"absolute-order", multiple:true, accept:["a","c","e"], reject:["a","a,c,f"],
+    prompt:"同じJSTの絶対時刻の断片から確定できる前後関係をすべて選ぶ",
+    material:["F06 アプリA（JST）07:12 DB接続タイムアウトの最初の記録","F01 国内監視（JST）07:15 アラートALT-118発火","F09 運用チャット（JST）07:30 インシデントチャンネル作成","F10 ステータスページ（JST）07:35 告知掲載","F11 運用ログ（JST）07:48 切り戻し開始"],
+    hint:"時刻の小さい順に並べ直します。07:12、07:15、07:30、07:35、07:48の順に置いてから、選択肢の「○○より前／後」と比べます。",
+    explanation:"正解は a、c、e です。07:12＜07:15（a）、07:35＜07:48（c）、07:30＜07:48（e）です。b、d、f は前後が逆です（07:30は07:35より前、07:15は07:12より後、07:12は07:35より前です）。",
+    choices:[
+      { key:"a", text:"DB接続タイムアウトの最初の記録はアラート発火より前である。", why:"07:12＜07:15で、DBタイムアウトの最初の記録がアラート発火より前です。" },
+      { key:"b", text:"チャンネル作成は告知より後である。", why:"チャンネル作成は07:30、告知は07:35で、07:30＜07:35です。後ではありません。" },
+      { key:"c", text:"告知は切り戻し開始より前である。", why:"告知は07:35、切り戻し開始は07:48で、07:35＜07:48です。" },
+      { key:"d", text:"アラート発火はDB接続タイムアウトの最初の記録より前である。", why:"アラート発火は07:15、タイムアウトの最初の記録は07:12で、07:15＞07:12です。前ではありません。" },
+      { key:"e", text:"切り戻し開始はチャンネル作成より後である。", why:"切り戻し開始は07:48、チャンネル作成は07:30で、07:48＞07:30です。" },
+      { key:"f", text:"DB接続タイムアウトの最初の記録は告知より後である。", why:"タイムアウトの最初の記録は07:12、告知は07:35で、07:12＜07:35です。後ではありません。" } ] },
+  { id:"utc-conversion-order", multiple:true, accept:["a","b","d"], reject:["a,b","a,b,c,d"],
+    prompt:"UTC表記の断片をJSTに直したうえで確定できる前後関係をすべて選ぶ",
+    material:["F05 海外CI（UTC）11月17日21:50 設定投入完了","F01 国内監視（JST）11月18日07:15 アラート発火","F02 海外サポート（UTC）11月17日22:22 最初の問い合わせ受付","F09 国内（JST）11月18日07:30 チャンネル作成","換算の決まり：JSTはUTCより9時間進んでいる（UTCの時刻に9時間を足す）"],
+    hint:"UTCの時刻に9時間を足し、日付が11月18日に変わるか確かめます。21:50＋9時間＝翌06:50、22:22＋9時間＝翌07:22です。",
+    explanation:"正解は a、b、d です。設定投入は06:50で07:15より前（a）、問い合わせは07:22で07:15より後（b）、07:30より前です（d）。c はUTC表記をJSTと読み違えています（22:22 UTCは翌07:22 JSTです）。e、f は前後が逆です。",
+    choices:[
+      { key:"a", text:"設定投入はアラート発火より前である。", why:"設定投入はUTC21:50＋9時間＝翌06:50で、07:15より前です。" },
+      { key:"b", text:"最初の問い合わせはアラート発火より後である。", why:"問い合わせはUTC22:22＋9時間＝翌07:22で、07:15より後です。" },
+      { key:"c", text:"最初の問い合わせは11月17日22:22（JST）に起きた。", why:"22:22はUTC表記で、JSTに直すと翌11月18日07:22です。JSTのまま読むと取り違えます。" },
+      { key:"d", text:"最初の問い合わせはチャンネル作成より前である。", why:"問い合わせは07:22、チャンネル作成は07:30で、07:22＜07:30です。" },
+      { key:"e", text:"設定投入はアラート発火より後である。", why:"設定投入は06:50で、アラート発火07:15より前です。後ではありません。" },
+      { key:"f", text:"アラート発火は最初の問い合わせより後である。", why:"アラート発火は07:15、問い合わせは07:22で、07:15＜07:22です。後ではありません。" } ] },
+  { id:"relative-anchor-order", multiple:true, accept:["a","b","c"], reject:["a,b","a,b,d"],
+    prompt:"相対表現の断片を基準時刻に当てはめて確定できる前後関係をすべて選ぶ",
+    material:["F03 チャット（時刻なし）：「ステータス告知（07:35）の5分前にチャンネルを作成した」","F21 サポートメモ（時刻なし）：「アラート発火（07:15）の7分後に最初の問い合わせを受け付けた」","F11 運用ログ（JST）07:48 切り戻し開始、07:55 切り戻し完了","F22 チャット（時刻なし）：「切り戻し完了の3分後にエラー率が通常に戻った」"],
+    hint:"相対表現は基準時刻に足し引きします。07:35−5分、07:15＋7分、07:55＋3分を計算してから比べます。",
+    explanation:"正解は a、b、c です。チャンネル作成は07:35−5分＝07:30、問い合わせは07:15＋7分＝07:22、回復は07:55＋3分＝07:58です。したがって問い合わせ＜チャンネル作成（a）、切り戻し開始07:48は告知07:35より後（b）、回復07:58は完了07:55より後（c）です。d、e、f は前後が逆です。",
+    choices:[
+      { key:"a", text:"最初の問い合わせはチャンネル作成より前である。", why:"問い合わせは07:15＋7分＝07:22、チャンネル作成は07:35−5分＝07:30で、07:22＜07:30です。" },
+      { key:"b", text:"切り戻し開始は告知より後である。", why:"告知は07:35、切り戻し開始は07:48で、07:48＞07:35です。" },
+      { key:"c", text:"エラー率の回復は切り戻し完了より後である。", why:"回復は切り戻し完了07:55＋3分＝07:58で、07:55より後です。" },
+      { key:"d", text:"チャンネル作成は告知より後である。", why:"チャンネル作成は07:35−5分＝07:30で、告知07:35より前です。後ではありません。" },
+      { key:"e", text:"エラー率の回復は切り戻し開始より前である。", why:"回復は07:58、切り戻し開始は07:48で、07:58＞07:48です。前ではありません。" },
+      { key:"f", text:"最初の問い合わせはアラート発火より前である。", why:"問い合わせは07:15＋7分＝07:22で、アラート発火07:15より後です。前ではありません。" } ] },
+  { id:"same-event-once", multiple:true, accept:["a","d"], reject:["a","a,b,d"],
+    prompt:"断片の扱いとして正しいものをすべて選ぶ",
+    material:["F01 監視ダッシュボード（JST）07:15 アラートALT-118発火","F04 運用メール 07:15受信「監視通知ALT-118」","F16 チャット 07:16「07:15のアラート、見ました」","F02 海外サポート（UTC）11月17日22:22 最初の問い合わせ受付（JSTでは翌07:22）","F09 運用チャット（JST）07:30 インシデントチャンネル作成"],
+    hint:"出来事の名前と番号（ALT-118）や内容が同じか比べます。通知を受け取った・見た時刻は、発火した時刻とは別です。同じ出来事の断片が複数あっても、時系列の項目は1つです。",
+    explanation:"正解は a、d です。F01とF04は同じALT-118の発火を指し（a）、時系列には1件だけ入れます。F16の07:16は「見た」時刻で、発火そのものは07:15です（cは誤り）。問い合わせは発火とは別の出来事です（d）。F01とF09は別の出来事です。",
+    choices:[
+      { key:"a", text:"F01とF04は同じアラート発火（ALT-118）を指す。", why:"どちらもALT-118の発火で、07:15も一致します。同じ出来事を指す断片です。" },
+      { key:"b", text:"タイムラインではアラート発火を2件入れなければならない。", why:"F01は発火そのもの、F04はその通知の受信です。出来事は1件で、時系列の項目も1件にまとめます。" },
+      { key:"c", text:"F16のチャットはアラート発火が07:16だったことを示す。", why:"07:16は「見た」時刻で、本文にも発火は07:15と書かれています。見た時刻と起きた時刻の取り違えです。" },
+      { key:"d", text:"最初の問い合わせはアラート発火とは別の出来事である。", why:"問い合わせは07:22の受付で、アラート発火07:15とは別の出来事です。" },
+      { key:"e", text:"F01とF09は同じ出来事である。", why:"F01は07:15のアラート発火、F09は07:30のチャンネル作成で、別の出来事です。" } ] },
+  { id:"clock-skew-order", multiple:true, accept:["a","b","c","e"], reject:["a,b,c","a,b,c,e,f"],
+    prompt:"サーバBの時計のずれを校正したうえで確定できる前後関係をすべて選ぶ",
+    material:["F08 サーバB（時計の表示）08:01 エラー率が通常に戻った","校正メモ：サーバBの時計は標準時刻より3分進んでいた（その後校正済み）","F12 サーバA（正確な時計）07:58 エラー率が通常に戻った","F11 運用ログ（JST）07:55 切り戻し完了","F15 運用記録（JST）08:10 検証完了・終了宣言"],
+    hint:"時計が3分「進んでいた」ので、記録時刻は実際より3分大きく、校正は3分引きます。08:01−3分＝07:58です。",
+    explanation:"正解は a、b、c、e です。校正後は07:58で、Aの07:58と一致します（a、e）。07:55より後で（b）、08:10より前です。校正しないと実際の回復より3分遅く置いてしまいます（c）。時計が進んでいたので足すのではなく引きます（fの08:04は誤りです）。",
+    choices:[
+      { key:"a", text:"サーバBの08:01を校正すると07:58になる。", why:"時計が3分進んでいたので、08:01−3分＝07:58です。" },
+      { key:"b", text:"校正後の回復は切り戻し完了より後である。", why:"校正後の回復07:58は、切り戻し完了07:55より後です。" },
+      { key:"c", text:"校正せず08:01のままでは、実際の回復より3分遅く置いてしまう。", why:"記録08:01は実際より3分大きいため、そのまま置くと3分遅く見えます。" },
+      { key:"d", text:"校正後の回復は検証完了より後である。", why:"校正後の回復は07:58、検証完了は08:10で、07:58＜08:10です。後ではありません。" },
+      { key:"e", text:"サーバAの07:58と、サーバBを校正した07:58は同じ回復を示す。", why:"どちらも07:58のエラー率回復で、時計のずれを引けば一致します。" },
+      { key:"f", text:"時計が進んでいたので、校正後の時刻は08:04になる。", why:"進んでいた時計の記録は実際より大きいので、足すのではなく3分引いて07:58にします。" } ] },
+  { id:"conflicting-fragments", multiple:true, accept:["a","c"], reject:["a","a,c,e"],
+    prompt:"時刻付きの一次記録と食い違い、そのままでは時系列に入れられない断片をすべて選ぶ",
+    material:["一次記録：F01 07:15アラート発火、F09 07:30チャンネル作成、F10 07:35告知掲載、F11 07:48切り戻し開始・07:55完了、F12 07:58エラー率回復","F13 後のまとめメモ：「07:30にロールバック開始、07:35に告知した」","F17 伝聞メモ：「エラー率は07:48に通常に戻ったと聞いた」","F02 海外サポート（UTC）11月17日22:22 最初の問い合わせ受付","F08 サーバB 08:01 エラー率回復（時計は3分進んでいた）"],
+    hint:"一次記録の「出来事と時刻の組」に合わせます。UTC表記や時計のずれは校正すれば置けますが、出来事と時刻の組そのものが食い違う断片は置けません。",
+    explanation:"正解は a、c です。F13は07:30（チャンネル作成）・07:48（切り戻し開始）・07:35（告知）の組を取り違えています。F17の07:48は切り戻し開始の時刻で、回復は07:58です。F02はUTCを＋9時間校正でき、F08は時計のずれを−3分校正すれば07:58に置けます。食い違う断片は順序の根拠にせず、要確認として残します。",
+    choices:[
+      { key:"a", text:"F13後のまとめメモ「07:30にロールバック開始、07:35に告知した」", why:"07:30はチャンネル作成、切り戻し開始は07:48で、出来事と時刻の組が一次記録と食い違います。" },
+      { key:"b", text:"F01監視記録「07:15アラート発火」", why:"時刻付きの一次記録で、07:15のアラート発火としてそのまま置けます。食い違いはありません。" },
+      { key:"c", text:"F17伝聞メモ「エラー率は07:48に通常に戻った」", why:"07:48は切り戻し開始の時刻で、エラー率の回復は07:58です。出来事と時刻の組が食い違います。" },
+      { key:"d", text:"F02海外サポート「UTC11月17日22:22に問い合わせ受付」", why:"UTC＋9時間で翌07:22 JSTに校正でき、食い違いとしては置けます。" },
+      { key:"e", text:"F08サーバB「08:01エラー率回復」を3分校正して07:58に置く扱い", why:"時計が3分進んでいたので−3分校正すれば07:58に置け、一次記録と一致します。" },
+      { key:"f", text:"F09チャンネル「07:30チャンネル作成」", why:"時刻付きの一次記録で、07:30のチャンネル作成としてそのまま置けます。" } ] },
+  { id:"unplaceable-fragments", multiple:true, accept:["a","d"], reject:["a","a,b,d"],
+    prompt:"他の断片との前後関係すら決められない断片をすべて選ぶ",
+    material:["基準：F10 告知07:35掲載、F11 切り戻し完了07:55","F07 電話メモ（時刻なし・話者不明）：「もう少しで直る見込みと聞いた」","F18 メール 07:36受信：「07:35の告知を見ました」","F14 付箋（時刻なし）：「切り戻し完了の直後にエラー率を確認した」","F19 紙メモ（時刻なし・書き手不明）：「原因は設定だと思う」","F20 チャンネル開設直後の画面キャプチャに写る投稿（投稿時刻なし）：「作業手順を確認します」","F01 監視（JST）07:15 アラート発火"],
+    hint:"断片に絶対時刻があるか、基準になる出来事との関係（○○の後に、○○の直後に）が書かれているか確かめます。時刻も基準もない断片は、どこに置くか決められません。",
+    explanation:"正解は a、d です。F07とF19は時刻も書き手も基準もなく前後関係を決められません。F18は07:36受信で告知の後、F14は完了の直後、F20は開設の直後と置けます（正確な分までは分からなくても前後関係は決まります）。F01は07:15の絶対時刻があります。",
+    choices:[
+      { key:"a", text:"F07電話メモ「もう少しで直る見込みと聞いた」", why:"時刻も話者もなく、前後の文脈もないため、他の断片との前後関係を決められません。" },
+      { key:"b", text:"F18メール「07:35の告知を見ました」（07:36受信）", why:"07:36受信で、告知07:35の後と置けます。前後関係は決められます。" },
+      { key:"c", text:"F14付箋「切り戻し完了の直後にエラー率を確認した」", why:"「完了の直後」という基準があり、07:55の後と置けます。分までは分からなくても前後関係は決まります。" },
+      { key:"d", text:"F19紙メモ「原因は設定だと思う」", why:"時刻も書き手もなく、何を見て書いたかの文脈もないため、置く場所を決められません。" },
+      { key:"e", text:"F20チャンネル開設直後の画面キャプチャの投稿", why:"「開設直後」という基準が写っており、07:30の直後と置けます。前後関係は決められます。" },
+      { key:"f", text:"F01監視「07:15アラート発火」", why:"07:15という絶対時刻があり、そのまま置けます。" } ] },
+  { id:"rebuilt-timeline-final", multiple:false, accept:["c"], reject:["a","b"],
+    prompt:"断片を校正して並べ直した時系列として正しいものを1つ選ぶ",
+    material:["F05 海外CI（UTC）11月17日21:50 設定投入完了","F01 国内監視（JST）07:15 アラート発火","F02 海外サポート（UTC）11月17日22:22 最初の問い合わせ受付","F09 運用チャット（JST）07:30 チャンネル作成、F10（JST）07:35 告知掲載","F11 運用ログ（JST）07:48 切り戻し開始・07:55 完了","F12 サーバA（正確な時計）07:58 エラー率回復、F08 サーバB08:01回復（時計は3分進んでいた）","F15 運用記録（JST）08:10 検証完了・終了宣言"],
+    hint:"UTCは＋9時間、サーバBの時計は−3分に校正し、同じ出来事は1回だけ入れます。設定投入から検証完了まで、時刻順に並べ直します。",
+    explanation:"正解は c です。UTCを校正すると設定投入は06:50、問い合わせは07:22で、07:15のアラートと07:30のチャンネルの間に置けます。サーバBの08:01は−3分校正して07:58になり、サーバAと一致します。aはUTCのまま前日に置き、bはアラートを重複させ、dは食い違う伝聞（07:48回復）を入れています。",
+    choices:[
+      { key:"a", text:"最初の問い合わせ（前日22:22）→設定投入06:50→アラート発火07:15→チャンネル作成07:30→告知07:35→切り戻し開始07:48→切り戻し完了07:55→エラー率回復07:58→検証完了08:10", why:"UTC22:22は翌07:22 JSTで前日には置けず、問い合わせはアラートの後です。" },
+      { key:"b", text:"設定投入06:50→アラート発火07:15→アラート発火（通知受信07:15）→最初の問い合わせ07:22→チャンネル作成07:30→告知07:35→切り戻し開始07:48→切り戻し完了07:55→エラー率回復07:58→検証完了08:10", why:"同じアラート発火を通知受信と重複させており、時系列では1件だけにまとめます。" },
+      { key:"c", text:"設定投入06:50→アラート発火07:15→最初の問い合わせ07:22→チャンネル作成07:30→告知07:35→切り戻し開始07:48→切り戻し完了07:55→エラー率回復07:58→検証完了08:10", why:"UTC＋9時間とサーバBの時計−3分を校正し、06:50から08:10まで時刻順に並んでいます。" },
+      { key:"d", text:"設定投入06:50→アラート発火07:15→最初の問い合わせ07:22→チャンネル作成07:30→告知07:35→エラー率回復07:48→切り戻し開始07:48→切り戻し完了07:55→検証完了08:10", why:"07:48は切り戻し開始で、回復は完了07:55の後の07:58です。食い違う伝聞を入れています。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "正しいものをすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "対象の断片: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

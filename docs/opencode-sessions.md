@@ -16,3 +16,8 @@
 | `ses_fe-sql` | `fe-sql/` | 完成 v1.0.0（2026-12-31） |
 | `ses_infra` | 構成（build-dist・版上げ検査・ブラウザテスト・CI） | 完了（2026-12-31、未コミット） |
 | `ses_roadmap` | `docs/roadmap-it-ai.md` | 完了（2026-12-31、未コミット） |
+| `ses_fe-schedule` | `fe-schedule/` | 完成 v1.0.0（2026-12-31） |
+| `ses_fe-sort` | `fe-sort/` | 完成 v1.0.0（2026-12-31） |
+| `ses_fe-network` | `fe-network/` | 完成 v1.0.0（2026-12-31） |
+| `ses_fe-normalize` | `fe-normalize/` | 完成 v1.0.0（2026-12-31） |
+| `ses_fe-float` | `fe-float/` | 完成 v1.0.0（2026-12-31） |

@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>整列と探索のトレース</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  .expltext{margin:0}
+  .stepbox{margin-top:8px;border:1px solid var(--line);border-radius:6px;padding:8px 10px;background:#101722;min-width:0}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 6px;min-width:0}
+  .chip{min-width:2.2em;text-align:center;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:#0b0f16;font-family:Consolas,monospace;font-size:13px}
+  .chip.hi{border-color:var(--warn);color:var(--warn);font-weight:700;background:#2a2110}
+  .stepnote{font-size:12px;color:var(--text);overflow-wrap:anywhere}
+  .steprow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+  .steppos{font-size:12px;color:var(--dim)}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref table{border-collapse:collapse;margin-top:8px;font-size:12px;width:100%}
+  .ref td,.ref th{border:1px solid var(--line);padding:4px 6px;text-align:left;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<header>
+  <h1>整列と探索のトレース <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> バブル・選択・挿入ソートの1パス（1ステップ）の後の配列、クイックソートの分割1回後、マージソートの併合途中の配列をトレースし、線形探索と2分探索の比較回数、計算量（O記法）と安定性を答えられるようになります。</p>
+      <p><strong>前提知識:</strong> 配列は左から順に並ぶこと、要素の番号は問題文の指定どおりに数えること（2分探索では1番目から数えること）、「大きい順にずらす」「小さい方を前にする」といった基本操作を確認してください。各問題で使う操作の定義は問題文に書いてあります。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。正解した後か「解答を見る」を押した後は、「1ステップ進める」ボタンで ▼印（色も付きます）の要素の比較・入れ替えを1つずつ確認できます。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号（全角カンマを含む）は半角にそろえます。配列はカンマ区切りで左から順に書いてください（例: 3,1,2）。O記法は O(n^2)、O(n²)、O(n**2)、O(n*n) のいずれでも構いません。大文字と小文字のどちらでも構いません。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉とステップ表示を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（10問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>早見表</summary>
+      <p>整列の考え方（各問の定義は問題文のとおりです）:</p>
+      <table>
+        <tr><th>方法</th><th>考え方</th></tr>
+        <tr><td>バブルソート</td><td>隣り合う2つを見て、逆の順なら交換しながら進む</td></tr>
+        <tr><td>選択ソート</td><td>残りから最小（または最大）を選んで先頭と交換する</td></tr>
+        <tr><td>挿入ソート</td><td>左側は整った状態を保ち、次の要素を入れる位置に挿入する</td></tr>
+        <tr><td>クイックソート</td><td>ピボットを置き、それより小さい要素と大きい要素に分割する</td></tr>
+        <tr><td>マージソート</td><td>分割し、小さい部分から順に併合して1つにする</td></tr>
+        <tr><td>線形探索</td><td>左から順に探す値と比べていく</td></tr>
+        <tr><td>2分探索</td><td>整列済みの範囲を真ん中で半分ずつ絞る</td></tr>
+      </table>
+      <p class="mono">安定ソート: キーが等しい要素同士の順序を保つ整列</p>
+      <p class="mono">2分探索の最大比較回数: 要素数15では範囲は15、7、3、1と狭くなる</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"bubble-one-pass", format:"array",
+    prompt:"バブルソート1パス: [5,3,8,1,4] を左から右へ1回だけ通り、隣り合う左>右のとき交換した後の配列は？（カンマ区切りで答えてください）",
+    hint:"左端から順に隣の2つを見ます。交換するたびに配列を書き直し、最後まで1回通します。",
+    wrong:"すべてを整列済みにしたり、途中で止めたりしていませんか？ 1パスでは最後の要素まで1回通した状態で、まだ完全には整列しません。隣同士の比較を左からやり直してください。",
+    explanation:"正解: 3,5,1,4,8。経過: 5>3で交換して3,5,8,1,4。5<8で交換なし。8>1で交換して3,5,1,8,4。8>4で交換して3,5,1,4,8です。",
+    accept:["3,5,1,4,8","3, 5, 1, 4, 8"], reject:["1,3,4,5,8","3,5,8,1,4"],
+    steps:[
+      { a:[5,3,8,1,4], hi:[], note:"初期状態です。「1ステップ進める」で隣同士の比較に進みます。" },
+      { a:[3,5,8,1,4], hi:[0,1], note:"▼の5と3を比較: 5>3なので交換します。" },
+      { a:[3,5,8,1,4], hi:[1,2], note:"▼の5と8を比較: 5<8なので交換しません。" },
+      { a:[3,5,1,8,4], hi:[2,3], note:"▼の8と1を比較: 8>1なので交換します。" },
+      { a:[3,5,1,4,8], hi:[3,4], note:"▼の8と4を比較: 8>4なので交換します。これで1パスが終わり、最後に8が入ります。" }
+    ] },
+  { id:"selection-one-pass", format:"array",
+    prompt:"選択ソート1パス: [6,1,8,3,5] で最小の要素を探し、先頭の要素と交換した後の配列は？（カンマ区切りで答えてください）",
+    hint:"まず全体から最小の数を見つけます。次にその最小の要素を先頭（1番目）とだけ交換します。ほかの要素は動きません。",
+    wrong:"すべてを整列済みにしていませんか？ 1パスで決まるのは先頭の1つだけです。最小の要素がどこにあるかと、先頭と交換した後の並びを確かめてください。",
+    explanation:"正解: 1,6,8,3,5。最小は1で2番目にあります。先頭の6と交換すると1,6,8,3,5になります（2番目以降はまだ整列していません）。",
+    accept:["1,6,8,3,5"], reject:["1,3,5,6,8","6,1,8,3,5"],
+    steps:[
+      { a:[6,1,8,3,5], hi:[], note:"初期状態です。全体から最小の要素を探します。" },
+      { a:[6,1,8,3,5], hi:[1], note:"最小は▼の1（2番目）です。" },
+      { a:[1,6,8,3,5], hi:[0,1], note:"▼同士の最小の1と先頭の6を交換します。これで先頭が決まります。" }
+    ] },
+  { id:"insertion-one-step", format:"array",
+    prompt:"挿入ソートの1ステップ: [5,2,8,3,6] で2番目の要素2を、左側の整列済みの部分（5）へ挿入した後の配列は？（カンマ区切りで答えてください）",
+    hint:"2番目の要素2を鍵として左を見ます。2より大きい5は右へずらし、空いた先頭に2を入れます。3番目以降にはまだ触りません。",
+    wrong:"すべてを整列済みにしていませんか？ 今回行うのは2番目の要素を左へ挿入する1ステップだけです。3番目以降はそのままか確かめてください。",
+    explanation:"正解: 2,5,8,3,6。2は5より小さいので、5を右へずらして2を先頭に入れます。残りの8,3,6はまだ動きません。",
+    accept:["2,5,8,3,6"], reject:["2,5,3,6,8","5,2,8,3,6"],
+    steps:[
+      { a:[5,2,8,3,6], hi:[1], note:"初期状態です。▼の2番目の2を左側へ挿入します。" },
+      { a:[2,5,8,3,6], hi:[0,1], note:"▼同士の5を右へずらし、2を先頭に入れます。" }
+    ] },
+  { id:"quicksort-partition-once", format:"array",
+    prompt:"クイックソートの分割1回: [4,9,2,7,1,6] で先頭の4をピボットとし、4未満の要素を左に、4以上の要素を右にそれぞれ元の順序を保って並べ、ピボットを真ん中に入れた後の配列は？（カンマ区切りで答えてください）",
+    hint:"ピボットは4です。残りの9,2,7,1,6を4未満と4以上に分けます。元の順序は変えず、4未満の組、ピボット4、4以上の組の順に並べます。",
+    wrong:"すべてを整列済みにしていませんか？ 分割1回では左側・右側の中までは整列しません。4未満の要素だけを左に集め、元の順序を保ったか確かめてください。",
+    explanation:"正解: 2,1,4,9,7,6。4未満は2,1（元の順序のまま）、ピボットは4、4以上は9,7,6です。左側の2,1と右側の9,7,6はまだ整列していません。",
+    accept:["2,1,4,9,7,6"], reject:["1,2,4,6,7,9","4,9,2,7,1,6"],
+    steps:[
+      { a:[4,9,2,7,1,6], hi:[0], note:"初期状態です。▼の先頭の4をピボットにします。" },
+      { a:[2,1,4,9,7,6], hi:[2], note:"4未満の2,1を左に、4以上の9,7,6を右に元の順序で並べ、ピボットの▼4を真ん中に入れます。" }
+    ] },
+  { id:"mergesort-first-level", format:"array",
+    prompt:"マージソート併合途中: [7,2,9,3,5,1] で隣り合う長さ1の部分配列同士を併合し終えた直後（ペアごとの整列が終わった段階）の配列は？（カンマ区切りで答えてください）",
+    hint:"隣り合う2つずつを1つの組として、小さい方を前にします。組は(7,2)、(9,3)、(5,1)です。まだ全体を1つに併合する段階ではありません。",
+    wrong:"すべてを完全に整列させていませんか？ 今回は隣り合うペアの併合が終わった段階です。各ペアの中だけが入れ替わった並びになっているか確かめてください。",
+    explanation:"正解: 2,7,3,9,1,5。(7,2)は2,7に、(9,3)は3,9に、(5,1)は1,5にそれぞれ併合されます。全体の併合はまだ続きます。",
+    accept:["2,7,3,9,1,5"], reject:["1,2,3,5,7,9","7,2,9,3,5,1"],
+    steps:[
+      { a:[7,2,9,3,5,1], hi:[0,1], note:"初期状態です。▼の(7,2)から併合します。" },
+      { a:[2,7,9,3,5,1], hi:[0,1], note:"▼の(7,2)を併合して2,7にします。" },
+      { a:[2,7,3,9,1,5], hi:[2,3], note:"▼の(9,3)を併合して3,9にします。" },
+      { a:[2,7,3,9,1,5], hi:[4,5], note:"▼の(5,1)を併合して1,5にします。これで第1段階の併合が終わります。" }
+    ] },
+  { id:"linear-search-count", format:"int",
+    prompt:"線形探索の比較回数: [6,11,3,18,9,14] を左から順に探して18が見つかったとき、比較した回数は？",
+    hint:"左端から1つずつ18と比べます。何回目の比較で18に当たるかを数えます。",
+    wrong:"要素の番号（0始まりの3）や配列の長さ6ではなく、左から何回比較したか数えてください。",
+    explanation:"正解: 4。6、11、3はいずれも18ではなく、4回目で18が見つかります。",
+    accept:["4"], reject:["3","6"],
+    steps:[
+      { a:[6,11,3,18,9,14], hi:[], note:"初期状態です。探す値は18です。" },
+      { a:[6,11,3,18,9,14], hi:[0], note:"1回目: ▼の6と18を比較、違います。" },
+      { a:[6,11,3,18,9,14], hi:[1], note:"2回目: ▼の11と18を比較、違います。" },
+      { a:[6,11,3,18,9,14], hi:[2], note:"3回目: ▼の3と18を比較、違います。" },
+      { a:[6,11,3,18,9,14], hi:[3], note:"4回目: ▼の18と一致しました。比較回数は4です。" }
+    ] },
+  { id:"binary-search-count", format:"int",
+    prompt:"2分探索の比較回数: 整列済み [3,7,10,15,22,28,34,40,47,55,61,68] で34を探すとき、真ん中の値との比較回数は？（midは (low+high)/2 を整数割り算、low=1、high=12から始めます）",
+    hint:"midを求めてその値と34を比べ、探す値のある方へ範囲を半分に絞ります。各回でlowとhighがどう動くか書いてください。",
+    wrong:"見つけた場所の番号（左から7番目）と混同していませんか？ midは整数割り算で求め、比較するたびに範囲を絞ることを確かめてください。",
+    explanation:"正解: 3。1回目mid=6の28<34でlow=7。2回目mid=9の47>34でhigh=8。3回目mid=7の34と一致します（場所は7番目ですが、比較回数は3です）。",
+    accept:["3"], reject:["7","2"],
+    steps:[
+      { a:[3,7,10,15,22,28,34,40,47,55,61,68], hi:[], note:"初期状態です。low=1、high=12、探す値は34です。" },
+      { a:[3,7,10,15,22,28,34,40,47,55,61,68], hi:[5], note:"1回目: mid=6の▼28<34なのでlow=7にします。" },
+      { a:[3,7,10,15,22,28,34,40,47,55,61,68], hi:[8], note:"2回目: mid=9の▼47>34なのでhigh=8にします。" },
+      { a:[3,7,10,15,22,28,34,40,47,55,61,68], hi:[6], note:"3回目: mid=7の▼34と一致しました。比較回数は3です。" }
+    ] },
+  { id:"binary-search-max15", format:"int",
+    prompt:"2分探索の最大比較回数: 要素数15の整列済み配列を2分探索するとき、最大で何回の比較が必要ですか？",
+    hint:"範囲が半分ずつ狭くなります。15から7、3、1のように要素数が1になるまで、何回比較するか考えます。",
+    wrong:"要素数15そのものや、半分に割る回数の数え落としに注意してください。最後に要素が1つになって比較する回も数えます。",
+    explanation:"正解: 4。探索範囲の要素数は15、7、3、1と狭くなり、比較は最大4回必要です。",
+    accept:["4"], reject:["15","3"],
+    steps:[
+      { a:["15"], hi:[0], note:"初期状態です。探索範囲の要素数は15です。" },
+      { a:["7"], hi:[0], note:"1回目の比較で、範囲は最大7要素に狭まります。" },
+      { a:["3"], hi:[0], note:"2回目の比較で、範囲は最大3要素に狭まります。" },
+      { a:["1"], hi:[0], note:"3回目の比較で、範囲は最大1要素に狭まります。" },
+      { a:["1"], hi:[0], note:"4回目に▼の1要素を比較して終わります。最大比較回数は4です。" }
+    ] },
+  { id:"bubble-worst-bigo", format:"bigO",
+    prompt:"計算量: 要素数nに対するバブルソートの最悪計算量をO記法で答えてください（例: O(n^2) の形）",
+    hint:"最悪の場合、1パスでn-1回、次でn-2回と比較します。合計がnの何乗のオーダーになるか考えます。",
+    wrong:"1パスの比較回数（n-1回）だけでは最悪計算量は表せません。パスが繰り返される全体の合計で考えてください。O(n log n)は2分探索やマージソートの計算量です。",
+    explanation:"正解: O(n^2)。最悪の比較回数の合計は (n-1)+(n-2)+…+1 = n(n-1)/2 で、nが大きいときはn^2のオーダーになります。",
+    accept:["O(n^2)","O(n²)","O(n**2)","O(n*n)"], reject:["O(n)","O(n log n)","O(n^3)"],
+    steps:[
+      { a:["n-1回","n-2回","…","1回"], hi:[], note:"最悪の場合、各パスで最大まで比較します。" },
+      { a:["n(n-1)/2回"], hi:[0], note:"合計の比較回数は▼n(n-1)/2回です。" },
+      { a:["O(n^2)"], hi:[0], note:"nが大きいとき支配的な項はn^2なので、最悪計算量は▼O(n^2)です。" }
+    ] },
+  { id:"insertion-stable", format:"word",
+    prompt:"安定性: 同じキーを持つ要素の順序を保つ挿入ソートは、安定ソートですか、不安定ソートですか？「安定」か「不安定」かで答えてください",
+    hint:"挿入ソートでは、鍵より大きい要素だけを右へずらし、等しい要素は越えません。等しいキー同士の順序が保たれるか考えます。",
+    wrong:"「不安定」は等しいキー同士の順序が入れ替わるソートです。挿入ソートで等しい要素を越えて移動させるかどうか確かめてください。",
+    explanation:"正解: 安定。挿入ソートは等しい要素を越えないため、キーが等しい要素の順序は保たれます（例: 2A、2Cの順序は入れ替わりません）。",
+    accept:["安定","安定ソート"], reject:["不安定","不安定ソート"],
+    steps:[
+      { a:["2A","1B","2C"], hi:[1], note:"初期状態です。▼の1Bを左へ挿入します。キーが等しい2Aと2Cの順序に注目します。" },
+      { a:["1B","2A","2C"], hi:[0,1,2], note:"1Bは前に来ますが、▼同士の2Aは2Cより前に残ります。等しいキー同士の順序は保たれます。" }
+    ] }
+];
+
+const FORMAT_EXAMPLE = {
+  array:"カンマ区切りの整数の列で答えてください（例: 3,1,2）",
+  int:"整数で答えてください（例: 10）",
+  bigO:"O記法の形で答えてください（例: O(n^2)）",
+  word:"「安定」か「不安定」かで答えてください（例: 安定）"
+};
+const PLACEHOLDER = { array:"例: 3,1,2", int:"例: 10", bigO:"例: O(n^2)", word:"例: 安定" };
+const FORMAT_RE = {
+  array:/^[+-]?\d+(,[+-]?\d+)*$/,
+  int:/^[+-]?\d+$/,
+  bigO:/^o\(.+\)$/i,
+  word:/^(安定|不安定)(ソート)?$/
+};
+
+// Common cleaning: superscript 2 before NFKC (it would otherwise lose the ^),
+// NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).replace(/²/g, "^2").normalize("NFKC")
+    .replace(/[‐-―−]/g, "-").replace(/\s+/g, "");
+}
+function canonIntToken(t){
+  const neg = t.startsWith("-");
+  const digits = t.replace(/^[+-]/, "").replace(/^0+(?=\d)/, "");
+  return (neg && digits !== "0" ? "-" : "") + digits;
+}
+function normalizeAnswer(format, raw){
+  const s = stripCommon(raw);
+  if (format === "array"){
+    if (!FORMAT_RE.array.test(s)) return s;
+    return s.split(",").map(canonIntToken).join(",");
+  }
+  if (format === "int"){
+    if (!FORMAT_RE.int.test(s)) return s;
+    return canonIntToken(s);
+  }
+  if (format === "bigO"){
+    let t = s.toLowerCase();
+    t = t.replace(/\*\*/g, "^").replace(/n\*n/g, "n^2").replace(/\(n\)\^2/g, "(n^2)");
+    return t;
+  }
+  return s; // word: NFKC + whitespace removal only
+}
+function formatOk(task, raw){
+  return FORMAT_RE[task.format].test(stripCommon(raw));
+}
+
+// Independent recomputation of every array / count answer above.
+function bubbleOnePass(src){
+  const a = [...src];
+  for (let i = 0; i < a.length - 1; i++) if (a[i] > a[i+1]) { const t = a[i]; a[i] = a[i+1]; a[i+1] = t; }
+  return a.join(",");
+}
+function selectionOnePass(src){
+  const a = [...src]; let m = 0;
+  for (let i = 1; i < a.length; i++) if (a[i] < a[m]) m = i;
+  const t = a[0]; a[0] = a[m]; a[m] = t;
+  return a.join(",");
+}
+function insertionOneStep(src){
+  const a = [...src]; const key = a[1]; let j = 1;
+  while (j > 0 && a[j-1] > key) { a[j] = a[j-1]; j--; }
+  a[j] = key;
+  return a.join(",");
+}
+function quickPartition(src){
+  const pivot = src[0];
+  return [...src.slice(1).filter(x => x < pivot), pivot, ...src.slice(1).filter(x => x >= pivot)].join(",");
+}
+function mergeFirstLevel(src){
+  const a = [...src];
+  for (let i = 0; i + 1 < a.length; i += 2) if (a[i] > a[i+1]) { const t = a[i]; a[i] = a[i+1]; a[i+1] = t; }
+  return a.join(",");
+}
+function linearCount(src, key){ let c = 0; for (const x of src) { c++; if (x === key) break; } return String(c); }
+function binaryCount(src, key){
+  let lo = 1, hi = src.length, c = 0;
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2); c++;
+    if (src[mid-1] === key) break;
+    if (src[mid-1] < key) lo = mid + 1; else hi = mid - 1;
+  }
+  return String(c);
+}
+console.assert(bubbleOnePass([5,3,8,1,4]) === "3,5,1,4,8", "bubble one pass");
+console.assert(selectionOnePass([6,1,8,3,5]) === "1,6,8,3,5", "selection one pass");
+console.assert(insertionOneStep([5,2,8,3,6]) === "2,5,8,3,6", "insertion one step");
+console.assert(quickPartition([4,9,2,7,1,6]) === "2,1,4,9,7,6", "quick partition");
+console.assert(mergeFirstLevel([7,2,9,3,5,1]) === "2,7,3,9,1,5", "merge first level");
+console.assert(linearCount([6,11,3,18,9,14], 18) === "4", "linear count");
+console.assert(binaryCount([3,7,10,15,22,28,34,40,47,55,61,68], 34) === "3", "binary count");
+console.assert(String(Math.floor(Math.log2(15)) + 1) === "4", "binary max for n=15");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+function renderStep(row){
+  const steps = row.task.steps || [];
+  if (!steps.length) { row.stepBox.hidden = true; return; }
+  row.stepBox.hidden = false;
+  row.stepIdx = Math.max(0, Math.min(row.stepIdx, steps.length - 1));
+  const st = steps[row.stepIdx];
+  row.chips.replaceChildren();
+  st.a.forEach((v, i) => {
+    const hi = st.hi.includes(i);
+    row.chips.append(el("span", { className: "chip" + (hi ? " hi" : "") }, (hi ? "▼" : "") + String(v)));
+  });
+  row.stepNote.textContent = st.note;
+  row.stepPos.textContent = "ステップ " + (row.stepIdx + 1) + " / " + steps.length;
+  const last = row.stepIdx >= steps.length - 1;
+  row.stepBtn.disabled = last;
+  row.stepBtn.textContent = last ? "最後のステップです" : "1ステップ進める";
+}
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER[task.format] || "" });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const explText = el("p", { className:"expltext" }, task.explanation);
+  const chips = el("div", { className:"chips" });
+  const stepNote = el("div", { className:"stepnote" });
+  const stepBtn = el("button", { type:"button" }, "1ステップ進める");
+  const stepPos = el("span", { className:"steppos" });
+  const stepBox = el("div", { className:"stepbox" }, chips, stepNote, el("div", { className:"steprow" }, stepBtn, stepPos));
+  const expl = el("div", { className:"expl", hidden:true }, explText, stepBox);
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark, chips, stepNote, stepBtn, stepPos, stepBox,
+    peeked:false, achievedKind:null, stepIdx:0,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(task.format, a)))
+  };
+  stepBtn.addEventListener("click", () => { row.stepIdx++; renderStep(row); });
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; row.stepIdx = 0; updateAll(); });
+  renderStep(row);
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(row.task.format, raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(row.task, raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+    renderStep(row);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(row.task.format, cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  if (ok && !row.peeked) row.stepIdx = 0;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.stepIdx = 0;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>アローダイアグラムと EVM</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#bf8700}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .diagram{width:100%;height:auto;max-width:560px;display:block;margin:4px auto}
+  .figcap{color:var(--dim);font-size:12px;margin:6px 0 0;overflow-wrap:anywhere}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>アローダイアグラムと EVM <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> アローダイアグラムで最早・最遅結合点時刻、余裕日数、クリティカルパスを求め、作業を短縮したときの全体日数への影響を比べられるようになります。また、PV・EV・AC から SV・CV・SPI・CPI を計算し、符号や1との比較で進み具合を読めるようになります。</p>
+      <p><strong>前提知識:</strong> 図の読み方だけ確認してください。丸は結合点（時点）、矢印は作業で、矢印の横の数が作業日数です。結合点1の時刻は0日目を基準とします。</p>
+      <p><strong>最早・最遅・余裕の考え方:</strong> 最早結合点時刻は、開始からその結合点までで一番長い経路の日数です（合流点では遅い方、分岐点ではそのまま進みます）。最遅結合点時刻は、完了点から逆算します（分岐点では早い方を選びます）。余裕日数は「後ろの結合点の最遅時刻 − 前の結合点の最早時刻 − 作業日数」です。余裕日数0の作業をつないだ最長の経路がクリティカルパスです。</p>
+      <p><strong>短縮するとき:</strong> 短縮後の両経路を比べ直します。もともと最長でなかった経路が、短縮後に全体を決めることがあります。</p>
+      <p><strong>EVM の考え方:</strong> PVは予定価値（計画どおりなら得られるはずの出来高の価値）、EVは出来高（実際に進んだ分の価値）、ACは実コストです。SV = EV − PV（負なら遅れ）、CV = EV − AC（負なら予算超過）、SPI = EV ÷ PV、CPI = EV ÷ AC です。SPIとCPIは1未満なら悪い方向です。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字は半角にそろえます。日数やSV・CVは整数で書いてください（負の数は − ではなく半角の - を付けてください）。SPI・CPIは小数第3位までで書いてください（末尾の0は省略しても同じ答えとして扱います）。クリティカルパスは作業名をハイフンでつないで書いてください（例: P-Q-R のような形。大文字と小文字のどちらでも構いません）。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>図1 アローダイアグラム</h2>
+      <svg class="diagram" viewBox="0 0 560 230" role="img" aria-label="アローダイアグラム。結合点1から結合点2へ作業Aが3日、結合点2から結合点3へ作業Bが4日、結合点2から結合点4へ作業Cが2日、結合点3から結合点5へ作業Dが5日、結合点4から結合点5へ作業Eが6日。経路はA-B-DとA-C-Eの2本で、結合点5で合流する。">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#93a1b5"></path>
+          </marker>
+        </defs>
+        <line x1="68" y1="115" x2="172" y2="115" stroke="#93a1b5" stroke-width="2" marker-end="url(#arrow)"></line>
+        <line x1="208" y1="108" x2="321" y2="63" stroke="#93a1b5" stroke-width="2" marker-end="url(#arrow)"></line>
+        <line x1="208" y1="122" x2="321" y2="167" stroke="#93a1b5" stroke-width="2" marker-end="url(#arrow)"></line>
+        <line x1="358" y1="62" x2="480" y2="108" stroke="#93a1b5" stroke-width="2" marker-end="url(#arrow)"></line>
+        <line x1="358" y1="168" x2="480" y2="122" stroke="#93a1b5" stroke-width="2" marker-end="url(#arrow)"></line>
+        <circle cx="50" cy="115" r="18" fill="#202938" stroke="#4ea1ff" stroke-width="2"></circle>
+        <circle cx="190" cy="115" r="18" fill="#202938" stroke="#4ea1ff" stroke-width="2"></circle>
+        <circle cx="340" cy="55" r="18" fill="#202938" stroke="#4ea1ff" stroke-width="2"></circle>
+        <circle cx="340" cy="175" r="18" fill="#202938" stroke="#4ea1ff" stroke-width="2"></circle>
+        <circle cx="500" cy="115" r="18" fill="#202938" stroke="#4ea1ff" stroke-width="2"></circle>
+        <text x="50" y="115" fill="#dbe4f0" font-size="16" font-weight="600" text-anchor="middle" dominant-baseline="central">1</text>
+        <text x="190" y="115" fill="#dbe4f0" font-size="16" font-weight="600" text-anchor="middle" dominant-baseline="central">2</text>
+        <text x="340" y="55" fill="#dbe4f0" font-size="16" font-weight="600" text-anchor="middle" dominant-baseline="central">3</text>
+        <text x="340" y="175" fill="#dbe4f0" font-size="16" font-weight="600" text-anchor="middle" dominant-baseline="central">4</text>
+        <text x="500" y="115" fill="#dbe4f0" font-size="16" font-weight="600" text-anchor="middle" dominant-baseline="central">5</text>
+        <text x="120" y="94" fill="#e3b341" font-size="15" font-weight="600" text-anchor="middle">A 3日</text>
+        <text x="255" y="68" fill="#e3b341" font-size="15" font-weight="600" text-anchor="middle">B 4日</text>
+        <text x="255" y="172" fill="#e3b341" font-size="15" font-weight="600" text-anchor="middle">C 2日</text>
+        <text x="415" y="68" fill="#e3b341" font-size="15" font-weight="600" text-anchor="middle">D 5日</text>
+        <text x="415" y="172" fill="#e3b341" font-size="15" font-weight="600" text-anchor="middle">E 6日</text>
+      </svg>
+      <p class="figcap">作業一覧: Aは結合点1→2で3日、Bは2→3で4日、Cは2→4で2日、Dは3→5で5日、Eは4→5で6日。経路は A→B→D と A→C→E の2本で、結合点5で合流します。結合点1は0日目です。</p>
+    </section>
+    <section>
+      <h2>図1の問題（6問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+    <section>
+      <h2>EVM の問題（4問。PV・EV・AC は各問題文に書いてあります）</h2>
+      <div id="evm"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>早見表（式だけ。数値は問題文のものを使います）</summary>
+      <p class="mono">最早結合点時刻: その結合点への一番長い経路の日数（合流点は遅い方）</p>
+      <p class="mono">最遅結合点時刻: 完了点から逆算（分岐点は早い方）</p>
+      <p class="mono">余裕日数 = 後ろの最遅 − 前の最早 − 作業日数</p>
+      <p class="mono">短縮後: 両経路を比べ直す（最長でなかった経路が全体を決めることがある）</p>
+      <p class="mono">SV = EV − PV ／ CV = EV − AC</p>
+      <p class="mono">SPI = EV ÷ PV ／ CPI = EV ÷ AC（どちらも1未満なら悪い方向）</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"overall-duration", format:"decInt",
+    prompt:"図1で、全体の所要日数（結合点5の最早結合点時刻）は何日か？",
+    hint:"2つの経路の長さを比べます。A→B→DとA→C→Eで、長い方を選びます。合流点では遅い方が時刻を決めます。",
+    wrong:"11はA-C-E側の長さ（3+2+6）です。20は全作業を足したもので、正しい経路ではありません。長い経路で全体を決めてください。",
+    explanation:"A-B-Dは3+4+5=12日、A-C-Eは3+2+6=11日。合流点5の最早時刻は遅い方12日で、全体の所要日数も12日です。",
+    accept:["12"], reject:["11","20"] },
+  { id:"earliest-node3", format:"decInt",
+    prompt:"図1で、結合点3の最早結合点時刻は何日目か？",
+    hint:"結合点3に来る経路は1本だけです。結合点1からその結合点までの作業日数を順にたします。",
+    wrong:"結合点4の最早時刻と取り違えていませんか？ 結合点3はBの先です。AとBの日数をたしてください。",
+    explanation:"結合点2はAで3日目、結合点3はBで4日進むので、3+4=7日目です。",
+    accept:["7"], reject:["5","12"] },
+  { id:"latest-node2", format:"decInt",
+    prompt:"図1で、結合点2の最遅結合点時刻は何日目か？",
+    hint:"後ろから戻ります。結合点3と結合点4の最遅時刻が分かれば、それぞれからBとCの日数を引き、早い方を選びます。",
+    wrong:"C側からの逆算だけ（4）では遅すぎます。B側からの逆算と比べ、早い方（小さい方）が最遅結合点時刻になります。",
+    explanation:"結合点5は12日目です。結合点3の最遅は12-5=7、結合点4の最遅は12-6=6です。結合点2はmin(7-4, 6-2)=min(3, 4)=3日目です。",
+    accept:["3"], reject:["4","6"] },
+  { id:"slack-c", format:"decInt",
+    prompt:"図1で、作業Cの余裕日数（トータルフロート）は何日か？",
+    hint:"余裕日数は、(後ろの結合点の最遅時刻)から(前の結合点の最早時刻)と作業日数を引いて求めます。",
+    wrong:"0はクリティカルパス上の作業の余裕です。Cはクリティカルパス外です。結合点2の最早と結合点4の最遅を使ってください。",
+    explanation:"結合点2の最早は3、結合点4の最遅は6、Cは2日なので、余裕日数は6-3-2=1日です。",
+    accept:["1"], reject:["0","2"] },
+  { id:"critical-path", format:"path",
+    prompt:"図1のクリティカルパスを、作業名をハイフンでつないで答えると？",
+    hint:"余裕日数が0の作業だけをつないだ経路です。Aから始めて、順にたどります。",
+    wrong:"A-C-Eは11日で、もう一方の経路です。もっと長い経路を選び、余裕日数0の作業をつないでください。",
+    explanation:"A-B-Dは12日で最長です。A、B、Dの余裕日数は0なので、この3作業がクリティカルパスです。",
+    accept:["A-B-D","a-b-d"], reject:["A-C-E","A-B"] },
+  { id:"shorten-d-by2", format:"decInt",
+    prompt:"図1で作業Dを2日短縮する（5日から3日へ）と、全体の所要日数は何日になるか？",
+    hint:"短縮後の両経路の長さを比べ直します。短縮前は最長でなかった経路も、比べ直す必要があります。",
+    wrong:"10は短縮前の12から2を引いただけの値です。短縮後はもう一方の経路が全体を決める可能性があります。両経路を比べ直してください。",
+    explanation:"短縮後、A-B-Dは3+4+3=10日、A-C-Eは3+2+6=11日です。全体は長い方の11日になるので、2日短縮しても全体は1日しか縮みません。",
+    accept:["11"], reject:["10","12"] },
+  { id:"evm-sv", format:"decInt",
+    prompt:"PV=100、EV=80、AC=90で、SV（スケジュール差異）は何か？（負の数も含めて答える）",
+    hint:"SVはEVとPVの差です。EVからPVを引きます。進みが遅れているときの符号も考えてください。",
+    wrong:"符号にも注意してください。出来高EVが予定PVより小さいとき、SVは負になります。絶対値だけにしていませんか？",
+    explanation:"SV = EV - PV = 80 - 100 = -20です。負なので予定より遅れています。",
+    accept:["-20"], reject:["20","-10"] },
+  { id:"evm-cv", format:"decInt",
+    prompt:"PV=100、EV=80、AC=90で、CV（コスト差異）は何か？（負の数も含めて答える）",
+    hint:"CVはEVとACの差です。EVからACを引きます。",
+    wrong:"SVと取り違えていませんか？ CVは実コストACとの差です。EVからACを引いてください。",
+    explanation:"CV = EV - AC = 80 - 90 = -10です。負なので予算を超過しています。",
+    accept:["-10"], reject:["10","-20"] },
+  { id:"evm-cpi", format:"decFrac",
+    prompt:"PV=100、EV=80、AC=90で、CPI（コストパフォーマンス指数）を小数第3位で四捨五入すると？",
+    hint:"CPIはEVをACで割ります。割り算の順序に注意し、小数第3位で四捨五入します。",
+    wrong:"0.8はEV/PVでSPIの値です。1.125はAC/EVで、割り算を逆にしています。CPIはEV÷ACです。",
+    explanation:"CPI = EV ÷ AC = 80 ÷ 90 = 0.888… なので、小数第3位で四捨五入すると0.889です。",
+    accept:["0.889"], reject:["0.8","1.125"] },
+  { id:"evm-spi", format:"decFrac",
+    prompt:"PV=100、EV=80、AC=90で、SPI（スケジュールパフォーマンス指数）を小数第3位で四捨五入すると？",
+    hint:"SPIはEVをPVで割ります。CPIとは割る数が違います。",
+    wrong:"0.889はEV/ACでCPIの値です。1.25はPV/EVで、割り算を逆にしています。SPIはEV÷PVです。",
+    explanation:"SPI = EV ÷ PV = 80 ÷ 100 = 0.800です。0.8でも同じ値として正解になります。",
+    accept:["0.800","0.8"], reject:["0.889","1.25"] }
+];
+
+const FORMAT_EXAMPLE = {
+  decInt:"10進の整数で書いてください（例: 17）",
+  decFrac:"小数第3位まで書いてください（例: 0.123 のような形）",
+  path:"作業名をハイフンでつないで書いてください（例: P-Q-R のような形）"
+};
+const PLACEHOLDER = { decInt:"例: 17", decFrac:"例: 0.123", path:"例: P-Q-R" };
+const FORMAT_RE = {
+  decInt:/^[+-]?\d+$/,
+  decFrac:/^[+-]?\d+\.\d+$/,
+  path:/^[A-Za-z](-[A-Za-z])+$/
+};
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+function normalizeAnswer(format, raw){
+  const s0 = stripCommon(raw);
+  if (format === "path") return s0.toUpperCase();
+  if (format === "decInt" || format === "decFrac"){
+    let sign = "", s = s0;
+    if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+    else if (s.startsWith("+")) { s = s.slice(1); }
+    if (format === "decInt"){
+      s = s.replace(/^0+(?=\d)/, "");
+      return (s === "0" ? "" : sign) + s;
+    }
+    const pt = s.split(".");
+    if (pt.length === 2){
+      const ip = pt[0].replace(/^0+(?=\d)/, "") || "0";
+      const fp = pt[1].replace(/0+$/, "");
+      return sign + ip + (fp ? "." + fp : "");
+    }
+    return sign + s;
+  }
+  return s0;
+}
+function formatOk(task, raw){
+  return FORMAT_RE[task.format].test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+const DUR = { A:3, B:4, C:2, D:5, E:6 };
+const ABD = DUR.A + DUR.B + DUR.D;
+const ACE = DUR.A + DUR.C + DUR.E;
+console.assert(ABD === 12 && ACE === 11 && Math.max(ABD, ACE) === 12, "overall duration");
+console.assert(DUR.A + DUR.B === 7, "earliest node3");
+console.assert(Math.min((12 - DUR.D) - DUR.B, (12 - DUR.E) - DUR.C) === 3, "latest node2");
+console.assert((12 - DUR.E) - DUR.A - DUR.C === 1, "slack C");
+console.assert(Math.max(ABD - 2, ACE) === 11, "shorten D by 2");
+console.assert(80 - 100 === -20 && 80 - 90 === -10, "SV and CV");
+console.assert(Math.round((80 / 90) * 1000) / 1000 === 0.889, "CPI to 3dp");
+console.assert(Math.round((80 / 100) * 1000) / 1000 === 0.8, "SPI to 3dp");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER[task.format] || "" });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  $(i < 6 ? "quiz" : "evm").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(task.format, a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(row.task.format, raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(row.task, raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return;
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(row.task.format, cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ネットワーク計算と待ち行列</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0}
+  details.guide ul{margin:8px 0 0;padding-left:18px}
+  details.guide li{margin:2px 0}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul.tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  ul.tasks li.done{border-color:var(--ok)}
+  ul.tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul.tasks li .mark{font-family:Consolas,monospace;margin-right:4px}
+  ul.tasks li.done .mark{color:var(--ok)}
+  ul.tasks li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>ネットワーク計算と待ち行列 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 伝送効率込みの転送時間（逆算を含む）、回線利用率と必要回線速度、M/M/1の利用率・平均待ち時間・平均応答時間を計算できるようになります。bitとbyte、kとKiの取り違えも区別します。</p>
+      <p><strong>前提知識:</strong> 1バイト=8ビット、百分率（80%=0.80）、および次のかぎ括弧内の換算が問題文に書かれています。1MB=10<sup>6</sup>バイト、1Mbps=10<sup>6</sup>ビット/秒、1kB=1000バイト、1KiB=1024バイト、1kbps=1000ビット/秒です。</p>
+      <p><strong>公式の確認:</strong></p>
+      <ul>
+        <li>実効速度 = 回線速度 × 伝送効率</li>
+        <li>転送時間 = データ量（ビット） ÷ 実効速度（ビット/秒）</li>
+        <li>回線利用率 = 実効転送速度 ÷ 回線速度</li>
+        <li>必要回線速度 = 必要な実効速度 ÷ 伝送効率</li>
+        <li>M/M/1: λ = 到着率（件/秒）、μ = 処理率（件/秒）= 1 ÷ 平均処理時間（秒）</li>
+        <li>M/M/1: 利用率 ρ = λ ÷ μ、平均応答時間 W = 1 ÷ (μ − λ)、平均待ち時間 = W − 処理時間（1 ÷ μ）</li>
+      </ul>
+      <p><strong>進め方:</strong> 各問の入力欄に数値だけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます（NFKC）。桁区切りのカンマは付けず、単位（秒、Mbpsなど）も書かないでください。「小数第2位まで」と書かれた問題では0.80のように小数第2位まで書いてください。空欄は判定しません。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（10問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul class="tasks" id="tasks"></ul></section>
+    <details class="card ref"><summary>早見表</summary>
+      <p class="mono">1バイト = 8ビット</p>
+      <p class="mono">1kB = 1000バイト / 1KiB = 1024バイト</p>
+      <p class="mono">1MB = 10^6バイト / 1Mbps = 10^6ビット/秒</p>
+      <p class="mono">1kbps = 1000ビット/秒</p>
+      <p class="mono">転送時間 = データ量（ビット）÷（回線速度 × 伝送効率）</p>
+      <p class="mono">M/M/1: ρ = λ÷μ / W = 1÷(μ−λ) / 待ち時間 = W − 1÷μ</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"transfer-500mb-efficiency", format:"int",
+    prompt:"500MBのファイルを100Mbpsの回線（伝送効率80%）で送ると、何秒かかるか。1MB=10^6バイト、1Mbps=10^6ビット/秒、1バイト=8ビットとして、単位は秒とし、整数で答えなさい（単位は書かないこと）。",
+    hint:"まず500MBをビットに直します（×8）。実効速度は100Mbps×0.80です。時間はビット量÷実効速度で求めます。",
+    wrong:"バイトからビットへの×8をしたか、伝送効率80%を掛けた実効速度で割ったか確かめてください。効率で割るのと掛けるのを逆にしないことにも注意してください。",
+    explanation:"500MBは500×8=4000Mビットです。実効速度は100×0.80=80Mbpsなので、4000÷80=50秒です。",
+    accept:["50"], reject:["40","400"] },
+  { id:"transfer-125kib-64kbps", format:"int",
+    prompt:"125KiBのファイルを64kbpsの回線で送ると、何秒かかるか。1KiB=1024バイト、1kbps=1000ビット/秒、1バイト=8ビットとして、単位は秒とし、整数で答えなさい（単位は書かないこと）。",
+    hint:"分子はKiB（1024換算）、分母はkbps（1000換算）で換算基準が違います。125KiBをビットに直し、64kbpsをビット/秒に直します。",
+    wrong:"KiBは1024、kbpsは1000という換算の違いと、×8を1回だけしたか確かめてください。125×1024×8ビット÷64000ビット/秒の形になります。",
+    explanation:"125KiBは125×1024×8=1024000ビットです。64kbpsは64000ビット/秒なので、1024000÷64000=16秒です。",
+    accept:["16"], reject:["2","128"] },
+  { id:"transfer-data-amount-50mbps", format:"int",
+    prompt:"伝送効率80%の50Mbpsの回線で20秒間に送れるデータ量は何MBか。1Mbps=10^6ビット/秒、1バイト=8ビットとして、単位はMBとし、整数で答えなさい（単位は書かないこと）。",
+    hint:"まず実効速度を求め、20秒で送れるビット量を求めます。最後にMBに直すため8で割ります。",
+    wrong:"伝送効率80%は掛け算で実効速度を求めること、最後にビットからバイトへ8で割ることを確かめてください。",
+    explanation:"実効速度は50×0.80=40Mbpsです。20秒で800Mビット送れるので、800÷8=100MBです。",
+    accept:["100"], reject:["800","125"] },
+  { id:"line-utilization-600mb", format:"dec2",
+    prompt:"100Mbpsの回線で600MBを60秒で転送したときの回線利用率を求めなさい。回線利用率=実効転送速度÷回線速度、1MB=10^6バイト、1Mbps=10^6ビット/秒、1バイト=8ビットとして、小数第2位までで答えなさい（単位は書かないこと）。",
+    hint:"実効転送速度は、転送したビット量÷60秒です。まず600MBをビットに直します（×8）。",
+    wrong:"×8を忘れると実効速度が1/8になります。また、1−利用率である空きの割合と取り違えていないか確かめてください。",
+    explanation:"600MBは600×8=4800Mビットで、実効速度は4800÷60=80Mbpsです。回線利用率は80÷100=0.80です。",
+    accept:["0.80"], reject:["0.10","0.20"] },
+  { id:"required-line-speed-80mb", format:"int",
+    prompt:"80MBを10秒で送るには、伝送効率80%の回線が何Mbps必要か。1MB=10^6バイト、1Mbps=10^6ビット/秒、1バイト=8ビットとして、単位はMbpsとし、整数で答えなさい（単位は書かないこと）。",
+    hint:"必要な実効速度はビット量÷10秒です。回線速度は実効速度を伝送効率で割って求めます（逆算は割り算です）。",
+    wrong:"必要な実効速度を求めたあと、伝送効率80%で割ったか確かめてください。回線速度=実効速度÷0.80です。×8も1回だけか確認してください。",
+    explanation:"80MBは80×8=640Mビットで、必要な実効速度は640÷10=64Mbpsです。回線速度は64÷0.80=80Mbpsです。",
+    accept:["80"], reject:["64","640"] },
+  { id:"kib20-to-byte", format:"int",
+    prompt:"20KiBは何バイトか。1KiB=1024バイトとして、整数で答えなさい（単位は書かないこと）。",
+    hint:"Kiは1024を表します。k（1000）とは別です。",
+    wrong:"1KiB=1000バイトとkを取り違えていませんか。Kiでは1024を掛けます。8で割るのはビットへの換算で、バイトのままでは割りません。",
+    explanation:"20×1024=20480バイトです。",
+    accept:["20480"], reject:["20000","2560"] },
+  { id:"kb5-to-bit", format:"int",
+    prompt:"5kBは何ビットか。1kB=1000バイト、1バイト=8ビットとして、整数で答えなさい（単位は書かないこと）。",
+    hint:"まずkBをバイトに直し（1000倍）、次にバイトをビットに直します（8倍）。",
+    wrong:"kBは1000バイトで、KiB（1024バイト）とは違います。バイトからビットへの×8も忘れていないか確かめてください。",
+    explanation:"5kBは5×1000=5000バイトで、ビットでは5000×8=40000ビットです。",
+    accept:["40000"], reject:["5000","40960"] },
+  { id:"mm1-utilization", format:"dec2",
+    prompt:"1分間に平均6件の依頼があり、1件の平均処理時間（サービス時間）が6秒のM/M/1系の利用率を求めなさい。到着率と処理率の単位（件/秒）をそろえて計算し、小数第2位までで答えなさい（単位は書かないこと）。",
+    hint:"到着率は6件÷60秒です。処理率は1件÷6秒です。利用率=到着率÷処理率です。",
+    wrong:"到着率と処理率を逆に割ったり、分と秒の単位をそろえ忘れたりしていませんか。利用率は1を超えません。",
+    explanation:"到着率は6÷60=0.10件/秒、処理率は1÷6件/秒です。利用率は0.10÷(1÷6)=0.60です。",
+    accept:["0.60"], reject:["1.67","36.00"] },
+  { id:"mm1-waiting-time", format:"int",
+    prompt:"1分間に平均6件の依頼があり、1件の平均処理時間が6秒のM/M/1系で、依頼が到着してから処理が始まるまでの平均待ち時間を求めなさい。単位は秒とし、整数で答えなさい（単位は書かないこと）。",
+    hint:"平均待ち時間は平均応答時間から処理時間（6秒）を引いたものです。まずλとμを件/秒にそろえ、平均応答時間=1÷(μ−λ)で求めます。",
+    wrong:"平均応答時間と取り違えていませんか。待ち時間は応答時間から処理時間6秒を引いたもので、処理時間そのものではありません。",
+    explanation:"λ=0.10件/秒、μ=1÷6件/秒です。平均応答時間は1÷(1÷6−0.10)=15秒なので、平均待ち時間は15−6=9秒です。",
+    accept:["9"], reject:["6","15"] },
+  { id:"mm1-response-time", format:"int",
+    prompt:"1分間に平均6件の依頼があり、1件の平均処理時間が6秒のM/M/1系で、依頼が到着してから処理が終わるまでの平均応答時間を求めなさい。単位は秒とし、整数で答えなさい（単位は書かないこと）。",
+    hint:"平均応答時間は待ち時間と処理時間の合計です。λとμを件/秒にそろえ、1÷(μ−λ)で求めます。",
+    wrong:"待ち時間だけで止まっていませんか。平均応答時間は待ち時間に処理時間6秒を加えたものです。",
+    explanation:"λ=0.10件/秒、μ=1÷6件/秒なので、平均応答時間は1÷(1÷6−0.10)=15秒です（待ち時間9秒+処理時間6秒）。",
+    accept:["15"], reject:["9","6"] }
+];
+
+const FORMAT_EXAMPLE = {
+  int:"整数で書いてください（例: 150 のような整数。カンマや単位は不要です）",
+  dec2:"小数第2位までで書いてください（例: 0.75 のような小数第2位までの形）"
+};
+const PLACEHOLDER = { int:"例: 150", dec2:"例: 0.75" };
+const FORMAT_RE = {
+  int:/^[+-]?\d+$/,
+  dec2:/^[+-]?\d+\.\d{2}$/
+};
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+function normalizeAnswer(format, raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  if (format === "int"){
+    s = s.replace(/^0+(?=\d)/, "");
+    return (s === "0" ? "" : sign) + s;
+  }
+  // dec2: keep the two fraction digits exactly; strip leading zeros of the integer part.
+  const pt = s.split(".");
+  if (pt.length === 2){
+    const ip = pt[0].replace(/^0+(?=\d)/, "") || "0";
+    return sign + ip + "." + pt[1];
+  }
+  return sign + s;
+}
+function formatOk(task, raw){
+  const s = stripCommon(raw);
+  return FORMAT_RE[task.format].test(s);
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(500 * 8 / (100 * 0.8) === Number(TASKS[0].accept[0]), "q1 transfer with efficiency");
+console.assert(125 * 1024 * 8 / (64 * 1000) === Number(TASKS[1].accept[0]), "q2 KiB transfer");
+console.assert(50 * 0.8 * 20 / 8 === Number(TASKS[2].accept[0]), "q3 data amount");
+console.assert((600 * 8 / 60 / 100).toFixed(2) === TASKS[3].accept[0], "q4 utilization");
+console.assert(80 * 8 / 10 / 0.8 === Number(TASKS[4].accept[0]), "q5 required line speed");
+console.assert(20 * 1024 === Number(TASKS[5].accept[0]), "q6 KiB to byte");
+console.assert(5 * 1000 * 8 === Number(TASKS[6].accept[0]), "q7 kB to bit");
+{
+  const lambda = 6 / 60, mu = 1 / 6; // per second; exact fractions: 1/10 and 1/6, mu-lambda = 1/15
+  console.assert((lambda / mu).toFixed(2) === TASKS[7].accept[0], "q8 M/M/1 utilization");
+  console.assert(Math.round(1 / (mu - lambda) - 1 / mu) === Number(TASKS[8].accept[0]), "q9 M/M/1 waiting");
+  console.assert(Math.round(1 / (mu - lambda)) === Number(TASKS[9].accept[0]), "q10 M/M/1 response");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER[task.format] || "" });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(task.format, a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(row.task.format, raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(row.task, raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(row.task.format, cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

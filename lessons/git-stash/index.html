@@ -1,0 +1,1238 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Git の退避（stash で一旦置く）</title>
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2430;--line:#2d3a4a;--text:#dbe4f0;--dim:#93a1b5;--accent:#f07856;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341;--mono:Consolas,"Courier New",monospace}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.55}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  header h1 [data-version]{font-size:11px;font-weight:400;opacity:.7}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  .btn{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+  .btn:hover{border-color:var(--accent)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:820px){
+    main{display:flex;flex-direction:column}
+    main .col{display:contents}
+    section,details.card{max-width:100%}
+    .guide{order:1}
+    .rules{order:2}
+    .sec-terminal{order:3}
+    .sec-areas{order:4}
+    .sec-tasks{order:5}
+    .ref{order:6}
+  }
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary.g{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary.g{cursor:pointer}
+  .guide ul{margin:4px 0 8px;padding-left:18px}
+  .guide li{margin:2px 0;overflow-wrap:anywhere}
+  .guide .sub{margin:2px 0 2px 6px;padding-left:16px}
+  .mono{font-family:var(--mono);overflow-wrap:anywhere}
+  .okmark{color:var(--ok);font-weight:700}
+  .ngmark{color:var(--bad);font-weight:700}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px;overflow-wrap:anywhere}
+  .areas{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:start}
+  @media(max-width:700px){.areas{grid-template-columns:minmax(0,1fr)}}
+  .area{border:1px solid var(--line);border-radius:6px;background:var(--panel2);padding:8px 9px;min-width:0}
+  .area h3{font-size:12.5px;margin:0 0 1px}
+  .area .sub{font-family:var(--mono);font-size:11px;color:var(--dim);margin:0 0 6px}
+  .arrow{align-self:center;text-align:center;color:var(--accent);font-weight:700;font-size:12px;font-family:var(--mono);white-space:nowrap}
+  @media(max-width:700px){.arrow{justify-self:center}}
+  .afile{border-top:1px solid var(--line);padding:6px 0 2px}
+  .afile:first-of-type{border-top:none}
+  .fhead{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:3px}
+  .fname{font-family:var(--mono);font-size:12px;font-weight:700}
+  .badge{display:inline-block;padding:0 6px;border-radius:8px;border:1px solid var(--line);background:#121923;color:var(--dim);font-size:10.5px}
+  .badge.stage{color:var(--warn);border-color:#6b5a2f}
+  .badge.head{color:var(--ok);border-color:#2f6b4a}
+  .badge.untr{color:var(--accent);border-color:#6b3a2f}
+  .fcontent{margin:0;background:#0b0f16;border:1px solid var(--line);border-radius:4px;padding:5px 8px;font-family:var(--mono);font-size:12px;line-height:1.5;color:#cfe3ff;white-space:pre-wrap;word-break:break-word}
+  .emptyarea{color:var(--dim);font-size:12px;padding:4px 0}
+  .clirow{display:flex;gap:6px;align-items:flex-start}
+  #cli{flex:1 1 auto;min-width:0;width:100%;min-height:4.6em;background:#0b1710;border:1px solid #2f6b4a;border-radius:5px;color:#d7ffe4;padding:7px 9px;font-family:var(--mono);font-size:13px;resize:vertical}
+  #cli.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  #cli:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  #err{color:var(--bad);font-size:12px;min-height:1.2em;margin-top:4px;word-break:break-word;white-space:pre-wrap}
+  #err:empty{display:none}
+  #status{font-size:12.5px;margin:4px 0 0;min-height:1.2em;color:var(--dim);word-break:break-word}
+  #status.ok{color:var(--ok)}
+  #output{margin:8px 0 0;background:#0b0f16;border:1px solid var(--line);border-radius:5px;padding:9px 11px;font-family:var(--mono);font-size:12px;line-height:1.55;color:#cfe3ff;white-space:pre;overflow:auto;max-height:460px;min-height:3em}
+  ul.tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:var(--panel2);min-width:0}
+  ul.tasks li.done{border-color:var(--ok);box-shadow:inset 3px 0 0 var(--ok)}
+  ul.tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul.tasks li.done-after .mark{color:var(--warn)}
+  .mark{font-weight:700;color:var(--ok);min-height:1em}
+  .mark:empty{display:none}
+  .prompt{font-size:12.5px;line-height:1.45;margin-top:2px;overflow-wrap:anywhere}
+  .btns{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+  .hint,.answerbox{margin-top:6px;color:var(--dim);font-size:12px;word-break:break-word}
+  .hint[hidden],.answerbox[hidden]{display:none}
+  .answerbox{color:var(--text);background:#121a26;border:1px solid var(--line);border-radius:5px;padding:7px 9px}
+  .answerbox code{display:block;font-family:var(--mono);font-size:12px;color:#9fd0ff;white-space:pre-wrap;word-break:break-word;margin-bottom:5px}
+  .answerbox p{margin:0}
+  .ref p{margin:6px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .ref .mono{color:var(--text)}
+  #count{font-size:12px;color:var(--dim)}
+  #resMeta{font-size:12px;color:var(--dim);margin:6px 0 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>Git の退避（stash で一旦置く） <span data-version="1.0.0">v1.0.0</span></h1>
+  <span id="count">達成 0 / 9</span>
+  <button id="reset" class="btn" type="button">リセット</button>
+</header>
+<main>
+  <div class="col">
+    <details class="card guide" open>
+      <summary class="g">はじめに（この教材でできるようになること・進め方）</summary>
+      <ul>
+        <li>できるようになること: 作業中の変更を退避して作業ツリーをきれいにし、あとで戻せるようになります。退避の一覧・中身の確認、枝を変えて戻す場面も試します。</li>
+        <li>進め方: 端末欄に書いて「実行」を押します。複数行は上から実行され、満たしたタスクに「○ 達成」が付きます。</li>
+        <li>解く順番: 順不同です。状態は次の問に残るので、必要なら「リポジトリだけ最初に戻す」を押してください（達成は消えません）。進捗は保存されません。</li>
+      </ul>
+    </details>
+    <details class="card guide rules">
+      <summary class="g">前提・使えるコマンドと細かい決まり</summary>
+      <ul>
+        <li>前提知識: 前教材 git-commit（<span class="mono">add</span>・<span class="mono">commit</span>・<span class="mono">status</span>・<span class="mono">log</span> と、作業中・次に残す分・残した分の 3 つの場所）。枝の切り替えは前教材 git-branch の <span class="mono">switch</span> の形を使います。追記は <span class="mono">echo "文字" &gt;&gt; memo.txt</span> の形で書きます。</li>
+        <li>はじめの状態: 現在のフォルダは <span class="mono">/home/learner/project</span> です。リポジトリには 2 回のコミット（最初の記録・卵も買うを追記）があり、今の枝は <span class="mono">main</span> です。同じ位置に <span class="mono">feature</span> という枝もあります。<span class="mono">memo.txt</span>（買い物メモ）は 3 行、<span class="mono">todo.txt</span>（レポートを書く）は追跡対象外です。退避はまだありません。</li>
+        <li>退避と取り消しの違い: 作業中の変更を捨てずに一時的に置くのが退避です。変更を元に戻して消す操作（<span class="mono">restore</span>・<span class="mono">reset</span>・<span class="mono">revert</span>）とは別で、この教材ではそれらは対応していません。退避した変更は、あとで戻すまで消えません。</li>
+        <li>使えるコマンド（書式だけ。並びは abc 順です）: <span class="mono">git add memo.txt</span>、<span class="mono">git branch</span>、<span class="mono">git commit -m "メッセージ"</span>、<span class="mono">git diff</span>、<span class="mono">git log</span>、<span class="mono">git stash</span>、<span class="mono">git stash apply</span>、<span class="mono">git stash list</span>、<span class="mono">git stash pop</span>、<span class="mono">git stash push -m "メッセージ"</span>、<span class="mono">git stash show</span>、<span class="mono">git status</span>、<span class="mono">git switch feature</span>、<span class="mono">echo "文字" &gt;&gt; memo.txt</span>、<span class="mono">cat</span>、<span class="mono">ls</span>、<span class="mono">pwd</span>。</li>
+        <li>ほかの書き方: 退避を戻すときは <span class="mono">stash@{0}</span> のように番号で指定できます（新しい順に 0 から）。枝は <span class="mono">git switch -c &lt;名前&gt;</span> で新しく作って切り替えることもできます。メッセージを省いた退避も書けます。</li>
+        <li>対応しない書き方: 追跡対象外のファイルも退避する指定、退避の削除だけを行う指定、<span class="mono">restore</span>・<span class="mono">reset</span>・<span class="mono">revert</span>、<span class="mono">push</span>・<span class="mono">pull</span>、パイプ、<span class="mono">cd</span>。退避できるのは追跡中の変更だけで、<span class="mono">todo.txt</span> のような追跡対象外のファイルは退避しても残ります。</li>
+        <li>進め方（細かい決まり）: 下の端末欄にコマンドを書いて「実行」ボタン（または Ctrl+Enter）を押します。テキスト欄のため Enter は改行です。複数行書くと上から順に実行し、1 回の実行の中で各行を実行した時点の状態を全タスクと照らします。条件を満たしたタスクに「○ 達成」が付き、一度付いた「○ 達成」はリセットまで消えません。途中でエラーになったらそこで止まります（前の行は適用済みです）。操作の結果は次の問にも残るため、1 問ごとに「リポジトリだけ最初に戻す」を押すと、達成を消さずに初期状態から解けます。</li>
+        <li>入力の決まり: コマンド・ファイル名・メッセージは大文字小文字を区別します。全角の英数字と記号は半角にそろえます。前後の空白は無視します。空欄は判定しません。空行と <span class="mono">#</span> で始まる行は読み飛ばします。再読み込みすると最初に戻ります。</li>
+        <li>表示の見方: 左は「作業中」、真ん中は「次に残す分」、右は「残した分」（今の枝の最後のコミット）です。その下の「退避した変更」に、置いた退避が新しい順に並びます。次に残す分に入れた変更を退避して戻すと、作業中の変更として戻ります（実際の git の既定の戻し方と同じです）。</li>
+        <li>この教材の決まり: 作者は <span class="mono">Learner &lt;learner@example.invalid&gt;</span>、日時は 2027-01-01 00:00:00 +0000 に固定して表示します。コミットハッシュもこの条件で計算するので、手順どおりに実行すれば実際の git と同じ値になります。</li>
+      </ul>
+    </details>
+
+    <section class="sec-areas">
+      <h2>3つの場所（作業中・次に残す分・残した分）と退避</h2>
+      <p class="note">コマンドを実行するたびに更新されます。退避すると作業中の変更が消えて下の「退避した変更」に移ります。</p>
+      <div class="areas" id="areas"></div>
+      <div class="area" style="margin-top:8px">
+        <h3>退避した変更</h3>
+        <p class="sub">stash（新しい順に stash@{0} から）</p>
+        <div id="stashAreas"></div>
+      </div>
+    </section>
+
+    <section class="sec-terminal">
+      <h2>仮想端末で実行する</h2>
+      <span class="note" style="display:block">現在のフォルダは <span class="mono">/home/learner/project</span> です。ファイルの追記は <span class="mono">echo "文字" &gt;&gt; memo.txt</span>、確認は <span class="mono">cat memo.txt</span> です。</span>
+      <div class="clirow">
+        <textarea id="cli" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="echo &quot;パンも買う&quot; &gt;&gt; memo.txt"></textarea>
+        <button id="run" class="btn" type="button">実行</button>
+        <button id="clear" class="btn" type="button">クリア</button>
+      </div>
+      <div id="err"></div>
+      <p id="status" role="status"></p>
+      <pre id="output">コマンドを実行すると、ここに端末の出力が出ます。リポジトリは準備済みで、今の枝は main です。</pre>
+      <p id="resMeta"></p>
+      <div class="btns"><button id="resetRepo" class="btn" type="button">リポジトリだけ最初に戻す</button></div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section class="sec-tasks">
+      <h2>タスク</h2>
+      <ul class="tasks" id="tasks"></ul>
+    </section>
+    <details class="card ref">
+      <summary class="g">コマンドの早見表（書式）</summary>
+      <p class="mono">git stash push -m "買い物メモの途中"</p>
+      <p class="mono">git stash list</p>
+      <p class="mono">git stash show</p>
+      <p class="mono">git stash show -p</p>
+      <p class="mono">git stash apply</p>
+      <p class="mono">git stash apply stash@{1}</p>
+      <p class="mono">git stash pop</p>
+      <p class="mono">git stash pop stash@{1}</p>
+      <p class="mono">git branch</p>
+      <p class="mono">git switch feature</p>
+      <p class="mono">git switch -c work</p>
+      <p class="mono">git status / git diff / git log</p>
+      <p>書式だけを並べています。出力の文言と状態の変わり方は実際の git に合わせています。</p>
+    </details>
+  </div>
+</main>
+<script>
+(function(){
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); for (const k of kids) { if (k === null || k === undefined) continue; e.append(k.nodeType ? k : document.createTextNode(String(k))); } return e; };
+
+  // ====CORE START====
+  const PROJECT_PATH = "/home/learner/project";
+  const AUTHOR_LINE = "Learner <learner@example.invalid>";
+  const COMMIT_TS = 1798761600;
+  const DATE_LINE = "Fri Jan 1 00:00:00 2027 +0000";
+  const GIT_SUBS = ["init", "status", "add", "commit", "log", "diff", "stash", "branch", "switch", "checkout"];
+
+  // ---- SHA-1 (for git object hashes) ---------------------------------------
+  function sha1Bytes(input){
+    const ml = input.length;
+    const paddedLength = Math.ceil((ml + 9) / 64) * 64;
+    const msg = new Uint8Array(paddedLength);
+    msg.set(input); msg[ml] = 0x80;
+    const dv = new DataView(msg.buffer);
+    dv.setUint32(paddedLength - 8, Math.floor(ml / 0x20000000) >>> 0, false);
+    dv.setUint32(paddedLength - 4, (ml * 8) >>> 0, false);
+    let h0 = 0x67452301 | 0, h1 = 0xEFCDAB89 | 0, h2 = 0x98BADCFE | 0, h3 = 0x10325476 | 0, h4 = 0xC3D2E1F0 | 0;
+    const w = new Int32Array(80);
+    const rol = (x, n) => (x << n) | (x >>> (32 - n));
+    for (let chunk = 0; chunk < paddedLength; chunk += 64) {
+      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(chunk + i * 4, false) | 0;
+      for (let i = 16; i < 80; i++) w[i] = rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+      let a = h0, b = h1, c = h2, d = h3, e = h4;
+      for (let i = 0; i < 80; i++) {
+        let f, k;
+        if (i < 20) { f = (b & c) | (~b & d); k = 0x5A827999; }
+        else if (i < 40) { f = b ^ c ^ d; k = 0x6ED9EBA1; }
+        else if (i < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDC; }
+        else { f = b ^ c ^ d; k = 0xCA62C1D6; }
+        const temp = (rol(a, 5) + f + e + k + w[i]) | 0;
+        e = d; d = c; c = rol(b, 30); b = a; a = temp;
+      }
+      h0 = (h0 + a) | 0; h1 = (h1 + b) | 0; h2 = (h2 + c) | 0; h3 = (h3 + d) | 0; h4 = (h4 + e) | 0;
+    }
+    const out = new Uint8Array(20);
+    const odv = new DataView(out.buffer);
+    [h0, h1, h2, h3, h4].forEach((h, i) => odv.setUint32(i * 4, h >>> 0, false));
+    return out;
+  }
+  function utf8(s){ return new TextEncoder().encode(String(s)); }
+  function concatBytes(parts){
+    const total = parts.reduce((s, p) => s + p.length, 0);
+    const out = new Uint8Array(total); let off = 0;
+    for (const p of parts) { out.set(p, off); off += p.length; }
+    return out;
+  }
+  function bytesToHex(bytes){ return Array.from(bytes).map(b => b.toString(16).padStart(2, "0")).join(""); }
+  function gitObjectHash(type, body){
+    return sha1Bytes(concatBytes([utf8(type + " " + body.length + "\0"), body]));
+  }
+  function blob(content){ return gitObjectHash("blob", utf8(content || "")); }
+  function blobShort(content){ return bytesToHex(blob(content)).slice(0, 7); }
+  function treeHashHex(files){
+    const names = Object.keys(files).sort();
+    const entries = names.map(n => concatBytes([utf8("100644 " + n + "\0"), blob(files[n])]));
+    return bytesToHex(gitObjectHash("tree", concatBytes(entries)));
+  }
+  function commitHashHex(files, parentHex, message){
+    let body = "tree " + treeHashHex(files) + "\n";
+    if (parentHex) body += "parent " + parentHex + "\n";
+    body += "author " + AUTHOR_LINE + " " + COMMIT_TS + " +0000\n";
+    body += "committer " + AUTHOR_LINE + " " + COMMIT_TS + " +0000\n";
+    body += "\n" + message + "\n";
+    return bytesToHex(gitObjectHash("commit", utf8(body)));
+  }
+
+  // ---- world ----------------------------------------------------------------
+  function seedCommits(){
+    const files1 = { "memo.txt": "買い物メモ\n牛乳\n" };
+    const h1 = commitHashHex(files1, null, "最初の記録");
+    const files2 = { "memo.txt": "買い物メモ\n牛乳\n卵も買う\n" };
+    const h2 = commitHashHex(files2, h1, "卵も買うを追記");
+    return [
+      { hash: h1, message: "最初の記録", files: files1, parent: null },
+      { hash: h2, message: "卵も買うを追記", files: files2, parent: h1 }
+    ];
+  }
+  function initialWorld(){
+    const commits = seedCommits();
+    const headFiles = Object.assign({}, commits[commits.length - 1].files);
+    return {
+      repo: true,
+      branch: "main",
+      working: { "memo.txt": "買い物メモ\n牛乳\n卵も買う\n", "todo.txt": "レポートを書く\n" },
+      index: Object.assign({}, headFiles),
+      headFiles: Object.assign({}, headFiles),
+      commits: commits.map(c => ({ hash: c.hash, message: c.message, files: Object.assign({}, c.files), parent: c.parent })),
+      branches: {
+        main: { commits: commits.map(c => ({ hash: c.hash, message: c.message, files: Object.assign({}, c.files), parent: c.parent })), headFiles: Object.assign({}, headFiles) },
+        feature: { commits: commits.map(c => ({ hash: c.hash, message: c.message, files: Object.assign({}, c.files), parent: c.parent })), headFiles: Object.assign({}, headFiles) }
+      },
+      stash: []
+    };
+  }
+  function saveBranchSnapshot(world){
+    world.branches[world.branch] = {
+      commits: world.commits.map(c => ({ hash: c.hash, message: c.message, files: Object.assign({}, c.files), parent: c.parent })),
+      headFiles: Object.assign({}, world.headFiles || {})
+    };
+  }
+  function snapWorld(world){
+    return JSON.parse(JSON.stringify({
+      working: world.working, index: world.index || {}, branch: world.branch,
+      commits: (world.commits || []).map(c => c.hash),
+      stash: (world.stash || []).map(e => ({ message: e.message, branch: e.branch, files: Object.assign({}, e.files) }))
+    }));
+  }
+  function sortedKeys(obj){ return Object.keys(obj || {}).sort(); }
+  function linesOf(content){
+    const s = String(content || "");
+    if (s === "") return [];
+    const parts = s.split("\n");
+    if (parts[parts.length - 1] === "") parts.pop();
+    return parts;
+  }
+  function classify(world){
+    const index = world.index || {};
+    const head = world.headFiles || {};
+    const staged = [];
+    for (const name of sortedKeys(index)) {
+      if (!Object.prototype.hasOwnProperty.call(head, name)) staged.push({ name, kind: "new file" });
+      else if (head[name] !== index[name]) staged.push({ name, kind: "modified" });
+    }
+    const unstaged = sortedKeys(index).filter(n => world.working[n] !== index[n]);
+    const untracked = sortedKeys(world.working).filter(n =>
+      !Object.prototype.hasOwnProperty.call(index, n) && !Object.prototype.hasOwnProperty.call(head, n));
+    return { staged, unstaged, untracked };
+  }
+  function formatStatus(world){
+    const c = classify(world);
+    const lines = ["On branch " + world.branch];
+    if (!world.commits.length) lines.push("", "No commits yet");
+    const section = (title) => { if (!(lines.length === 1 && lines[0].startsWith("On branch "))) lines.push(""); lines.push(title); };
+    if (c.staged.length) {
+      section("Changes to be committed:");
+      lines.push(world.commits.length
+        ? '  (use "git restore --staged <file>..." to unstage)'
+        : '  (use "git rm --cached <file>..." to unstage)');
+      for (const s of c.staged) lines.push("\t" + s.kind + ":   " + s.name);
+    }
+    if (c.unstaged.length) {
+      section("Changes not staged for commit:");
+      lines.push('  (use "git add <file>..." to update what will be committed)');
+      lines.push('  (use "git restore <file>..." to discard changes in working directory)');
+      for (const n of c.unstaged) lines.push("\tmodified:   " + n);
+    }
+    if (c.untracked.length) {
+      section("Untracked files:");
+      lines.push('  (use "git add <file>..." to include in what will be committed)');
+      for (const n of c.untracked) lines.push("\t" + n);
+    }
+    if (!c.staged.length && !c.unstaged.length && !c.untracked.length) {
+      if (!world.commits.length) lines.push("", 'nothing to commit (create/copy files and use "git add" to track)');
+      else lines.push("nothing to commit, working tree clean");
+    } else if (!c.staged.length && !c.unstaged.length && c.untracked.length) {
+      lines.push("", 'nothing added to commit but untracked files present (use "git add" to track)');
+    } else if (!c.staged.length && c.unstaged.length) {
+      lines.push("", 'no changes added to commit (use "git add" and/or "git commit -a")');
+    }
+    return lines.join("\n");
+  }
+  function statusForFailedCommit(world){
+    const text = formatStatus(world);
+    if (world.commits.length) return text;
+    const lines = text.split("\n");
+    const idx = lines.indexOf("No commits yet");
+    if (idx >= 0) lines[idx] = "Initial commit";
+    return lines.join("\n");
+  }
+
+  // ---- line diff -------------------------------------------------------------
+  function diffOps(oldLines, newLines){
+    const m = oldLines.length, n = newLines.length;
+    const dp = [];
+    for (let i = 0; i <= m; i++) dp.push(new Int32Array(n + 1));
+    for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) {
+      dp[i][j] = oldLines[i] === newLines[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+    const ops = []; let i = 0, j = 0;
+    while (i < m && j < n) {
+      if (oldLines[i] === newLines[j]) { ops.push({ t: " ", text: oldLines[i] }); i++; j++; }
+      else if (dp[i + 1][j] >= dp[i][j + 1]) { ops.push({ t: "-", text: oldLines[i] }); i++; }
+      else { ops.push({ t: "+", text: newLines[j] }); j++; }
+    }
+    while (i < m) { ops.push({ t: "-", text: oldLines[i] }); i++; }
+    while (j < n) { ops.push({ t: "+", text: newLines[j] }); j++; }
+    return ops;
+  }
+  function hunkRange(start, count){ return count === 1 ? String(start) : start + "," + count; }
+  function unifiedDiff(name, oldContent, newContent){
+    const ops = diffOps(linesOf(oldContent), linesOf(newContent));
+    const oldCount = ops.filter(o => o.t !== "+").length;
+    const newCount = ops.filter(o => o.t !== "-").length;
+    const head = "@@ -" + hunkRange(oldCount ? 1 : 0, oldCount) + " +" + hunkRange(newCount ? 1 : 0, newCount) + " @@";
+    return "diff --git a/" + name + " b/" + name + "\n"
+      + "index " + blobShort(oldContent) + ".." + blobShort(newContent) + " 100644\n"
+      + "--- a/" + name + "\n"
+      + "+++ b/" + name + "\n"
+      + head + "\n"
+      + ops.map(o => o.t + o.text).join("\n");
+  }
+  function countDiff(oldContent, newContent){
+    const ops = diffOps(linesOf(oldContent), linesOf(newContent));
+    return {
+      ins: ops.filter(o => o.t === "+").length,
+      del: ops.filter(o => o.t === "-").length,
+      addedLines: ops.filter(o => o.t === "+").map(o => o.text),
+      removedLines: ops.filter(o => o.t === "-").map(o => o.text)
+    };
+  }
+
+  // ---- shell tokenizer ---------------------------------------------------------
+  function tokenizeShell(line){
+    const tokens = []; let cur = "", has = false, inS = false, inD = false;
+    const flush = () => { if (has || cur) { tokens.push(cur); cur = ""; has = false; } };
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (inS) { if (c === "'") inS = false; else cur += c; continue; }
+      if (inD) {
+        if (c === '"') inD = false;
+        else if (c === "\\" && i + 1 < line.length && (line[i + 1] === '"' || line[i + 1] === "\\")) { cur += line[++i]; }
+        else cur += c;
+        continue;
+      }
+      if (c === "'") { inS = true; has = true; continue; }
+      if (c === '"') { inD = true; has = true; continue; }
+      if (/\s/.test(c)) { flush(); continue; }
+      if (c === ">") {
+        flush();
+        if (line[i + 1] === ">") { tokens.push(">>"); i++; } else tokens.push(">");
+        continue;
+      }
+      if (c === ";" || c === "|" || c === "&") {
+        throw new Error("この教材では1行に1つのコマンドだけ対応しています（パイプや ; は未対応です。コマンドを1行ずつ書いてください）");
+      }
+      if (c === "\\" && i + 1 < line.length) { cur += line[++i]; has = true; continue; }
+      cur += c; has = true;
+    }
+    if (inS || inD) throw new Error("引用符が閉じられていません。'...' か \"...\" で囲んでください（例: git commit -m \"最初の記録\"）");
+    flush();
+    return tokens;
+  }
+  function normalizeFileName(name){
+    let s = String(name);
+    while (s.startsWith("./")) s = s.slice(2);
+    return s;
+  }
+  function validFileName(name){
+    return /^[A-Za-z0-9._-]+$/.test(name) && name !== "." && name !== "..";
+  }
+  function requireRepo(world){
+    if (!world.repo) {
+      throw new Error("fatal: not a git repository (or any parent up to mount point /)\nStopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).\n（まだリポジトリがありません。先に git init を実行してください）");
+    }
+  }
+  function gitFailure(gitOutput, message){
+    const e = new Error(message);
+    e.gitOutput = gitOutput;
+    return e;
+  }
+  function editDistance(a, b){
+    const d = [];
+    for (let i = 0; i <= a.length; i++) { d.push([i]); }
+    for (let j = 0; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    return d[a.length][b.length];
+  }
+
+  // ---- command handlers -----------------------------------------------------------
+  function cmdEcho(world, tokens){
+    const body = tokens.slice(1);
+    const opIdx = body.findIndex(t => t === ">" || t === ">>");
+    if (opIdx < 0) {
+      return { op: "echo", output: body.join(" "), info: { text: body.join(" ") } };
+    }
+    const words = body.slice(0, opIdx);
+    const rest = body.slice(opIdx + 1);
+    if (rest.length !== 1) throw new Error("リダイレクトの書き方が違います（例: echo \"卵も買う\" >> memo.txt）");
+    const rawName = rest[0];
+    const name = normalizeFileName(rawName);
+    if (!validFileName(name)) throw new Error("この教材で扱うファイル名はこのフォルダ直下の名前だけです（指定: " + rawName + "）");
+    const text = words.join(" ") + "\n";
+    const mode = body[opIdx] === ">>" ? "append" : "overwrite";
+    if (mode === "append") world.working[name] = (world.working[name] || "") + text;
+    else world.working[name] = text;
+    return { op: "echo", output: "", info: { file: name, text, mode } };
+  }
+  function cmdCat(world, tokens){
+    const args = tokens.slice(1);
+    if (!args.length) throw new Error("cat にはファイル名が必要です（例: cat memo.txt）");
+    let out = "";
+    for (const a of args) {
+      if (a.startsWith("-")) throw new Error("cat のオプションには未対応です: " + a + "（cat <ファイル名> の形で書いてください）");
+      const name = normalizeFileName(a);
+      if (!Object.prototype.hasOwnProperty.call(world.working, name)) throw new Error("cat: " + name + ": No such file or directory");
+      out += world.working[name];
+    }
+    return { op: "cat", output: out.replace(/\n$/, ""), info: { files: args.map(normalizeFileName) } };
+  }
+  function cmdLs(world, tokens){
+    const args = tokens.slice(1);
+    if (args.some(a => a.startsWith("-"))) throw new Error("ls のオプションには未対応です（ls とだけ書いてください）");
+    if (args.length > 1) throw new Error("ls に書けるのはファイル名か . が1つだけです");
+    if (args.length === 1 && normalizeFileName(args[0]) !== ".") {
+      const name = normalizeFileName(args[0]);
+      if (!Object.prototype.hasOwnProperty.call(world.working, name)) throw new Error("ls: cannot access '" + name + "': No such file or directory");
+      return { op: "ls", output: name, info: { files: [name] } };
+    }
+    const files = sortedKeys(world.working);
+    return { op: "ls", output: files.join("\n"), info: { files } };
+  }
+  function gitInit(world, args){
+    if (args.length && !(args.length === 1 && args[0] === ".")) {
+      throw new Error("この教材では git init（今いるフォルダ）だけ対応しています（指定: " + args.join(" ") + "）");
+    }
+    if (!world.repo) {
+      world.repo = true; world.index = {}; world.headFiles = {};
+      return { op: "init", output: "Initialized empty Git repository in " + PROJECT_PATH + "/.git/", info: { fresh: true } };
+    }
+    return { op: "init", output: "Reinitialized existing Git repository in " + PROJECT_PATH + "/.git/", info: { fresh: false } };
+  }
+  function onlyNoArgs(sub, args){
+    if (args.length) throw new Error("この教材では引数なしの git " + sub + " だけ対応しています（指定: " + args.join(" ") + "）");
+  }
+  function gitStatus(world, args){
+    requireRepo(world);
+    onlyNoArgs("status", args);
+    const c = classify(world);
+    return { op: "status", output: formatStatus(world), info: { staged: c.staged.map(s => s.name), unstaged: c.unstaged.slice(), untracked: c.untracked.slice(), commitCount: world.commits.length } };
+  }
+  function gitAdd(world, args){
+    requireRepo(world);
+    if (!args.length) {
+      return { op: "add", output: "Nothing specified, nothing added.\nhint: Maybe you wanted to say 'git add .'?\nhint: Disable this message with \"git config set advice.addEmptyPathspec false\"", info: { files: [] } };
+    }
+    const badOpt = args.find(a => a.startsWith("-"));
+    if (badOpt) throw new Error("git add のオプションには未対応です: " + badOpt + "（git add memo.txt や git add . の形で書いてください）");
+    const expanded = [];
+    for (const a of args) {
+      if (a === ".") { for (const n of sortedKeys(world.working)) if (!expanded.includes(n)) expanded.push(n); continue; }
+      const name = normalizeFileName(a);
+      if (!Object.prototype.hasOwnProperty.call(world.working, name)) throw new Error("fatal: pathspec '" + a + "' did not match any files");
+      if (!expanded.includes(name)) expanded.push(name);
+    }
+    for (const n of expanded) world.index[n] = world.working[n];
+    return { op: "add", output: "", info: { files: expanded.slice() } };
+  }
+  function gitCommit(world, args){
+    requireRepo(world);
+    const messages = []; const paths = [];
+    for (let i = 0; i < args.length; i++) {
+      const tok = args[i];
+      if (tok === "-m") {
+        if (i + 1 >= args.length) throw new Error("error: switch 'm' requires a value（-m の後にメッセージを書いてください。例: git commit -m \"最初の記録\"）");
+        messages.push(args[++i]);
+      } else if (tok.startsWith("-")) {
+        throw new Error("未対応のオプションです: " + tok + "（この教材の git commit は -m \"メッセージ\" の形だけ対応しています）");
+      } else {
+        paths.push(tok);
+      }
+    }
+    if (paths.length) {
+      const p = paths[0];
+      const known = world.index && (Object.prototype.hasOwnProperty.call(world.index, p) || Object.prototype.hasOwnProperty.call(world.headFiles || {}, p));
+      if (known) throw new Error("この教材では git commit -m \"メッセージ\" の後にファイル名を書く形には未対応です。先に git add " + p + " を実行し、続けて git commit -m \"メッセージ\" と書いてください");
+      throw new Error("error: pathspec '" + p + "' did not match any file(s) known to git" + (messages.length ? "" : "\n（メッセージは -m の後に書いてください。例: git commit -m \"最初の記録\"）"));
+    }
+    if (!messages.length) {
+      throw new Error("この教材ではエディタを開かないため、git commit -m \"メッセージ\" の形で書いてください（実際の git では -m がないとエディタが開きます）");
+    }
+    const message = messages.join("\n\n");
+    if (!message.trim()) throw new Error("Aborting commit due to empty commit message.（メッセージを書いてください）");
+    const head = world.headFiles || {};
+    const changed = [...new Set([...sortedKeys(world.index), ...sortedKeys(head)])].filter(n => world.index[n] !== head[n]).sort();
+    if (!changed.length) {
+      throw gitFailure(statusForFailedCommit(world), "ステージされた変更がないためコミットできませんでした。git add で次に残す分に入れてから git commit してください（上の出力は git status と同じ状態です）");
+    }
+    let ins = 0, del = 0;
+    for (const n of changed) { const c = countDiff(head[n] || "", world.index[n] || ""); ins += c.ins; del += c.del; }
+    const created = sortedKeys(world.index).filter(n => !Object.prototype.hasOwnProperty.call(head, n));
+    const parent = world.commits.length ? world.commits[world.commits.length - 1].hash : null;
+    const filesSnapshot = Object.assign({}, world.index);
+    const hash = commitHashHex(filesSnapshot, parent, message);
+    const first = !world.commits.length;
+    world.commits.push({ hash, message, files: filesSnapshot, parent });
+    world.headFiles = Object.assign({}, filesSnapshot);
+    if (world.branches) saveBranchSnapshot(world);
+    const parts = [" " + changed.length + " file" + (changed.length === 1 ? "" : "s") + " changed"];
+    if (ins > 0) parts.push(changed.length && del >= 0 ? ins + " insertion" + (ins === 1 ? "" : "s") + "(+)" : "");
+    if (del > 0) parts.push(del + " deletion" + (del === 1 ? "" : "s") + "(-)");
+    const lines = ["[main" + (first ? " (root-commit)" : "") + " " + hash.slice(0, 7) + "] " + message.split("\n")[0]];
+    lines.push(parts.filter(Boolean).join(", "));
+    for (const n of created) lines.push(" create mode 100644 " + n);
+    return { op: "commit", output: lines.join("\n"), info: { message, changedFiles: changed.slice(), createdFiles: created.slice(), hash, insertions: ins, deletions: del } };
+  }
+  function gitDiff(world, args){
+    requireRepo(world);
+    onlyNoArgs("diff", args);
+    const changedFiles = [];
+    const blocks = [];
+    for (const name of sortedKeys(world.index)) {
+      if (world.working[name] !== world.index[name]) {
+        const c = countDiff(world.index[name], world.working[name] || "");
+        changedFiles.push({ file: name, addedLines: c.addedLines, removedLines: c.removedLines });
+        blocks.push(unifiedDiff(name, world.index[name], world.working[name] || ""));
+      }
+    }
+    return { op: "diff", output: blocks.join("\n"), info: { changedFiles } };
+  }
+  function gitLog(world, args){
+    requireRepo(world);
+    onlyNoArgs("log", args);
+    if (!world.commits.length) throw new Error("fatal: your current branch 'main' does not have any commits yet");
+    const parts = [];
+    for (let i = world.commits.length - 1; i >= 0; i--) {
+      const c = world.commits[i];
+      const msg = c.message.split("\n").map(l => "    " + l).join("\n");
+      parts.push("commit " + c.hash + "\nAuthor: " + AUTHOR_LINE + "\nDate:   " + DATE_LINE + "\n\n" + msg);
+    }
+    return { op: "log", output: parts.join("\n\n"), info: { messagesNewestFirst: world.commits.slice().reverse().map(c => c.message) } };
+  }
+  function gitBranch(world, args){
+    requireRepo(world);
+    if (!world.branches) throw new Error("この教材の枝の一覧には未対応です");
+    if (!args.length) {
+      const names = Object.keys(world.branches).sort();
+      return { op: "branch", output: names.map(n => (n === world.branch ? "* " : "  ") + n).join("\n"), info: { branches: names, current: world.branch } };
+    }
+    if (args.length === 1 && !args[0].startsWith("-")) {
+      const name = args[0];
+      if (world.branches[name]) throw new Error("fatal: a branch named '" + name + "' already exists");
+      saveBranchSnapshot(world);
+      world.branches[name] = { commits: world.commits.map(c => ({ hash: c.hash, message: c.message, files: Object.assign({}, c.files), parent: c.parent })), headFiles: Object.assign({}, world.headFiles || {}) };
+      return { op: "branch", output: "", info: { created: name, branches: Object.keys(world.branches).sort(), current: world.branch } };
+    }
+    throw new Error("この教材の git branch は一覧か、枝名を1つ書く形だけ対応しています（指定: " + args.join(" ") + "）");
+  }
+  function switchToBranch(world, name, create){
+    requireRepo(world);
+    if (!world.branches) throw new Error("この教材の枝の切り替えには未対応です");
+    if (create) {
+      if (world.branches[name]) throw new Error("fatal: a branch named '" + name + "' already exists");
+      saveBranchSnapshot(world);
+      world.branches[name] = { commits: world.commits.map(c => ({ hash: c.hash, message: c.message, files: Object.assign({}, c.files), parent: c.parent })), headFiles: Object.assign({}, world.headFiles || {}) };
+    } else if (!world.branches[name]) {
+      throw new Error("fatal: invalid reference: " + name);
+    }
+    if (!create && name === world.branch) {
+      return { op: "switch", output: "Already on '" + name + "'", info: { branch: name, created: false, already: true } };
+    }
+    const target = world.branches[name];
+    const curHead = world.headFiles || {};
+    const dirty = [];
+    for (const f of new Set([...sortedKeys(world.working), ...sortedKeys(world.index), ...sortedKeys(curHead)])) {
+      const inIndex = Object.prototype.hasOwnProperty.call(world.index, f);
+      const inHead = Object.prototype.hasOwnProperty.call(curHead, f);
+      if (!inIndex && !inHead) continue;
+      if (world.working[f] !== (world.index[f] ?? curHead[f]) || (world.index[f] ?? curHead[f]) !== curHead[f]) dirty.push(f);
+    }
+    const blocked = dirty.filter(f => (target.headFiles || {})[f] !== curHead[f]);
+    if (blocked.length) {
+      throw new Error("error: Your local changes to the following files would be overwritten by checkout:\n\t" + blocked.join("\n\t") + "\nPlease commit your changes or stash them before you switch branches.\nAborting");
+    }
+    saveBranchSnapshot(world);
+    world.branch = name;
+    world.commits = target.commits.map(c => ({ hash: c.hash, message: c.message, files: Object.assign({}, c.files), parent: c.parent }));
+    world.headFiles = Object.assign({}, target.headFiles || {});
+    return { op: "switch", output: create ? "Switched to a new branch '" + name + "'" : "Switched to branch '" + name + "'", info: { branch: name, created: !!create, already: false } };
+  }
+  function gitSwitch(world, args){
+    let create = false; const rest = [];
+    for (const a of args) {
+      if (a === "-c" || a === "-b" || a === "--create") create = true;
+      else if (a.startsWith("-")) throw new Error("この教材の git switch のオプションには未対応です: " + a + "（git switch <枝名> や git switch -c <枝名> の形で書いてください）");
+      else rest.push(a);
+    }
+    if (rest.length !== 1) throw new Error("git switch には枝名を1つ書いてください（例: git switch feature）");
+    return switchToBranch(world, rest[0], create);
+  }
+  function gitCheckout(world, args){
+    let create = false; const rest = [];
+    for (const a of args) {
+      if (a === "-b") create = true;
+      else if (a.startsWith("-")) throw new Error("この教材の git checkout は枝への切り替えだけ対応しています（指定: " + a + "）");
+      else rest.push(a);
+    }
+    if (rest.length !== 1) throw new Error("この教材の git checkout は枝名を1つ書く形だけ対応しています（例: git checkout feature）");
+    return switchToBranch(world, rest[0], create);
+  }
+  function parseStashRef(world, token, subName){
+    if (token === undefined || token === null) {
+      if (!world.stash.length) return -1;
+      return 0;
+    }
+    const m = /^stash@\{(\d+)\}$/.exec(token);
+    if (!m) throw new Error("この教材では退避の指定は stash@{番号} の形だけ対応しています（指定: " + token + "）");
+    const idx = Number(m[1]);
+    if (idx >= world.stash.length) throw new Error("fatal: log for 'stash' only has " + world.stash.length + " entr" + (world.stash.length === 1 ? "y" : "ies"));
+    return idx;
+  }
+  function stashChangedFiles(world){
+    const head = world.headFiles || {};
+    const idx = world.index || {};
+    const names = new Set([...Object.keys(head), ...Object.keys(idx)]);
+    return [...names].filter(n => world.working[n] !== head[n] || idx[n] !== head[n]).sort();
+  }
+  function gitStash(world, args){
+    requireRepo(world);
+    if (!world.stash) world.stash = [];
+    const sub = args[0];
+    if (sub === undefined || sub === "push") {
+      const rest = args.slice(sub === undefined ? 0 : 1);
+      let message = null;
+      for (let i = 0; i < rest.length; i++) {
+        const a = rest[i];
+        if (a === "-m" || a === "--message") {
+          if (i + 1 >= rest.length) throw new Error("error: switch 'm' requires a value（-m の後にメッセージを書いてください）");
+          message = rest[++i];
+        } else if (a.startsWith("--message=")) message = a.slice("--message=".length);
+        else if (a.startsWith("-m") && a.length > 2) message = a.slice(2);
+        else if (a.startsWith("-")) throw new Error("この教材の git stash push のオプションには未対応です: " + a + "（-m \"メッセージ\" の形で書いてください。追跡対象外のファイルの退避にも未対応です）");
+        else throw new Error("この教材の git stash push は -m \"メッセージ\" の形だけ対応しています（指定: " + a + "）");
+      }
+      const changed = stashChangedFiles(world);
+      if (!changed.length) return { op: "stashPush", output: "No local changes to save", info: { saved: false, files: [] } };
+      const head = world.headFiles || {};
+      const last = world.commits[world.commits.length - 1];
+      const msg = message || ("WIP on " + world.branch + ": " + (last ? last.hash.slice(0, 7) + " " + last.message.split("\n")[0] : ""));
+      const files = {};
+      for (const n of changed) files[n] = world.working[n];
+      world.stash.unshift({
+        message: msg, branch: world.branch,
+        baseFiles: Object.assign({}, head), baseHash: last ? last.hash : null,
+        files, indexFiles: Object.assign({}, world.index || {})
+      });
+      for (const n of changed) {
+        if (Object.prototype.hasOwnProperty.call(head, n)) world.working[n] = head[n];
+        else delete world.working[n];
+      }
+      world.index = Object.assign({}, head);
+      return { op: "stashPush", output: "Saved working directory and index state On " + world.branch + ": " + msg, info: { saved: true, message: msg, files: changed.slice() } };
+    }
+    if (sub === "list") {
+      if (args.length > 1) throw new Error("この教材の git stash list は引数なしだけ対応しています");
+      const entries = world.stash.map((e, i) => ({ index: i, message: e.message, branch: e.branch }));
+      return { op: "stashList", output: entries.map(e => "stash@{" + e.index + "}: On " + e.branch + ": " + e.message).join("\n"), info: { entries } };
+    }
+    if (sub === "show") {
+      const rest = args.slice(1);
+      const patch = rest.includes("-p") || rest.includes("--patch");
+      const refs = rest.filter(a => !a.startsWith("-"));
+      if (refs.length > 1) throw new Error("この教材の git stash show は退避を1つだけ指定できます");
+      const idx = parseStashRef(world, refs[0], "show");
+      if (idx < 0) return { op: "stashShow", output: "No stash entries found.", info: { found: false, files: [] } };
+      const entry = world.stash[idx];
+      const files = [];
+      const blocks = [];
+      for (const n of Object.keys(entry.files).sort()) {
+        const c = countDiff(entry.baseFiles[n] || "", entry.files[n] || "");
+        files.push({ name: n, insertions: c.ins, deletions: c.del });
+        blocks.push((entry.files[n] === undefined ? "" : ""));
+        if (patch) blocks.push(unifiedDiff(n, entry.baseFiles[n] || "", entry.files[n] || ""));
+      }
+      let ins = 0, del = 0;
+      for (const f of files) { ins += f.insertions; del += f.deletions; }
+      const statLines = files.map(f => " " + f.name + " | " + (f.insertions + f.deletions) + " " + "+".repeat(f.insertions) + "-".repeat(f.deletions));
+      const summary = " " + files.length + " file" + (files.length === 1 ? "" : "s") + " changed" +
+        (ins ? ", " + ins + " insertion" + (ins === 1 ? "" : "s") + "(+)" : "") +
+        (del ? ", " + del + " deletion" + (del === 1 ? "" : "s") + "(-)" : "");
+      const diffBlocks = patch ? blocks.filter(Boolean) : [];
+      const output = (diffBlocks.length ? diffBlocks.join("\n") + "\n" : "") + statLines.concat([summary]).join("\n");
+      return { op: "stashShow", output, info: { found: true, refIndex: idx, message: entry.message, files, patch } };
+    }
+    if (sub === "apply" || sub === "pop") {
+      const rest = args.slice(1);
+      if (rest.some(a => a.startsWith("-"))) throw new Error("この教材の git stash " + sub + " のオプションには未対応です（git stash " + sub + " や git stash " + sub + " stash@{番号} の形で書いてください）");
+      if (rest.length > 1) throw new Error("この教材では退避を1つだけ指定できます（例: git stash " + sub + " stash@{1}）");
+      const idx = parseStashRef(world, rest[0], sub);
+      const opName = sub === "pop" ? "stashPop" : "stashApply";
+      if (idx < 0) return { op: opName, output: "No stash entries found.", info: { ok: false, empty: true, refIndex: -1, files: [] } };
+      const entry = world.stash[idx];
+      const head = world.headFiles || {};
+      const conflicted = [];
+      for (const n of Object.keys(entry.files)) {
+        const cur = world.working[n];
+        if (cur === entry.files[n]) conflicted.push(n);
+        else if (cur !== head[n] && cur !== entry.baseFiles[n]) conflicted.push(n);
+      }
+      if (conflicted.length) {
+        let out = formatStatus(world);
+        out += "\nerror: Your local changes to the following files would be overwritten by merge:\n\t" + conflicted.join("\n\t") +
+          "\nPlease commit your changes or stash them before you merge.\nAborting";
+        if (sub === "pop") out += "\nThe stash entry is kept in case you need it again.";
+        return { op: opName, output: out, info: { ok: false, conflict: true, refIndex: idx, message: entry.message, files: conflicted.slice() } };
+      }
+      for (const n of Object.keys(entry.files)) {
+        if (entry.files[n] === undefined) delete world.working[n];
+        else world.working[n] = entry.files[n];
+      }
+      let out = formatStatus(world);
+      let droppedHash = null;
+      if (sub === "pop") {
+        const trackedFiles = {};
+        for (const n of Object.keys(entry.baseFiles)) trackedFiles[n] = entry.files[n] !== undefined ? entry.files[n] : entry.baseFiles[n];
+        droppedHash = commitHashHex(Object.keys(trackedFiles).length ? trackedFiles : entry.baseFiles, entry.baseHash, entry.message);
+        world.stash.splice(idx, 1);
+        out += "\nDropped refs/stash@{" + idx + "} (" + droppedHash + ")";
+      }
+      return { op: opName, output: out, info: { ok: true, refIndex: idx, message: entry.message, branch: entry.branch, files: Object.keys(entry.files).sort(), droppedHash } };
+    }
+    throw new Error("この教材の git stash は push / list / show / apply / pop だけ対応しています（指定: " + sub + "）");
+  }
+  function executeLine(world, rawLine){
+    const line = String(rawLine || "").normalize("NFKC").trim();
+    if (!line) return null;
+    const tokens = tokenizeShell(line);
+    if (!tokens.length) return null;
+    const cmd = tokens[0];
+    if (cmd !== "echo" && (tokens.includes(">") || tokens.includes(">>"))) {
+      throw new Error("リダイレクトは echo ファイル追記（echo \"文字\" >> memo.txt）だけ対応しています");
+    }
+    if (cmd === "echo") return cmdEcho(world, tokens);
+    if (cmd === "cat") return cmdCat(world, tokens);
+    if (cmd === "ls") return cmdLs(world, tokens);
+    if (cmd === "pwd") {
+      if (tokens.length > 1) throw new Error("pwd に引数は付けません（pwd とだけ書いてください）");
+      return { op: "pwd", output: PROJECT_PATH, info: {} };
+    }
+    if (cmd !== "git") {
+      let note = "";
+      if (cmd.toLowerCase() === "git") note = "（git はすべて小文字で書きます。例: git status）";
+      else if (cmd === "git-status") note = "（ハイフンでつながず、git と status を空白で区切ってください）";
+      throw new Error(cmd + ": command not found" + note);
+    }
+    const sub = tokens[1];
+    if (!sub) throw new Error("git の後に status / add / commit / log / diff / stash / branch / switch のどれかを書いてください（例: git stash list）");
+    if (!GIT_SUBS.includes(sub)) {
+      let best = null, bestD = 99;
+      for (const s of GIT_SUBS) { const d = editDistance(sub, s); if (d < bestD) { bestD = d; best = s; } }
+      let msg = "git: '" + sub + "' is not a git command. See 'git --help'.";
+      if (bestD <= 2) msg += "\n\nThe most similar command is\n\t" + best;
+      msg += "\n（使えるのは status / add / commit / log / diff / stash / branch / switch / checkout です）";
+      throw new Error(msg);
+    }
+    const args = tokens.slice(2);
+    let res;
+    if (sub === "init") res = gitInit(world, args);
+    else if (sub === "status") res = gitStatus(world, args);
+    else if (sub === "add") res = gitAdd(world, args);
+    else if (sub === "commit") res = gitCommit(world, args);
+    else if (sub === "diff") res = gitDiff(world, args);
+    else if (sub === "stash") res = gitStash(world, args);
+    else if (sub === "branch") res = gitBranch(world, args);
+    else if (sub === "switch") res = gitSwitch(world, args);
+    else if (sub === "checkout") res = gitCheckout(world, args);
+    else res = gitLog(world, args);
+    res.sub = sub;
+    return res;
+  }
+  function runScript(world, text, onResult){
+    const entries = [], results = [];
+    const lines = String(text || "").normalize("NFKC").split(/\r?\n/);
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line || line.startsWith("#")) continue;
+      try {
+        const before = (typeof snapWorld === "function") ? snapWorld(world) : null;
+        const res = executeLine(world, line);
+        if (!res) continue;
+        res.before = before;
+        results.push(res);
+        entries.push({ line, output: res.output || "" });
+        if (onResult) onResult(res);
+      } catch (e) {
+        return { entries, results, error: { line, message: e && e.message ? e.message : String(e), gitOutput: (e && e.gitOutput) || "" } };
+      }
+    }
+    return { entries, results, error: null };
+  }
+
+  // ---- tasks ---------------------------------------------------------------------
+  const SEQ_PUSH_PAN = "echo \"パンも買う\" >> memo.txt\ngit stash push -m \"買い物メモの途中\"";
+  const SEQ_PUSH_SEN = "echo \"洗剤も買う\" >> memo.txt\ngit stash push -m \"洗剤の途中\"";
+  const TASKS = [
+    { id: "stash-push-cleans-worktree",
+      prompt: "memo.txt に「パンも買う」を 1 行追記し、その変更を捨てずに退避して、作業ツリーをきれいにする（退避のメッセージは「買い物メモの途中」。退避した変更は後で戻せるように残す）",
+      hint: "追記したあと、作業中の memo.txt と最後のコミットが同じ内容に戻っているかを確かめます。退避の一覧にも 1 件追加されているはずです。書式は早見表の stash の行で確かめてください。",
+      ref: SEQ_PUSH_PAN,
+      rejects: ["echo \"パンも買う\" >> memo.txt", "echo \"パンも買う\" >> memo.txt\ngit stash push -m \"別の途中\"", "git stash push -m \"買い物メモの途中\"", "echo \"パンも買う\" >> memo.txt\ngit add memo.txt\ngit commit -m \"パンも買うを追記\""],
+      answer: "Saved working directory and index state On main: 買い物メモの途中 と出て、memo.txt は最後のコミット（3 行）に戻ります。変更は消えず、退避した変更の欄に stash@{0} として残ります。add せず作業中だけの変更でも退避できます。追跡対象外の todo.txt は退避の対象外で、そのまま残ります。" },
+    { id: "stash-list-after-push",
+      prompt: "変更を 1 件退避したあと、退避の一覧を表示して、メッセージ「買い物メモの途中」が stash@{0} として並ぶことを確かめる",
+      hint: "退避したあとの一覧です。新しい順に番号が付くことと、退避したときの枝名（main）が行に出ていることを確認してください。",
+      ref: SEQ_PUSH_PAN + "\ngit stash list",
+      rejects: ["git stash list", SEQ_PUSH_PAN + "\ngit status", "echo \"パンも買う\" >> memo.txt\ngit stash list"],
+      answer: "stash@{0}: On main: 買い物メモの途中 と1行出ます。一覧だけではまだ何も戻っていません。退避が何件あるかと、どれが新しいかはこの番号で読みます。" },
+    { id: "stash-show-change",
+      prompt: "変更を 1 件退避したあと、その退避の中身を確認して、memo.txt に 1 行の追加があること（1 file changed, 1 insertion(+)）を確かめる",
+      hint: "戻す前に中身だけ見る確認です。どのファイルで何行変わったかが出る出力を、退避した行「パンも買う」と見比べてください。",
+      ref: SEQ_PUSH_PAN + "\ngit stash show",
+      rejects: ["git stash show", SEQ_PUSH_PAN + "\ngit stash list", "echo \"パンも買う\" >> memo.txt\ngit diff"],
+      answer: " memo.txt | 1 + のあとに 1 file changed, 1 insertion(+) が出ます。中身の差分そのものは -p を付けた形でも見られます。show は読むだけで、作業ツリーも退避も変わりません。" },
+    { id: "stash-apply-keeps-entry",
+      prompt: "退避した変更を作業ツリーに戻す。ただし退避自体は残したままにする（同じ退避をあとでもう一度戻せる状態）",
+      hint: "戻したあと、作業中の memo.txt に「パンも買う」が戻っていることと、退避の一覧がまだ 1 件あることの両方を確認してください。戻し方で、退避が消えるものと残るものがあります。",
+      ref: SEQ_PUSH_PAN + "\ngit stash apply",
+      rejects: [SEQ_PUSH_PAN + "\ngit stash pop", SEQ_PUSH_PAN + "\ngit stash show", "git stash apply"],
+      answer: "作業中の memo.txt に「パンも買う」が戻り（Changes not staged for commit に modified: memo.txt）、退避は stash@{0} のまま残ります。同じ退避を別の枝でも戻せるため、残したいときに使います。" },
+    { id: "stash-pop-restores-and-drops",
+      prompt: "退避した変更を作業ツリーに戻し、戻した退避は一覧から消す（作業ツリーにだけ変更が戻る状態にする）",
+      hint: "戻したあとの一覧が空になることまで確認してください。出力の最後に、退避を外したことを示す行が出ます。",
+      ref: SEQ_PUSH_PAN + "\ngit stash pop",
+      rejects: [SEQ_PUSH_PAN + "\ngit stash apply", SEQ_PUSH_PAN, "git stash pop"],
+      answer: "ステータスの表示のあとに Dropped refs/stash@{0} （ハッシュ）と出て、退避の一覧は空になります。「パンも買う」は作業中の変更として戻ります。退避が消えるのは、成功して戻せたときだけです。" },
+    { id: "stash-apply-older-entry",
+      prompt: "退避を 2 件作る（1 件目は「買い物メモの途中」、2 件目は「洗剤の途中」）。そのうえで、古い方に当たる退避だけを作業ツリーに戻す。新しい方の退避と、古い方の退避の両方を残す",
+      hint: "2 件目を退避すると番号がずれます。一覧で新しい順を確認してから、古い方を番号で指定してください。戻るのは指定した 1 件の中身だけです。",
+      ref: SEQ_PUSH_PAN + "\n" + SEQ_PUSH_SEN + "\ngit stash apply stash@{1}",
+      rejects: [SEQ_PUSH_PAN + "\n" + SEQ_PUSH_SEN + "\ngit stash apply", SEQ_PUSH_PAN + "\n" + SEQ_PUSH_SEN + "\ngit stash apply stash@{0}", SEQ_PUSH_PAN + "\n" + SEQ_PUSH_SEN + "\ngit stash pop stash@{1}"],
+      answer: "memo.txt に「パンも買う」だけが戻り、「洗剤も買う」は戻りません。退避は 2 件とも残ります。番号なしの戻し方は常に新しい方（stash@{0}）が対象になるため、古い方を戻すときは番号で指定します。" },
+    { id: "stash-survives-branch-switch",
+      prompt: "変更を 1 件退避したあと、今の枝から feature へ切り替える。切り替えたあとも退避が残っていることを確かめる",
+      hint: "切り替えの前後で、退避の一覧の件数とメッセージが変わっていないかを見てください。退避は枝とは別に置かれるため、切り替えで消えるものではありません。",
+      ref: SEQ_PUSH_PAN + "\ngit switch feature",
+      rejects: ["git switch feature", SEQ_PUSH_PAN + "\ngit switch main", "echo \"パンも買う\" >> memo.txt\ngit switch feature"],
+      answer: "Switched to branch 'feature' と出て、今の枝が feature になります。退避は stash@{0}: On main: 買い物メモの途中 のまま残ります（On main は退避したときの枝を表す記録です）。作業中の変更があるまま切り替えると内容が引き継がれる場合もありますが、この問では退避で先に中立な状態にしてあります。" },
+    { id: "stash-apply-on-feature",
+      prompt: "main で退避した変更を持ったまま feature へ切り替え、feature の上でその退避を作業ツリーに戻す。今の枝が feature のままで「パンも買う」が戻っていること",
+      hint: "切り替えたあとに戻す操作を続けます。戻したあとの作業中のファイルと、今の枝の表示を確かめてください。退避自体は残ります。",
+      ref: SEQ_PUSH_PAN + "\ngit switch feature\ngit stash apply",
+      rejects: [SEQ_PUSH_PAN + "\ngit stash apply\ngit switch feature", SEQ_PUSH_PAN + "\ngit switch feature\ngit stash pop", "git switch feature\ngit stash apply"],
+      answer: "枝が feature のままで、memo.txt（作業中）に「パンも買う」が戻ります。退避は残ります。退避したときの枝と戻すときの枝が違っても、変更するファイルの内容が両枝で同じならそのまま戻せます。内容が枝で違う場合は、戻す前に競合しないかを確かめます。" },
+    { id: "stash-pop-newest-of-two",
+      prompt: "退避を 2 件作る（1 件目は「買い物メモの途中」、2 件目は「洗剤の途中」）。新しい方に当たる退避だけを戻して消し、古い方の退避を 1 件だけ残す",
+      hint: "戻す対象は新しい方です。戻したあと作業中の memo.txt にある行と、残った退避のメッセージを確認してください。",
+      ref: SEQ_PUSH_PAN + "\n" + SEQ_PUSH_SEN + "\ngit stash pop",
+      rejects: [SEQ_PUSH_PAN + "\n" + SEQ_PUSH_SEN + "\ngit stash apply", SEQ_PUSH_PAN + "\n" + SEQ_PUSH_SEN + "\ngit stash pop stash@{1}", SEQ_PUSH_SEN + "\ngit stash pop"],
+      answer: "作業中の memo.txt に「洗剤も買う」だけが戻り、「パンも買う」は戻りません。退避は「買い物メモの途中」の 1 件だけになり、番号は stash@{0} に繰り上がります。新しい退避を先に戻すのが既定の順番です。" }
+  ];
+  function stashBeforeCount(res){ return res && res.before && Array.isArray(res.before.stash) ? res.before.stash.length : 0; }
+  function stashAfterCount(world){ return (world.stash || []).length; }
+  function taskSatisfied(task, world, res){
+    if (!res) return false;
+    const before = res.before || { working: {}, stash: [] };
+    const workMemo = String(world.working["memo.txt"] || "");
+    const beforeMemo = String((before.working || {})["memo.txt"] || "");
+    if (task.id === "stash-push-cleans-worktree") {
+      return res.op === "stashPush" && res.info && res.info.saved && res.info.message === "買い物メモの途中" &&
+        beforeMemo.includes("パンも買う") && !workMemo.includes("パンも買う") &&
+        stashAfterCount(world) === 1 && world.stash[0].message === "買い物メモの途中" &&
+        !linesOf(workMemo).some((l, i) => l === "パンも買う");
+    }
+    if (task.id === "stash-list-after-push") {
+      return res.op === "stashList" && res.info && stashBeforeCount(res) >= 1 &&
+        res.info.entries.length >= 1 && res.info.entries[0].index === 0 &&
+        res.info.entries[0].message === "買い物メモの途中" && res.info.entries[0].branch === "main";
+    }
+    if (task.id === "stash-show-change") {
+      return res.op === "stashShow" && res.info && res.info.found && stashBeforeCount(res) >= 1 &&
+        res.info.files.some(f => f.name === "memo.txt" && f.insertions === 1 && f.deletions === 0);
+    }
+    if (task.id === "stash-apply-keeps-entry") {
+      return res.op === "stashApply" && res.info && res.info.ok && stashBeforeCount(res) >= 1 &&
+        stashAfterCount(world) === stashBeforeCount(res) && workMemo.includes("パンも買う");
+    }
+    if (task.id === "stash-pop-restores-and-drops") {
+      return res.op === "stashPop" && res.info && res.info.ok && stashBeforeCount(res) >= 1 &&
+        stashAfterCount(world) === stashBeforeCount(res) - 1 && workMemo.includes("パンも買う") && !!res.info.droppedHash;
+    }
+    if (task.id === "stash-apply-older-entry") {
+      return res.op === "stashApply" && res.info && res.info.ok && res.info.refIndex === 1 &&
+        res.info.message === "買い物メモの途中" && stashBeforeCount(res) === 2 && stashAfterCount(world) === 2 &&
+        workMemo.includes("パンも買う") && !workMemo.includes("洗剤も買う");
+    }
+    if (task.id === "stash-survives-branch-switch") {
+      return res.op === "switch" && res.info && res.info.branch === "feature" && !res.info.already &&
+        stashBeforeCount(res) >= 1 && stashAfterCount(world) === stashBeforeCount(res) &&
+        world.branch === "feature";
+    }
+    if (task.id === "stash-apply-on-feature") {
+      return res.op === "stashApply" && res.info && res.info.ok && world.branch === "feature" &&
+        stashBeforeCount(res) >= 1 && stashAfterCount(world) === stashBeforeCount(res) && workMemo.includes("パンも買う");
+    }
+    if (task.id === "stash-pop-newest-of-two") {
+      return res.op === "stashPop" && res.info && res.info.ok && res.info.message === "洗剤の途中" &&
+        stashBeforeCount(res) === 2 && stashAfterCount(world) === 1 &&
+        world.stash[0].message === "買い物メモの途中" &&
+        workMemo.includes("洗剤も買う") && !workMemo.includes("パンも買う");
+    }
+    return false;
+  }
+  const ACCEPT_VARIANTS = [
+    { taskId: "stash-push-cleans-worktree", script: "echo \"パンも買う\" >> memo.txt\ngit stash push -m '買い物メモの途中'", expect: true },
+    { taskId: "stash-push-cleans-worktree", script: "echo \"パンも買う\" >> memo.txt\ngit stash", expect: false },
+    { taskId: "stash-apply-keeps-entry", script: SEQ_PUSH_PAN + "\ngit stash apply stash@{0}", expect: true },
+    { taskId: "stash-survives-branch-switch", script: SEQ_PUSH_PAN + "\ngit checkout feature", expect: true }
+  ];
+  function scriptAchieves(task, script, expect){
+    const w = initialWorld();
+    let hit = false;
+    const r = runScript(w, script, (res) => { if (taskSatisfied(task, w, res)) hit = true; });
+    if (expect && r.error) return false;
+    return hit;
+  }
+  for (const t of TASKS) {
+    console.assert(scriptAchieves(t, t.ref, true), "git-stash: reference satisfies " + t.id);
+    for (const rej of t.rejects) {
+      console.assert(!scriptAchieves(t, rej, false), "git-stash: reject does not satisfy " + t.id + ": " + rej.replace(/\n/g, " / "));
+    }
+  }
+  for (const v of ACCEPT_VARIANTS) {
+    const t = TASKS.find(x => x.id === v.taskId);
+    console.assert(scriptAchieves(t, v.script, v.expect) === v.expect, "git-stash: variant " + v.taskId);
+  }
+  {
+    console.assert(bytesToHex(sha1Bytes(utf8("abc"))) === "a9993e364706816aba3e25717850c26c9cd0d89d", "git-stash: sha1 abc");
+    const w = initialWorld();
+    const r = runScript(w, SEQ_PUSH_PAN + "\ngit stash list\ngit stash show\ngit stash pop");
+    console.assert(!r.error, "git-stash: push/list/show/pop runs without error");
+    console.assert(w.stash.length === 0 && String(w.working["memo.txt"] || "").includes("パンも買う"), "git-stash: pop restores and drops");
+    const listRes = r.results.find(x => x.op === "stashList");
+    console.assert(listRes && listRes.output === "stash@{0}: On main: 買い物メモの途中", "git-stash: list output matches real git");
+    const showRes = r.results.find(x => x.op === "stashShow");
+    console.assert(showRes && showRes.output.includes("memo.txt | 1 +") && showRes.output.includes("1 file changed, 1 insertion(+)"), "git-stash: show output matches real git");
+    const w2 = initialWorld();
+    const r2 = runScript(w2, "git stash push -m \"買い物メモの途中\"");
+    const pushRes = r2.results.find(x => x.op === "stashPush");
+    console.assert(pushRes && pushRes.output === "No local changes to save" && w2.stash.length === 0, "git-stash: empty push saves nothing");
+    const w3 = initialWorld();
+    const r3 = runScript(w3, SEQ_PUSH_PAN + "\ngit stash apply\ngit stash pop");
+    const popRes = r3.results.filter(x => x.op === "stashPop")[0];
+    console.assert(popRes && popRes.info.conflict && w3.stash.length === 1, "git-stash: duplicate pop conflicts and keeps the entry");
+  }
+  // ====CORE END====
+
+  // ---- rendering ---------------------------------------------------------------
+  const errEl = $("err"), statusEl = $("status"), countEl = $("count"), cliInput = $("cli"),
+    outputEl = $("output"), resMetaEl = $("resMeta"), areasEl = $("areas"), stashAreasEl = $("stashAreas");
+  const OUTPUT_PLACEHOLDER = "コマンドを実行すると、ここに端末の出力が出ます。リポジトリは準備済みで、今の枝は main です。";
+  let world = initialWorld();
+
+  function workingBadge(name){
+    if (!world.repo) return { text: "git 管理外", cls: "" };
+    const c = classify(world);
+    const inStage = c.staged.some(s => s.name === name);
+    const inUnstaged = c.unstaged.includes(name);
+    if (c.untracked.includes(name)) return { text: "追跡対象外", cls: "untr" };
+    if (inStage && inUnstaged) return { text: "ステージ済み＋作業中の変更", cls: "stage" };
+    if (inUnstaged) return { text: "変更あり（未ステージ）", cls: "stage" };
+    if (inStage) return { text: "ステージ済み", cls: "stage" };
+    return { text: "変更なし", cls: "" };
+  }
+  function fileBlock(name, content, badgeText, badgeCls){
+    return el("div", { className: "afile" },
+      el("div", { className: "fhead" },
+        el("span", { className: "fname" }, name),
+        el("span", { className: "badge" + (badgeCls ? " " + badgeCls : "") }, badgeText)),
+      el("pre", { className: "fcontent" }, String(content).replace(/\n$/, "")));
+  }
+  function renderAreas(){
+    areasEl.replaceChildren();
+    const workArea = el("div", { className: "area" },
+      el("h3", {}, "作業中"),
+      el("p", { className: "sub" }, "working tree（いま編集中）"));
+    for (const n of sortedKeys(world.working)) {
+      const b = workingBadge(n);
+      workArea.append(fileBlock(n, world.working[n], b.text, b.cls));
+    }
+    const stageArea = el("div", { className: "area" },
+      el("h3", {}, "次に残す分"),
+      el("p", { className: "sub" }, "index / ステージ（git add で選ぶ）"));
+    if (!world.repo) {
+      stageArea.append(el("div", { className: "emptyarea" }, "リポジトリがありません（git init が必要です）"));
+    } else if (!sortedKeys(world.index).length) {
+      stageArea.append(el("div", { className: "emptyarea" }, "空です。まだ何もステージされていません"));
+    } else {
+      for (const n of sortedKeys(world.index)) {
+        const head = world.headFiles || {};
+        const badge = !Object.prototype.hasOwnProperty.call(head, n) ? "新規（ステージ済み）"
+          : (head[n] !== world.index[n] ? "コミットと異なる（ステージ済み）" : "コミットと同内容");
+        stageArea.append(fileBlock(n, world.index[n], badge, badge === "コミットと同内容" ? "" : "stage"));
+      }
+    }
+    const headArea = el("div", { className: "area" },
+      el("h3", {}, "残した分"),
+      el("p", { className: "sub" }, "HEAD / 最後のコミット"));
+    if (!world.repo) {
+      headArea.append(el("div", { className: "emptyarea" }, "リポジトリがありません"));
+    } else if (!world.commits.length) {
+      headArea.append(el("div", { className: "emptyarea" }, "まだコミットがありません"));
+    } else {
+      const last = world.commits[world.commits.length - 1];
+      headArea.append(el("p", { className: "note", style: "margin-top:0" }, "最新: " + last.hash.slice(0, 7) + " " + last.message));
+      for (const n of sortedKeys(last.files)) headArea.append(fileBlock(n, last.files[n], "コミット済み", "head"));
+    }
+    areasEl.append(
+      workArea,
+      el("div", { className: "arrow" }, "git add →"),
+      stageArea,
+      el("div", { className: "arrow" }, "git commit →"),
+      headArea);
+    if (stashAreasEl) {
+      stashAreasEl.replaceChildren();
+      const entries = world.stash || [];
+      if (!entries.length) {
+        stashAreasEl.append(el("div", { className: "emptyarea" }, "退避はまだありません"));
+      } else {
+        entries.forEach((entry, i) => {
+          const block = el("div", { className: "afile" },
+            el("div", { className: "fhead" },
+              el("span", { className: "fname" }, "stash@{" + i + "}"),
+              el("span", { className: "badge stage" }, "On " + entry.branch),
+              el("span", {}, entry.message)));
+          for (const n of Object.keys(entry.files).sort()) {
+            const base = entry.baseFiles[n] || "";
+            const added = linesOf(entry.files[n] || "").filter(l => !linesOf(base).includes(l));
+            block.append(el("p", { className: "note", style: "margin:2px 0 0" }, n + (added.length ? "（+" + added.join(" / ") + "）" : "")));
+            block.append(el("pre", { className: "fcontent" }, String(entry.files[n] || "").replace(/\n$/, "")));
+          }
+          stashAreasEl.append(block);
+        });
+      }
+    }
+    if (!world.repo) resMetaEl.textContent = "まだリポジトリがありません。作業中のファイルは git 管理外です。";
+    else {
+      const c = classify(world);
+      const branchNames = world.branches ? Object.keys(world.branches).sort().join(", ") : world.branch;
+      resMetaEl.textContent = "ブランチ " + world.branch + "（" + branchNames + "）/ コミット " + world.commits.length + " 件 / 次に残す分 " + c.staged.length + " 件 / 作業中の変更 " + c.unstaged.length + " 件 / 追跡対象外 " + c.untracked.length + " 件 / 退避 " + (world.stash || []).length + " 件";
+    }
+  }
+
+  const taskStates = TASKS.map(t => {
+    const mark = el("div", { className: "mark" });
+    mark.setAttribute("data-result", "");
+    const hintBox = el("div", { className: "hint", hidden: true }, t.hint);
+    const answerBox = el("div", { className: "answerbox", hidden: true },
+      el("code", {}, t.ref), el("p", {}, t.answer));
+    const hintBtn = el("button", { className: "btn", type: "button" }, "ヒント");
+    const ansBtn = el("button", { className: "btn", type: "button" }, "解答を見る");
+    const state = { task: t, mark, hintBox, answerBox, hintBtn, ansBtn, achieved: false, seenBeforeAnswer: false, seenBeforeAchieved: false };
+    hintBtn.addEventListener("click", () => {
+      hintBox.hidden = !hintBox.hidden;
+      hintBtn.textContent = hintBox.hidden ? "ヒント" : "ヒントを隠す";
+    });
+    ansBtn.addEventListener("click", () => {
+      const opening = answerBox.hidden;
+      answerBox.hidden = !opening;
+      if (opening && !state.achieved) state.seenBeforeAnswer = true;
+      ansBtn.textContent = opening ? "解答を隠す" : "解答を見る";
+    });
+    const li = el("li", {},
+      mark,
+      el("div", { className: "prompt" }, t.prompt),
+      el("div", { className: "btns" }, hintBtn, ansBtn),
+      hintBox, answerBox);
+    li.setAttribute("data-task", t.id);
+    state.li = li;
+    $("tasks").append(li);
+    return state;
+  });
+
+  function setStatus(text, ok){
+    statusEl.textContent = text || "";
+    statusEl.className = ok ? "ok" : "";
+  }
+  function updateTasks(){
+    let done = 0, seenDone = 0;
+    for (const s of taskStates) {
+      s.li.classList.toggle("done", s.achieved);
+      s.li.classList.toggle("done-after", s.achieved && s.seenBeforeAchieved);
+      s.mark.textContent = s.achieved ? (s.seenBeforeAchieved ? "○ 達成（解答を見て達成）" : "○ 達成") : "";
+      if (s.achieved) { done++; if (s.seenBeforeAchieved) seenDone++; }
+    }
+    countEl.textContent = "達成 " + done + " / " + TASKS.length + (seenDone ? "（うち解答を見て達成 " + seenDone + "）" : "");
+  }
+
+  function applyCli(raw){
+    const text = String(raw || "").normalize("NFKC");
+    const hasLine = text.split(/\r?\n/).map(l => l.trim()).some(l => l && !l.startsWith("#"));
+    if (!hasLine) {
+      errEl.textContent = "";
+      cliInput.classList.remove("bad");
+      setStatus("コマンドを入力して「実行」を押してください（例: git init）。");
+      return;
+    }
+    const newly = [];
+    const result = runScript(world, text, (res) => {
+      for (const s of taskStates) {
+        if (!s.achieved && !newly.includes(s) && taskSatisfied(s.task, world, res)) newly.push(s);
+      }
+    });
+    const blocks = result.entries.map(en => "$ " + en.line + (en.output ? "\n" + en.output.replace(/\n$/, "") : ""));
+    if (result.error) {
+      let failBlock = "$ " + result.error.line;
+      if (result.error.gitOutput) failBlock += "\n" + result.error.gitOutput;
+      blocks.push(failBlock);
+    }
+    if (blocks.length) outputEl.textContent = blocks.join("\n\n");
+    renderAreas();
+    for (const s of newly) {
+      s.achieved = true;
+      s.seenBeforeAchieved = s.seenBeforeAnswer;
+      s.answerBox.hidden = false;
+      s.ansBtn.textContent = "解答を隠す";
+    }
+    updateTasks();
+    if (result.error) {
+      errEl.textContent = "エラー: " + result.error.message;
+      cliInput.classList.add("bad");
+      setStatus((newly.length ? "○ 達成: " + newly.map(s => s.task.prompt).join(" / ") + "　その後、" : "") +
+        "実行できませんでした。エラーのメッセージを見て、書き直して再実行してください（前の行があれば適用済みです）。");
+    } else {
+      errEl.textContent = "";
+      cliInput.classList.remove("bad");
+      if (newly.length) setStatus("○ 達成: " + newly.map(s => s.task.prompt).join(" / "), true);
+      else setStatus("新しい達成はありませんでした。端末の出力と3つの場所の表示をタスク文と比べてください。実行したコマンドの名前・引数・メッセージも確認してください。");
+    }
+  }
+
+  $("run").addEventListener("click", () => applyCli(cliInput.value));
+  $("clear").addEventListener("click", () => { cliInput.value = ""; cliInput.focus(); });
+  cliInput.addEventListener("keydown", e => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); applyCli(cliInput.value); }
+  });
+  $("reset").addEventListener("click", () => {
+    world = initialWorld();
+    cliInput.value = "";
+    cliInput.classList.remove("bad");
+    errEl.textContent = "";
+    setStatus("");
+    outputEl.textContent = OUTPUT_PLACEHOLDER;
+    renderAreas();
+    document.querySelector("details.guide").open = true;
+    const rules = document.querySelector("details.rules");
+    if (rules) rules.open = false;
+    const ref = document.querySelector("details.ref");
+    if (ref) ref.open = false;
+    for (const s of taskStates) {
+      s.achieved = false; s.seenBeforeAnswer = false; s.seenBeforeAchieved = false;
+      s.hintBox.hidden = true; s.hintBtn.textContent = "ヒント";
+      s.answerBox.hidden = true; s.ansBtn.textContent = "解答を見る";
+    }
+    updateTasks();
+    cliInput.focus();
+  });
+  $("resetRepo").addEventListener("click", () => {
+    world = initialWorld();
+    cliInput.value = "";
+    cliInput.classList.remove("bad");
+    errEl.textContent = "";
+    setStatus("");
+    outputEl.textContent = OUTPUT_PLACEHOLDER;
+    renderAreas();
+    cliInput.focus();
+  });
+
+  renderAreas();
+  updateTasks();
+})();
+</script>
+</body>
+</html>

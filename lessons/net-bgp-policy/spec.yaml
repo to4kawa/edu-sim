@@ -1,0 +1,405 @@
+schema: sim-spec/v1
+id: net-bgp-policy
+version: "1.0.0"
+case_sensitive: false
+title: BGP ポリシーの読み方
+tool: Cisco IOS BGP（教材内の簡易ベストパス計算）
+audience: ネットワーク上級初学者（net-bgp-path を終えた人）
+language: ja
+summary: >
+  自AS65010のルータ R1 が受け取る BGP 経路の候補17件（9プレフィックス。198.18.90.0/24 はBのみ1件）に対して、
+  「意図」（AS全体かこの1台だけか、1プレフィックスだけか全経路か、優先か印か）を設定に落とし、
+  show ip bgp・neighbor weight・受信 route-map の set local-preference / set metric /
+  set as-path prepend / set community・match prefix（教材の模擬書式）を書いて実行し、
+  ベストパスの変化と副作用（意図しないプレフィックスへの影響）を確認する 1 枚 HTML の教材。
+  経路選択の順序そのものは net-bgp-path を前提とし、本教材は優先の付け方と意図の読み取りに絞る。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+external_standard: true
+sources:
+  - title: "A Border Gateway Protocol 4 (BGP-4)"
+    url: "https://www.rfc-editor.org/rfc/rfc4271"
+    version: "RFC 4271"
+    date: "2006年1月"
+    checked: "2027-01-01"
+    note: "LOCAL_PREF（AS内でのみ伝わる属性）、MED、ORIGIN、AS_PATHなどの属性の意味と、経路選択で大きいLOCAL_PREFが優先されることの根拠。"
+  - title: "BGP Communities Attribute"
+    url: "https://www.rfc-editor.org/rfc/rfc1997"
+    version: "RFC 1997"
+    date: "1996年8月"
+    checked: "2027-01-01"
+    note: "コミュニティ属性は経路への印（タグ）であり、それ自体が優先順位を決めるものではないことの根拠。どう使うかは事業者のポリシーで決まる。"
+
+learning_goals:
+  - "設定を足す前に、プレフィックスごとのベストパスと決め手、候補1件のみのプレフィックスを確認して意図を読む土台にできる"
+  - "AS全体で効く優先付け（LOCAL_PREF）と、このルータだけに効く優先付け（WEIGHT、Cisco固有）を、意図の範囲で使い分けられる"
+  - "match prefix で句を1プレフィックスに絞り、隣接全体への副作用なしにそのプレフィックスだけ優先できることを確認できる"
+  - "prepend による後退は「避ける」意図であり、候補が1件だけのプレフィックスではその経路が選ばれ続けることを確認できる"
+  - "MEDの書き換えは同じ近傍ASの経路同士で効き、効く範囲（隣接の全経路）と結果が変わる範囲（決め手まで進むプレフィックス）を区別できる"
+  - "コミュニティは印であり、付けただけでは優先が変わらないこと、優先を変えるにはLOCAL_PREFなどを変えるポリシーが要ることを確認できる"
+  - "複数の意図（AS全体の優先・1プレフィックスの優先・印付け）を1つの実行にまとめて、全体のベストパスで副作用を確認できる"
+
+prerequisites:
+  - "net-bgp-path: ベストパス選択の順序（WEIGHT → LOCAL_PREF → AS_PATH の長さ → 起源 → MED → IGP メトリック → ルータID → 受信順 → 隣接IP）と、show ip bgp・bgp-best・neighbor weight・受信route-mapのsetの書き方。本教材はその続きとして、順序の解説を繰り返さず意図と範囲に絞る"
+  - "subnet: IP アドレスとプレフィックス（198.18.10.0/24 など）の読み方"
+
+dataset:
+  local_as: 65010
+  router: R1
+  neighbors:
+    - { ip: "198.18.0.2", as: 65001, label: "ISP-A 第1ルータ（A1）", router_id: "1.1.1.1" }
+    - { ip: "198.18.0.18", as: 65001, label: "ISP-A 第2ルータ・別リンク（A2）", router_id: "1.1.1.2" }
+    - { ip: "198.18.0.6", as: 65002, label: "ISP-B（B）", router_id: "2.2.2.2" }
+    - { ip: "198.18.0.10", as: 65003, label: "ピアリング先C（C）", router_id: "3.3.3.3" }
+  candidates:
+    - { prefix: "198.18.10.0/24", neighbor: "198.18.0.2", neighbor_as: 65001, as_path: [65001, 65101], origin: "i", med: 20, igp_metric: 40, router_id: "1.1.1.1", order: 1 }
+    - { prefix: "198.18.10.0/24", neighbor: "198.18.0.6", neighbor_as: 65002, as_path: [65002, 65102, 65103], origin: "i", med: 10, igp_metric: 10, router_id: "2.2.2.2", order: 2 }
+    - { prefix: "198.18.20.0/24", neighbor: "198.18.0.2", neighbor_as: 65001, as_path: [65001, 65201, 65202], origin: "i", med: 30, igp_metric: 30, router_id: "1.1.1.1", order: 1 }
+    - { prefix: "198.18.20.0/24", neighbor: "198.18.0.6", neighbor_as: 65002, as_path: [65002, 65203], origin: "i", med: 30, igp_metric: 10, router_id: "2.2.2.2", order: 2 }
+    - { prefix: "198.18.30.0/24", neighbor: "198.18.0.2", neighbor_as: 65001, as_path: [65001, 65301], origin: "i", med: 50, igp_metric: 20, router_id: "1.1.1.1", order: 1 }
+    - { prefix: "198.18.30.0/24", neighbor: "198.18.0.6", neighbor_as: 65002, as_path: [65002, 65302], origin: "i", med: 10, igp_metric: 40, router_id: "2.2.2.2", order: 2 }
+    - { prefix: "198.18.40.0/24", neighbor: "198.18.0.2", neighbor_as: 65001, as_path: [65001, 65401], origin: "i", med: 50, igp_metric: 20, router_id: "1.1.1.1", order: 1 }
+    - { prefix: "198.18.40.0/24", neighbor: "198.18.0.18", neighbor_as: 65001, as_path: [65001, 65402], origin: "i", med: 20, igp_metric: 10, router_id: "1.1.1.2", order: 2 }
+    - { prefix: "198.18.50.0/24", neighbor: "198.18.0.2", neighbor_as: 65001, as_path: [65001, 65501], origin: "i", med: 10, igp_metric: 10, router_id: "1.1.1.1", order: 1 }
+    - { prefix: "198.18.50.0/24", neighbor: "198.18.0.10", neighbor_as: 65003, as_path: [65003, 65502, 65503, 65504], origin: "i", med: 10, igp_metric: 10, router_id: "3.3.3.3", order: 2 }
+    - { prefix: "198.18.60.0/24", neighbor: "198.18.0.2", neighbor_as: 65001, as_path: [65001, 65601], origin: "i", med: 10, igp_metric: 10, router_id: "1.1.1.1", order: 1 }
+    - { prefix: "198.18.60.0/24", neighbor: "198.18.0.6", neighbor_as: 65002, as_path: [65002, 65602, 65603], origin: "i", med: 10, igp_metric: 10, router_id: "2.2.2.2", order: 2 }
+    - { prefix: "198.18.70.0/24", neighbor: "198.18.0.2", neighbor_as: 65001, as_path: [65001, 65701], origin: "i", med: 50, igp_metric: 10, router_id: "1.1.1.1", order: 1 }
+    - { prefix: "198.18.70.0/24", neighbor: "198.18.0.18", neighbor_as: 65001, as_path: [65001, 65702], origin: "?", med: 10, igp_metric: 30, router_id: "1.1.1.2", order: 2 }
+    - { prefix: "198.18.80.0/24", neighbor: "198.18.0.2", neighbor_as: 65001, as_path: [65001, 65801], origin: "i", med: 30, igp_metric: 30, router_id: "1.1.1.1", order: 1 }
+    - { prefix: "198.18.80.0/24", neighbor: "198.18.0.10", neighbor_as: 65003, as_path: [65003, 65802, 65803, 65804], origin: "i", med: 10, igp_metric: 10, router_id: "3.3.3.3", order: 2 }
+    - { prefix: "198.18.90.0/24", neighbor: "198.18.0.6", neighbor_as: 65002, as_path: [65002, 65901], origin: "i", med: 20, igp_metric: 10, router_id: "2.2.2.2", order: 1 }
+  notes:
+    - "198.18.10.0/24〜198.18.70.0/24 の7件は net-bgp-path と同じ候補。198.18.80.0/24 と 198.18.90.0/24 を追加した"
+    - "198.18.80.0/24 は C を優先する設定の副作用の判別子: C 全体への LOCAL_PREF 200 では C に変わるが、match prefix で 50 だけに絞れば A1 のままになる"
+    - "198.18.90.0/24 は候補が B のみの1件で、B への prepend や優先付けとは無関係に常に B が選ばれる（決め手は「候補が1件のみ」）"
+    - "初期状態のベストパスは 10 が 198.18.0.2、20 が 198.18.0.6、30 が 198.18.0.2、40 が 198.18.0.18、50 が 198.18.0.2、60 が 198.18.0.2、70 が 198.18.0.2、80 が 198.18.0.2、90 が 198.18.0.6"
+    - "すべての属性値・AS番号・意図の文面は架空データである。コミュニティの値 65010:100 の割り当ては事業者ごとの決まりであり、本教材の模擬値である"
+
+bgp_subset:
+  - "show ip bgp（引数なし: 9プレフィックスすべてのベストパスと決め手、always-compare-med の状態、実効属性のコミュニティを表示）"
+  - "show ip bgp <プレフィックス>（候補9件の中にあるプレフィックスだけ指定できる）"
+  - "bgp-best <プレフィックス>（教材だけの補助コマンド。net-bgp-path と同じ）"
+  - "neighbor <隣接IP> weight <0〜65535>（その隣接ルータから届く全経路の WEIGHT を設定する。初期値は 0。ルータの中だけに効く）"
+  - "route-map <名前> permit <順序番号>（route-map の句を作る／選ぶ。後続の match と set の行は直前に書かれた route-map の句に属する。同じ名前で複数回書いた set は累積する）"
+  - "match prefix <プレフィックス>（教材の模擬書式。直前の句をそのプレフィックスの経路だけに効かせる。付けなければ隣接ルータから届く全経路に効く。1つの route-map 名には最大1つまで付けられる。実物の Cisco では prefix-list と組み合わせて書く）"
+  - "set local-preference <1〜4294967295>（直前の句に属する。初期値は 100。AS の中へ伝わる属性）"
+  - "set metric <0〜4294967295>（MED を書き換える）"
+  - "set origin igp | egp | incomplete（起源を書き換える。igp=i、egp=e、incomplete=?）"
+  - "set as-path prepend <ASN> [<ASN> ...]（AS番号を1〜10個、AS_PATH の先頭に足す。複数行の set は累積する）"
+  - "set community <数値>:<数値>（経路への印を付ける。先頭は0〜4294967295、後続は0〜65535。印自体は優先順位を変えない）"
+  - "neighbor <隣接IP> route-map <名前> in（その隣接ルータからの受信経路に route-map を適用する。out はこの教材では未対応でエラーにする）"
+  - "bgp always-compare-med（MED を近傍ASが違う経路同士でも比べる。net-bgp-path と同じ）"
+  - "実行時は行を上から処理し、show ip bgp と bgp-best はその時点の設定で結果を出す。空行と ! で始まるコメント行は読み飛ばす"
+  - "キーワードの大文字小文字は区別しない（case_sensitive: false）。route-map の名前も小文字にそろえて扱う。enable / configure terminal / router bgp などのモード操作は省略し、設定の行だけを書く"
+  - "エラー表示: 書式の誤り、未知の隣接IP、未知のプレフィックス、数値の範囲外、route-map の句の外の match / set、解釈できない行は行番号つきで赤いエラー行に出し、クラッシュしない。実行ごとに初期候補から計算し、前回の実行は残さない"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得たベストパス表（9プレフィックス順のベストな隣接IPの並び）がタスクの
+    期待する並びと一致し、かつ tasks[].required_features の要素をすべて満たし、
+    tasks[].absent_features の要素をどれも満たしていないときに達成する。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合は done-after を付ける。
+  selection_order:
+    - "1: WEIGHT が一番大きい経路（Cisco 固有。neighbor weight で設定。初期値 0。そのルータの中だけ）"
+    - "2: LOCAL_PREF が一番大きい経路（初期値 100。AS の中へ伝わる）"
+    - "3: AS_PATH の長さが一番短い経路（prepend した分も数える）"
+    - "4: 起源の順序が小さい経路（i=IGP が 0、e=EGP が 1、?=incomplete が 2）"
+    - "5: MED が一番小さい経路。ただし bgp always-compare-med が有効なときだけ近傍ASが違う経路同士でも比べ、有効でないときは近傍ASが同じ経路同士のときだけ比べる（実際の Cisco のグループ化の細部は省略した単純化）"
+    - "6: NEXT_HOP への IGP メトリックが一番小さい経路"
+    - "7: ルータID が一番小さい経路"
+    - "8: 受信順が早い（古い）経路"
+    - "9: 隣接IP が数値として一番小さい経路。候補が1件だけのプレフィックスはその経路が選ばれる"
+  required_features:
+    - "show-all: 引数なしの show ip bgp を実行していること"
+    - "lp-b-200-all: 198.18.0.6 に in で適用された route-map に match prefix がなく LOCAL_PREF が 200 に設定されていること"
+    - "lp-b-any: 198.18.0.6 に in で適用された route-map に LOCAL_PREF が設定されていること"
+    - "lp-b-any-match: 198.18.0.6 に in で適用された route-map に match prefix 付きで LOCAL_PREF が設定されていること"
+    - "weight-b-set: 198.18.0.6 に WEIGHT が 0 より大きい値で設定されていること"
+    - "weight-b-500: neighbor 198.18.0.6 weight 500 が設定されていること"
+    - "lp-c50-200: 198.18.0.10 に in で適用された route-map に match prefix 198.18.50.0/24 が付き LOCAL_PREF が 200 に設定されていること"
+    - "lp-c-any: 198.18.0.10 に in で適用された route-map に LOCAL_PREF が設定されていること"
+    - "lp-c-all: 198.18.0.10 に in で適用された route-map に match prefix がなく LOCAL_PREF が設定されていること"
+    - "comm-c-65010-100: 198.18.0.10 に in で適用された route-map にコミュニティ 65010:100 が設定されていること"
+    - "comm-c50-65010-100: 198.18.0.10 に in で適用された route-map に match prefix 198.18.50.0/24 が付きコミュニティ 65010:100 が設定されていること"
+    - "metric-a1-5: 198.18.0.2 に in で適用された route-map の MED が 5 に設定されていること"
+    - "prepend-b-twice: 198.18.0.6 に in で適用された route-map に、自AS65010 の prepend が2回分以上あること"
+  ordering_note: >
+    ベストパスは selection_order の順序で決まるため、設定の行の順序は結果に影響しない
+    （ただし show ip bgp と bgp-best の表示はその行を実行した時点の設定で出す）。
+    意図の範囲（AS全体か1台だけか、1プレフィックスか全経路か、印か優先か）は
+    書いた属性と match の有無で判定するため、結果の並びが同じでも範囲が違う書き方は
+    absent_features の条件で達成にならない。route-map の名前や行の順序、
+    show / bgp-best を付けるかどうかは、required_features / absent_features で指定された場合を除いて判定に影響しない。
+
+input_rules:
+  - "設定・確認コマンドはテキスト欄に 1 行に 1 コマンドずつ書く（複数行の回答は改行で区切る）"
+  - "キーワードの大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、冒頭は250字以内で開いた状態）/ 前提・範囲の閉じた details / 隣接ルータの表（4件）と候補経路の表（17件）/ コマンド入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 実行結果（コマンド出力・ベストパス表・候補ごとの実効属性表）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ BGP の早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: read-initial-intent
+    type: command
+    prompt: "設定を何も足さずに show ip bgp（引数なし）を実行し、全9プレフィックスのベストパスと決め手、各候補の属性（WEIGHT・LOCAL_PREF・AS_PATH・起源・MED・コミュニティ）を確認する（意図を読むための初期状態）"
+    hint: "候補表の初期値（WEIGHT 0、LOCAL_PREF 100、コミュニティなし）と、ベストパス表の「決め手」の列を見比べます。198.18.90.0/24 のように候補が1件だけのプレフィックスもあります。"
+    required_features: [show-all]
+    absent_features: []
+    accept:
+      - "show ip bgp"
+      - |-
+        show ip bgp
+        ! 全体を確認
+    reject:
+      - "show ip bgp 198.18.10.0/24"
+      - "bgp-best 198.18.10.0/24"
+    reference_query: "show ip bgp"
+    explanation: "初期状態のベストパスは、198.18.10.0/24 が 198.18.0.2（AS_PATH の長さ）、20 が 198.18.0.6（AS_PATH の長さ）、30 が 198.18.0.2（MED は近傍ASが違うため比べず、IGP メトリック）、40 が 198.18.0.18（同じ近傍AS同士で MED）、50 が 198.18.0.2（AS_PATH の長さ）、60 が 198.18.0.2（AS_PATH の長さ）、70 が 198.18.0.2（起源 i。もう一方は ?）、80 が 198.18.0.2（AS_PATH の長さ）、90 が 198.18.0.6（候補が1件のみ）です。意図の読み取りは、まずこの「決め手がどこか」を確認することから始まります。"
+  - id: as-wide-localpref-b
+    type: command
+    prompt: "意図: ISP-B（AS65002）を AS 全体で優先する。198.18.0.6 への受信 route-map で set local-preference 200 を行い in で適用する（WEIGHT ではなく LOCAL_PREF で書くこと。LOCAL_PREF は AS の中で伝わり AS 全体に効く範囲の意図であり、WEIGHT はこのルータだけの範囲になる。なお B からの経路はすべて対象になるため、他のプレフィックスのベストパスも変わる）"
+    hint: "範囲の考え方は閉じた案内にあります。「AS 全体に効く」書き方と「その 1 台だけに効く」書き方のどちらが意図に合うかを見分けます。route-map の行、set の行、neighbor への適用の 3 行が必要です。"
+    required_features: [lp-b-200-all]
+    absent_features: [weight-b-set, lp-b-any-match]
+    accept:
+      - |-
+        route-map LPB permit 10
+        set local-preference 200
+        neighbor 198.18.0.6 route-map LPB in
+      - |-
+        route-map lp-b-policy permit 10
+        set local-preference 200
+        neighbor 198.18.0.6 route-map lp-b-policy in
+        show ip bgp 198.18.30.0/24
+    reject:
+      - "neighbor 198.18.0.6 weight 500"
+      - |-
+        route-map LPB30 permit 10
+        match prefix 198.18.30.0/24
+        set local-preference 200
+        neighbor 198.18.0.6 route-map LPB30 in
+    reference_query: |-
+      route-map LPB permit 10
+      set local-preference 200
+      neighbor 198.18.0.6 route-map LPB in
+    explanation: "LOCAL_PREF は AS_PATH の長さより先に比べられるため、B の経路は 198.18.10.0/24、30、60 でも勝ちます（20 と、候補が B だけの 90 はもともと B です）。この書き方は AS の中へ伝わる LOCAL_PREF による優先付けです。WEIGHT で同じ結果にしても、このルータだけの範囲になり意図（AS 全体）とは合いません。"
+  - id: router-local-weight-b
+    type: command
+    prompt: "意図: この R1 だけ ISP-B を優先する（他のルータには伝えない）。neighbor 198.18.0.6 weight 500 を設定する（LOCAL_PREF は書かない。なお weight は 198.18.0.6 から届く全経路に効くため、他のプレフィックスのベストパスも変わる）"
+    hint: "「この 1 台だけ」の意図には、ルータから外へ伝わらない属性を使います。書式は neighbor <隣接IP> weight <値> です。"
+    required_features: [weight-b-500]
+    absent_features: [lp-b-any]
+    accept:
+      - "neighbor 198.18.0.6 weight 500"
+      - |-
+        neighbor 198.18.0.6 weight 500
+        bgp-best 198.18.60.0/24
+    reject:
+      - |-
+        route-map LPB permit 10
+        set local-preference 200
+        neighbor 198.18.0.6 route-map LPB in
+      - "neighbor 198.18.0.6 weight 0"
+    reference_query: "neighbor 198.18.0.6 weight 500"
+    explanation: "WEIGHT は最も先に比べられるため、B の経路が 198.18.10.0/24、30、60 でも勝ちます（B のみの 90 はそのままです）。結果だけ見れば前のタスクと同じですが、WEIGHT はこのルータの中だけの属性で、ほかのルータへは伝わりません。「AS 全体か、この 1 台だけか」で書き方を選ぶのがポリシーの読み方です。"
+  - id: per-prefix-c50-localpref
+    type: command
+    prompt: "意図: ピアリング先C（AS65003）を 198.18.50.0/24 だけ優先する（他のプレフィックスは現状維持）。198.18.0.10 への受信 route-map で、match prefix 198.18.50.0/24 を付けた句に set local-preference 200 を書き、in で適用する（match を付けないと C からの全経路が対象になり、198.18.80.0/24 まで変わってしまう）"
+    hint: "「このプレフィックスだけ」という意図は、句に match prefix を付けて範囲を絞ります。route-map の行、match の行、set の行、neighbor への適用の 4 行が必要です。"
+    required_features: [lp-c50-200]
+    absent_features: [lp-c-all]
+    accept:
+      - |-
+        route-map LPC50 permit 10
+        match prefix 198.18.50.0/24
+        set local-preference 200
+        neighbor 198.18.0.10 route-map LPC50 in
+      - |-
+        route-map lpc-policy permit 10
+        match prefix 198.18.50.0/24
+        set local-preference 200
+        neighbor 198.18.0.10 route-map lpc-policy in
+        show ip bgp 198.18.80.0/24
+    reject:
+      - |-
+        route-map LPCALL permit 10
+        set local-preference 200
+        neighbor 198.18.0.10 route-map LPCALL in
+      - |-
+        route-map LPC80 permit 10
+        match prefix 198.18.80.0/24
+        set local-preference 200
+        neighbor 198.18.0.10 route-map LPC80 in
+    reference_query: |-
+      route-map LPC50 permit 10
+      match prefix 198.18.50.0/24
+      set local-preference 200
+      neighbor 198.18.0.10 route-map LPC50 in
+    explanation: "198.18.50.0/24 は LOCAL_PREF 200 の C 側が AS_PATH の長さ（4 対 2）より先に勝ちます。match prefix で句を絞っているため、同じ C からの 198.18.80.0/24 は対象外のままで、A1 がベストパスのままです。match なしで LOCAL_PREF 200 を C 全体に付けると 80 まで C に変わり、意図（50 だけ）から外れます。"
+  - id: backup-prepend-b
+    type: command
+    prompt: "意図: ISP-B をバックアップに落とす。198.18.0.6 への受信 route-map で set as-path prepend 65010 65010 を行い in で適用して、198.18.20.0/24 を 198.18.0.2（AS65001）側に変える（prepend は B から届く全経路に効く。ただし候補が B だけのプレフィックスでは、B が選ばれ続ける）"
+    hint: "prepend は自AS65010を AS_PATH の先頭に足すので長さが増えます。198.18.20.0/24 の B 側は初期状態で長さ 2、A 側は長さ 3 です。route-map の行、set の行、適用の行の 3 行が必要です。"
+    required_features: [prepend-b-twice]
+    absent_features: []
+    accept:
+      - |-
+        route-map PREPB permit 10
+        set as-path prepend 65010 65010
+        neighbor 198.18.0.6 route-map PREPB in
+      - |-
+        route-map prepb permit 10
+        set as-path prepend 65010
+        set as-path prepend 65010
+        neighbor 198.18.0.6 route-map prepb in
+    reject:
+      - |-
+        route-map PREPB1 permit 10
+        set as-path prepend 65010
+        neighbor 198.18.0.6 route-map PREPB1 in
+      - |-
+        route-map PREPA2 permit 10
+        set as-path prepend 65010 65010
+        neighbor 198.18.0.2 route-map PREPA2 in
+    reference_query: |-
+      route-map PREPB permit 10
+      set as-path prepend 65010 65010
+      neighbor 198.18.0.6 route-map PREPB in
+    explanation: "198.18.20.0/24 は B 側が長さ 4 になり A 側が勝ちます。B の他の経路はもともと A 側が勝っていたため変わらず、候補が B だけの 198.18.90.0/24 は prepend されても B が選ばれ続けます。prepend による後退は「できるだけ避ける」意図であり、「使わない」意図（候補自体を外すこと）とは違います。"
+  - id: med-exit-same-isp
+    type: command
+    prompt: "意図: 同じ ISP-A（AS65001）の 2 つのリンクのうち、198.18.40.0/24 の出口を A2（198.18.0.18）から A1（198.18.0.2）側に変えたい。198.18.0.2 への受信 route-map で set metric 5 を行い in で適用する（どちらも近傍AS65001からの経路なので MED が比べられる）"
+    hint: "候補は A1（MED 50）と A2（MED 20）で、近傍ASがいずれも 65001 です。route-map の行、set の行、適用の行の 3 行が必要です。"
+    required_features: [metric-a1-5]
+    absent_features: []
+    accept:
+      - |-
+        route-map MEDA permit 10
+        set metric 5
+        neighbor 198.18.0.2 route-map MEDA in
+      - |-
+        route-map med-a permit 10
+        set metric 5
+        neighbor 198.18.0.2 route-map med-a in
+        show ip bgp 198.18.40.0/24
+    reject:
+      - |-
+        route-map MEDA30 permit 10
+        set metric 30
+        neighbor 198.18.0.2 route-map MEDA30 in
+      - "neighbor 198.18.0.2 weight 500"
+    reference_query: |-
+      route-map MEDA permit 10
+      set metric 5
+      neighbor 198.18.0.2 route-map MEDA in
+    explanation: "同じ近傍AS同士なので MED が比べられ、A1 の MED を 5 に書き換えると 198.18.40.0/24 が A1 側に変わります。この書き換えは A1 からの全経路の MED に効きますが、MED の段階まで比べが進むのは 40 だけであり（70 は起源の段階で決まります）、他のプレフィックスのベストパスは変わりません。「効く範囲」と「実際に結果が変わる範囲」は区別して読みます。"
+  - id: community-tag-only
+    type: command
+    prompt: "意図: 監査の目印として、ピアリング先C（198.18.0.10）から届く経路にコミュニティ 65010:100 の印を付ける（受信 route-map で set community 65010:100 を行い in で適用し、show ip bgp で実効属性のコミュニティを確認する）。経路の選択は変えない"
+    hint: "印を付けるだけの意図です。優先を変える設定（LOCAL_PREF など）は書きません。route-map の行、set の行、適用の行と show の行が必要です。"
+    required_features: [comm-c-65010-100]
+    absent_features: [lp-c-any]
+    accept:
+      - |-
+        route-map TAGC permit 10
+        set community 65010:100
+        neighbor 198.18.0.10 route-map TAGC in
+        show ip bgp
+      - |-
+        route-map tag-c permit 10
+        set community 65010:100
+        neighbor 198.18.0.10 route-map tag-c in
+        show ip bgp 198.18.50.0/24
+    reject:
+      - |-
+        route-map LPCALL permit 10
+        set local-preference 200
+        neighbor 198.18.0.10 route-map LPCALL in
+      - |-
+        route-map TAGB permit 10
+        set community 65010:100
+        neighbor 198.18.0.6 route-map TAGB in
+        show ip bgp
+    reference_query: |-
+      route-map TAGC permit 10
+      set community 65010:100
+      neighbor 198.18.0.10 route-map TAGC in
+      show ip bgp
+    explanation: "C から届く経路の実効属性にコミュニティ 65010:100 が付き、ベストパスは初期状態のままです。コミュニティは印であり、それ自体は優先順位を変えません（本物のポリシーでは、事業者がその印を見て LOCAL_PREF などを変える処理を別に行います）。このタスクでは「印だけ付けて選択を変えない」ことが意図です。"
+  - id: capstone-policy-intents
+    type: command
+    prompt: "次の 3 つの意図をまとめて実現し、show ip bgp（引数なし）で全体を確認する: (1) ISP-B を AS 全体で優先する（198.18.0.6 への受信 route-map で set local-preference 200 を in で適用）, (2) ピアリング先C を 198.18.50.0/24 だけ優先する（match prefix 198.18.50.0/24 の句で set local-preference 200）, (3) その 50 の経路にコミュニティ 65010:100 の印を付ける（同じ C の句で set community 65010:100）"
+    hint: "route-map は用途ごとに分けます。B 用は match なし、C 用は match prefix 付きの句に LOCAL_PREF とコミュニティの両方の set を書きます。最後に引数なしの show ip bgp を付けます。行の順序は問いません。"
+    required_features: [lp-b-200-all, lp-c50-200, comm-c50-65010-100, show-all]
+    absent_features: [weight-b-set]
+    accept:
+      - |-
+        route-map LPB permit 10
+        set local-preference 200
+        neighbor 198.18.0.6 route-map LPB in
+        route-map LPC50 permit 10
+        match prefix 198.18.50.0/24
+        set local-preference 200
+        set community 65010:100
+        neighbor 198.18.0.10 route-map LPC50 in
+        show ip bgp
+      - |-
+        route-map lpc-policy permit 10
+        match prefix 198.18.50.0/24
+        set local-preference 200
+        set community 65010:100
+        neighbor 198.18.0.10 route-map lpc-policy in
+        route-map lp-b-policy permit 10
+        set local-preference 200
+        neighbor 198.18.0.6 route-map lp-b-policy in
+        show ip bgp
+    reject:
+      - |-
+        route-map LPB permit 10
+        set local-preference 200
+        neighbor 198.18.0.6 route-map LPB in
+        route-map LPC50 permit 10
+        match prefix 198.18.50.0/24
+        set local-preference 200
+        set community 65010:100
+        neighbor 198.18.0.10 route-map LPC50 in
+      - |-
+        neighbor 198.18.0.6 weight 500
+        route-map LPC50 permit 10
+        match prefix 198.18.50.0/24
+        set local-preference 200
+        set community 65010:100
+        neighbor 198.18.0.10 route-map LPC50 in
+        show ip bgp
+    reference_query: |-
+      route-map LPB permit 10
+      set local-preference 200
+      neighbor 198.18.0.6 route-map LPB in
+      route-map LPC50 permit 10
+      match prefix 198.18.50.0/24
+      set local-preference 200
+      set community 65010:100
+      neighbor 198.18.0.10 route-map LPC50 in
+      show ip bgp
+    explanation: "ベストパスは 198.18.10.0/24 が B、20 が B、30 が B、40 が A2、50 が C、60 が B、70 が A1、80 が A1、90 が B になります。B への LOCAL_PREF 200 は B の全経路に効き、C への句は match prefix で 50 だけに効くため、80 は A1 のままです。50 の経路にはコミュニティ 65010:100 の印も付きます。WEIGHT で B を優先すると結果は同じでも範囲（このルータだけ）が意図と合いません。"
+review:
+  compared_with: "RFC4271等で選択順序を照合。実Cisco IOSでの確認は未実施でmatch prefixは模擬書式と明記"
+  screen: "375pxで横はみ出しなしと目視確認"
+  not_checked: "実Cisco IOSでの確認、BGP選択順序の単純化はnet-bgp-pathを継承、catalog経由テストは統合後に実施"

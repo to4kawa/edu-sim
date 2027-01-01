@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CISA緊急指令とBODの読み分け</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .src{width:100%;border-collapse:collapse;font-size:11.5px;color:var(--dim)}
+  .src th,.src td{border:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+  .src th{color:var(--text);background:var(--panel2);font-weight:600}
+  .src .num{font-family:Consolas,monospace;color:var(--text);white-space:nowrap}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>CISA緊急指令とBODの読み分け <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p><strong>できるようになること:</strong> CISAのBODとEmergency Directiveの違いを、発動理由・対象・期限・拘束先で説明し、架空EDの文面から発動根拠と対象範囲・期限の起算点を読み取れます。</p>
+      <p><strong>進め方:</strong> 各問の場面と模擬ED抜粋を読み、第1〜6問は1つ、第7〜8問はすべて選んで「回答」を押します。</p>
+      <p><strong>解く順番:</strong> 順不同です。</p>
+    </details>
+    <details id="guide2" class="card guide">
+      <summary>前提知識・記録について</summary>
+      <p><strong>前提知識:</strong> 前提教材は gov-guideline-map（標準ガイドライン群の地図）です。用語は下のマップで定義します。根拠は教材内のマップと各問の模擬文面だけにし、実在の指令番号・製品や脆弱性の細部・統計で補わないでください。模擬ED抜粋、製品X／製品Y、脆弱性V-FAKE、機関名はすべて架空です。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>BODとEDのマップ（概念の枠組み）</h2>
+      <div class="docsec">
+        <h3>§1 対象と拘束力</h3>
+        <p>CISA（Cybersecurity and Infrastructure Security Agency）は、米国の連邦政府のサイバーセキュリティ機関です。<strong>BOD</strong>（Binding Operational Directive）と<strong>ED</strong>（Emergency Directive）は、対象として示される<strong>連邦文民機関</strong>を拘束する指令の形です。民間組織が参考にしたり、契約など別の根拠で求められたりする場合は別問題であり、この教材ではBOD／ED自体が直接義務を課す先とは読みません。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 BOD（恒常基準の形）</h3>
+        <p>BODは、具体的な緊急事態の宣言を前提にせず、<strong>恒常的なリスク低減</strong>のために<strong>主題ごとに継続適用される基準</strong>を定めうる拘束指令の形です。求める対策・期限・報告のしかたを定めうるもので、<strong>BODにも本文が期限を定める場合があります</strong>。改定されるまで基準として残るイメージです。</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 ED（緊急指令の形）</h3>
+        <p>EDは、<strong>緊急の脅威があると判断されたとき</strong>に発出される拘束指令の形です。当該の緊急脅威への対応として、<strong>対象・求める措置・期限（起算点を含む）・報告</strong>をその指令本文で定めます。対象は具体的な敵対的な脅威や製品・版に絞られ、状況に応じて改定・撤回されうる形です。BODの恒常基準とは役割が分かれ、併存しうるものとして読みます。</p>
+      </div>
+      <div class="docsec">
+        <h3>§4 違いの比較表</h3>
+        <table class="src">
+          <tr><th>軸</th><th>BOD</th><th>ED（Emergency Directive）</th></tr>
+          <tr><td class="num">発出のきっかけ</td><td>恒常的なリスク低減のために基準が求められるとき（緊急宣言は前提ではない）</td><td>悪用が確認されているなど、緊急の脅威があると判断されたとき</td></tr>
+          <tr><td class="num">期限の決まり方</td><td>本文が継続基準として定める（期限を定める場合もある）</td><td>当該EDが緊急対応として定める（期限・起算点・例外手続きを含む）</td></tr>
+          <tr><td class="num">対象の絞り方</td><td>主題横断で広めに定める</td><td>具体的な脅威・対象に絞る（機関・システム・製品・版）</td></tr>
+          <tr><td class="num">存続のイメージ</td><td>改定されるまで基準として残る</td><td>緊急局面への措置として改定・撤回されうる</td></tr>
+          <tr><td class="num">拘束先</td><td>対象として示される連邦文民機関</td><td>対象として示される連邦文民機関</td></tr>
+        </table>
+        <p><strong>注意喚起（Advisory）との区別:</strong> CISAの注意喚起は脅威の情報や推奨対策を示す<strong>情報提供</strong>として読み、対象・措置・期限を定める<strong>拘束指令（ED）とは混同しません</strong>。</p>
+      </div>
+      <div class="docsec">
+        <h3>§5 ED文面の読み取りチェック</h3>
+        <p><strong>1 発動の根拠:</strong> なぜ緊急と判断されたか（悪用が確認されている、差し迫った危険があるなど、本文の表現を読みます）。</p>
+        <p><strong>2 対象の範囲:</strong> どの機関・システム・製品・版か。緊急でも本文の範囲外に広げません。</p>
+        <p><strong>3 求める措置:</strong> 修正・隔離・緩和・調査など、本文の動詞を読みます。</p>
+        <p><strong>4 期限と起算点:</strong> 「発出日時から」「受領日から」など起算点を字面どおりに読みます。修正できない場合の代替緩和策や承認手続きの期限も確認します。</p>
+        <p><strong>5 報告:</strong> 何を、いつまでに、どこへ報告するのかを読みます。</p>
+        <p>よくある取り違え: 緊急指令だから全組織・全製品が対象になると広げること、BODの期限をEDに流用すること、公表されたから民間組織が直接対象になると読み替えること、注意喚起と拘束指令を混同することです。</p>
+      </div>
+      <div class="docsec">
+        <h3>§6 範囲について</h3>
+        <p>この教材は概念の枠組みに限定します。条文番号、個別指令の番号と発出日、実在のEDが定めた期限日数、実在製品の脆弱性番号・悪用状況、統計は扱いません。各問の模擬ED抜粋は教材用に作成した架空の文面であり、実在の指令文面ではありません。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>読み分けの早見表</summary>
+      <p><strong>BOD → 恒常基準:</strong> 緊急宣言を前提にせず、主題ごとに継続適用される基準を定める形です。期限を定める場合もあります。</p>
+      <p><strong>ED → 緊急対応:</strong> 緊急の脅威があると判断されたときに、対象・措置・期限（起算点を含む）・報告を本文で定める形です。</p>
+      <p><strong>文面の読み方:</strong> 発動の根拠、対象の範囲、求める措置、期限と起算点、報告の5点を本文から読みます。Advisoryは情報提供・推奨として読み、拘束指令とは分けます。直接拘束される先は対象として示される連邦文民機関です。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {"id": "ed-trigger-confirmed-exploitation", "multiple": false, "accept": ["b"], "reject": ["a", "c"], "prompt": "架空EDの冒頭を読んだ。なぜこのEDが出されたのか、根拠として正しいものは？", "material": ["模擬ED抜粋（教材用に作成した架空の文面）: 『連邦文民機関が使用する製品Xの脆弱性V-FAKEについて、悪用が確認されており、緊急の脅威があると判断した』", "場面: 架空の連邦文民機関A庁の担当者は、まず発動の根拠を本文から読み取ろうとしています。"], "hint": "「悪用が確認されており、緊急の脅威があると判断した」という表現が要点です。マップのEDの発動のきっかけと、文面の読み取りチェックの1番目を確認してください。", "explanation": "正解は b です。本文は、悪用が確認された脆弱性により緊急の脅威があると判断したことを発動の根拠として示しています。ED は具体的な緊急脅威への対応として対象・措置・期限を定める形です。脆弱性が存在し得るというだけの恒常基準（BODの役割）とは根拠が異なり、期限を定めず機関の裁量に任せる文書でも、すべての民間企業に直接義務を課す文書でもありません。", "choices": [{"key": "a", "text": "ある脆弱性が存在し得るというだけで、恒常基準として数年計画で対応させるため", "why": "存在し得るというだけでは緊急の判断とは読めません。本文は悪用が確認されており緊急の脅威があると判断したことを示しています。"}, {"key": "b", "text": "悪用が確認された脆弱性により緊急の脅威があると判断したため", "why": "本文の発動根拠のとおりです。EDは緊急の脅威の判断を前提とする形です。"}, {"key": "c", "text": "すべての民間企業に直接の義務を課すため", "why": "直接拘束される先は対象として示される連邦文民機関です。民間企業へ直接義務を課すとは読みません。"}, {"key": "d", "text": "期限を定めず、機関の裁量でいつ対応してもよいため", "why": "EDは当該本文で求める措置と期限を定める形です。いつ対応してもよい裁量とは読みません。"}]},
+  {"id": "bod-standing-baseline", "multiple": false, "accept": ["b"], "reject": ["a", "c"], "prompt": "緊急の宣言はなく、脆弱性対応の基準を継続的に適用したい。合う指令の形は？", "material": ["場面: 架空の連邦文民機関A庁は、具体的な緊急脅威への対処ではなく、今後も継続する脆弱性対応の運用基準と報告のしかたを定めたい段階です。特定の製品や一つの欠陥に絞った緊急措置ではありません。", "マップの見方: 恒常的な基準を定める形と、緊急の脅威への対応として出す形は役割が分かれます。"], "hint": "「継続する運用基準」という言葉が要点です。マップでBODの発出のきっかけと形を確認してください。", "explanation": "正解は b の BOD です。BOD は具体的な緊急事態の宣言を前提にせず、恒常的なリスク低減のために主題ごとに継続適用される基準を定めうる拘束指令の形です。ED は緊急の脅威があると判断されたときに具体的な対象・措置・期限を定める形であり、この場面には合いません。注意喚起（Advisory）は情報提供・推奨として読み、拘束する基準を定める形ではありません。なおBODにも本文が期限を定める場合があります。", "choices": [{"key": "a", "text": "ED: 緊急の脅威があると判断したときに当該措置を課す形", "why": "緊急の脅威があるという判断が前提の形です。緊急宣言のない継続基準の場面には合いません。"}, {"key": "b", "text": "BOD: 主題ごとに継続適用される基準を定める拘束指令の形", "why": "恒常的なリスク低減のため、継続する運用基準を定める形です。場面に合います。"}, {"key": "c", "text": "Advisory（注意喚起）: 情報提供として読む文書", "why": "脅威の情報や推奨対策を示す文書です。対象機関を拘束する基準として定める形ではありません。"}, {"key": "d", "text": "EDとBODは同じもので、名前だけが違う形", "why": "発出のきっかけ、対象の絞り方、期限の決まり方がマップで分かれます。同じ形ではありません。"}]},
+  {"id": "ed-scope-product-version", "multiple": false, "accept": ["c"], "reject": ["a", "b"], "prompt": "架空EDの対象範囲を読む。製品Yしかない機関への当てはまりは？", "material": ["模擬ED抜粋（教材用に作成した架空の文面）: 『対象は、製品Xバージョン2系を使用する連邦文民機関のシステムに限る。製品Y及び製品Xの旧バージョンは対象に含まない』", "場面: 架空の連邦文民機関A庁の担当システムは製品Yだけを使っています。担当者は、緊急指令なので自庁のシステムも全て対象になるのではないかと考えています。"], "hint": "緊急の指令でも対象は本文の範囲で読む点が、文面の読み取りチェックの2番目です。製品名と版の指定を字面どおり比べます。", "explanation": "正解は c です。本文は製品Xバージョン2系を使用する連邦文民機関のシステムに対象を限っており、製品Yは対象に含まないと明記しています。緊急指令でも対象範囲を本文外に広げることはできず、製品名が似ていることや緊急であることは対象の根拠になりません。別の指令や注意喚起で製品Yへの言及があるかは別途確認しますが、このEDの当該措置の対象とは読みません。", "choices": [{"key": "a", "text": "緊急指令なので製品Yも含め全システムが対象になる", "why": "緊急でも対象は本文の範囲で読みます。本文は製品Yを対象に含まないと定めています。"}, {"key": "b", "text": "製品名が似ているため製品Yを製品Xとみなせる", "why": "本文は製品と版を指定しています。名前の似ている別の製品を同じものとは読みません。"}, {"key": "c", "text": "対象に含まないと本文が定めているので、このEDの当該措置はこのシステムには当たらない", "why": "本文の対象範囲どおりです。製品YだけのシステムはこのEDの当該措置の対象とは読みません。"}, {"key": "d", "text": "民間部門のシステムだけが対象で連邦文民機関は対象外である", "why": "対象は連邦文民機関のシステムです。民間だけが対象とは逆の読み方です。"}]},
+  {"id": "ed-deadline-from-issuance", "multiple": false, "accept": ["b"], "reject": ["a", "c"], "prompt": "EDの期限の起算点を本文どおりに読むと、担当者の数え方は？", "material": ["模擬ED抜粋（教材用に作成した架空の文面）: 『本指令の発出日時から72時間以内に修正を完了すること。修正できない場合は、発出後72時間以内に代替の緩和策と承認手続きを完了すること』", "場面: 架空の連邦文民機関A庁がこのEDを受け取ったのは発出の翌日でした。担当者は「72時間は受領日から数える」と考えています。"], "hint": "起算点の言葉（発出日時から／受領日から）を字面どおりに比べます。文面の読み取りチェックの4番目です。", "explanation": "正解は b です。本文は発出日時から72時間以内と起算点を定めており、受領日への読み替えはできません。受領が翌日でも期限は発出から数えます。修正できない場合も、代替の緩和策と承認手続きを発出後72時間以内に完了することが求められており、何もしなくてよいとは読めません。期限を目安として過ぎてもよいとも読めません。", "choices": [{"key": "a", "text": "受領した日から72時間数えるのが本文どおりである", "why": "本文は発出日時からと定めています。受領日への読み替えは本文の起算点と合いません。"}, {"key": "b", "text": "発出日時から72時間以内に修正を完了し、できない場合は緩和策と承認手続きもその期間内に完了する", "why": "本文の起算点と、修正できない場合の求める手続きのとおりです。"}, {"key": "c", "text": "期限は目安なので、過ぎても対応できればよい", "why": "本文は期限内に完了することを求めています。目安として過ぎてよいとは読みません。"}, {"key": "d", "text": "修正できない場合は何もしなくてよい", "why": "本文は代替の緩和策と承認手続きを求めています。何もしないとは読みません。"}]},
+  {"id": "directive-binding-targets", "multiple": false, "accept": ["b"], "reject": ["a", "c"], "prompt": "架空の民間IT企業がED公表を見た。直接の義務の読み方として正しいものは？", "material": ["場面: 架空の民間企業B社（連邦政府の機関ではありません）は、対象となる連邦文民機関向けEDの公表記事を読み、自社にも直接の義務が課されたのではないかと混乱しています。本文の内容の順守を契約で求められているという情報は材料にありません。", "マップの見方: 直接拘束される先と、参考にする場合を区別します。"], "hint": "「対象となる連邦文民機関向け」という点と、材料に契約などの別の根拠がない点を確認してください。", "explanation": "正解は b です。この教材の枠組みでは、BODもEDも直接拘束される先は対象として示される連邦文民機関であり、B社は材料だけでは直接対象として読みません。公表されたから直ちにすべての企業へ直接義務が課されるわけではなく、EDが連邦文民機関に任意で民間だけに義務があるという読み方も逆です。契約など別の根拠がある場合は別問題ですが、この場面の材料にはありません。", "choices": [{"key": "a", "text": "公表された指令はすべての企業に直接義務を課す", "why": "直接拘束される先は対象として示される連邦文民機関です。公表だけで全企業への直接義務とは読みません。"}, {"key": "b", "text": "対象となる連邦文民機関が直接拘束される先であり、B社は材料だけでは直接対象として読まない", "why": "直接拘束先の区別どおりです。材料に別の根拠もないためB社への直接義務とは読みません。"}, {"key": "c", "text": "EDは連邦文民機関にも任意で、民間だけに義務がある", "why": "EDは対象となる連邦文民機関を拘束する指令の形です。逆の読み方です。"}, {"key": "d", "text": "BODだけが拘束力を持ち、EDは推奨に過ぎない", "why": "EDも対象となる連邦文民機関を拘束する指令の形です。推奨文書としてだけ読むものではありません。"}]},
+  {"id": "advisory-versus-directive", "multiple": false, "accept": ["b"], "reject": ["a", "c"], "prompt": "CISAの注意喚起文書とEDを読分けたい。正しい読み方は？", "material": ["場面: 架空の連邦文民機関A庁の担当者は、製品Xに関する注意喚起（Advisory）を受け取りました。本文は脅威の情報と推奨対策を示しますが、対象機関への拘束的な措置と期限は定めていません。一方、別のEDは対象・措置・期限を本文で定めています。", "マップの見方: 注意喚起と拘束指令の区別を見ます。"], "hint": "「対象・措置・期限を定めているか」が区別の鍵です。注意喚起が無用という意味ではありません。", "explanation": "正解は b です。注意喚起（Advisory）は脅威の情報や推奨対策を示す情報提供として読み、ED は対象となる機関を拘束し、対象・措置・期限を本文で定めるものとして読みます。両者を同じ拘束力として期限のないEDのように扱うことも、EDを機関の任意の推奨として扱うことも、注意喚起が出た時点で自動的にEDが出たことになることも誤りです。", "choices": [{"key": "a", "text": "AdvisoryもEDも同じ拘束力なので、期限がないEDとして扱う", "why": "注意喚起は情報提供・推奨として読みます。拘束指令であるEDと同じ拘束力とは扱いません。"}, {"key": "b", "text": "Advisoryは情報提供・推奨として読み、EDは対象機関を拘束し措置と期限を定めるものとして読む", "why": "文書の形の区別どおりです。注意喚起と拘束指令を分けて読みます。"}, {"key": "c", "text": "EDは推奨文書なので、機関が従うかどうか決められる", "why": "EDは対象となる機関を拘束する指令です。従うかどうかを決める推奨文書とは読みません。"}, {"key": "d", "text": "注意喚起が出た時点で自動的にEDが発出されたことになる", "why": "注意喚起とEDは別の文書の形です。注意喚起が出たこととEDの発出は同じではありません。"}]},
+  {"id": "ed-reading-checklist", "multiple": true, "accept": ["a", "b", "c", "d"], "reject": ["a,b,c", "a,b,c,d,e"], "prompt": "架空EDを受け取ったときに本文から読み取るべきものをすべて選ぶ", "material": ["文面の読み取りチェックを根拠にします。EDは緊急の脅威の判断のもとで、対象・措置・期限・報告をその本文で定める形です。", "場面: 架空の連邦文民機関A庁の担当者は、ED受領直後に、対応計画を立てる前に本文のどこを読むか確認しています。"], "hint": "発動の根拠、対象の範囲、求める措置と期限（起算点を含む）、報告の4点がチェックに並んでいます。", "explanation": "正解は a、b、c、d です。EDを読むときは、なぜ緊急と判断されたかという発動の根拠、対象となる機関・システム・製品と版の範囲、求める措置と期限（起算点を含む）、そして何をいつまでにどこへ報告するのかを本文から読み取ります。期限の起算点は本文どおりに読み、受領日への読み替えは根拠がありません。また公表されたことを理由に民間企業も自動で対象範囲に含めると読み替えることも誤りです。", "choices": [{"key": "a", "text": "なぜ緊急と判断されたかという発動の根拠", "why": "文面の読み取りチェックの1番目です。EDの発動理由を本文から読み取ります。"}, {"key": "b", "text": "対象となる機関・システム・製品と版の範囲", "why": "文面の読み取りチェックの2番目です。緊急でも本文の範囲で読みます。"}, {"key": "c", "text": "求める措置と、その期限（起算点を含む）", "why": "文面の読み取りチェックの3番目と4番目です。措置の動詞と期限の起算点を字面どおり読みます。"}, {"key": "d", "text": "何を、いつまでに、どこへ報告するのか", "why": "文面の読み取りチェックの5番目です。報告の内容と期限・宛先を本文から読み取ります。"}, {"key": "e", "text": "期限の起算点は本文にあっても、受領日に読み替えてよい", "why": "本文の起算点を字面どおり読みます。受領日への読み替えに本文の根拠はありません。"}, {"key": "f", "text": "公表されたので民間企業も自動で対象範囲に含まれる", "why": "直接拘束される先は対象として示される連邦文民機関です。公表だけで民間企業を対象に含めるとは読みません。"}]},
+  {"id": "bod-ed-distinctions", "multiple": true, "accept": ["a", "b", "d"], "reject": ["a,b", "a,b,c,d"], "prompt": "BODとEDの違いについての説明で、正しいものをすべて選ぶ", "material": ["マップの比較表を根拠にします。両者は役割が分かれる拘束指令の形で、民間組織への直接適用とは区別して読みます。", "各選択肢について、発出のきっかけ（恒常基準か緊急判断か）、対象の絞り方、期限の決まり方、拘束先を照合してください。"], "hint": "発出のきっかけと拘束先を各選択肢で確かめます。BODに期限を定める場合がある点にも注意してください。", "explanation": "正解は a、b、d です。BOD は恒常的なリスク低減の基準として主題ごとに継続適用される指令の形であり、ED は具体的な緊急脅威への対応として対象・措置・期限を本文で定める指令の形です。両者とも対象となる連邦文民機関を拘束しうる点は共通しています。一方、ED は緊急の脅威の判断なしに通常の長期基準として出すものではなく、民間組織に常に直接義務を課すものでも、対象機関が従うかどうか決められる推奨文書でもありません。", "choices": [{"key": "a", "text": "BODは恒常的なリスク低減のための基準として、主題ごとに継続適用される指令の形である", "why": "マップの比較どおりです。緊急宣言を前提とせず継続基準を定める形です。"}, {"key": "b", "text": "EDは具体的な緊急脅威への対応として、対象・措置・期限を本文で定める指令の形である", "why": "マップの比較どおりです。緊急の脅威の判断のもとで本文が具体化する形です。"}, {"key": "c", "text": "EDは緊急の脅威の判断がなくても、通常の長期基準として出すものである", "why": "EDは緊急の脅威があると判断されたときに発出される形です。長期基準としての通常の形ではありません。"}, {"key": "d", "text": "BODもEDも、対象となる連邦文民機関を拘束しうる", "why": "両者とも拘束指令の形であり、直接拘束される先は対象として示される連邦文民機関です。"}, {"key": "e", "text": "BODとEDは、民間組織に対しても常に直接の義務を課すものである", "why": "この教材では直接拘束先は対象となる連邦文民機関として区別します。民間組織へ常に直接義務を課すとは読みません。"}, {"key": "f", "text": "両者は推奨文書であり、対象機関が従うかどうか決められる", "why": "両者は拘束指令の形です。対象機関が従うかどうか決められる推奨文書ではありません。"}]}
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "当てはまるものをすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "場面と資料: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  const guide2 = $("guide2");
+  if (guide2) guide2.open = false;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

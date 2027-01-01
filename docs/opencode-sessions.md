@@ -460,3 +460,13 @@
 | `ses_cwe-top-weaknesses` | `lessons/cwe-top-weaknesses/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cwe-top-weaknesses` |
 | `ses_vex-document` | `lessons/vex-document/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_osv-advisory` | `lessons/osv-advisory/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-advisory-reading` | `lessons/cisa-advisory-reading/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-kev-fields` | `lessons/cisa-kev-fields/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-bod-series` | `lessons/cisa-bod-series/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cisa-bod-series` |
+| `ses_cisa-ransomware-guide` | `lessons/cisa-ransomware-guide/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-maturity-model` | `lessons/cisa-maturity-model/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-secure-by-design` | `lessons/cisa-secure-by-design/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-shields-up` | `lessons/cisa-shields-up/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-emergency-directive` | `lessons/cisa-emergency-directive/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-jcdc` | `lessons/cisa-jcdc/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cisa-jcdc` |
+| `ses_cisa-known-exploited-flow` | `lessons/cisa-known-exploited-flow/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |

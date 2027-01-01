@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SQL の NULL の落とし穴</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .tables{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start}
+  .tbl{min-width:0;max-width:100%;overflow-x:auto}
+  .tname{font-family:Consolas,monospace;color:var(--accent);margin:0 0 4px;font-size:12px}
+  table.rt{border-collapse:collapse;font-family:Consolas,monospace;font-size:12px;margin:0 0 8px}
+  table.rt th,table.rt td{border:1px solid var(--line);padding:3px 8px;text-align:left;white-space:nowrap}
+  table.rt th{color:var(--dim);font-weight:600;background:#0b0f16}
+  table.rt td{background:#0b0f16}
+  td.nul{color:var(--dim);font-style:italic}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  pre.sql{font-family:Consolas,monospace;font-size:12px;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input.ans{flex:1 1 180px;min-width:0;background:#0b0f16;color:var(--text);border:1px solid var(--line);border-radius:5px;padding:5px 8px;font:inherit;font-family:Consolas,monospace}
+  input.ans:focus{outline:2px solid var(--accent);outline-offset:1px}
+  input.ans.ok{border-color:var(--ok)}
+  input.ans.bad{border-color:var(--bad)}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+</style>
+</head>
+<body>
+<header>
+  <h1>SQL の NULL の落とし穴 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p><strong>できるようになること:</strong> 値が NULL（値がないこと）の行を含む表で、= や &lt;&gt; や NOT IN の結果を実行結果から説明し、IS NULL を使った正しい書き方を選べるようになります。</p>
+      <p><strong>進め方:</strong> 表と SQL を読み、選択肢を 1 つ選ぶか、数字を入力して「回答」を押します（数字の欄は Enter でも判定します）。正誤は「○ 正解」「✕ 不正解」で出ます。</p>
+      <p><strong>解く順番:</strong> 順不同です。</p>
+      <details class="guide">
+        <summary>前提知識・入力の決まり・記録について</summary>
+        <p><strong>前提知識:</strong> SELECT・WHERE・COUNT・AVG の基本。NULL は「値がないこと」で、0 や空の文字とは別のものです。かっこの中の SELECT（副問合せ）の結果は、条件の一覧として使えます。</p>
+        <p><strong>入力の決まり:</strong> 数字の欄は数字で答えます。全角は半角にそろえ、末尾の単位（件・行・円・人）と小数点以下の 0 は外して判定します。</p>
+        <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。表のデータは架空で、結果は SQLite で実行して確かめました。</p>
+      </details>
+    </details>
+    <section>
+      <h2>表の一覧（架空のデータ。問題はこの表を使います）</h2>
+      <div id="tables" class="tables"></div>
+    </section>
+    <section>
+      <h2>問題（8問。結果を選ぶか数字を入力して「回答」で判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+  </div>
+</main>
+<script>
+"use strict";
+// 表（架空）。結果は SQLite で実行して確かめた値。
+const DATA = [
+  { name:"orders", cols:["order_id","customer","coupon","amount"],
+    rows:[[1,"田中","SP01",1200],[2,"佐藤",null,800],[3,"鈴木",null,null],[4,"高橋","SU02",600],[5,"伊藤",null,900],[6,"渡辺","SP01",null]] },
+  { name:"suspended", cols:["customer"], rows:[["佐藤"],[null]] }
+];
+
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"eq-null-rows", type:"choice", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"coupon = NULL の結果が 0 行になる理由を選ぶ",
+    sql:"SELECT order_id FROM orders WHERE coupon = NULL;",
+    result:{ cols:["order_id"], rows:[] },
+    hint:"まず表 orders の coupon 列の中身を見ます。次に、= という比べ方で NULL がどう扱われるかを考えます。",
+    explanation:"正解は b です。NULL は「値がないこと」を表すため、= で比べても「等しい」とも「等しくない」とも決まりません。条件が真になる行がないので、結果は 0 行です。NULL かどうかを調べるには IS NULL を使います。なお、この結果は SQLite のものです。= NULL と書いたときの扱いは、データベースの種類や設定で違うことがあります。",
+    choices:[
+      { key:"a", text:"coupon が NULL の行が、表 orders に 1 行もないため", why:"表 orders には coupon が NULL の行があります。行はあるのに、= では選ばれていません。" },
+      { key:"b", text:"NULL と = で比べても、条件が真にならないため", why:"正解です。NULL と = で比べると真にならず、条件を満たす行がありません。" },
+      { key:"c", text:"NULL は 0 と同じ値として比べられ、coupon が 0 の行がないため", why:"NULL は「値がないこと」で、0 とは別のものです。0 に置きかえて比べることはありません。" } ] },
+  { id:"is-null-count", type:"value", accept:["3","3件"], reject:["0","6"],
+    prompt:"次の SQL の結果（件数）を数字で答える",
+    sql:"SELECT COUNT(*) FROM orders WHERE coupon IS NULL;",
+    rejectWhy:{ "0":"= NULL で数えていませんか。NULL は = では比べられず、その条件は真になりません。", "6":"6 は表の全行数です。coupon が NULL の行だけを数えてください。" },
+    wrong:"coupon が NULL かどうかを、どの書き方で調べるかを確かめてください。",
+    placeholder:"数字（例: 7）",
+    hint:"表 orders の coupon 列で、NULL の行を数えます。NULL かどうかを調べる書き方に注目してください。",
+    explanation:"正解は 3 です。coupon が NULL の行は注文 2・3・5 の 3 件です。NULL かどうかは IS NULL で調べ、= NULL では調べられません。" },
+  { id:"count-star-vs-column", type:"choice", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"COUNT(*) と COUNT(amount) の結果が違う理由を選ぶ",
+    sql:"SELECT COUNT(*) AS 全行, COUNT(amount) AS 金額あり FROM orders;",
+    result:{ cols:["全行","金額あり"], rows:[[6,4]] },
+    hint:"結果の 2 つの数を、表 orders の行数と amount 列の中身に照らします。COUNT(*) と COUNT(列) が、それぞれ何を数えるかを比べます。",
+    explanation:"正解は a です。COUNT(*) は行を数えるので 6 行です。COUNT(amount) は amount が NULL の行（注文 3 と 6）を数えないので 4 です。",
+    choices:[
+      { key:"a", text:"COUNT(amount) は、amount が NULL の行を数えないため", why:"正解です。COUNT(列) は列の値が NULL の行を数えません。" },
+      { key:"b", text:"COUNT(amount) は、同じ金額の行をまとめて 1 回だけ数えるため", why:"COUNT(列) は同じ値の行もそれぞれ数えます。それに、この表に同じ金額の行はありません。" },
+      { key:"c", text:"COUNT(*) は行の数ではなく、値が入っている欄の数を数えるため", why:"COUNT(*) が数えるのは行の数です。表 orders は 6 行なので 6 になります。" } ] },
+  { id:"avg-ignores-null", type:"value", accept:["875","875.0","875円"], reject:["583","583.3","583.33"],
+    prompt:"次の SQL の結果を、円の整数で答える",
+    sql:"SELECT AVG(amount) FROM orders;",
+    rejectWhy:{ "583":"6 で割っていませんか。NULL の行は平均の数に入れません。", "583.3":"6 で割っていませんか。NULL の行は平均の数に入れません。", "583.33":"6 で割っていませんか。NULL の行は平均の数に入れません。" },
+    wrong:"平均の対象になる行は、amount に値がある行だけです。",
+    placeholder:"数字（例: 7）",
+    hint:"amount が NULL の行を、平均の対象に入れるかどうかを考えます。値がある行の合計と、その行数を表 orders から数えます。",
+    explanation:"正解は 875 です。AVG は NULL の行を除いて平均します。値がある 4 行（1200・800・600・900）の合計 3500 を 4 で割ると 875 です（データベースの種類によって 875.0 のように小数で表示されます）。6 で割ると NULL の行を数に入れた誤りになります。" },
+  { id:"not-in-with-null", type:"choice", multiple:false, accept:["c"], reject:["a","b"],
+    prompt:"この SQL の結果が 0 行になる理由を選ぶ（NOT IN は「一覧のどの値とも等しくない」という条件）",
+    sql:"SELECT customer FROM orders\nWHERE customer NOT IN (SELECT customer FROM suspended);",
+    result:{ cols:["customer"], rows:[] },
+    hint:"利用停止の一覧（表 suspended）には、NULL の行が 1 つ混ざっています。NOT IN は一覧の中の値と 1 つずつ比べる、と考えます。",
+    explanation:"正解は c です。一覧に名前がない注文者（例: 田中）も、NULL と「等しくない」とは確かめられないので、判定が不明になり、選ばれません。佐藤は一覧にあるので、もともと選ばれません。条件が真になる行がないので、結果は 0 行です。",
+    choices:[
+      { key:"a", text:"表 suspended に、表 orders の注文者が全員入っているため", why:"表 suspended に入っている名前は佐藤だけです。ほかの注文者は入っていません。" },
+      { key:"b", text:"一覧に NULL があると、一覧全体が空として扱われるため", why:"一覧は空にはなりません。もし空の一覧なら、どの注文も「一覧にない」ことになり、すべて残ります。" },
+      { key:"c", text:"一覧に NULL があると、どの注文も条件が真にならないため", why:"正解です。NULL とは「等しくない」と確かめられないので、条件が真になる注文がありません。" } ] },
+  { id:"not-in-fixed-count", type:"value", accept:["5"], reject:["0","6"],
+    prompt:"次の SQL の結果の行数を数字で答える",
+    sql:"SELECT customer FROM orders\nWHERE customer NOT IN (SELECT customer FROM suspended WHERE customer IS NOT NULL);",
+    rejectWhy:{ "0":"0 行になるのは、一覧に NULL が残っているときです。この SQL の副問合せには、NULL の行を外す条件が付いています。", "6":"6 は表の全行数です。一覧に入っている注文者は除いてください。" },
+    wrong:"かっこの中の SELECT だけを先に考え、一覧に何が残るかを表 suspended で確かめてください。",
+    placeholder:"数字（例: 7）",
+    hint:"表 suspended で NULL の行を除くと、一覧に残るのは何の名前かを確かめます。そのうえで表 orders から、その名前の注文を除いて数えます。",
+    explanation:"正解は 5 です。一覧に残るのは「佐藤」だけなので、注文者 6 人のうち佐藤を除いた田中・鈴木・高橋・伊藤・渡辺の 5 行が出ます。" },
+  { id:"or-both-null-count", type:"value", accept:["4"], reject:["6","3"],
+    prompt:"次の SQL の COUNT(*) の値を数字で答える",
+    sql:"SELECT COUNT(*) FROM orders\nWHERE amount > 700 OR amount <= 700;",
+    rejectWhy:{ "6":"amount が NULL の行は、> と <= のどちらにも当てはまりません。全行は数えられません。", "3":"amount > 700 だけで数えていませんか。<= 700 の行も含まれます。" },
+    wrong:"amount に値がある行は、> と <= のどちらかに必ず当てはまります。NULL の行はどうなるかを考えてください。",
+    placeholder:"数字（例: 7）",
+    hint:"amount が値を持つ行は、> 700 か <= 700 のどちらかに必ず当てはまります。amount が NULL の行は、どちらにも当てはまるかを考えます。",
+    explanation:"正解は 4 です。amount に値がある 4 行（1200・800・600・900）は、必ずどちらかに当てはまります。amount が NULL の 2 行（3 と 6）は、> と <= のどちらでも真にならないので数えられません。" },
+  { id:"neq-null-fix", type:"choice", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"クーポンなしの注文も含めて、SP01 以外の注文を出す WHERE を選ぶ",
+    hint:"各選択肢の条件を、クーポンなしの注文と SU02 の注文に 1 つずつ当てはめ、両方とも残るかを確かめます。",
+    explanation:"正解は b です。<> で比べると NULL の行は外れるので、IS NULL で別に拾います。結果は注文 2・3・4・5 の 4 行です。",
+    choices:[
+      { key:"a", text:"WHERE coupon <> 'SP01' AND coupon IS NOT NULL", why:"NULL の行を IS NOT NULL で外すので、SU02 の 1 行（注文 4）だけになります。クーポンなしは含まれません。" },
+      { key:"b", text:"WHERE coupon <> 'SP01' OR coupon IS NULL", why:"正解です。IS NULL で NULL の行を別に拾うので、クーポンなしの注文も含まれます。" },
+      { key:"c", text:"WHERE coupon <> NULL OR coupon IS NULL", why:"<> NULL は真にならないので、IS NULL の行（注文 2・3・5）だけが選ばれ、注文 4 が落ちます。" } ] }
+];
+/* TASKS:END */
+
+// 同じ id の入力と比べない。choice は key の集合、value は NFKC 後に空白を除いた文字列で比べる。
+for (const task of TASKS){
+  if (task.type === "choice"){
+    const keys = task.choices.map(c => c.key);
+    console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+    console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+    console.assert(task.accept.length === 1 && !task.multiple, task.id + ": single choice has one accept key");
+  } else {
+    const n = s => String(s).normalize("NFKC").replace(/\s+/g, "");
+    console.assert(task.reject.every(r => !task.accept.map(n).includes(n(r))), task.id + ": reject differs from accept");
+  }
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const show = v => v === null ? "NULL" : String(v);
+// 「3件」「875円」「875.0」は数として同じ答えなので、末尾の単位と .0 を外して比べる
+const norm = s => String(s).normalize("NFKC").replace(/\s+/g, "").replace(/(件|行|円|人)$/, "").replace(/^(\d+)\.0+$/, "$1");
+function sameKeys(a, b){ return [...a].sort().join(",") === [...b].sort().join(","); }
+function tableEl(cols, rows){
+  const head = el("thead", {}, el("tr", {}, ...cols.map(c => el("th", {}, c))));
+  const body = rows.length
+    ? rows.map(r => el("tr", {}, ...r.map(v => el("td", { className: v === null ? "nul" : "" }, show(v)))))
+    : [el("tr", {}, el("td", { colSpan: cols.length, className:"nul" }, "（0 行）"))];
+  return el("table", { className:"rt" }, head, el("tbody", {}, ...body));
+}
+
+for (const t of DATA) $("tables").append(el("div", { className:"tbl" }, el("p", { className:"tname" }, "表 " + t.name), tableEl(t.cols, t.rows)));
+
+const rows = TASKS.map((task, i) => {
+  const isChoice = task.type === "choice";
+  const parts = [el("h3", {}, (i + 1) + ". " + task.prompt)];
+  if (task.sql) parts.push(el("pre", { className:"sql" }, task.sql));
+  if (task.result) parts.push(tableEl(task.result.cols, task.result.rows));
+  const row = { task, idx:i, peeked:false, achievedKind:null, acceptSet:new Set(isChoice ? task.accept : task.accept.map(norm)) };
+  let answerRow;
+  if (isChoice){
+    row.inputs = task.choices.map(choice => {
+      const input = el("input", { type:"radio", name:task.id });
+      input.dataset.choice = choice.key;
+      input.setAttribute("aria-label", choice.key + ". " + choice.text);
+      input.addEventListener("change", () => clearAnswer(row));
+      const label = el("label", { className:"choice" }, input, el("span", { className:"key" }, choice.key), el("span", { className:"ctext" }, choice.text));
+      return { choice, input, label };
+    });
+    parts.push(el("fieldset", { className:"choices" }, el("legend", {}, "正しいものを 1 つ選ぶ"), ...row.inputs.map(x => x.label)));
+    answerRow = el("div", { className:"arow" });
+  } else {
+    row.input = el("input", { type:"text", className:"ans", spellcheck:false, autocomplete:"off", autocapitalize:"off", placeholder:task.placeholder || "" });
+    row.input.setAttribute("aria-label", task.prompt);
+    row.input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing){ e.preventDefault(); submit(row); } });
+    row.input.addEventListener("input", () => clearAnswer(row));
+    answerRow = el("div", { className:"arow" }, row.input);
+  }
+  const answerBtn = el("button", { type:"button" }, "回答");
+  answerBtn.addEventListener("click", () => submit(row));
+  answerRow.append(answerBtn);
+  row.msg = el("div", { className:"msg" });
+  row.msg.dataset.result = "";
+  row.whybox = el("div", { className:"whybox" });
+  row.hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), el("p", {}, task.hint));
+  row.peekBtn = el("button", { type:"button" }, "解答を見る");
+  row.peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  row.expl = el("div", { className:"expl", hidden:true });
+  row.card = el("article", { className:"qcard" }, ...parts, answerRow, row.msg, row.whybox, el("div", { className:"subrow" }, row.hint, row.peekBtn), row.expl);
+  row.card.dataset.task = task.id;
+  $("quiz").append(row.card);
+
+  row.mark = el("span", { className:"mark" }, "□");
+  row.li = el("li", {}, row.mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(row.li);
+  return row;
+});
+
+function clearAnswer(row){
+  const had = "answer" in row.card.dataset;
+  delete row.card.dataset.answer;
+  row.achievedKind = null;
+  if (had) $("live").textContent = "";
+  updateAll();
+}
+
+function computeState(row){
+  const a = row.card.dataset.answer;
+  if (!a) return { kind:"none" };
+  const ok = row.task.type === "choice" ? sameKeys(a.split(","), row.task.accept) : row.acceptSet.has(a);
+  if (ok) return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  return { kind:"bad", answer:a };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (row.input) row.input.className = st.kind === "ok" ? "ans ok" : st.kind === "bad" ? "ans bad" : "ans";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      row.whybox.replaceChildren();
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解";
+      if (row.task.type === "choice"){
+        row.whybox.replaceChildren(...st.answer.split(",").map(key => {
+          const c = row.task.choices.find(x => x.key === key);
+          return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+        }));
+      } else {
+        row.whybox.replaceChildren(el("p", {}, /^\d+(\.\d+)?$/.test(st.answer) ? (row.task.rejectWhy && row.task.rejectWhy[st.answer]) || row.task.wrong : "数字で答えてください（例: 7）。"));
+      }
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  let answer;
+  if (row.task.type === "choice"){
+    const selected = row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+    if (!selected.length) return; // 未選択のときは判定しない
+    answer = selected.join(",");
+  } else {
+    const cleaned = norm(row.input.value);
+    if (!cleaned) return; // 空欄は判定しない
+    answer = cleaned;
+  }
+  row.card.dataset.answer = answer;
+  const ok = row.task.type === "choice" ? sameKeys(answer.split(","), row.task.accept) : row.acceptSet.has(answer);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    if (row.inputs) for (const x of row.inputs) x.input.checked = false;
+    if (row.input) row.input.value = "";
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

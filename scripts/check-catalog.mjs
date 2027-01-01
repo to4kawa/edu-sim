@@ -924,7 +924,7 @@ const nextList = path.join(root, "docs/proposals/next.tsv");
 if (fs.existsSync(nextList)) {
   for (const line of fs.readFileSync(nextList, "utf8").split(/\r?\n/)) {
     const id = line.split("\t")[0];
-    if (ids.has(id)) error("docs/proposals/next.tsv", "公開済みの教材の行は消してください: " + id);
+    if (ids.has(id)) warn("docs/proposals/next.tsv", "一覧に載った教材の行が残っています。マージ担当がマージするときに消してください: " + id);
   }
 }
 

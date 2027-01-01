@@ -2,7 +2,8 @@
 
 - 新しい教材を作る前に、最新の master の `docs/proposals/next.tsv` を見る。
   - 担当が書いてある題目は作らない。作る題目の行に担当を書き（行がなければ足し）、その変更だけを先に master へ入れてから着手する。担当の重なりは検査では見つからない。
-  - 教材の PR で、作った行を消す。
+  - 作った行は教材の PR では消さない。マージ担当が、マージするときに消す（行の削除どうしの衝突を防ぐため）。
+  - 着手日は書かない。`git blame docs/proposals/next.tsv` で、担当を書いた日時が分かる。
   - commit/push をしない作業者は表を編集せず、着手前に指示した人（担当セッション）が書く。
 - 教材は `common-spec.yaml` を正とし、既存の `lessons/subnet/`（value 型）と `lessons/splunk/`（command 型）を作り方の手本にする。
 - 1 教材 = `lessons/<id>/` 1 フォルダ（`index.html` と `spec.yaml`）。HTML は外部依存なし、100KB 以下、版は "1.0.0"。

@@ -1,6 +1,6 @@
 schema: sim-spec/v1
 id: net-http-request
-version: "1.0.0"
+version: "1.0.1"
 case_sensitive: false
 title: HTTP リクエストとレスポンスの対応追跡
 tool: HTTP 交換シミュレータ（教材内の簡易実行環境）
@@ -93,7 +93,7 @@ dataset:
         - { target: "/assets/logo.png", allow: "GET, HEAD", etag: "logo-v5",
             get: { status: 200, body: "aozora-logo-png-v5" },
             head: { status: 200, body: "" },
-            conditional_match: { status: 304, body: "", note: "if-none-match=logo-v5 のとき。本文は送らず Content-Length は 0" },
+            conditional_match: { status: 304, body: "", note: "if-none-match=logo-v5 のとき。本文は送らず、Content-Length を出す場合は 200 のときと同じ18（省略されることもある）" },
             conditional_stale: { status: 200, body: "aozora-logo-png-v5", note: "if-none-match=logo-v4 など古い ETag のときは 200 で本文を送る" } }
     - id: H6
       port: 53211
@@ -123,7 +123,7 @@ dataset:
         - { target: "/menu", allow: "GET, HEAD", etag: "menu-v1",
             get: { status: 200, body: "menu seasonal set 880yen" },
             head: { status: 200, body: "" },
-            conditional_match: { status: 304, body: "", note: "if-none-match=menu-v1 のとき" },
+            conditional_match: { status: 304, body: "", note: "if-none-match=menu-v1 のとき。本文は送らず、Content-Length を出す場合は 200 のときと同じ24（省略されることもある）" },
             conditional_stale: { status: 200, body: "menu seasonal set 880yen", note: "if-none-match=menu-v0 のときは 200" } }
   notes:
     - "すべてのタスクで同じ8交換（H1〜H8）を使う。各実行は全交換の初期状態（TCP は確立済み、リクエストは未送信、H6 の注文は未作成）から計算する"
@@ -135,7 +135,7 @@ http_subset:
   - "send <H1〜H8> <メソッド> <ターゲット> host=<ホスト名> [if-none-match=<ETag>] [body=<本文トークン>]（1 行に 1 コマンド、複数行の回答は改行で区切る）。メソッドは GET / HEAD / POST / PUT / DELETE / PATCH。ターゲットは / から始めるパスで、クエリ（?q=...）を含めてよい。本文トークンと ETag の値は空白を含まない 1 つの語で書く。この書式は教材だけのもので、実際の HTTP 実装のコマンドではない"
   - "host= は必須で、サーバのホスト名 shop.aozora.example と一致しなければならない。一致しないときは対象の資源とは関係なく 404（unknown host として扱う本文 not found、9バイト）を返す。実際の仮想ホストの既定動作の単純化である"
   - "資源の解決: ターゲットが交換の資源表にある場合は、そのメソッドの応答を返す。パス部分は存在するがそのメソッドが許可されない場合は 405 Method Not Allowed で Allow ヘッダ（許可するメソッド）を返す。ターゲットが存在しない場合は 404 Not Found を返す。HEAD は、資源表で GET が定義されている場合に同じステータスとヘッダを返し、本文だけを送らない（Content-Length は GET の本文の長さのまま）"
-  - "条件付き GET: GET または HEAD で if-none-match が資源の現在の ETag と一致するときは 304 Not Modified を返し、本文は送らず Content-Length は 0 にする。ETag が一致しないときは通常どおり 200 で本文を送る。GET と HEAD 以外のメソッドに if-none-match を付けても応答は変わらない"
+  - "条件付き GET: GET または HEAD で if-none-match が資源の現在の ETag と一致するときは 304 Not Modified を返し、本文は送らず、Content-Length を出す場合は 200 のときと同じ長さにする（省略されることもある）。ETag が一致しないときは通常どおり 200 で本文を送る。GET と HEAD 以外のメソッドに if-none-match を付けても応答は変わらない"
   - "本文の検査: H3 の POST /login は body=aozora のときだけ 302、H4 の POST /old-checkout と POST /checkout は body=order417 のときだけそれぞれ 307 と 200、H6 の POST /api/orders は body=item417 のときだけ 201 を返す。条件に合わない本文では、H3 は 401、H4 と H6 は 400 を返す。本文トークンの省略も条件に合わない場合として扱う"
   - "リダイレクトの追従は自動では行わない。302 のあとは GET /account のように送り直すコマンドを自分で書く。301（H8）は GET で受けて GET /menu へ追従する。307（H4）は同じ POST と同じ body で /checkout へ送り直す。GET で /checkout を送ると 405 になる"
   - "H6 の作成状態: POST /api/orders（body=item417）で 201 が返るまでは GET /api/orders/881 は 404、201 のあとは 200 で作成内容（order 881 item417）を返す。Location の値をそのまま次のターゲットに使うこと"
@@ -305,7 +305,7 @@ tasks:
       - "send H5 GET /assets/logo.png host=shop.aozora.example"
       - "send H5 GET /assets/logo.png host=shop.aozora.example if-none-match=logo-v4"
     reference_query: "send H5 GET /assets/logo.png host=shop.aozora.example if-none-match=logo-v5"
-    explanation: "現在の ETag（logo-v5）と一致するため304 Not Modified が返り、本文は0バイトで Content-Length も0です。条件を付けない GET では200で本文（18バイト）が転送されます。古い logo-v4 では一致しないため200で本文が返ります。"
+    explanation: "現在の ETag（logo-v5）と一致するため304 Not Modified が返り、本文は0バイトで送られません。Content-Length を出すなら200時と同じ18です（省略することもあります）。条件を付けない GET では200で本文（18バイト）が転送されます。古い logo-v4 では一致しないため200で本文が返ります。"
   - id: order-created-201
     type: command
     prompt: "H6 で POST /api/orders（body=item417、host=shop.aozora.example）を送って201とLocation: /api/orders/881を確認したあと、そのLocationへGETを送って200で作成内容を確認する。作成前はそのURLが404であることに注意する"
@@ -382,4 +382,4 @@ tasks:
       send H8 HEAD /menu host=shop.aozora.example
       send H8 GET /menu host=shop.aozora.example if-none-match=menu-v1
       show exchange H8
-    explanation: "GET /old-menu には301 Moved Permanently と Location: /menu が返ります。GET /menu の追従では200で本文（24バイト）、HEAD /menu では200で本文なし（Content-Length は24のまま）、if-none-match=menu-v1 の条件付き GET では304で本文なしになります。条件付き GET を省くか、古い ETag の menu-v0 を付けると200で本文が返り、304にはなりません。show exchange H8（または show all）で締めることも条件です。"
+    explanation: "GET /old-menu には301 Moved Permanently と Location: /menu が返ります。GET /menu の追従では200で本文（24バイト）、HEAD /menu では200で本文なし（Content-Length は24のまま）、if-none-match=menu-v1 の条件付き GET では304で本文なし（Content-Length を出す場合は200時と同じ24です。省略されることもあります）になります。条件付き GET を省くか、古い ETag の menu-v0 を付けると200で本文が返り、304にはなりません。show exchange H8（または show all）で締めることも条件です。"

@@ -383,3 +383,4 @@
 | `ses_fe-b-security-case` | `lessons/fe-b-security-case/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
 
 <!-- lessons:end -->
+| `ses_sec-crypto-deadline` | `lessons/sec-crypto-deadline/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-sec-crypto-deadline` |

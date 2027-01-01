@@ -903,6 +903,13 @@ catalog.split(/\r?\n/).forEach((raw, index) => {
 
 // courses.json の lessons が実在することと、コース内の重複がないこと。
 if (coursesData) {
+  const courseIds = new Set(coursesData.map((course) => isMap(course) ? course.id : null));
+  for (const course of coursesData) {
+    if (!isMap(course) || !("next" in course)) continue;
+    if (!Array.isArray(course.next) || !course.next.every((id) => id !== course.id && courseIds.has(id))) {
+      error("courses.json [" + course.id + "]", "next は実在する別のコースの id の配列にしてください: " + show(course.next));
+    }
+  }
   for (const course of coursesData) {
     if (!isMap(course) || !Array.isArray(course.lessons)) continue;
     const where = "courses.json [" + (isText(course.id) ? course.id : "?") + "]";

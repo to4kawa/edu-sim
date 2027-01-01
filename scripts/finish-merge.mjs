@@ -8,9 +8,9 @@
 //     既定では最後に `npm run verify` を実行します。実行しないときは --no-verify、書かずに内容だけ見るときは --dry-run を付けます。
 //
 //   node scripts/finish-merge.mjs --resolve-catalog [--verify]
-//     master を取り込んで catalog.jsonl に競合マーカーが残っているとき、両側の行を id で和集合にします。
-//     同じ id の行は version が大きいほうを残します。version が同じで中身が違うときは自動では決められないので、
-//     ファイルを変更せずエラーにします。競合マーカーが無くても（merge=union の重複行）同じように解消します。
+//     master を取り込んで catalog.jsonl に競合や重複が残っているとき、両側の行を id で和集合にします。
+//     catalog.jsonl は .gitattributes で merge=union なので、マーカーは出ずに同じ id の行が2本残る形が普通です。
+//     その場合は version（次に updated）が新しい行を採用し、古い行を取り除きます。両方が同じ版・同じ updated で中身が違うときだけ、ファイルを変更せずエラーにします。
 import { readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
@@ -29,24 +29,33 @@ function usage() {
   process.exit(1);
 }
 
-// 作業コピーは CRLF のことがあるので、LF にして扱い、書くときに元の改行コードへ戻します。
-function readText(path) {
-  const raw = readFileSync(path, 'utf8');
-  return { text: raw.replace(/\r\n/g, '\n'), eol: raw.includes('\r\n') ? '\r\n' : '\n' };
+function runVerify() {
+  // Windows では npm(.cmd) を直接 spawnSync すると EINVAL になるため、npm run verify の中身である verify.mjs を node で直接実行します。
+  const r = spawnSync(process.execPath, ['scripts/verify.mjs'], { stdio: 'inherit' });
+  if (r.status !== 0) fail(`npm run verify（scripts/verify.mjs）が失敗しました（終了コード ${r.status ?? 1}）`);
 }
 
-const writeText = (path, text, eol) => writeFileSync(path, text.replace(/\n/g, eol));
+// Windows の作業ツリーではファイルが CRLF になっていることがあります。
+// 行末の CR を取り除いて処理し、書き戻すときは元の改行コードに戻すことで、差分がファイル全体に広がるのを防ぎます。
+function splitLines(raw) {
+  const eol = raw.includes('\r\n') ? '\r\n' : '\n';
+  return { lines: raw.split(/\r?\n/), eol };
+}
 
-function runVerify() {
-  // Windows の npm は .cmd なので、シェル経由でないと起動できません。
-  const r = spawnSync('npm run verify', { stdio: 'inherit', shell: true });
-  if (r.status !== 0) fail(`npm run verify が失敗しました（終了コード ${r.status ?? 1}）`);
+function compareVersion(a, b) {
+  const pa = String(a || '0').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '0').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d;
+  }
+  return 0;
 }
 
 // catalog.jsonl から id の集合を読みます。壊れた行があればエラーにします。
 function catalogIds() {
   const ids = new Set();
-  const lines = readFileSync(CATALOG, 'utf8').split('\n');
+  const lines = splitLines(readFileSync(CATALOG, 'utf8')).lines;
   lines.forEach((line, i) => {
     if (!line.trim()) return;
     let obj;
@@ -60,32 +69,10 @@ function catalogIds() {
 // ---------- --resolve-catalog ----------
 
 function resolveCatalog(dryRun) {
-  const { text: raw, eol } = readText(CATALOG);
-  const lines = raw.split('\n');
-  const out = [];              // 採用する行（文字列）の順序
-  const seen = new Map();      // id -> { at: out の位置, version }
-  const conflicts = [];        // 同じ id・同じ version で中身が違うもの
+  const { lines, eol } = splitLines(readFileSync(CATALOG, 'utf8'));
+  const entries = [];          // { line, obj } を出現順に集める
   let state = 'out';           // out | ours | theirs
   let sawMarker = false;
-  let removed = 0;
-
-  const push = (line) => {
-    if (!line.trim()) return;
-    let obj;
-    try { obj = JSON.parse(line); } catch { fail(`${CATALOG} の行が JSON ではありません: ${line.slice(0, 80)}`); }
-    if (!obj.id) fail(`${CATALOG} の行に id がありません: ${line.slice(0, 80)}`);
-    const version = String(obj.version);
-    const prev = seen.get(obj.id);
-    if (prev) {
-      const newer = version.localeCompare(prev.version, undefined, { numeric: true });
-      if (newer === 0 && out[prev.at] !== line) { conflicts.push(obj.id); return; }
-      if (newer > 0) { out[prev.at] = line; prev.version = version; }
-      removed++;
-      return;
-    }
-    seen.set(obj.id, { at: out.length, version });
-    out.push(line);
-  };
 
   for (const line of lines) {
     if (line.startsWith('<<<<<<<')) { sawMarker = true; state = 'ours'; continue; }
@@ -95,23 +82,50 @@ function resolveCatalog(dryRun) {
       state = 'out';
       continue;
     }
-    push(line);
+    if (!line.trim()) continue;
+    let obj;
+    try { obj = JSON.parse(line); } catch { fail(`${CATALOG} の行が JSON ではありません: ${line.slice(0, 80)}`); }
+    if (!obj.id) fail(`${CATALOG} の行に id がありません: ${line.slice(0, 80)}`);
+    entries.push({ line, obj });
   }
   if (state !== 'out') fail(`${CATALOG} の競合マーカーが閉じられていません`);
-  if (conflicts.length) {
-    fail(`同じ id・同じ version で中身が違う行があるため自動では解消できません。どちらを正にするか確認してください: ${[...new Set(conflicts)].join(', ')}`);
+
+  // 同じ id の行は1本にします。中身が違うときは version、次に updated が新しい行を採用します（merge=union で両方の版が残った場合）。
+  const winnerById = new Map();
+  const conflicts = [];
+  const resolvedIds = new Set();
+  for (const entry of entries) {
+    const cur = winnerById.get(entry.obj.id);
+    if (!cur) { winnerById.set(entry.obj.id, entry); continue; }
+    if (cur.line === entry.line) continue;
+    const byVersion = compareVersion(cur.obj.version, entry.obj.version);
+    const byUpdated = String(cur.obj.updated || '').localeCompare(String(entry.obj.updated || ''));
+    if (byVersion === 0 && byUpdated === 0) { conflicts.push(entry.obj.id); continue; }
+    const pickNew = byVersion > 0 ? cur : byUpdated > 0 && byVersion === 0 ? cur : entry;
+    if (pickNew !== cur) winnerById.set(entry.obj.id, entry);
+    resolvedIds.add(entry.obj.id);
   }
+  if (conflicts.length) {
+    fail(`同じ id で version も updated も同じなのに中身が違う行があるため自動では解消できません。どちらを正にするか確認してください: ${[...new Set(conflicts)].join(', ')}`);
+  }
+  // 採用する行は、採用した行そのものの出現位置の順に並べます。
+  const out = entries.filter((e) => winnerById.get(e.obj.id) === e).map((e) => e.line);
+  const removed = entries.length - out.length;
 
   if (!sawMarker && removed === 0) {
     console.log(`${CATALOG}: 競合マーカーも重複行もありません（${out.length} 行のまま）`);
     return;
   }
-  const text = out.join('\n') + '\n';
+  for (const id of resolvedIds) {
+    const w = winnerById.get(id).obj;
+    console.log(`${CATALOG}: ${id} は version ${w.version}（updated ${w.updated}）の行を採用`);
+  }
+  const text = out.join(eol) + eol;
   if (dryRun) {
     console.log(`${CATALOG}: ${sawMarker ? '競合を解消して' : '重複を取り除いて'} ${out.length} 行にします（--dry-run のため書きません）`);
     return;
   }
-  writeText(CATALOG, text, eol);
+  writeFileSync(CATALOG, text);
   console.log(`${CATALOG}: ${sawMarker ? '競合を解消' : '重複行を除去'}しました（${out.length} 行${removed ? `、重複 ${removed} 行を除去` : ''}）`);
   console.log('次に git add catalog.jsonl を実行してください。courses.json や next.tsv にも競合があればそちらも解消してください。');
 }
@@ -134,10 +148,12 @@ function insertIntoLessons(text, courseId, newIds, afterId) {
   const range = lessonsRange(text, courseId);
   if (!range) fail(`コースが見つかりません: ${courseId}`);
   const { open, close } = range;
+  const { eol } = splitLines(text);
   const inner = text.slice(open + 1, close);
-  const elementLines = inner.split('\n').filter((l) => l.includes('"'));
+  const innerLines = inner.split(/\r?\n/);
+  const elementLines = innerLines.filter((l) => l.includes('"'));
   const indentOf = (l) => l.match(/^\s*/)[0];
-  const lessonsIndent = indentOf(text.slice(0, range.lessonsKeyAt).split('\n').pop());
+  const lessonsIndent = indentOf(text.slice(0, range.lessonsKeyAt).split(/\r?\n/).pop());
   const elemIndent = elementLines.length ? indentOf(elementLines[0]) : lessonsIndent + '  ';
 
   const lineFor = (id, comma) => `${elemIndent}"${id}"${comma ? ',' : ''}`;
@@ -145,11 +161,11 @@ function insertIntoLessons(text, courseId, newIds, afterId) {
 
   if (!elementLines.length) {
     if (afterId) fail(`--after ${afterId} は空のコース ${courseId} には入れられません`);
-    replaced = `[\n${newIds.map((id, i) => lineFor(id, i < newIds.length - 1)).join('\n')}\n${lessonsIndent}]`;
+    replaced = `[${eol}${newIds.map((id, i) => lineFor(id, i < newIds.length - 1)).join(eol)}${eol}${lessonsIndent}]`;
     return text.slice(0, open) + replaced + text.slice(close + 1);
   }
 
-  const bodyLines = inner.split('\n');
+  const bodyLines = [...innerLines];
   if (afterId) {
     const idx = bodyLines.findIndex((l) => l.includes(`"${afterId}"`));
     if (idx < 0) fail(`--after ${afterId} はコース ${courseId} の中にありません`);
@@ -168,7 +184,7 @@ function insertIntoLessons(text, courseId, newIds, afterId) {
     if (!bodyLines[lastIdx].trimEnd().endsWith(',')) bodyLines[lastIdx] += ',';
     bodyLines.splice(lastIdx + 1, 0, ...commas);
   }
-  replaced = '[' + bodyLines.join('\n') + ']';
+  replaced = '[' + bodyLines.join(eol) + ']';
   return text.slice(0, open) + replaced + text.slice(close + 1);
 }
 
@@ -185,7 +201,7 @@ function finishMerge(ids, courseId, afterId, dryRun, noVerify) {
   const unknown = ids.filter((id) => !known.has(id));
   if (unknown.length) fail(`catalog.jsonl に無い教材 id です: ${unknown.join(', ')}`);
 
-  const { text: coursesRaw, eol: coursesEol } = readText(COURSES);
+  const coursesRaw = readFileSync(COURSES, 'utf8');
   let parsed;
   try { parsed = JSON.parse(coursesRaw); } catch { fail(`${COURSES} が JSON ではありません`); }
   if (!Array.isArray(parsed.courses)) fail(`${COURSES} に courses の配列がありません`);
@@ -202,9 +218,9 @@ function finishMerge(ids, courseId, afterId, dryRun, noVerify) {
   }
 
   // next.tsv から対象行を取り除きます（コメント行と表の見出しはそのまま残します）。
-  const { text: nextRaw, eol: nextEol } = readText(NEXT_TSV);
+  const nextRaw = readFileSync(NEXT_TSV, 'utf8');
+  const { lines: nextLines, eol: nextEol } = splitLines(nextRaw);
   const trailingNewline = nextRaw.endsWith('\n');
-  const nextLines = nextRaw.split('\n');
   const kept = [];
   const removedRows = [];
   for (const line of nextLines) {
@@ -213,7 +229,7 @@ function finishMerge(ids, courseId, afterId, dryRun, noVerify) {
     else kept.push(line);
   }
   if (trailingNewline && kept[kept.length - 1] === '') kept.pop();
-  const nextText = kept.join('\n') + '\n';
+  const nextText = kept.join(nextEol) + (trailingNewline ? nextEol : '');
 
   // コース登録は元の書式を崩さず行単位で足します。書き換え後に JSON として読めることと、追加以外の差分が無いことも確かめます。
   let coursesText = coursesRaw;
@@ -246,8 +262,8 @@ function finishMerge(ids, courseId, afterId, dryRun, noVerify) {
     console.log('--dry-run のため書きません。');
     return;
   }
-  if (nextText !== nextRaw) writeText(NEXT_TSV, nextText, nextEol);
-  if (coursesText !== coursesRaw) writeText(COURSES, coursesText, coursesEol);
+  if (nextText !== nextRaw) writeFileSync(NEXT_TSV, nextText);
+  if (coursesText !== coursesRaw) writeFileSync(COURSES, coursesText);
   if (!noVerify) runVerify();
   else console.log('verify は実行していません（--no-verify）。必要なら npm run verify を実行してください。');
 }

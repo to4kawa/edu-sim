@@ -22,7 +22,7 @@
 
 <!-- lessons:start -->
 
-教材 442 本（日付は UTC）
+教材 482 本（日付は UTC）
 
 | 作成セッション | 担当 | 作成日 | 現在の版（更新日） | 解き直し | 修正セッション |
 | --- | --- | --- | --- | --- | --- |
@@ -468,6 +468,46 @@
 | `ses_cisa-emergency-directive` | `lessons/cisa-emergency-directive/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_cisa-jcdc` | `lessons/cisa-jcdc/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cisa-jcdc` |
 | `ses_cisa-known-exploited-flow` | `lessons/cisa-known-exploited-flow/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-c-danger` | `lessons/ipa-secure-c-danger/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-c-integer` | `lessons/ipa-secure-c-integer/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/ipa-secure-website/` | - | v1.0.0（2027-01-01） | - | - |
+| `ses_ipa-jvn-notice` | `lessons/ipa-jvn-notice/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-ssh-safe-config` | `lessons/ipa-ssh-safe-config/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-android-secure` | `lessons/ipa-android-secure/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-cloud-risk-read` | `lessons/ipa-cloud-risk-read/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-vulnerability-report` | `lessons/ipa-vulnerability-report/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/sec-report-reading/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/sec-home-safety/` | - | v1.0.0（2027-01-01） | - | - |
+| `ses_ipa-secure-sd-json` | `lessons/ipa-secure-sd-json/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-sd-session` | `lessons/ipa-secure-sd-session/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-sd-file` | `lessons/ipa-secure-sd-file/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-sd-redirect` | `lessons/ipa-secure-sd-redirect/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-sd-crypto-use` | `lessons/ipa-secure-sd-crypto-use/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-top-10-trend` | `lessons/ipa-top-10-trend/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/sec-isms-27001/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/ipa-riss-system/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/sw-quality-model/` | - | v1.0.0（2027-01-01） | - | - |
+| `ses_ipa-untrusted-source` | `lessons/ipa-untrusted-source/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-nist-adaptation` | `lessons/gov-nist-adaptation/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-ipa-guide-cloud` | `lessons/gov-ipa-guide-cloud/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-vuln-triage-policy` | `lessons/gov-vuln-triage-policy/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-cvss-report` | `lessons/gov-cvss-report/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-password-policy` | `lessons/gov-password-policy/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-incident-scale` | `lessons/gov-incident-scale/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-backup-321` | `lessons/gov-backup-321/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-supplier-cvss` | `lessons/gov-supplier-cvss/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-log-retention` | `lessons/gov-log-retention/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-mfa-rollout` | `lessons/gov-mfa-rollout/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-sd-xss` | `lessons/ipa-secure-sd-xss/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-sd-csrf` | `lessons/ipa-secure-sd-csrf/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-sd-injection` | `lessons/ipa-secure-sd-injection/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-sd-error` | `lessons/ipa-secure-sd-error/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-cloud-shared-responsibility` | `lessons/ipa-cloud-shared-responsibility/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-vulnerability-disclosure` | `lessons/ipa-vulnerability-disclosure/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-telework-security` | `lessons/ipa-telework-security/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-iot-office` | `lessons/ipa-iot-office/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/gov-invoice-reading/` | - | v1.0.0（2027-01-01） | - | - |
+| `ses_ipa-myjvn-api` | `lessons/ipa-myjvn-api/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 
 <!-- lessons:end -->
 | `ses_nist-800-63b-password` | `lessons/nist-800-63b-password/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-800-63b-password` |

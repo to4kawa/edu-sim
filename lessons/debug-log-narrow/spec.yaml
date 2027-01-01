@@ -1,0 +1,278 @@
+schema: sim-spec/v1
+id: debug-log-narrow
+version: "1.0.0"
+case_sensitive: false
+title: "ログの原因と結果を分ける"
+tool: "時刻つきのアプリのログ（架空）の、最初に壊れた所と結果のエラーの判定"
+audience: "スタックトレースの読み方を終えた学習者"
+language: ja
+summary: >
+  時刻つきのアプリのログを読み、正常な動きから最初に外れた所（原因）を選ぶ、または
+  その後に続いて出た結果のエラーを選ぶ choice 型の教材。全8問（すべて単一選択）。
+  行の並びではなく時刻で並べ直すこと、最初の ERROR が原因とは限らないこと、
+  WARN や INFO の行が原因になること、重要度の高い行が最後の結果であることを練習する。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - ログを行の並びではなく時刻で並べ直し、最初に正常から外れた行を探せる
+  - 最初の ERROR が原因とは限らないと分かり、その前の WARN や INFO の行を確かめられる
+  - 原因より後に出た行のうち、内容がつながるものを結果のエラーとして分けられる
+  - 重要度の高い行（FATAL など）が、必ずしも原因ではないと判断できる
+
+prerequisites:
+  - debug-stack-trace（スタックトレースの読み方）
+  - ログの各行は、時刻・重要度・内容で書かれている
+
+tasks:
+  - id: "config-default-port"
+    type: choice
+    multiple: false
+    prompt: "DB 接続失敗のログで、最初に壊れた所を選ぶ"
+    material:
+      - "質問: この環境の DB は 5433 番で待ち受けています。次のログで、最初に壊れた所はどれですか。"
+      - "10:00:00.120 INFO  app start version=2.3.1"
+      - "10:00:00.450 INFO  config loaded file=/etc/app/app.yaml"
+      - "10:00:00.812 WARN  config key db.port not found, using default 5432"
+      - "10:00:01.003 ERROR db connect failed: connection refused 127.0.0.1:5432"
+      - "10:00:01.010 ERROR GET /api/orders failed: DatabaseUnavailable"
+    hint: "接続に失敗した番号と、DB が実際に待ち受けている番号を比べます。その番号がどこで決まったかを探します。"
+    explanation: "正解は b です。10:00:00.812 で設定 db.port が見つからず、実際の 5433 ではなく既定値の 5432 を使いました。接続の失敗と /api/orders の失敗は、その結果です。10:00:01.003 は最初の ERROR ですが、番号はその前に決まっています。既定値が正しい環境なら、同じ WARN でも問題になりません。"
+    choices:
+      - key: "a"
+        text: "10:00:01.010 ERROR GET /api/orders が失敗"
+        why: "DB に届かなかったことを受けて出た、利用者に見える結果です。"
+      - key: "b"
+        text: "10:00:00.812 WARN db.port がなく 5432 を使った"
+        why: "ここで実際と違う番号が選ばれ、後の接続失敗はその結果です。"
+      - key: "c"
+        text: "10:00:01.003 ERROR DB への接続が拒否された（5432 番）"
+        why: "最初の ERROR ですが、違う番号につなごうとした結果です。"
+      - key: "d"
+        text: "10:00:00.120 INFO app start"
+        why: "起動の記録で、異常ではありません。"
+    accept:
+      - "b"
+    reject:
+      - "a"
+      - "c"
+      - "d"
+  - id: "backup-disk-full"
+    type: choice
+    multiple: false
+    prompt: "バックアップ書き出しのログで、最初に壊れた所を選ぶ"
+    material:
+      - "質問: 次のログで、最初に壊れた所はどれですか。"
+      - "09:12:40.001 INFO  job nightly-export start"
+      - "09:12:40.220 INFO  fetched 1200 rows"
+      - "09:12:41.375 ERROR write /mnt/backup/export.csv: No space left on device"
+      - "09:12:41.380 ERROR job nightly-export aborted (exit 1)"
+      - "09:13:11.402 ERROR notify: send mail failed: timeout"
+    hint: "ジョブが止まった行より前に、書き込みで何が起きたかを見ます。"
+    explanation: "正解は d です。09:12:41.375 で書き込み先の空き容量が足りなくなり、その結果としてジョブが中止されました。09:13:11.402 のメール送信の時間切れは、空き容量とは別の失敗です。後に出た行がすべて結果とは限らないので、内容のつながりも見ます。"
+    choices:
+      - key: "a"
+        text: "09:13:11.402 ERROR 通知メールの送信が時間切れ"
+        why: "中止のあとに起きた別の失敗で、書き出しが止まった原因ではありません。"
+      - key: "b"
+        text: "09:12:41.380 ERROR ジョブが中止（exit 1）"
+        why: "書き込み失敗を受けて止まったもので、最初に壊れた所ではありません。"
+      - key: "c"
+        text: "09:12:40.220 INFO 1200 行を取得"
+        why: "取得は正常に終わっています。"
+      - key: "d"
+        text: "09:12:41.375 ERROR 書き込み先の空き容量不足"
+        why: "最初に正常から外れたのがここで、ジョブの中止はこれを受けて出ています。"
+    accept:
+      - "d"
+    reject:
+      - "a"
+      - "b"
+      - "c"
+  - id: "cache-before-error"
+    type: choice
+    multiple: false
+    prompt: "行の順番がばらばらのログで、時刻順に最初に壊れた所を選ぶ"
+    material:
+      - "質問: 次のログは行の並びが時刻順ではありません。ItemService は、キャッシュから値を読んで返す処理です。時刻で並べたとき、最初に壊れた所はどれですか。"
+      - "14:05:10.300 ERROR GET /api/items 500 NullReferenceException at ItemService.Load"
+      - "14:05:09.870 WARN  cache refresh skipped: redis unreachable (timeout 700ms)"
+      - "14:05:09.100 INFO  cache refresh start"
+    hint: "行が書かれた順ではなく、時刻の順に並べ直してから見ます。"
+    explanation: "正解は a です。時刻順では 14:05:09.100 の更新開始、09.870 の redis に届かない警告、10.300 の 500 エラーの順です。キャッシュ更新ができず値が空のままになり、500 エラーになりました。行の並びで最初に目に入る 500 エラーは、時刻では後の結果です。"
+    choices:
+      - key: "a"
+        text: "14:05:09.870 WARN redis に届かず更新をスキップ"
+        why: "時刻順で最初に正常から外れたのがここで、500 エラーはこの結果です。"
+      - key: "b"
+        text: "14:05:10.300 ERROR NullReferenceException（ItemService.Load）"
+        why: "行の並びで最初に見えるエラーですが、時刻では後で、前の失敗の結果です。"
+      - key: "c"
+        text: "14:05:09.100 INFO キャッシュ更新の開始"
+        why: "更新の開始は正常な記録です。"
+    accept:
+      - "a"
+    reject:
+      - "b"
+      - "c"
+  - id: "sync-token-unreadable"
+    type: choice
+    multiple: false
+    prompt: "同期ジョブの認証エラーのログで、最初に壊れた所を選ぶ"
+    material:
+      - "質問: 次のログで、最初に壊れた所はどれですか。"
+      - "08:30:00.000 INFO  batch sync start"
+      - "08:30:00.210 WARN  token file /var/lib/sync/token.json not readable: permission denied"
+      - "08:30:00.950 ERROR GET https://api.example.com/items 401 Unauthorized"
+      - "08:30:01.000 ERROR sync aborted: 0 items synced"
+    hint: "401 は、認証できないときに API が返す番号です。認証に使うものがそろっていたかを、前の行で確かめます。"
+    explanation: "正解は c です。08:30:00.210 でトークンファイルが読めず、認証情報がないまま API を呼びました。08:30:00.950 の 401 と 08:30:01.000 の同期中止は、その結果です。"
+    choices:
+      - key: "a"
+        text: "08:30:01.000 ERROR 同期が中止され、取り込みは 0 件で終わった"
+        why: "同期が止まったのは認証の失敗の結果です。"
+      - key: "b"
+        text: "08:30:00.950 ERROR 401 Unauthorized"
+        why: "API が最初に拒否したエラーですが、その前にトークンを読めなかった失敗があります。"
+      - key: "c"
+        text: "08:30:00.210 WARN トークンファイルを読めない"
+        why: "最初に正常から外れたのがここで、後の 401 と中止はこのファイルが読めないことの結果です。"
+      - key: "d"
+        text: "08:30:00.000 INFO 同期開始"
+        why: "開始の記録で、異常ではありません。"
+    accept:
+      - "c"
+    reject:
+      - "a"
+      - "b"
+      - "d"
+  - id: "migration-lock-timeout"
+    type: choice
+    multiple: false
+    prompt: "マイグレーションのログで、最初に壊れた所を選ぶ"
+    material:
+      - "質問: 次のログは、DB の表の列名を変える作業（マイグレーション）の記録です。最初に壊れた所はどれですか。"
+      - "11:00:02.100 INFO  migration 0042 (rename users.mail to users.email) start"
+      - "11:00:02.340 ERROR migration 0042 failed: lock wait timeout on table users"
+      - "11:00:02.345 INFO  migration stopped, schema version stays 41"
+      - "11:00:05.010 ERROR GET /login 500: column email does not exist"
+    hint: "列がないという行は、移行が終わらなかったことの結果かどうかを確かめます。"
+    explanation: "正解は b です。11:00:02.340 で表 users のロック待ちが時間切れになり、移行 0042 が失敗しました。列名が変わらないまま残り、11:00:05.010 の /login の 500 エラーが出ました。11:00:02.345 の停止の記録も、失敗を受けた状態の報告です。"
+    choices:
+      - key: "a"
+        text: "11:00:05.010 ERROR GET /login の 500"
+        why: "列がないことを受けて出た、利用者に見える結果です。"
+      - key: "b"
+        text: "11:00:02.340 ERROR 表 users のロック待ちで移行 0042 が失敗"
+        why: "最初に正常から外れたのがここで、列がないのは移行が完了しなかったことの結果です。"
+      - key: "c"
+        text: "11:00:02.100 INFO 移行 0042 の開始"
+        why: "開始の記録で、異常ではありません。"
+      - key: "d"
+        text: "11:00:02.345 INFO 移行停止、スキーマ版は 41 のまま"
+        why: "停止の記録は、失敗を受けて出た状態の報告です。"
+    accept:
+      - "b"
+    reject:
+      - "a"
+      - "c"
+      - "d"
+  - id: "payment-timeout-config"
+    type: choice
+    multiple: false
+    prompt: "決済 API を呼べなくなったログで、最初に壊れた所を選ぶ"
+    material:
+      - "質問: 次のログで、最初に壊れた所はどれですか。"
+      - "10:00:00.000 INFO  service start payment-gateway"
+      - "10:20:00.000 INFO  config reload: upstream.timeout_ms 3000 -> 30"
+      - "10:20:05.000 ERROR upstream request timed out after 30 ms (3 times)"
+      - "10:20:05.100 ERROR circuit breaker open for payment-api"
+    hint: "重要度だけで決めず、ERROR の行に出ている数値がいつ決まったかをたどります。"
+    explanation: "正解は d です。10:20:00.000 の設定の再読み込みで、応答を待つ時間が 3000 ms から 30 ms になりました。INFO の行ですが、ここで壊れています。その後の時間切れ（10:20:05.000）と、失敗が続いたときに呼び出しを止める仕組み（circuit breaker）の作動（10:20:05.100）は、この結果です。"
+    choices:
+      - key: "a"
+        text: "10:20:05.100 ERROR 呼び出しを止める仕組み（circuit breaker）が作動"
+        why: "連続した失敗を受けて出た結果です。"
+      - key: "b"
+        text: "10:20:05.000 ERROR 決済 API への要求が 30 ms で時間切れ（3 回）"
+        why: "最初の ERROR ですが、その前に待つ時間が短く変わった結果です。"
+      - key: "c"
+        text: "10:00:00.000 INFO サービスの起動"
+        why: "起動は正常で、ここでは壊れていません。"
+      - key: "d"
+        text: "10:20:00.000 INFO 待つ時間が 3000 から 30 ms に変わった"
+        why: "ERROR ではありませんが、短すぎる値に変わったのがここで、後のエラーはこの結果です。"
+    accept:
+      - "d"
+    reject:
+      - "a"
+      - "b"
+      - "c"
+  - id: "invoice-missing-qty"
+    type: choice
+    multiple: false
+    prompt: "取り込みのログで、結果として出たエラーを選ぶ"
+    material:
+      - "質問: 次のログで、最初に壊れた所の結果として出たエラーはどれですか。"
+      - "13:15:00.000 INFO  batch load start file=orders_0315.csv"
+      - "13:15:00.400 WARN  row 88: quantity 3,5 is not a number, row skipped"
+      - "13:15:01.700 ERROR label printer LP-2 offline"
+      - "13:15:02.100 ERROR invoice 2026-0315-0088 not created: missing quantity"
+    hint: "最初に壊れた所を見つけ、後の行のうち、同じ番号や項目が出てくるものを探します。"
+    explanation: "正解は a です。行 88 の quantity が数値でないため、13:15:00.400 でその行を読み飛ばしました。請求書 0088 が作られなかったエラーは、番号と項目がつながる結果です。13:15:01.700 の印刷機のエラーは後に出ていますが、行 88 とのつながりはありません。"
+    choices:
+      - key: "a"
+        text: "13:15:02.100 ERROR 請求書 0088 が作られない"
+        why: "行 88 を読み飛ばしたことの結果として出たエラーです。"
+      - key: "b"
+        text: "13:15:00.400 WARN 行 88 の quantity が数値でない"
+        why: "これが最初に壊れた所で、結果ではありません。"
+      - key: "c"
+        text: "13:15:00.000 INFO 取り込み開始"
+        why: "開始の記録で、結果ではありません。"
+      - key: "d"
+        text: "13:15:01.700 ERROR ラベル印刷機 LP-2 が応答しない"
+        why: "後に出たエラーですが、別の機器の失敗で、行 88 の quantity とはつながりません。"
+    accept:
+      - "a"
+    reject:
+      - "b"
+      - "c"
+      - "d"
+  - id: "tls-cert-expired"
+    type: choice
+    multiple: false
+    prompt: "価格同期ジョブの終了ログで、最初に壊れた所を選ぶ"
+    material:
+      - "質問: 次のログで、ジョブ price-sync の失敗につながった、最初に壊れた所はどれですか。"
+      - "07:00:00.005 WARN  option --color is deprecated, use --theme"
+      - "07:00:00.010 ERROR TLS handshake with api.example.com failed: certificate has expired"
+      - "07:00:00.020 ERROR fetch prices failed: upstream TLS error"
+      - "07:00:00.030 ERROR job price-sync failed: no data"
+      - "07:00:00.040 FATAL process exit 1 (price-sync)"
+    hint: "失敗した行から「何が無かったから失敗したか」をさかのぼります。つながりのない行は外します。"
+    explanation: "正解は c です。07:00:00.010 で api.example.com の証明書が期限切れのため、TLS の接続が失敗しました。その後の価格取得の失敗、ジョブの失敗、プロセスの終了は、これを受けて出ています。その前の WARN は、オプションの書き方が古いという注意で、失敗とはつながりません。"
+    choices:
+      - key: "a"
+        text: "07:00:00.040 FATAL プロセスが終了（exit 1）"
+        why: "最も重い記録ですが、ここは最後の結果です。"
+      - key: "b"
+        text: "07:00:00.020 ERROR 価格の取得に失敗（TLS エラー）"
+        why: "TLS の失敗を受けて出た結果です。"
+      - key: "c"
+        text: "07:00:00.010 ERROR 証明書の期限切れで TLS 接続に失敗"
+        why: "ジョブの失敗につながる行をさかのぼると、ここが最初です。"
+      - key: "d"
+        text: "07:00:00.005 WARN オプション --color は古い書き方という注意"
+        why: "時刻は最初ですが、表示のオプションの注意で、証明書の期限切れとはつながりません。"
+    accept:
+      - "c"
+    reject:
+      - "a"
+      - "b"
+      - "d"

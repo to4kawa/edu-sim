@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>近い見本をまねて分ける</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f0883e;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 2px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 12px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  #plot svg{width:100%;height:auto;display:block;max-width:420px}
+  .legend{color:var(--dim);font-size:12px;margin:6px 0 0}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>近い見本をまねて分ける <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 果物を「大きさ」と「重さ」の2つの数字で点の図に書き、答えが分からない新しい果物の種類を、近い見本をまねて答えられるようになります。近さは図のマス目の数（横の差と縦の差を足した数）で数えます。平方根は使いません。</p>
+      <p><strong>言葉の意味:</strong> 「見本」は、種類が分かっている果物のことです（りんごR1〜R3と、みかんM1〜M4の7件）。「新しい果物」X・Y・Zは、種類が分からない果物です。種類を分けることを「分ける」と呼びます。「近い3件の多数決」は、近い順の3件の種類を数えて、多い方の種類を答えることです。次の教材では、新しい果物を「クエリ」、近い件数をk（ケー）と書くこともあります。</p>
+      <p><strong>前提知識:</strong> 前教材「機械学習ってなに」（ml-what-is）で、「例」と「答え」と「予測」という言葉を確かめていることを前提にします。算数は引き算と足し算だけです。差は「大きい数字から小さい数字を引いた数」で、2乗や平方根は使いません。</p>
+      <p><strong>進め方:</strong> 下の見本と新しい果物の表と点の図を見ながら、各問の入力欄に答えだけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。種類を尋ねる問題では「りんご」か「みかん」をそのまま書いてください（距離の数や件数の数は答えになりません）。数を尋ねる問題では数字だけを書いてください（単位は不要です）。新しい果物X・Y・Zは答えを持たないので、まねる見本の候補には入れません。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし、Xの問題（1〜2問）、Yの問題（3〜6問）、Zの問題（7〜8問）の順に並んでいるので、上から順に解くと数え直しを省けます。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>見本と新しい果物（大きさ・重さ）</h2>
+      <p class="note">架空の果物屋さんの見本7件です（答えが分かっている例）。大きさと重さは、それぞれ0〜9の目盛りで書きます。数字が大きいほど、大きい・重いです。新しい果物X・Y・Zは、種類が分からない果物です。</p>
+      <div class="tablewrap"><table>
+        <caption>見本（答え付き）</caption>
+        <thead><tr><th>見本</th><th>種類</th><th class="num">大きさ</th><th class="num">重さ</th></tr></thead>
+        <tbody>
+          <tr><td>R1</td><td>りんご</td><td class="num">6</td><td class="num">7</td></tr>
+          <tr><td>R2</td><td>りんご</td><td class="num">8</td><td class="num">6</td></tr>
+          <tr><td>R3</td><td>りんご</td><td class="num">7</td><td class="num">8</td></tr>
+          <tr><td>M1</td><td>みかん</td><td class="num">2</td><td class="num">3</td></tr>
+          <tr><td>M2</td><td>みかん</td><td class="num">3</td><td class="num">2</td></tr>
+          <tr><td>M3</td><td>みかん</td><td class="num">2</td><td class="num">2</td></tr>
+          <tr><td>M4</td><td>みかん</td><td class="num">4</td><td class="num">4</td></tr>
+        </tbody>
+      </table></div>
+      <div class="tablewrap"><table>
+        <caption>新しい果物（答えなし）</caption>
+        <thead><tr><th>果物</th><th class="num">大きさ</th><th class="num">重さ</th></tr></thead>
+        <tbody>
+          <tr><td>X</td><td class="num">6</td><td class="num">6</td></tr>
+          <tr><td>Y</td><td class="num">5</td><td class="num">5</td></tr>
+          <tr><td>Z</td><td class="num">1</td><td class="num">3</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+    <section>
+      <h2>点の図（横が大きさ、縦が重さ）</h2>
+      <div id="plot"></div>
+      <p class="legend">● りんごの見本（R1〜R3）　■ みかんの見本（M1〜M4）　◆ 答えが分からない新しい果物（X・Y・Z）。近さは、横に何マス・縦に何マス離れているかを足した数です。</p>
+    </section>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>数え方の早見表</summary>
+      <p class="mono">近さ（マス目の数） = 横の差 + 縦の差（差は大きい数字から小さい数字を引く。平方根は取らない）</p>
+      <p class="mono">いちばん近い1件をまねる: いちばん小さいマス目の数の見本の種類で答える</p>
+      <p class="mono">近い3件の多数決: 近い順の3件の種類を数えて、多い方の種類で答える</p>
+      <p class="mono">次の教材（ml-knn-distance）では、新しい果物を「クエリ」、近い件数をkと書きます。近さの数え方には他の方法もあります</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"dist-x-to-r3", format:"int", placeholder:"マス目の数を入力",
+    prompt:"新しい果物X（大きさ6、重さ6）から見本のりんごR3（大きさ7、重さ8）まで、図のマス目の数で数えた近さ（横の差と縦の差を足した数）を求める",
+    hint:"横の差は7−6、縦の差は8−6です。その2つを足します。平方根は取りません。",
+    wrong:"横だけの差（1）や、差を2乗して足した数（5=1+4）になっていませんか。マス目の数は、横の差と縦の差をそのまま足します（2乗はしません）。",
+    explanation:"横の差は7−6=1、縦の差は8−6=2で、1+2=3です。横に1マス、縦に2マス動くので、近さは3マスです。",
+    accept:["3"], reject:["1","5"] },
+  { id:"kind-x-nearest1", format:"word", placeholder:"りんご か みかん と入力",
+    prompt:"新しい果物X（大きさ6、重さ6）にいちばん近い見本はどれか。いちばん近い見本の種類を「りんご」か「みかん」で答える（数字では書かない）",
+    hint:"Xから見本までのマス目の数を比べ、いちばん小さい見本を探します。その見本の種類が答えです。",
+    wrong:"いちばん近い見本までの数（1）を答えていませんか。また、いちばん近いみかんM4（4マス）の種類でもありません。いちばん近いのはりんごR1（1マス）です。",
+    explanation:"Xからいちばん近いのはりんごR1（大きさ6、重さ7）で、1マスです。いちばん近い見本をまねると、Xの種類は「りんご」です。答えが分からない新しいものをまねて種類を決める方法が、この教材の考え方です（次の教材では新しいものを「クエリ」と呼びます）。",
+    accept:["りんご"], reject:["みかん","1"] },
+  { id:"dist-y-to-nearest", format:"int", placeholder:"マス目の数を入力",
+    prompt:"新しい果物Y（大きさ5、重さ5）から、いちばん近い見本までのマス目の数（横の差と縦の差を足した数）を求める",
+    hint:"見本すべてについて横の差と縦の差を足し、いちばん小さい数を探します。近い見本は図の真ん中あたりにあります。",
+    wrong:"2番目に近い見本までの数（3）や、3番目の数（4）になっていませんか。いちばん近い見本までの数を答えます。",
+    explanation:"Yからいちばん近いのはみかんM4（大きさ4、重さ4）で、横の差1+縦の差1=2マスです。2番目はりんごR1で3マス、3番目はりんごR2で4マスです。",
+    accept:["2"], reject:["3","4"] },
+  { id:"kind-y-nearest1", format:"word", placeholder:"りんご か みかん と入力",
+    prompt:"新しい果物Y（大きさ5、重さ5）にいちばん近い見本の種類を「りんご」か「みかん」で答える",
+    hint:"前の問題でいちばん近い見本が決まりました。その見本の種類が答えです。距離の数は答えではありません。",
+    wrong:"距離の数（2）を書いていませんか。また、近い3件の多数決の結果（りんご）でもありません。いちばん近い1件だけをまねます。",
+    explanation:"Yにいちばん近い見本はみかんM4（2マス）なので、まねる種類は「みかん」です。ただし、近い3件を見ると結果が変わることがあります（次の問題）。",
+    accept:["みかん"], reject:["りんご","2"] },
+  { id:"kind-y-nearest3", format:"word", placeholder:"りんご か みかん と入力",
+    prompt:"新しい果物Y（大きさ5、重さ5）に近い順の3件を見て、多い方の種類を答える（3件の多数決。多い方の種類を「りんご」か「みかん」で答える）",
+    hint:"近い順の3件を並べて、それぞれの種類を数えます。いちばん近い1件の種類だけでは決めません。",
+    wrong:"いちばん近い1件の種類（みかん）だけを見ていませんか。件数の数（3）を書いても種類にはなりません。3件の中ではりんごが2件、みかんが1件なので、多い方はりんごです。",
+    explanation:"Yに近い順の3件は、みかんM4（2マス）、りんごR1（3マス）、りんごR2（4マス）です。りんご2件対みかん1件で、多い方の「りんご」が答えです。いちばん近い1件だけをまねる場合と、近い3件の多数決では、種類が変わることがあります。",
+    accept:["りんご"], reject:["みかん","3"] },
+  { id:"count-y-mikan-in3", format:"int", placeholder:"件数を入力",
+    prompt:"新しい果物Y（大きさ5、重さ5）に近い順の3件のうち、「みかん」は何件あるか。件数だけを数字で答える",
+    hint:"前の問題の3件（みかんM4、りんごR1、りんごR2）のうち、みかんは何件かを数えます。",
+    wrong:"りんごの件数（2）を数えていませんか。3件全部の数でもありません。近い3件のうち、「みかん」の件数を数えます。",
+    explanation:"近い3件はみかんM4、りんごR1、りんごR2で、「みかん」は1件です。りんごが2件で多いため、多数決の答えは「りんご」になります。",
+    accept:["1"], reject:["2","3"] },
+  { id:"kind-z-nearest3", format:"word", placeholder:"りんご か みかん と入力",
+    prompt:"新しい果物Z（大きさ1、重さ3）に近い順の3件を見て、多い方の種類を答える（3件の多数決。種類を「りんご」か「みかん」で答える）",
+    hint:"Zから近い順に3件を選びます。左下の見本（みかん）に近い新しい果物です。",
+    wrong:"りんごや、いちばん近い見本までの数（1）を答えていませんか。Zに近い3件はすべてみかんの見本です。",
+    explanation:"Zに近い順の3件は、みかんM1（1マス）、みかんM3（2マス）、みかんM2（3マス）です。3件とも「みかん」なので、多数決の答えは「みかん」です。",
+    accept:["みかん"], reject:["りんご","1"] },
+  { id:"dist-z-to-third", format:"int", placeholder:"マス目の数を入力",
+    prompt:"新しい果物Z（大きさ1、重さ3）から、近い順に3番目の見本までのマス目の数（横の差と縦の差を足した数）を求める",
+    hint:"Zから見本までの数を小さい順に並べ、3番目の数を答えます。1番目や2番目の数ではありません。",
+    wrong:"近い順の1番目の数（1）や2番目の数（2）になっていませんか。3番目の見本までの数を答えます。",
+    explanation:"Zからのマス目の数は、みかんM1が1、みかんM3が2、みかんM2が3で、小さい順です。3番目はみかんM2で、3マスです。近い順に並べて、ほしい順番の数を取ることで、1件だけ見て決める場合との違いも確かめられます。",
+    accept:["3"], reject:["1","2"] }
+];
+
+const FORMAT_EXAMPLE = {
+  word:"「りんご」か「みかん」と書いてください（例: りんご）",
+  int:"数字だけを書いてください（例: 3）。単位は不要です"
+};
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Samples and new fruits from the tables above.
+const SAMPLES = [
+  { id:"R1", kind:"りんご", x:6, y:7 }, { id:"R2", kind:"りんご", x:8, y:6 }, { id:"R3", kind:"りんご", x:7, y:8 },
+  { id:"M1", kind:"みかん", x:2, y:3 }, { id:"M2", kind:"みかん", x:3, y:2 }, { id:"M3", kind:"みかん", x:2, y:2 },
+  { id:"M4", kind:"みかん", x:4, y:4 }
+];
+const QUERIES = { X:[6,6], Y:[5,5], Z:[1,3] };
+// Closeness = number of grid steps: horizontal difference + vertical difference.
+const steps = (ax, ay, bx, by) => Math.abs(ax - bx) + Math.abs(ay - by);
+const sortedFrom = q => SAMPLES
+  .map(s => ({ id:s.id, kind:s.kind, d:steps(q[0], q[1], s.x, s.y) }))
+  .sort((a, b) => a.d - b.d);
+
+// Independent arithmetic self-checks for the answers above.
+{
+  console.assert(steps(6, 6, 7, 8) === 3, "X to R3 steps");
+  console.assert((7 - 6) ** 2 + (8 - 6) ** 2 === 5, "X to R3 squared reject");
+  const sx = sortedFrom(QUERIES.X);
+  console.assert(sx[0].id === "R1" && sx[0].d === 1 && sx[0].kind === "りんご", "X nearest1");
+  console.assert(sx.slice(0, 3).every(o => o.kind === "りんご"), "X nearest3 all apple");
+  const sy = sortedFrom(QUERIES.Y);
+  console.assert(sy[0].id === "M4" && sy[0].d === 2 && sy[0].kind === "みかん", "Y nearest distance and kind");
+  console.assert(sy[1].d === 3 && sy[2].d === 4 && sy[2].d < sy[3].d, "Y order, clean cutoff at 3");
+  console.assert(sy.slice(0, 3).filter(o => o.kind === "みかん").length === 1, "Y mikan count in 3");
+  console.assert(sy.slice(0, 3).filter(o => o.kind === "りんご").length === 2, "Y majority apple");
+  const sz = sortedFrom(QUERIES.Z);
+  console.assert(sz.slice(0, 3).every(o => o.kind === "みかん"), "Z nearest3 all mikan");
+  console.assert(sz[2].id === "M2" && sz[2].d === 3 && sz[2].d < sz[3].d, "Z third distance, clean cutoff");
+  console.assert(sz[0].d === 1 && sz[1].d === 2, "Z first and second distances (rejects)");
+}
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+function normalizeAnswer(task, raw){
+  const s = stripCommon(raw);
+  if (task.format === "word") return s;
+  let sign = "", t = s;
+  if (t.startsWith("-")) { sign = "-"; t = t.slice(1); }
+  else if (t.startsWith("+")) { t = t.slice(1); }
+  const pt = t.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(task, raw){
+  const s = stripCommon(raw);
+  if (task.format === "word") return s !== "" && !/^[+-]?[\d.]+$/.test(s);
+  return DECIMAL_RE.test(s);
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+function drawPlot(){
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 320 322");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "大きさを横軸、重さを縦軸にした点の図。りんごの見本R1からR3、みかんの見本M1からM4、新しい果物X、Y、Zの位置を示す");
+  const mk = (tag, attrs, text) => {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (text !== undefined) e.textContent = text;
+    svg.append(e);
+    return e;
+  };
+  const ox = 42, oy = 282, st = 27;
+  const px = x => ox + x * st, py = y => oy - y * st;
+  for (let i = 0; i <= 9; i++){
+    mk("line", { x1:px(i), y1:oy, x2:px(i), y2:py(9), stroke:"#303c50", "stroke-width": i === 0 ? 1.4 : 0.6 });
+    mk("line", { x1:ox, y1:py(i), x2:px(9), y2:py(i), stroke:"#303c50", "stroke-width": i === 0 ? 1.4 : 0.6 });
+    mk("text", { x:px(i), y:oy + 16, "text-anchor":"middle", fill:"#93a1b5", "font-size":10 }, String(i));
+    mk("text", { x:ox - 9, y:py(i) + 3, "text-anchor":"end", fill:"#93a1b5", "font-size":10 }, String(i));
+  }
+  mk("text", { x:px(9), y:oy + 32, "text-anchor":"end", fill:"#dbe4f0", "font-size":12 }, "大きさ →");
+  const vt = mk("text", { x:16, y:py(9), fill:"#dbe4f0", "font-size":12, transform:"rotate(-90 16 " + py(9) + ")" }, "重さ →");
+  vt.setAttribute("text-anchor", "start");
+  for (const s of SAMPLES){
+    if (s.kind === "りんご"){
+      mk("circle", { cx:px(s.x), cy:py(s.y), r:8, fill:"#e5534b", stroke:"#0f1218", "stroke-width":1.5 });
+    } else {
+      mk("rect", { x:px(s.x) - 7.5, y:py(s.y) - 7.5, width:15, height:15, fill:"#f0883e", stroke:"#0f1218", "stroke-width":1.5 });
+    }
+    mk("text", { x:px(s.x) + 12, y:py(s.y) + 4, fill:"#dbe4f0", "font-size":12, "font-weight":"bold" }, s.id);
+  }
+  for (const id in QUERIES){
+    const q = QUERIES[id], cx = px(q[0]), cy = py(q[1]);
+    mk("polygon", { points:(cx) + "," + (cy - 10) + " " + (cx + 10) + "," + cy + " " + cx + "," + (cy + 10) + " " + (cx - 10) + "," + cy,
+      fill:"#264f7a", stroke:"#4ea1ff", "stroke-width":1.5 });
+    mk("text", { x:cx + 14, y:cy + 4, fill:"#9cc7ff", "font-size":12, "font-weight":"bold" }, id);
+  }
+  $("plot").replaceChildren(svg);
+}
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(task, a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(row.task, raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(row.task, raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(row.task, cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+drawPlot();
+updateAll();
+</script>
+</body>
+</html>

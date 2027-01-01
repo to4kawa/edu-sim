@@ -22,7 +22,7 @@
 
 <!-- lessons:start -->
 
-教材 331 本（日付は UTC）
+教材 339 本（日付は UTC）
 
 | 作成セッション | 担当 | 作成日 | 現在の版（更新日） | 解き直し | 修正セッション |
 | --- | --- | --- | --- | --- | --- |
@@ -357,5 +357,13 @@
 | `ses_sec-lost-phone` | `lessons/sec-lost-phone/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
 | `ses_sec-update-backup` | `lessons/sec-update-backup/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
 | `ses_sec-share-setting` | `lessons/sec-share-setting/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
+| `ses_cloud-what-is` | `lessons/cloud-what-is/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
+| `ses_cloud-who-protects` | `lessons/cloud-who-protects/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
+| `ses_cloud-pay-per-use` | `lessons/cloud-pay-per-use/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
+| `ses_ml-what-is` | `lessons/ml-what-is/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
+| `ses_ml-nearest-example` | `lessons/ml-nearest-example/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
+| `ses_ml-count-mistakes` | `lessons/ml-count-mistakes/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
+| `ses_data-table-read` | `lessons/data-table-read/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
+| `ses_data-percent-trap` | `lessons/data-percent-trap/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
 
 <!-- lessons:end -->

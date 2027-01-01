@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>当たりと外れを数える</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f0883e;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:0 0 6px}
+  table.data{border-collapse:collapse;width:100%;font-size:12.5px;margin:4px 0 12px}
+  table.data th,table.data td{border:1px solid var(--line);padding:3px 8px;text-align:center}
+  table.data th{color:var(--dim);font-weight:600;background:var(--panel2)}
+  table.data td.what{text-align:left}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>当たりと外れを数える <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 表を見て、予測（アプリが言った答え）と本当（あとで確かめた答え）を比べ、正解（予測と本当が同じ）の数、見逃し（本当は「はい」なのにアプリが「いいえ」と言ったもの）、誤報（本当は「いいえ」なのにアプリが「はい」と言ったもの）の数を数え、正解率（正解の数 ÷ 全部の数）を求められるようになります。また、正解率が高く見えても見逃しが残る場面や、誤報が多いと困る場面に気づけるようになります。</p>
+      <p><strong>前提知識:</strong> 難しい知識はいりません。表を行ごとに数えることと、正解率のわり算（例: 18 ÷ 20 = 0.9。0.9は「9割」のことです）だけ確認してください。「見逃し」は探してほしかったものを見落とすことで、「誤報」は何もないのに知らせてしまうことです（架空のアプリで練習します）。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に数字だけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。空欄では判定しません。「件」「個」「%」などの単位は付けず、数字だけを書いてください（例: 7件ではなく7）。割合は小数で書いてください（例: 9割なら0.9）。同じ値は同じ扱いです（例: 7と7.0、0.90と0.9）。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし、表1から順に解くと数えやすくなります。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>表1 花探しアプリ（10枚の写真）</h2>
+      <p class="note">質問は「この写真に花はある？」です。「本当」はあとで確認した答え、「アプリの答え」は予測（アプリが言った答え）です。</p>
+      <table class="data">
+        <tr><th>番号</th><th class="what">写真</th><th>本当は花？</th><th>アプリの答え</th></tr>
+        <tr><td>1</td><td class="what">花</td><td>はい</td><td>はい</td></tr>
+        <tr><td>2</td><td class="what">猫</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>3</td><td class="what">花</td><td>はい</td><td>はい</td></tr>
+        <tr><td>4</td><td class="what">犬</td><td>いいえ</td><td>はい</td></tr>
+        <tr><td>5</td><td class="what">花</td><td>はい</td><td>いいえ</td></tr>
+        <tr><td>6</td><td class="what">猫</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>7</td><td class="what">花</td><td>はい</td><td>はい</td></tr>
+        <tr><td>8</td><td class="what">鳥</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>9</td><td class="what">花</td><td>はい</td><td>はい</td></tr>
+        <tr><td>10</td><td class="what">犬</td><td>いいえ</td><td>はい</td></tr>
+      </table>
+      <div id="quiz-flower"></div>
+    </section>
+    <section>
+      <h2>表2 お弁当チェック（20個）</h2>
+      <p class="note">質問は「このお弁当は傷んでいる？」です。アプリは20個すべて「いいえ（大丈夫）」と答えました。下の表には本当だけを示します。</p>
+      <table class="data">
+        <tr><th>番号</th><th>本当は傷んでいる？</th><th>アプリの答え</th></tr>
+        <tr><td>1</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>2</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>3</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>4</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>5</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>6</td><td><strong>はい</strong></td><td>いいえ</td></tr>
+        <tr><td>7</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>8</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>9</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>10</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>11</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>12</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>13</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>14</td><td><strong>はい</strong></td><td>いいえ</td></tr>
+        <tr><td>15</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>16</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>17</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>18</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>19</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>20</td><td>いいえ</td><td>いいえ</td></tr>
+      </table>
+      <div id="quiz-lunch"></div>
+    </section>
+    <section>
+      <h2>表3 お知らせチェック（10件）</h2>
+      <p class="note">質問は「このお知らせは大事？」です。「本当」はあとで確認した答え、「アプリの答え」は予測（アプリが言った答え）です。</p>
+      <table class="data">
+        <tr><th>番号</th><th class="what">お知らせ</th><th>本当は大事？</th><th>アプリの答え</th></tr>
+        <tr><td>1</td><td class="what">大事なお知らせ</td><td>はい</td><td>はい</td></tr>
+        <tr><td>2</td><td class="what">普通のお知らせ</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>3</td><td class="what">普通のお知らせ</td><td>いいえ</td><td>はい</td></tr>
+        <tr><td>4</td><td class="what">大事なお知らせ</td><td>はい</td><td>はい</td></tr>
+        <tr><td>5</td><td class="what">普通のお知らせ</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>6</td><td class="what">普通のお知らせ</td><td>いいえ</td><td>はい</td></tr>
+        <tr><td>7</td><td class="what">普通のお知らせ</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>8</td><td class="what">普通のお知らせ</td><td>いいえ</td><td>はい</td></tr>
+        <tr><td>9</td><td class="what">普通のお知らせ</td><td>いいえ</td><td>いいえ</td></tr>
+        <tr><td>10</td><td class="what">普通のお知らせ</td><td>いいえ</td><td>いいえ</td></tr>
+      </table>
+      <div id="quiz-notice"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>数え方の早見表</summary>
+      <p class="mono">正解 = 予測（アプリの答え）と本当が同じ行</p>
+      <p class="mono">見逃し = 本当「はい」・アプリ「いいえ」</p>
+      <p class="mono">誤報 = 本当「いいえ」・アプリ「はい」</p>
+      <p class="mono">正解率 = 正解の数 ÷ 全部の数（小数で書く）</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"flower-correct", box:"quiz-flower", placeholder:"例: 7",
+    prompt:"表1（花探しアプリ10枚）で、正解（予測＝アプリの答えと本当が同じもの）の数はいくつか",
+    hint:"1行ずつ、本当の欄とアプリの答えの欄を見比べます。同じ「はい／いいえ」なら正解として印を付け、最後に印の数を数えます。",
+    wrong:"全部の10件や、花だった行の数（5件）と取り違えていませんか。正解は、予測と本当が同じ行だけです。",
+    explanation:"表1で予測と本当が同じ行は1・2・3・6・7・8・9番の7行です。残りは見逃し1件と誤報2件です。",
+    accept:["7"], reject:["10","5"] },
+  { id:"flower-missed", box:"quiz-flower", placeholder:"例: 7",
+    prompt:"表1で見逃し（本当は花「はい」なのにアプリが「いいえ」と言ったもの）の数はいくつか",
+    hint:"見逃しは、本当は「はい」（花）なのにアプリが「いいえ」と言った行です。本当が「はい」の行だけを見て、アプリの欄を確認します。",
+    wrong:"誤報（2件）や、花だった行の数（5件）と取り違えていませんか。見るのは本当が「はい」でアプリが「いいえ」の行です。",
+    explanation:"本当は花「はい」なのにアプリが「いいえ」と言ったのは5番の1件だけです。これが見逃しです。",
+    accept:["1"], reject:["2","5"] },
+  { id:"flower-false-alarm", box:"quiz-flower", placeholder:"例: 7",
+    prompt:"表1で誤報（本当は花じゃない「いいえ」なのにアプリが「はい」と言ったもの）の数はいくつか",
+    hint:"誤報は、本当は「いいえ」（花じゃない）なのにアプリが「はい」と言った行です。本当が「いいえ」の行だけを見て、アプリの欄を確認します。",
+    wrong:"見逃し（1件）と取り違えていませんか。誤報は本当が「いいえ」でアプリが「はい」の行です。",
+    explanation:"本当は花じゃない「いいえ」なのにアプリが「はい」と言ったのは4番と10番の2件です。これが誤報です。",
+    accept:["2"], reject:["1","5"] },
+  { id:"lunch-correct", box:"quiz-lunch", placeholder:"例: 7",
+    prompt:"表2（お弁当20個、アプリは全部「いいえ＝大丈夫」と答えた）で、正解（予測＝アプリの答えと本当が同じもの）の数はいくつか",
+    hint:"アプリは全部「いいえ」なので、本当が「いいえ（大丈夫）」の行が正解です。本当の欄で「いいえ」の行を数えます。",
+    wrong:"全部の20件や、傷んでいる2件と取り違えていませんか。正解は、予測と本当が同じ行（本当も「いいえ」）だけです。",
+    explanation:"アプリは全部「いいえ（大丈夫）」と答えました。本当も「いいえ（大丈夫）」だった行は18件で、これが正解の数です。",
+    accept:["18"], reject:["20","2"] },
+  { id:"lunch-missed", box:"quiz-lunch", placeholder:"例: 7",
+    prompt:"表2で見逃し（本当は傷んでいる「はい」なのにアプリが「いいえ＝大丈夫」と言ったもの）の数はいくつか",
+    hint:"見逃しは、本当は「はい」（傷んでいる）なのにアプリが「いいえ」と言った行です。本当の欄で「はい」の行を探します。",
+    wrong:"正解（18件）と取り違えていませんか。見逃しは本当が「はい」でアプリが「いいえ」の行だけです。",
+    explanation:"本当は傷んでいる「はい」なのにアプリが「大丈夫」と言ったのは6番と14番の2件です。これが見逃しで、一番困る間違いです。",
+    accept:["2"], reject:["18","0"] },
+  { id:"lunch-rate", box:"quiz-lunch", placeholder:"例: 0.75",
+    prompt:"表2で正解率（正解の数 ÷ 全部の数。9割なら0.9のように小数で書く）を求める",
+    hint:"前の2問の数を使います。正解の数を全部の数で割ります。単位や%は付けず、小数で書きます。",
+    wrong:"正解の数18や、見逃しの割合0.1（2÷20）と取り違えていませんか。正解率は正解の数÷全部の数です。",
+    explanation:"正解率は18÷20=0.9です。9割正解に見えますが、傷んでいる2件は見逃していて、正解率だけでは困ることが分かります。",
+    accept:["0.9"], reject:["0.1","18"] },
+  { id:"notice-missed", box:"quiz-notice", placeholder:"例: 7",
+    prompt:"表3（お知らせ10件）で見逃し（本当は大事な「はい」なのにアプリが「いいえ」と言ったもの）の数はいくつか",
+    hint:"見逃しは、本当は「はい」（大事）なのにアプリが「いいえ」と言った行です。本当が「はい」の行だけを見て、アプリの欄を確認します。",
+    wrong:"誤報（3件）や、大事だった行の数（2件）と取り違えていませんか。見逃しは本当が「はい」でアプリが「いいえ」の行です。",
+    explanation:"本当は大事「はい」の1番と4番は、どちらもアプリも「はい」と言いました。だから見逃しは0件です。",
+    accept:["0"], reject:["3","2"] },
+  { id:"notice-false-alarm", box:"quiz-notice", placeholder:"例: 7",
+    prompt:"表3で誤報（本当は普通の「いいえ」なのにアプリが「はい＝大事」と言ったもの）の数はいくつか",
+    hint:"誤報は、本当は「いいえ」（普通）なのにアプリが「はい」と言った行です。本当が「いいえ」の行だけを見て、アプリの欄を確認します。",
+    wrong:"見逃し（0件）と取り違えていませんか。誤報は本当が「いいえ」でアプリが「はい」の行です。",
+    explanation:"本当は普通「いいえ」なのにアプリが「はい（大事）」と言ったのは3・6・8番の3件です。これが誤報です。見逃しが0件でも、誤報が多いと大事な知らせまで見なくなりかねません。",
+    accept:["3"], reject:["0","2"] }
+];
+
+const FORMAT_EXAMPLE = "数字だけを書いてください（例: 7、0.75）。単位や%は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 8, 8.0, 08 and 6.50, 6.5 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent recounts of the three tables above ([本当, 予測], 1 = はい).
+function recount(rows){
+  let correct = 0, missed = 0, falseAlarm = 0;
+  for (const [a, p] of rows) {
+    if (a === p) correct++;
+    else if (a === 1 && p === 0) missed++;
+    else falseAlarm++;
+  }
+  return { correct, missed, falseAlarm };
+}
+const TABLE_A = [[1,1],[0,0],[1,1],[0,1],[1,0],[0,0],[1,1],[0,0],[1,1],[0,1]];
+const TABLE_B = Array.from({ length: 20 }, (_, i) => [(i === 5 || i === 13) ? 1 : 0, 0]);
+const TABLE_C = [[1,1],[0,0],[0,1],[1,1],[0,0],[0,1],[0,0],[0,1],[0,0],[0,0]];
+console.assert(TABLE_A.length === 10 && recount(TABLE_A).correct === 7 && recount(TABLE_A).missed === 1 && recount(TABLE_A).falseAlarm === 2, "table A");
+console.assert(TABLE_B.length === 20 && recount(TABLE_B).correct === 18 && recount(TABLE_B).missed === 2 && 18 / 20 === 0.9, "table B");
+console.assert(TABLE_C.length === 10 && recount(TABLE_C).missed === 0 && recount(TABLE_C).falseAlarm === 3, "table C");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $(task.box).append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

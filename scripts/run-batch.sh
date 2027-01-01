@@ -70,8 +70,9 @@ fi
 
 node scripts/check-catalog.mjs || { echo "batch $B: catalog check failed"; exit 1; }
 n=$(for id in $ids; do grep -q "\"id\":\"$id\"" catalog.jsonl && echo $id; done | wc -l)
-node scripts/session-table.mjs || echo "batch $B: session table needs a look"
-git add -A
+# Commit only this batch: other work may share the folder.
+paths="catalog.jsonl $TSV"; for id in $ids; do [ -d "$LESSONS_DIR/$id" ] && paths="$paths $LESSONS_DIR/$id"; done
+git add $paths
 git commit -qm "Add batch $B: $n lessons
 
 $(for id in $ids; do grep -q "\"id\":\"$id\"" catalog.jsonl && echo "- $id"; done)
@@ -79,8 +80,11 @@ $(for id in $ids; do grep -q "\"id\":\"$id\"" catalog.jsonl && echo "- $id"; don
 Co-authored-by: Perplexity <noreply@perplexity.ai>" || exit 1
 pushed=""
 for try in 1 2 3; do
-  git pull -q --rebase || exit 1
-  timeout 300 git push && { pushed=1; break; }
+  git pull -q --rebase --autostash origin master || exit 1
+  # Generated from the catalog, so rebuild it after the rebase instead of merging it.
+  node scripts/session-table.mjs || echo "batch $B: session table needs a look"
+  git add docs/opencode-sessions.md && git commit -q --amend --no-edit
+  timeout 300 git push origin HEAD:master && { pushed=1; break; }
 done
 [ -n "$pushed" ] || { echo "batch $B: push failed"; exit 1; }
 echo "BATCH $B DONE: $n/$(echo $ids | wc -w) $(git log --oneline -1)"

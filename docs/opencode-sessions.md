@@ -22,7 +22,7 @@
 
 <!-- lessons:start -->
 
-教材 363 本（日付は UTC）
+教材 364 本（日付は UTC）
 
 | 作成セッション | 担当 | 作成日 | 現在の版（更新日） | 解き直し | 修正セッション |
 | --- | --- | --- | --- | --- | --- |
@@ -389,5 +389,6 @@
 | `ses_fe-dev-process` | `lessons/fe-dev-process/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_fe-service-management` | `lessons/fe-service-management/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_fe-law-contract` | `lessons/fe-law-contract/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
+| `ses_sec-crypto-deadline` | `lessons/sec-crypto-deadline/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-sec-crypto-deadline` |
 
 <!-- lessons:end -->

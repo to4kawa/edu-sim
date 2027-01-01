@@ -42,11 +42,11 @@ sources:
     note: "ConsoleLogin イベントの記録内容の根拠。日付はページの最終更新日。"
 
 learning_goals:
-  - lookup-events を --lookup-attributes（AttributeKey=EventName / EventSource / ResourceName / ResourceType など）で絞り込める
+  - lookup-events を --lookup-attributes（AttributeKey=EventName / EventSource / Username / ResourceName / ResourceType など、1項目だけ）で絞り込める
   - --start-time / --end-time で時刻の範囲（両端を含む）を指定できる
-  - lookup-attributes で指定できない条件（ユーザー名・送信元 IP・ErrorCode の有無）を --query のフィルタ式で絞り込める
+  - lookup-attributes で指定できない条件（送信元 IP や errorCode の有無など）を --query のフィルタ式（contains(CloudTrailEvent, ...) を含む）で絞り込める
   - --query の射影（Events[].EventName）で必要な項目だけを取り出せる
-  - 操作した人（UserName）と操作の対象（ResourceName）、失敗の種類（ErrorCode の値）を区別して監査ログを読める
+  - 操作した人（Username）と操作の対象（ResourceName）、失敗の種類（CloudTrailEvent の中の errorCode の値）を区別して監査ログを読める
 
 prerequisites:
   - cloud-cli-sandbox: AWS CLI 風コマンドの書き方（aws <サービス> <操作> --オプション 値）と --query（JMESPath）の基本形
@@ -57,63 +57,66 @@ dataset:
   account_id: "123456789012"
   total_events: 36
   date: "2026-12-31"
-  fields: [_time, EventId, EventName, EventSource, UserName, SourceIpAddress, ReadOnly, ErrorCode, Resources]
+  fields: [_time, EventId, EventName, EventSource, Username, AccessKeyId, ReadOnly, Resources, CloudTrailEvent]
   users:
     - { name: "alice", ip: "203.0.113.10" }
     - { name: "bob", ip: "203.0.113.11" }
     - { name: "carol", ip: "203.0.113.12" }
-    - { name: "-", note: "ログインに失敗した不明なユーザー（送信元 198.51.100.77）" }
+    - { name: "-", note: "ユーザー名が不明な操作（サインインの失敗を含む。送信元 198.51.100.77）" }
   external_ip: "198.51.100.77"
   notes:
-    - "09:00〜09:48 は事務所 IP からの通常の操作（alice / bob / carol のログイン、EC2 の起動・停止、S3 の読み取りなど）"
-    - "10:02〜10:31 はユーザー名 bob のまま送信元 IP 198.51.100.77 から実行された操作（alice への CreateAccessKey と AttachUserPolicy が成功し、DeleteUser は AccessDenied で失敗）。11:45 に同じ IP から bob 名義の GetObject（secret-bucket/payroll.csv）がもう1件ある"
-    - "10:45 と 11:40 の ConsoleLogin は失敗（FailedAuthentication）で、ユーザー名は -（不明）。10:50 の CreateUser も同じ IP から失敗している"
+    - "09:00〜09:48 は事務所 IP からの通常の操作（alice / bob / carol のログイン、EC2 の起動・停止、S3 の操作など）"
+    - "10:02〜10:31 はユーザー名 bob のまま送信元 IP 198.51.100.77 から実行された操作（alice への CreateAccessKey と AttachUserPolicy が成功し、DeleteUser は AccessDenied で失敗）。11:45 に同じ IP から bob 名義の GetBucketVersioning（secret-bucket）がもう1件ある"
+    - "10:45 と 11:40 の ConsoleLogin はサインインの失敗で、errorCode はなく、CloudTrailEvent の中の errorMessage が Failed authentication、responseElements.ConsoleLogin が Failure になっている。ユーザー名は -（不明）。10:50 の CreateUser も同じ IP から AccessDenied で失敗している"
     - "11:50〜11:55 の alice による CreateUser（dave）と AttachUserPolicy は正規の手続きで、ResourceName=dave の2件として区別できる"
-    - "ErrorCode は失敗したイベントにだけ付く（AccessDenied 4件・FailedAuthentication 2件の計6件）。成功したイベントの JSON には ErrorCode のキーは出ない"
+    - "失敗した API 呼び出し（AccessDenied 4件）には CloudTrailEvent の中に errorCode がある。サインインの失敗2件には errorCode がなく、errorMessage が Failed authentication になっている。成功したイベントの CloudTrailEvent には errorCode のキーは出ない"
+    - "ConsoleLogin の EventSource は signin.amazonaws.com。S3 のイベントはすべて管理イベントで、データイベントは含まれない"
     - "出力は新しい順（EventTime の降順）。時刻の範囲は両端を含み、--start-time / --end-time は ISO 8601（例: 2026-12-31T10:00:00+09:00）で指定する"
   events:
-    - { id: "evt-001", time: "2026-12-31T09:00:00+09:00", event_name: "ConsoleLogin", event_source: "iam.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: false, error_code: null, resource_type: null, resource_name: null }
-    - { id: "evt-002", time: "2026-12-31T09:03:00+09:00", event_name: "ListUsers", event_source: "iam.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: true, error_code: null, resource_type: null, resource_name: null }
-    - { id: "evt-003", time: "2026-12-31T09:07:00+09:00", event_name: "DescribeInstances", event_source: "ec2.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: true, error_code: null, resource_type: "AWS::EC2::Instance", resource_name: "i-10000000000000001" }
-    - { id: "evt-004", time: "2026-12-31T09:12:00+09:00", event_name: "RunInstances", event_source: "ec2.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: false, error_code: null, resource_type: "AWS::EC2::Instance", resource_name: "i-10000000000000008" }
-    - { id: "evt-005", time: "2026-12-31T09:18:00+09:00", event_name: "CreateSecurityGroup", event_source: "ec2.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: false, error_code: null, resource_type: "AWS::EC2::SecurityGroup", resource_name: "sg-20000000000000003" }
-    - { id: "evt-006", time: "2026-12-31T09:24:00+09:00", event_name: "ConsoleLogin", event_source: "iam.amazonaws.com", user_name: "bob", source_ip: "203.0.113.11", read_only: false, error_code: null, resource_type: null, resource_name: null }
-    - { id: "evt-007", time: "2026-12-31T09:27:00+09:00", event_name: "DescribeInstances", event_source: "ec2.amazonaws.com", user_name: "bob", source_ip: "203.0.113.11", read_only: true, error_code: null, resource_type: "AWS::EC2::Instance", resource_name: "i-10000000000000002" }
-    - { id: "evt-008", time: "2026-12-31T09:31:00+09:00", event_name: "GetObject", event_source: "s3.amazonaws.com", user_name: "bob", source_ip: "203.0.113.11", read_only: true, error_code: null, resource_type: "AWS::S3::Object", resource_name: "app-logs/report-2026.csv" }
-    - { id: "evt-009", time: "2026-12-31T09:36:00+09:00", event_name: "ConsoleLogin", event_source: "iam.amazonaws.com", user_name: "carol", source_ip: "203.0.113.12", read_only: false, error_code: null, resource_type: null, resource_name: null }
-    - { id: "evt-010", time: "2026-12-31T09:40:00+09:00", event_name: "ListBuckets", event_source: "s3.amazonaws.com", user_name: "carol", source_ip: "203.0.113.12", read_only: true, error_code: null, resource_type: null, resource_name: null }
-    - { id: "evt-011", time: "2026-12-31T09:44:00+09:00", event_name: "AuthorizeSecurityGroupIngress", event_source: "ec2.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: false, error_code: null, resource_type: "AWS::EC2::SecurityGroup", resource_name: "sg-20000000000000001" }
-    - { id: "evt-012", time: "2026-12-31T09:48:00+09:00", event_name: "StopInstances", event_source: "ec2.amazonaws.com", user_name: "bob", source_ip: "203.0.113.11", read_only: false, error_code: null, resource_type: "AWS::EC2::Instance", resource_name: "i-10000000000000005" }
-    - { id: "evt-013", time: "2026-12-31T10:02:00+09:00", event_name: "DescribeInstances", event_source: "ec2.amazonaws.com", user_name: "bob", source_ip: "198.51.100.77", read_only: true, error_code: null, resource_type: "AWS::EC2::Instance", resource_name: "i-10000000000000001" }
-    - { id: "evt-014", time: "2026-12-31T10:06:00+09:00", event_name: "ListUsers", event_source: "iam.amazonaws.com", user_name: "bob", source_ip: "198.51.100.77", read_only: true, error_code: null, resource_type: null, resource_name: null }
-    - { id: "evt-015", time: "2026-12-31T10:11:00+09:00", event_name: "CreateAccessKey", event_source: "iam.amazonaws.com", user_name: "bob", source_ip: "198.51.100.77", read_only: false, error_code: null, resource_type: "AWS::IAM::User", resource_name: "alice" }
-    - { id: "evt-016", time: "2026-12-31T10:16:00+09:00", event_name: "AttachUserPolicy", event_source: "iam.amazonaws.com", user_name: "bob", source_ip: "198.51.100.77", read_only: false, error_code: null, resource_type: "AWS::IAM::User", resource_name: "alice" }
-    - { id: "evt-017", time: "2026-12-31T10:21:00+09:00", event_name: "ListBuckets", event_source: "s3.amazonaws.com", user_name: "bob", source_ip: "198.51.100.77", read_only: true, error_code: null, resource_type: null, resource_name: null }
-    - { id: "evt-018", time: "2026-12-31T10:26:00+09:00", event_name: "GetObject", event_source: "s3.amazonaws.com", user_name: "bob", source_ip: "198.51.100.77", read_only: true, error_code: null, resource_type: "AWS::S3::Object", resource_name: "secret-bucket/payroll.csv" }
-    - { id: "evt-019", time: "2026-12-31T10:31:00+09:00", event_name: "DeleteUser", event_source: "iam.amazonaws.com", user_name: "bob", source_ip: "198.51.100.77", read_only: false, error_code: "AccessDenied", resource_type: "AWS::IAM::User", resource_name: "alice" }
-    - { id: "evt-020", time: "2026-12-31T10:35:00+09:00", event_name: "PutBucketPolicy", event_source: "s3.amazonaws.com", user_name: "carol", source_ip: "203.0.113.12", read_only: false, error_code: "AccessDenied", resource_type: "AWS::S3::Bucket", resource_name: "backup-bucket" }
-    - { id: "evt-021", time: "2026-12-31T10:40:00+09:00", event_name: "PutObject", event_source: "s3.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: false, error_code: null, resource_type: "AWS::S3::Object", resource_name: "backup-bucket/daily.csv" }
-    - { id: "evt-022", time: "2026-12-31T10:45:00+09:00", event_name: "ConsoleLogin", event_source: "iam.amazonaws.com", user_name: "-", source_ip: "198.51.100.77", read_only: false, error_code: "FailedAuthentication", resource_type: null, resource_name: null }
-    - { id: "evt-023", time: "2026-12-31T10:50:00+09:00", event_name: "CreateUser", event_source: "iam.amazonaws.com", user_name: "-", source_ip: "198.51.100.77", read_only: false, error_code: "AccessDenied", resource_type: null, resource_name: null }
-    - { id: "evt-024", time: "2026-12-31T11:00:00+09:00", event_name: "ConsoleLogin", event_source: "iam.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: false, error_code: null, resource_type: null, resource_name: null }
-    - { id: "evt-025", time: "2026-12-31T11:05:00+09:00", event_name: "DescribeInstances", event_source: "ec2.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: true, error_code: null, resource_type: "AWS::EC2::Instance", resource_name: "i-10000000000000003" }
-    - { id: "evt-026", time: "2026-12-31T11:10:00+09:00", event_name: "DescribeInstances", event_source: "ec2.amazonaws.com", user_name: "bob", source_ip: "203.0.113.11", read_only: true, error_code: null, resource_type: "AWS::EC2::Instance", resource_name: "i-10000000000000002" }
-    - { id: "evt-027", time: "2026-12-31T11:15:00+09:00", event_name: "DeleteObject", event_source: "s3.amazonaws.com", user_name: "carol", source_ip: "203.0.113.12", read_only: false, error_code: null, resource_type: "AWS::S3::Object", resource_name: "backup-bucket/tmp.csv" }
-    - { id: "evt-028", time: "2026-12-31T11:20:00+09:00", event_name: "TerminateInstances", event_source: "ec2.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: false, error_code: null, resource_type: "AWS::EC2::Instance", resource_name: "i-10000000000000007" }
-    - { id: "evt-029", time: "2026-12-31T11:25:00+09:00", event_name: "PutObject", event_source: "s3.amazonaws.com", user_name: "bob", source_ip: "203.0.113.11", read_only: false, error_code: null, resource_type: "AWS::S3::Object", resource_name: "app-logs/upload.csv" }
-    - { id: "evt-030", time: "2026-12-31T11:30:00+09:00", event_name: "RevokeSecurityGroupIngress", event_source: "ec2.amazonaws.com", user_name: "carol", source_ip: "203.0.113.12", read_only: false, error_code: "AccessDenied", resource_type: "AWS::EC2::SecurityGroup", resource_name: "sg-20000000000000001" }
-    - { id: "evt-031", time: "2026-12-31T11:35:00+09:00", event_name: "ListUsers", event_source: "iam.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: true, error_code: null, resource_type: null, resource_name: null }
-    - { id: "evt-032", time: "2026-12-31T11:40:00+09:00", event_name: "ConsoleLogin", event_source: "iam.amazonaws.com", user_name: "-", source_ip: "198.51.100.77", read_only: false, error_code: "FailedAuthentication", resource_type: null, resource_name: null }
-    - { id: "evt-033", time: "2026-12-31T11:45:00+09:00", event_name: "GetObject", event_source: "s3.amazonaws.com", user_name: "bob", source_ip: "198.51.100.77", read_only: true, error_code: null, resource_type: "AWS::S3::Object", resource_name: "secret-bucket/payroll.csv" }
-    - { id: "evt-034", time: "2026-12-31T11:50:00+09:00", event_name: "CreateUser", event_source: "iam.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: false, error_code: null, resource_type: "AWS::IAM::User", resource_name: "dave" }
-    - { id: "evt-035", time: "2026-12-31T11:55:00+09:00", event_name: "AttachUserPolicy", event_source: "iam.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: false, error_code: null, resource_type: "AWS::IAM::User", resource_name: "dave" }
-    - { id: "evt-036", time: "2026-12-31T12:00:00+09:00", event_name: "ConsoleLogin", event_source: "iam.amazonaws.com", user_name: "bob", source_ip: "203.0.113.11", read_only: false, error_code: null, resource_type: null, resource_name: null }
+    - { id: "evt-001", time: "2026-12-31T09:00:00+09:00", event_name: "ConsoleLogin", event_source: "signin.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: false, error_code: null, error_message: null, access_key_id: "AKIAALICE00000000001", resource_type: null, resource_name: null }
+    - { id: "evt-002", time: "2026-12-31T09:03:00+09:00", event_name: "ListUsers", event_source: "iam.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: true, error_code: null, error_message: null, access_key_id: "AKIAALICE00000000001", resource_type: null, resource_name: null }
+    - { id: "evt-003", time: "2026-12-31T09:07:00+09:00", event_name: "DescribeInstances", event_source: "ec2.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: true, error_code: null, error_message: null, access_key_id: "AKIAALICE00000000001", resource_type: "AWS::EC2::Instance", resource_name: "i-10000000000000001" }
+    - { id: "evt-004", time: "2026-12-31T09:12:00+09:00", event_name: "RunInstances", event_source: "ec2.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: false, error_code: null, error_message: null, access_key_id: "AKIAALICE00000000001", resource_type: "AWS::EC2::Instance", resource_name: "i-10000000000000008" }
+    - { id: "evt-005", time: "2026-12-31T09:18:00+09:00", event_name: "CreateSecurityGroup", event_source: "ec2.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: false, error_code: null, error_message: null, access_key_id: "AKIAALICE00000000001", resource_type: "AWS::EC2::SecurityGroup", resource_name: "sg-20000000000000003" }
+    - { id: "evt-006", time: "2026-12-31T09:24:00+09:00", event_name: "ConsoleLogin", event_source: "signin.amazonaws.com", user_name: "bob", source_ip: "203.0.113.11", read_only: false, error_code: null, error_message: null, access_key_id: "AKIABOB0000000000001", resource_type: null, resource_name: null }
+    - { id: "evt-007", time: "2026-12-31T09:27:00+09:00", event_name: "DescribeInstances", event_source: "ec2.amazonaws.com", user_name: "bob", source_ip: "203.0.113.11", read_only: true, error_code: null, error_message: null, access_key_id: "AKIABOB0000000000001", resource_type: "AWS::EC2::Instance", resource_name: "i-10000000000000002" }
+    - { id: "evt-008", time: "2026-12-31T09:31:00+09:00", event_name: "GetBucketPolicy", event_source: "s3.amazonaws.com", user_name: "bob", source_ip: "203.0.113.11", read_only: true, error_code: null, error_message: null, access_key_id: "AKIABOB0000000000001", resource_type: "AWS::S3::Bucket", resource_name: "app-logs" }
+    - { id: "evt-009", time: "2026-12-31T09:36:00+09:00", event_name: "ConsoleLogin", event_source: "signin.amazonaws.com", user_name: "carol", source_ip: "203.0.113.12", read_only: false, error_code: null, error_message: null, access_key_id: "AKIACAROL00000000001", resource_type: null, resource_name: null }
+    - { id: "evt-010", time: "2026-12-31T09:40:00+09:00", event_name: "ListBuckets", event_source: "s3.amazonaws.com", user_name: "carol", source_ip: "203.0.113.12", read_only: true, error_code: null, error_message: null, access_key_id: "AKIACAROL00000000001", resource_type: null, resource_name: null }
+    - { id: "evt-011", time: "2026-12-31T09:44:00+09:00", event_name: "AuthorizeSecurityGroupIngress", event_source: "ec2.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: false, error_code: null, error_message: null, access_key_id: "AKIAALICE00000000001", resource_type: "AWS::EC2::SecurityGroup", resource_name: "sg-20000000000000001" }
+    - { id: "evt-012", time: "2026-12-31T09:48:00+09:00", event_name: "StopInstances", event_source: "ec2.amazonaws.com", user_name: "bob", source_ip: "203.0.113.11", read_only: false, error_code: null, error_message: null, access_key_id: "AKIABOB0000000000001", resource_type: "AWS::EC2::Instance", resource_name: "i-10000000000000005" }
+    - { id: "evt-013", time: "2026-12-31T10:02:00+09:00", event_name: "DescribeInstances", event_source: "ec2.amazonaws.com", user_name: "bob", source_ip: "198.51.100.77", read_only: true, error_code: null, error_message: null, access_key_id: "AKIABOB0000000000001", resource_type: "AWS::EC2::Instance", resource_name: "i-10000000000000001" }
+    - { id: "evt-014", time: "2026-12-31T10:06:00+09:00", event_name: "ListUsers", event_source: "iam.amazonaws.com", user_name: "bob", source_ip: "198.51.100.77", read_only: true, error_code: null, error_message: null, access_key_id: "AKIABOB0000000000001", resource_type: null, resource_name: null }
+    - { id: "evt-015", time: "2026-12-31T10:11:00+09:00", event_name: "CreateAccessKey", event_source: "iam.amazonaws.com", user_name: "bob", source_ip: "198.51.100.77", read_only: false, error_code: null, error_message: null, access_key_id: "AKIABOB0000000000001", resource_type: "AWS::IAM::User", resource_name: "alice" }
+    - { id: "evt-016", time: "2026-12-31T10:16:00+09:00", event_name: "AttachUserPolicy", event_source: "iam.amazonaws.com", user_name: "bob", source_ip: "198.51.100.77", read_only: false, error_code: null, error_message: null, access_key_id: "AKIABOB0000000000001", resource_type: "AWS::IAM::User", resource_name: "alice" }
+    - { id: "evt-017", time: "2026-12-31T10:21:00+09:00", event_name: "ListBuckets", event_source: "s3.amazonaws.com", user_name: "bob", source_ip: "198.51.100.77", read_only: true, error_code: null, error_message: null, access_key_id: "AKIABOB0000000000001", resource_type: null, resource_name: null }
+    - { id: "evt-018", time: "2026-12-31T10:26:00+09:00", event_name: "GetBucketPolicy", event_source: "s3.amazonaws.com", user_name: "bob", source_ip: "198.51.100.77", read_only: true, error_code: null, error_message: null, access_key_id: "AKIABOB0000000000001", resource_type: "AWS::S3::Bucket", resource_name: "secret-bucket" }
+    - { id: "evt-019", time: "2026-12-31T10:31:00+09:00", event_name: "DeleteUser", event_source: "iam.amazonaws.com", user_name: "bob", source_ip: "198.51.100.77", read_only: false, error_code: "AccessDenied", error_message: "AccessDenied: iam:DeleteUser not authorized for user/alice", access_key_id: "AKIABOB0000000000001", resource_type: "AWS::IAM::User", resource_name: "alice" }
+    - { id: "evt-020", time: "2026-12-31T10:35:00+09:00", event_name: "PutBucketPolicy", event_source: "s3.amazonaws.com", user_name: "carol", source_ip: "203.0.113.12", read_only: false, error_code: "AccessDenied", error_message: "AccessDenied: s3:PutBucketPolicy not authorized for backup-bucket", access_key_id: "AKIACAROL00000000001", resource_type: "AWS::S3::Bucket", resource_name: "backup-bucket" }
+    - { id: "evt-021", time: "2026-12-31T10:40:00+09:00", event_name: "PutBucketVersioning", event_source: "s3.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: false, error_code: null, error_message: null, access_key_id: "AKIAALICE00000000001", resource_type: "AWS::S3::Bucket", resource_name: "backup-bucket" }
+    - { id: "evt-022", time: "2026-12-31T10:45:00+09:00", event_name: "ConsoleLogin", event_source: "signin.amazonaws.com", user_name: "-", source_ip: "198.51.100.77", read_only: false, error_code: null, error_message: "Failed authentication", access_key_id: "", resource_type: null, resource_name: null }
+    - { id: "evt-023", time: "2026-12-31T10:50:00+09:00", event_name: "CreateUser", event_source: "iam.amazonaws.com", user_name: "-", source_ip: "198.51.100.77", read_only: false, error_code: "AccessDenied", error_message: "AccessDenied: iam:CreateUser not authorized", access_key_id: "", resource_type: null, resource_name: null }
+    - { id: "evt-024", time: "2026-12-31T11:00:00+09:00", event_name: "ConsoleLogin", event_source: "signin.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: false, error_code: null, error_message: null, access_key_id: "AKIAALICE00000000001", resource_type: null, resource_name: null }
+    - { id: "evt-025", time: "2026-12-31T11:05:00+09:00", event_name: "DescribeInstances", event_source: "ec2.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: true, error_code: null, error_message: null, access_key_id: "AKIAALICE00000000001", resource_type: "AWS::EC2::Instance", resource_name: "i-10000000000000003" }
+    - { id: "evt-026", time: "2026-12-31T11:10:00+09:00", event_name: "DescribeInstances", event_source: "ec2.amazonaws.com", user_name: "bob", source_ip: "203.0.113.11", read_only: true, error_code: null, error_message: null, access_key_id: "AKIABOB0000000000001", resource_type: "AWS::EC2::Instance", resource_name: "i-10000000000000002" }
+    - { id: "evt-027", time: "2026-12-31T11:15:00+09:00", event_name: "CreateBucket", event_source: "s3.amazonaws.com", user_name: "carol", source_ip: "203.0.113.12", read_only: false, error_code: null, error_message: null, access_key_id: "AKIACAROL00000000001", resource_type: "AWS::S3::Bucket", resource_name: "archive-bucket" }
+    - { id: "evt-028", time: "2026-12-31T11:20:00+09:00", event_name: "TerminateInstances", event_source: "ec2.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: false, error_code: null, error_message: null, access_key_id: "AKIAALICE00000000001", resource_type: "AWS::EC2::Instance", resource_name: "i-10000000000000007" }
+    - { id: "evt-029", time: "2026-12-31T11:25:00+09:00", event_name: "PutBucketVersioning", event_source: "s3.amazonaws.com", user_name: "bob", source_ip: "203.0.113.11", read_only: false, error_code: null, error_message: null, access_key_id: "AKIABOB0000000000001", resource_type: "AWS::S3::Bucket", resource_name: "app-logs" }
+    - { id: "evt-030", time: "2026-12-31T11:30:00+09:00", event_name: "RevokeSecurityGroupIngress", event_source: "ec2.amazonaws.com", user_name: "carol", source_ip: "203.0.113.12", read_only: false, error_code: "AccessDenied", error_message: "AccessDenied: ec2:RevokeSecurityGroupIngress not authorized for sg-20000000000000001", access_key_id: "AKIACAROL00000000001", resource_type: "AWS::EC2::SecurityGroup", resource_name: "sg-20000000000000001" }
+    - { id: "evt-031", time: "2026-12-31T11:35:00+09:00", event_name: "ListUsers", event_source: "iam.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: true, error_code: null, error_message: null, access_key_id: "AKIAALICE00000000001", resource_type: null, resource_name: null }
+    - { id: "evt-032", time: "2026-12-31T11:40:00+09:00", event_name: "ConsoleLogin", event_source: "signin.amazonaws.com", user_name: "-", source_ip: "198.51.100.77", read_only: false, error_code: null, error_message: "Failed authentication", access_key_id: "", resource_type: null, resource_name: null }
+    - { id: "evt-033", time: "2026-12-31T11:45:00+09:00", event_name: "GetBucketVersioning", event_source: "s3.amazonaws.com", user_name: "bob", source_ip: "198.51.100.77", read_only: true, error_code: null, error_message: null, access_key_id: "AKIABOB0000000000001", resource_type: "AWS::S3::Bucket", resource_name: "secret-bucket" }
+    - { id: "evt-034", time: "2026-12-31T11:50:00+09:00", event_name: "CreateUser", event_source: "iam.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: false, error_code: null, error_message: null, access_key_id: "AKIAALICE00000000001", resource_type: "AWS::IAM::User", resource_name: "dave" }
+    - { id: "evt-035", time: "2026-12-31T11:55:00+09:00", event_name: "AttachUserPolicy", event_source: "iam.amazonaws.com", user_name: "alice", source_ip: "203.0.113.10", read_only: false, error_code: null, error_message: null, access_key_id: "AKIAALICE00000000001", resource_type: "AWS::IAM::User", resource_name: "dave" }
+    - { id: "evt-036", time: "2026-12-31T12:00:00+09:00", event_name: "ConsoleLogin", event_source: "signin.amazonaws.com", user_name: "bob", source_ip: "203.0.113.11", read_only: false, error_code: null, error_message: null, access_key_id: "AKIABOB0000000000001", resource_type: null, resource_name: null }
 
 cli_subset:
-  - "aws cloudtrail lookup-events [--lookup-attributes AttributeKey=<名前>,AttributeValue=<値> …] [--start-time <ISO 8601>] [--end-time <ISO 8601>] [--query <式>] [--output json]（出力は新しい順の Events 配列。失敗したイベントにだけ ErrorCode が付く）"
-  - "--lookup-attributes の AttributeKey は EventName / EventSource / ResourceName / ResourceType / ReadOnly / RecipientAccountId / EventId（複数指定は AND、同じ属性を繰り返し指定できる）"
+  - "aws cloudtrail lookup-events [--lookup-attributes AttributeKey=<名前>,AttributeValue=<値>] [--start-time <ISO 8601>] [--end-time <ISO 8601>] [--query <式>] [--output json]（出力は新しい順の Events 配列。失敗した API 呼び出しの errorCode は CloudTrailEvent の中にある）"
+  - "--lookup-attributes の AttributeKey は EventId / EventName / ReadOnly / Username / ResourceType / ResourceName / EventSource / AccessKeyId（指定は1項目だけ。複数指定するとエラー）"
+  - "出力の Events の各要素の最上位は EventId / EventName / ReadOnly / AccessKeyId / EventTime / EventSource / Username / Resources / CloudTrailEvent。送信元 IP とエラーは CloudTrailEvent（JSON の文字列）の中の sourceIPAddress・errorCode・errorMessage で見る"
+  - "S3 の GetObject・PutObject・DeleteObject のようなデータイベントは lookup-events には出ない"
   - "--start-time / --end-time は ISO 8601（例: 2026-12-31T10:00:00+09:00）。この教材では両端を含み、開始が終了より後ならエラー"
-  - "--query は JMESPath の部分集合（フィールドアクセス、[] と [*] の投影、[?フィールド=='値'] / [?フィールド!='値'] / [?フィールド]（存在）のフィルタ式、&& でつなぐ複合条件）"
+  - "--query は JMESPath の部分集合（フィールドアクセス、[] と [*] の投影、[?フィールド=='値'] / [?フィールド!='値'] / [?contains(フィールド, '文字列')] / [?フィールド]（存在）のフィルタ式、&& でつなぐ複合条件）。JMESPath では二重引用符は項目名の意味になるため、--query の値は単一引用符で囲みます。"
   - "クォート: シングルクォート '…' とダブルクォート \"…\" が使える（閉じられていない引用符はエラー）。空行と # で始まる行は読み飛ばす"
   - "エラー表示: 未対応の操作・オプション・属性名、時刻の形式違い、JMESPath 式の誤りは赤いエラー行に出し、クラッシュしない。複数行の実行は途中のエラーで止まり、前の行の結果は残る"
 
@@ -156,11 +159,11 @@ tasks:
       - "aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventName,AttributeValue=ListUsers"
       - "aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventName,AttributeValue=ConsoleSignIn"
     reference_query: "aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventName,AttributeValue=ConsoleLogin"
-    explanation: "ConsoleLogin は7件（09:00 alice、09:24 bob、09:36 carol、10:45 不明ユーザー（失敗）、11:00 alice、11:40 不明ユーザー（失敗）、12:00 bob）で、失敗した2件も含みます。ListUsers は3件で別物、ConsoleSignIn というイベント名はありません（0件）。コンソールへのサインインは ConsoleLogin です。"
+    explanation: "ConsoleLogin は7件（09:00 alice、09:24 bob、09:36 carol、10:45 不明ユーザー（サインイン失敗）、11:00 alice、11:40 不明ユーザー（サインイン失敗）、12:00 bob）で、サインインに失敗した2件も含みます。ListUsers は3件で別物、ConsoleSignIn というイベント名はありません（0件）。コンソールへのサインインは ConsoleLogin です。"
   - id: ec2-events
     type: command
     prompt: "EventSource=ec2.amazonaws.com のイベントだけを表示する"
-    hint: "lookup-attributes の AttributeKey に EventSource を指定します。値はサービスのエンドポイント名（ec2.amazonaws.com）の形です。s3 や iam のイベントとは別物です。"
+    hint: "lookup-attributes の AttributeKey に EventSource を指定します。値はサービスのエンドポイント名（ec2.amazonaws.com）の形です。s3 や iam、signin のイベントとは別物です。"
     required_markers: [lookup_attributes]
     accept:
       - "aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventSource,AttributeValue=ec2.amazonaws.com"
@@ -168,7 +171,7 @@ tasks:
       - "aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventSource,AttributeValue=s3.amazonaws.com"
       - "aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventSource,AttributeValue=iam.amazonaws.com"
     reference_query: "aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventSource,AttributeValue=ec2.amazonaws.com"
-    explanation: "ec2.amazonaws.com のイベントは11件です。s3.amazonaws.com は9件、iam.amazonaws.com は16件です。EventSource で絞ると、どのサービスで起きた API 呼び出しかを分けられます（EC2 の操作、IAM の操作、S3 の操作の取り違えに注意）。"
+    explanation: "ec2.amazonaws.com のイベントは11件です。s3.amazonaws.com は9件、iam.amazonaws.com は9件、signin.amazonaws.com は7件です。EventSource で絞ると、どのサービスで起きた API 呼び出しかを分けられます（EC2 の操作、IAM の操作、S3 の操作の取り違えに注意）。"
   - id: window-10-to-11
     type: command
     prompt: "2026-12-31 10:00 から 11:00 の間（両端を含む）のイベントだけを表示する"
@@ -184,28 +187,32 @@ tasks:
   - id: external-bob-key
     type: command
     prompt: "ユーザー bob が送信元 IP 198.51.100.77 から実行したイベントだけを表示する"
-    hint: "lookup-attributes ではユーザー名（UserName）や送信元 IP（SourceIpAddress）で絞れません。--query のフィルタ式で、UserName と SourceIpAddress の両方の条件が成り立つもの（&& でつなぐ）を指定します。query の式はダブルクォートで囲みます。"
+    hint: "送信元 IP は --lookup-attributes では指定できません。--query のフィルタ式で、Username=='bob' と contains(CloudTrailEvent, '198.51.100.77') の両方の条件が成り立つもの（&& でつなぐ）を指定します。query の式はダブルクォートで囲みます。"
     required_markers: [query]
     accept:
-      - "aws cloudtrail lookup-events --query \"Events[?UserName=='bob' && SourceIpAddress=='198.51.100.77']\""
-      - "aws cloudtrail lookup-events --query \"Events[?SourceIpAddress=='198.51.100.77' && UserName=='bob']\""
+      - "aws cloudtrail lookup-events --query \"Events[?Username=='bob' && contains(CloudTrailEvent, '198.51.100.77')]\""
+      - "aws cloudtrail lookup-events --query \"Events[?contains(CloudTrailEvent, '198.51.100.77') && Username=='bob']\""
+      - 'aws cloudtrail lookup-events --query "Events[?Username==''bob'' && contains(CloudTrailEvent, ''\"sourceIPAddress\":\"198.51.100.77\"'')]"'
     reject:
-      - "aws cloudtrail lookup-events --query \"Events[?UserName=='bob']\""
-      - "aws cloudtrail lookup-events --query \"Events[?SourceIpAddress=='203.0.113.11']\""
-    reference_query: "aws cloudtrail lookup-events --query \"Events[?UserName=='bob' && SourceIpAddress=='198.51.100.77']\""
-    explanation: "8件すべて送信元 198.51.100.77 で、ユーザー名は bob です（DescribeInstances、ListUsers、alice への CreateAccessKey と AttachUserPolicy、ListBuckets、GetObject 2回、DeleteUser は AccessDenied で失敗）。事務所 IP（203.0.113.11）の bob は7件で別物、bob 全体では15件です。外部 IP から bob の名前で alice へのアクセスキー作成とポリシー付けが行われている点が不審です。"
+      - "aws cloudtrail lookup-events --query \"Events[?Username=='bob']\""
+      - "aws cloudtrail lookup-events --lookup-attributes AttributeKey=Username,AttributeValue=bob"
+      - "aws cloudtrail lookup-events --query \"Events[?contains(CloudTrailEvent, '203.0.113.11')]\""
+      - "aws cloudtrail lookup-events --query 'Events[?Username==\"bob\" && contains(CloudTrailEvent, \"198.51.100.77\")]'"
+    reference_query: "aws cloudtrail lookup-events --query \"Events[?Username=='bob' && contains(CloudTrailEvent, '198.51.100.77')]\""
+    explanation: "8件すべて送信元 198.51.100.77 で、ユーザー名は bob です（DescribeInstances、ListUsers、alice への CreateAccessKey と AttachUserPolicy、ListBuckets、secret-bucket への GetBucketPolicy、DeleteUser は AccessDenied で失敗、11:45 の secret-bucket への GetBucketVersioning）。事務所 IP（203.0.113.11）の bob は7件で別物、bob 全体では15件です。外部 IP から bob の名前で alice へのアクセスキー作成とポリシー付けが行われている点が不審です。"
   - id: error-events
     type: command
-    prompt: "ErrorCode のあるイベント（失敗した API 呼び出し）だけを表示する"
-    hint: "ErrorCode は失敗したイベントにだけ付くフィールドです。--query のフィルタで、ErrorCode が存在すること（値の指定ではなく、フィールドがあること）を条件にします。"
+    prompt: "CloudTrailEvent の中に errorCode のあるイベント（失敗した API 呼び出し）だけを表示する"
+    hint: "errorCode は失敗した API 呼び出しの CloudTrailEvent の中にあります。--query のフィルタで contains(CloudTrailEvent, 'errorCode') を条件にします。サインインの失敗には errorCode がなく、errorMessage が Failed authentication になるため、この条件には入りません。"
     required_markers: [query]
     accept:
-      - "aws cloudtrail lookup-events --query \"Events[?ErrorCode]\""
+      - "aws cloudtrail lookup-events --query \"Events[?contains(CloudTrailEvent, 'errorCode')]\""
     reject:
-      - "aws cloudtrail lookup-events --query \"Events[?ErrorCode=='AccessDenied']\""
+      - "aws cloudtrail lookup-events --query \"Events[?contains(CloudTrailEvent, 'errorMessage')]\""
       - "aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventName,AttributeValue=ConsoleLogin"
-    reference_query: "aws cloudtrail lookup-events --query \"Events[?ErrorCode]\""
-    explanation: "ErrorCode のあるイベントは6件です（AccessDenied が4件、FailedAuthentication が2件）。ErrorCode=='AccessDenied' と値で絞ると4件になり、別の失敗の種類を取りこぼします。ConsoleLogin は成功・失敗両方を含む7件で、失敗だけとは違います。"
+      - "aws cloudtrail lookup-events --query 'Events[?contains(CloudTrailEvent, \"errorCode\")]'"
+    reference_query: "aws cloudtrail lookup-events --query \"Events[?contains(CloudTrailEvent, 'errorCode')]\""
+    explanation: "errorCode のあるイベントは4件で、すべて AccessDenied です（DeleteUser、PutBucketPolicy、CreateUser、RevokeSecurityGroupIngress）。サインインの失敗2件（10:45 と 11:40 の ConsoleLogin）には errorCode がなく、errorMessage が Failed authentication になっているため含まれません。ConsoleLogin は成功・失敗両方を含む7件で、失敗した API 呼び出しだけとは違います。"
   - id: resource-alice
     type: command
     prompt: "Resources のリソース名（ResourceName）が alice のイベントだけを表示する"
@@ -217,7 +224,7 @@ tasks:
       - "aws cloudtrail lookup-events --lookup-attributes AttributeKey=ResourceName,AttributeValue=dave"
       - "aws cloudtrail lookup-events --lookup-attributes AttributeKey=ResourceType,AttributeValue=AWS::IAM::User"
     reference_query: "aws cloudtrail lookup-events --lookup-attributes AttributeKey=ResourceName,AttributeValue=alice"
-    explanation: "ResourceName=alice は3件（CreateAccessKey、AttachUserPolicy、DeleteUser。いずれも対象はユーザー alice）です。ResourceName=dave は2件（正規のユーザー作成とポリシー付け）、ResourceType=AWS::IAM::User は5件で alice と dave の両方を含みます。操作した人（UserName）と操作の対象（ResourceName）の取り違えに注意してください。"
+    explanation: "ResourceName=alice は3件（CreateAccessKey、AttachUserPolicy、DeleteUser。いずれも対象はユーザー alice）です。ResourceName=dave は2件（正規のユーザー作成とポリシー付け）、ResourceType=AWS::IAM::User は5件で alice と dave の両方を含みます。操作した人（Username）と操作の対象（ResourceName）の取り違えに注意してください。"
   - id: s3-event-names
     type: command
     prompt: "EventSource=s3.amazonaws.com で絞り、--query \"Events[].EventName\" でイベント名の一覧だけを表示する"
@@ -229,16 +236,16 @@ tasks:
       - "aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventSource,AttributeValue=s3.amazonaws.com"
       - "aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventSource,AttributeValue=s3.amazonaws.com --query \"Events[].EventSource\""
     reference_query: "aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventSource,AttributeValue=s3.amazonaws.com --query \"Events[].EventName\""
-    explanation: "出力は [GetObject, PutObject, DeleteObject, PutObject, PutBucketPolicy, GetObject, ListBuckets, ListBuckets, GetObject] の9件です（新しい順）。query なしではイベント全体、Events[].EventSource では9件すべて s3.amazonaws.com になってしまいます。"
+    explanation: "出力は [GetBucketVersioning, PutBucketVersioning, CreateBucket, PutBucketVersioning, PutBucketPolicy, GetBucketPolicy, ListBuckets, ListBuckets, GetBucketPolicy] の9件です（新しい順）。query なしではイベント全体、Events[].EventSource では9件すべて s3.amazonaws.com になってしまいます。"
   - id: window-errors
     type: command
-    prompt: "10:00 から 11:00 の間（両端を含む）に失敗したイベント（ErrorCode のあるもの）だけを表示する"
-    hint: "時刻の範囲（--start-time / --end-time）と、失敗の条件（--query のフィルタで ErrorCode の存在）を組み合わせます。時刻の範囲だけでは成功したイベントも含まれます。"
+    prompt: "10:00 から 11:00 の間（両端を含む）に失敗した API 呼び出し（CloudTrailEvent の中に errorCode のあるもの）だけを表示する"
+    hint: "時刻の範囲（--start-time / --end-time）と、失敗の条件（--query のフィルタで contains(CloudTrailEvent, 'errorCode')）を組み合わせます。時刻の範囲だけでは成功したイベントも含まれ、サインインの失敗には errorCode がありません。"
     required_markers: [start_time, end_time, query]
     accept:
-      - "aws cloudtrail lookup-events --start-time 2026-12-31T10:00:00+09:00 --end-time 2026-12-31T11:00:00+09:00 --query \"Events[?ErrorCode]\""
+      - "aws cloudtrail lookup-events --start-time 2026-12-31T10:00:00+09:00 --end-time 2026-12-31T11:00:00+09:00 --query \"Events[?contains(CloudTrailEvent, 'errorCode')]\""
     reject:
       - "aws cloudtrail lookup-events --start-time 2026-12-31T10:00:00+09:00 --end-time 2026-12-31T11:00:00+09:00"
-      - "aws cloudtrail lookup-events --query \"Events[?ErrorCode]\""
-    reference_query: "aws cloudtrail lookup-events --start-time 2026-12-31T10:00:00+09:00 --end-time 2026-12-31T11:00:00+09:00 --query \"Events[?ErrorCode]\""
-    explanation: "該当は4件（DeleteUser の AccessDenied、PutBucketPolicy の AccessDenied、ConsoleLogin の FailedAuthentication、CreateUser の AccessDenied）です。時刻の範囲だけでは12件、失敗だけでは11:30 と 11:40 の失敗も含む6件になります。"
+      - "aws cloudtrail lookup-events --query \"Events[?contains(CloudTrailEvent, 'errorCode')]\""
+    reference_query: "aws cloudtrail lookup-events --start-time 2026-12-31T10:00:00+09:00 --end-time 2026-12-31T11:00:00+09:00 --query \"Events[?contains(CloudTrailEvent, 'errorCode')]\""
+    explanation: "該当は3件（DeleteUser の AccessDenied、PutBucketPolicy の AccessDenied、CreateUser の AccessDenied）です。10:45 のサインインの失敗には errorCode がなく、errorMessage が Failed authentication になっているため含まれません。時刻の範囲だけでは12件、errorCode のあるものだけでは11:30 の失敗も含む4件になります。"

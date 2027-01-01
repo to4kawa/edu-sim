@@ -69,7 +69,7 @@
     <details class="card guide" open>
       <summary class="g">はじめに（この教材でできるようになること・進め方）</summary>
       <ul>
-        <li>できるようになること: 同一リンクのホスト A から RS・NS を送り、ルータ R とピア B からの RA・NA を受けて、<strong>既定ルータの学習、アドレス解決、重複アドレス検出（DAD）、近傍キャッシュの状態遷移</strong>を追跡できます。INCOMPLETE → REACHABLE、STALE → PROBE、未Solicited NA の Override、RA の lifetime=0 による削除、不正なメッセージの破棄も確認できます。</li>
+        <li>できるようになること: 同一リンクのホスト A から RS・NS を送り、ルータ R とピア B からの RA・NA を受けて、<strong>既定ルータの学習、アドレス解決、重複アドレス検出（DAD）、近傍キャッシュの状態遷移</strong>を追跡できます。INCOMPLETE → REACHABLE、STALE → DELAY → PROBE → REACHABLE（この教材では DELAY の待ち時間を省略します）、未Solicited NA の Override、RA の lifetime=0 による削除、不正なメッセージの破棄も確認できます。</li>
         <li>前提知識: 前教材 net-ipv6 の IPv6 の省略表記・/64・グローバルユニキャスト（2000::/3）とリンクローカル（fe80::/10）の見分け方と、前教材 wireshark のパケットリストを読む表示フィルタの操作です。この教材では表示フィルタではなく、send で NDP メッセージを送って近傍キャッシュの更新を追います。</li>
         <li>判定対象の軌跡: 下のカードの <strong>8 件（N1〜N8）</strong>です。すべてのタスクで同じ8軌跡を使い、各実行は初期状態から計算します。要約と判定はホスト A の既定ルータ・プレフィックス・アドレス状態・近傍キャッシュだけを見ます。</li>
         <li>進め方: 右のタスクを 1 つ選び、実行欄にコマンドを書いて「実行」ボタンを押します（テキスト欄のため、Enter は改行、Ctrl+Enter で実行します）。NDP メッセージの受理・破棄と軌跡ごとの要約表が出て、期待どおりのタスクに「○ 達成」が付きます。1 回の実行結果を全タスクと照らします。一度付いた「○ 達成」はリセットするまで消えません。</li>
@@ -131,8 +131,9 @@
       <ul>
         <li>INCOMPLETE: NS を送ったが MAC がまだ分からない（未完）</li>
         <li>REACHABLE: NA（Solicited）で届くことが確認できた</li>
-        <li>STALE: 確認から時間が過ぎた。次の送信の前にユニキャスト NS で確認します</li>
-        <li>PROBE: STALE へのユニキャスト NS で確認中</li>
+        <li>STALE: 確認から時間が過ぎた。まだ確認は始めていません</li>
+        <li>DELAY: STALE の近傍へパケットを送った状態です。DELAY_FIRST_PROBE_TIME（5 秒）待っても到達確認がなければ PROBE に移り、ユニキャスト NS を送ります。この教材では DELAY の待ち時間を省略しています</li>
+        <li>PROBE: ユニキャスト NS で到達確認中です</li>
       </ul>
       <p>アドレスの状態と、そのほかの決まり:</p>
       <ul>
@@ -476,7 +477,7 @@
       }
 
       if (type === "RS") {
-        if (dst !== "ff02::2") { discard(st, "dst", tag + ": RS の宛先は全ルータ ff02::2 です"); return; }
+        if (dst !== "ff02::2") { discard(st, "dst", tag + ": RS の宛先は全ルータ ff02::2 です。送る側の正しい宛先ではないので、この教材では受け付けない"); return; }
         if (!isLinkLocal(src)) { discard(st, "rs-src", tag + ": RS の送信元はリンクローカルアドレスです"); return; }
         st.rsOk = true;
         addFeature(st, traceId + "-rs-ok");
@@ -529,7 +530,7 @@
         if (ownedAddrs(st, fromNode).includes(target)) { discard(st, "target-self", tag + ": 対象 " + target + " は送信元自身のアドレスです"); return; }
         if (sll === null || sll !== senderMac) { discard(st, "sll", tag + ": sll は送信元ノード " + fromNode + " の MAC " + senderMac + " です"); return; }
         const sn = solicitedNode(target);
-        if (!(dst === sn || dst === target)) { discard(st, "dst", tag + ": NS の宛先は solicited-node " + sn + " か対象へのユニキャストです"); return; }
+        if (!(dst === sn || dst === target)) { discard(st, "dst", tag + ": NS の宛先は solicited-node " + sn + " か対象へのユニキャストです。送る側の正しい宛先ではないので、この教材では受け付けない"); return; }
         addFeature(st, traceId + "-ns-ok");
         if (dst === sn) addFeature(st, traceId + "-ns-solicitednode-ok");
         if (fromNode === "A") {
@@ -540,7 +541,7 @@
           } else if (entry.state === "STALE" && dst === target) {
             entry.state = "PROBE";
             addFeature(st, traceId + "-probe-unicast-ok");
-            accept(st, tag + ": 受理（近傍 " + target + " を PROBE にしました）");
+            accept(st, tag + ": 受理（近傍 " + target + " を PROBE にしました。この教材では DELAY の待ち時間を省略しています）");
           } else {
             accept(st, tag + ": 受理（近傍 " + target + " は " + entry.state + " のまま）");
           }
@@ -590,17 +591,17 @@
       prompt: "N1 で、RS（from=A src=fe80::10 dst=ff02::2 hop=255）を送ったあと、RA（from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800）を受ける。既定ルータ fe80::1 とプレフィックス 2001:db8:1:1::/64 を学習し、候補アドレス 2001:db8:1:1::10 が tentative で作られること",
       hint: "RS の宛先は全ルータの ff02::2 で、全ノードの ff02::1 ではありません。src はリンクローカルの fe80::10、hop は 255 です。RA はルータのリンクローカルアドレス fe80::1 から送られ、プレフィックスの /64 とルータの lifetime（1800 秒）を載せます。RA は RS のあとに受けます。",
       ref: "send N1 RS from=A src=fe80::10 dst=ff02::2 hop=255\nsend N1 RA from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800",
-      answer: "RS は全ルータ宛て ff02::2 に hop limit 255 で送り、そのあと RA を受けると既定ルータ fe80::1（lifetime 1800）とプレフィックス 2001:db8:1:1::/64 を学習し、候補の 2001:db8:1:1::10 が tentative で作られます。RS なしの RA だけでは「RS のあとに RA を受けた」ことにならず、全ノード ff02::1 宛ての RS は宛先違いで破棄されます。ff02::1（全ノード）と ff02::2（全ルータ）の取り違えに注意してください。" },
+      answer: "RS は全ルータ宛て ff02::2 に hop limit 255 で送り、そのあと RA を受けると既定ルータ fe80::1（lifetime 1800）とプレフィックス 2001:db8:1:1::/64 を学習し、候補の 2001:db8:1:1::10 が tentative で作られます。RS なしの RA だけでは「RS のあとに RA を受けた」ことにならず、全ノード ff02::1 は送る側の正しい宛先ではないので、この教材では受け付けないことにしています。ff02::1（全ノード）と ff02::2（全ルータ）の取り違えに注意してください。" },
     { id: "ns-na-address-resolution", trace: "N2", required: ["n2-ns-solicitednode-ok", "n2-na-solicited-ok"],
       prompt: "N2 で、B（2001:db8:1:1::20）の MAC が未知の状態から、NS（from=A src=2001:db8:1:1::10 dst=ff02::1:ff00:20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10）を送って近傍を INCOMPLETE にし、続けて B の NA（from=B src=2001:db8:1:1::20 dst=2001:db8:1:1::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:20 flags=S）を受けて REACHABLE にする",
       hint: "宛先は solicited-node マルチキャスト ff02::1:ff00:20（対象の下位 24 ビットから作ります）で、全ノードの ff02::1 ではありません。NS の sll は送る側 A の MAC です。NA は B が自分のアドレスを target にして tll=自分の MAC を載せ、Solicited の S フラグを付けます。",
       ref: "send N2 NS from=A src=2001:db8:1:1::10 dst=ff02::1:ff00:20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10\nsend N2 NA from=B src=2001:db8:1:1::20 dst=2001:db8:1:1::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:20 flags=S",
-      answer: "NS を solicited-node マルチキャスト ff02::1:ff00:20 へ送ると、A の近傍に ::20 の INCOMPLETE エントリができます。S フラグ付きの NA を受けると MAC 02:00:00:00:00:20 で REACHABLE になります。NS だけでは MAC が分からず、ff02::1（全ノード）宛ての NS は宛先違いで破棄されます。IPv4 の ARP と違い、NDP にブロードキャストはありません。" },
+      answer: "NS を solicited-node マルチキャスト ff02::1:ff00:20 へ送ると、A の近傍に ::20 の INCOMPLETE エントリができます。S フラグ付きの NA を受けると MAC 02:00:00:00:00:20 で REACHABLE になります。NS だけでは MAC が分からず、ff02::1（全ノード）は送る側の正しい宛先ではないので、この教材では受け付けないことにしています。IPv4 の ARP と違い、NDP にブロードキャストはありません。" },
     { id: "nud-unicast-probe", trace: "N3", required: ["n3-probe-unicast-ok", "n3-na-solicited-ok"],
-      prompt: "N3 で、STALE の ::20 に対してユニキャスト NS（from=A src=2001:db8:1:1::10 dst=2001:db8:1:1::20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10）で到達確認（PROBE）を行い、B の NA（from=B src=2001:db8:1:1::20 dst=2001:db8:1:1::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:20 flags=S）を受けて REACHABLE に戻す。宛先は solicited-node マルチキャストではなく B 自身のユニキャストにする",
-      hint: "既存の STALE エントリへの確認はユニキャスト NS で行います。宛先を対象アドレスそのものにします。マルチキャスト宛てにすると確認（PROBE）にはなりません。NA は B から A へのユニキャストで S フラグを付けます。",
+      prompt: "N3 で、STALE の ::20 へパケットを送ると DELAY になり、DELAY_FIRST_PROBE_TIME（5 秒）待っても到達確認がなければ PROBE でユニキャスト NS を送ります。この教材では DELAY の待ち時間を省略しているので、STALE の ::20 に対してユニキャスト NS（from=A src=2001:db8:1:1::10 dst=2001:db8:1:1::20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10）で到達確認（PROBE）を行い、B の NA（from=B src=2001:db8:1:1::20 dst=2001:db8:1:1::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:20 flags=S）を受けて REACHABLE に戻す。宛先は solicited-node マルチキャストではなく B 自身のユニキャストにする",
+      hint: "STALE のエントリへパケットを送ると DELAY になり、DELAY_FIRST_PROBE_TIME（5 秒）待っても到達確認がなければ PROBE でユニキャスト NS を送ります。この教材では DELAY の待ち時間を省略しているので、STALE エントリへの確認はユニキャスト NS で行います。宛先を対象アドレスそのものにします。マルチキャスト宛てにすると確認（PROBE）にはなりません。NA は B から A へのユニキャストで S フラグを付けます。",
       ref: "send N3 NS from=A src=2001:db8:1:1::10 dst=2001:db8:1:1::20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10\nsend N3 NA from=B src=2001:db8:1:1::20 dst=2001:db8:1:1::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:20 flags=S",
-      answer: "STALE のエントリへのユニキャスト NS で状態が PROBE になり、S フラグ付き NA を受けて REACHABLE に戻ります。solicited-node マルチキャスト宛ての NS では STALE のまま確認にならず、NA だけを送っても PROBE の確認をしたことにはなりません。ユニキャスト NS（確認）とマルチキャスト NS（解決）の取り違えに注意してください。" },
+      answer: "STALE のエントリへパケットを送ると DELAY になり、DELAY_FIRST_PROBE_TIME（5 秒）待っても到達確認がなければ PROBE でユニキャスト NS を送ります。この教材では DELAY の待ち時間を省略しているので、ユニキャスト NS で状態が PROBE になり、S フラグ付き NA を受けて REACHABLE に戻ります。solicited-node マルチキャスト宛ての NS では STALE のまま確認にならず、NA だけを送っても PROBE の確認をしたことにはなりません。ユニキャスト NS（確認）とマルチキャスト NS（解決）の取り違えに注意してください。" },
     { id: "dad-tentative-address", trace: "N4", required: ["n4-dad-ns-ok", "n4-dad-preferred"],
       prompt: "N4 で、tentative な候補 2001:db8:1:1::40 に対して DAD の NS（from=A src=:: dst=ff02::1:ff00:40 hop=255 target=2001:db8:1:1::40、sll なし）を送り、続けて tick N4 で応答待ちの経過を表す。応答がないため候補が使用可能（preferred）になること",
       hint: "DAD の NS は送信元が未指定アドレス :: で、宛先は候補アドレスの solicited-node マルチキャスト、sll は付けません。自分のアドレスを送信元にした通常の NS とは違います。NS のあとに tick N4 を書いて応答待ちの経過を表します。",

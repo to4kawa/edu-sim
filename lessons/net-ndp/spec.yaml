@@ -10,7 +10,7 @@ summary: >
   ホスト A・ルータ R・ピア B の同一リンク（2001:db8:1:1::/64）を対象に、
   send コマンドで ICMPv6 の RS（133）・RA（134）・NS（135）・NA（136）を送り、
   ルータ発見、アドレス解決、重複アドレス検出（DAD）、近傍キャッシュの状態遷移
-  （INCOMPLETE → REACHABLE、STALE → PROBE → REACHABLE、未Solicited NA による
+  （INCOMPLETE → REACHABLE、STALE → DELAY → PROBE → REACHABLE（この教材では DELAY の待ち時間を省略）、未Solicited NA による
   更新、RA の lifetime=0 による既定ルータの削除、不正なメッセージの破棄）を
   追跡する 1 枚 HTML の教材。全8問（軌跡は8件、N1〜N8）。Redirect（137）は範囲外とする。
   net-ipv6 はアドレス表記と種類まで、wireshark は表示フィルタまでを扱う。
@@ -47,7 +47,7 @@ sources:
 learning_goals:
   - RS を全ルータマルチキャスト ff02::2 へ hop limit 255 で送り、RA で既定ルータとプレフィックスを学習できる（RS の前に RA を受けるだけでは発見にならない）
   - 未知の宛先への NS を solicited-node マルチキャストへ送って近傍を INCOMPLETE にし、Solicited な NA で REACHABLE にできる（IPv4 の ARP ブロードキャストとの違い）
-  - STALE の近傍エントリへのユニキャスト NS による確認（PROBE）と、Solicited な NA による REACHABLE への復帰を追跡できる
+  - STALE の近傍へパケットを送ると DELAY になり、DELAY_FIRST_PROBE_TIME（5 秒）待っても到達確認がなければ PROBE でユニキャスト NS を送る流れと、Solicited な NA による REACHABLE への復帰を追跡できる（この教材では DELAY の待ち時間を省略する）
   - DAD は送信元未指定アドレス :: から solicited-node マルチキャストへ、送信元リンクレイヤオプションなしで対象を指す NS を送ることと、tick による応答待ち経過後の使用可能化を確認できる
   - 未Solicited NA の Override（O）フラグで既存近傍の MAC だけを更新し、状態は STALE のままであること（Solicited な NA との取り違え）を確認できる
   - RA のルータ lifetime=0 で既定ルータが一覧から外れることを確認できる
@@ -96,9 +96,9 @@ ndp_subset:
   - "アドレスの表記ゆれ（先頭の 0 の省略・0 埋め）は同じアドレスとして扱い、表示は RFC 5952 の推奨形（小文字、最長の 0 の連続を :: に）にする。MAC は小文字にそろえる。キーワード・型・ノード名・flags の大文字小文字は区別しない（case_sensitive: false）"
   - "書式の誤り（未知の軌跡・ノード・型・キー、必須キーの欠落、型に使えないキー、キーの重複、IPv6・MAC・prefix の形式誤り、hop と rlifetime の範囲外、flags の文字誤り・重複）は行番号つきで赤いエラー行に出し、その実行は結果を出さない。クラッシュしない"
   - "意味の誤りは実行を止めず、そのメッセージを「破棄」として理由つきで出力し、処理を続ける。破棄の判定順序は次のとおり: (1) hop limit が 255 でない → 破棄理由 hop。(2) 送信元ノードが src を所有していない → 破棄理由 src-owner（A が所有するのは fe80::10 と、初期状態にあるか RA で作られたアドレス。tentative アドレスを通常メッセージの src に使った場合は src-tentative。ただし DAD の NS の src=:: は例外で、from=A のときだけ通す）。(3) 型固有の規則"
-  - "RS: dst が ff02::2（全ルータ）でなければ破棄理由 dst。src がリンクローカル（fe80::/10）でなければ破棄理由 rs-src。受理されると軌跡の rs-ok が立つ（要約の状態は変わらない）"
+  - "RS: dst が ff02::2（全ルータ）でなければ破棄理由 dst（送る側の正しい宛先ではないので、この教材では受け付けない）。src がリンクローカル（fe80::/10）でなければ破棄理由 rs-src。受理されると軌跡の rs-ok が立つ（要約の状態は変わらない）"
   - "RA: src がリンクローカルでなければ破棄理由 ra-src。dst が ff02::1（全ノード）か A のユニキャストアドレスでなければ破棄理由 dst。受理されると、rlifetime が正なら既定ルータ（送信元アドレス→lifetime）を追加・更新し、0 ならそのルータを一覧から削除する。prefix は一覧に追加・更新する（ホストビットのある表記はネットワークアドレスにそろえる）。prefix が 2001:db8:1:1::/64 で A に ::10 のアドレスがまだなければ、tentative な 2001:db8:1:1::10（DAD 未実施）を作る。近傍エントリは作らない"
-  - "通常の NS: src=:: は DAD の分岐へ行く。target が送信元自身のアドレスなら破棄理由 target-self。sll がないか送信元ノードの MAC と違えば破棄理由 sll。dst が対象の solicited-node マルチキャストでも対象へのユニキャストでもなければ破棄理由 dst。受理されると、送信元が A の場合は A の近傍に対象のエントリを作る（なければ MAC なしの INCOMPLETE、STALE でユニキャスト宛てなら PROBE、STALE でマルチキャスト宛てなら STALE のまま、INCOMPLETE・PROBE・REACHABLE は状態を維持）。送信元が A でない場合は受理側の A の近傍に src→sll のエントリを作るか更新する（なければ STALE で作成し、あれば MAC を更新して状態を維持）"
+  - "通常の NS: src=:: は DAD の分岐へ行く。target が送信元自身のアドレスなら破棄理由 target-self。sll がないか送信元ノードの MAC と違えば破棄理由 sll。dst が対象の solicited-node マルチキャストでも対象へのユニキャストでもなければ破棄理由 dst（送る側の正しい宛先ではないので、この教材では受け付けない）。受理されると、送信元が A の場合は A の近傍に対象のエントリを作る（なければ MAC なしの INCOMPLETE、STALE でユニキャスト宛てなら PROBE（この教材では DELAY の待ち時間を省略する）、STALE でマルチキャスト宛てなら STALE のまま、INCOMPLETE・PROBE・REACHABLE は状態を維持）。送信元が A でない場合は受理側の A の近傍に src→sll のエントリを作るか更新する（なければ STALE で作成し、あれば MAC を更新して状態を維持）"
   - "DAD の NS: src=::、from=A、target が A の tentative アドレス、dst がその solicited-node マルチキャスト、sll なし、のすべてを満たすときだけ受理される（対象違いは破棄理由 dad-target、宛先違いは dst、sll がある場合は dad-sll）。受理されるとそのアドレスに DAD 実施済みの印が付く"
   - "NA: src が target と一致しなければ破棄理由 na-src-target。tll がないか送信元ノードの MAC（N5 の B は 02:00:00:00:00:99）と違えば破棄理由 tll。dst が A のアドレスか ff02::1 でなければ破棄理由 dst。受理されると A の近傍を更新する: S（Solicited）フラグがあればエントリを作成・更新して REACHABLE にする。S がなく O（Override）があれば MAC を更新し、既存エントリの状態は維持する（なければ STALE で作成）。S も O もなければ既存エントリの MAC も状態も変えない（なければ STALE で作成）。R（Router）フラグは表示だけで状態を変えない"
   - "tick <N1〜N8> は教材だけの補助コマンドで、DAD の応答待ち時間が経過したことを表す。DAD 実施済みの tentative アドレスだけを使用可能（preferred）にし、そのほかのタイマー（近傍の REACHABLE→STALE、lifetime の減少など）は進めない"
@@ -119,7 +119,7 @@ judging:
     n1-ra-after-rs は N1 で RS の受理のあとに RA（rlifetime 正）が受理された、
     n2-ns-solicitednode-ok は N2 で対象の solicited-node マルチキャスト宛ての通常 NS が受理された、
     n2-na-solicited-ok は N2 で S フラグ付き NA が受理された（REACHABLE 化を含む）、
-    n3-probe-unicast-ok は N3 で STALE の ::20 へのユニキャスト NS が受理された（PROBE 化を含む）、
+    n3-probe-unicast-ok は N3 で STALE の ::20 へのユニキャスト NS が受理された（この教材では DELAY の待ち時間を省略し、PROBE 化を含む）、
     n3-na-solicited-ok は N3 で S フラグ付き NA が受理された、
     n4-dad-ns-ok は N4 で DAD の NS が受理された、n4-dad-preferred は tick の後にそのアドレスが preferred、
     n5-na-unsolicited-ok は N5 で S なし O ありの NA が受理され既存エントリの MAC が更新された、
@@ -194,7 +194,7 @@ tasks:
     reference_query: |-
       send N1 RS from=A src=fe80::10 dst=ff02::2 hop=255
       send N1 RA from=R src=fe80::1 dst=ff02::1 hop=255 prefix=2001:db8:1:1::/64 rlifetime=1800
-    explanation: "RS は全ルータ宛て ff02::2 に hop limit 255 で送り、そのあと RA を受けると既定ルータ fe80::1（lifetime 1800）とプレフィックス 2001:db8:1:1::/64 を学習し、候補の 2001:db8:1:1::10 が tentative で作られます。RS なしの RA だけでは「RS のあとに RA を受けた」ことにならず、全ノード ff02::1 宛ての RS は宛先違いで破棄されます。ff02::1（全ノード）と ff02::2（全ルータ）の取り違えに注意してください。"
+    explanation: "RS は全ルータ宛て ff02::2 に hop limit 255 で送り、そのあと RA を受けると既定ルータ fe80::1（lifetime 1800）とプレフィックス 2001:db8:1:1::/64 を学習し、候補の 2001:db8:1:1::10 が tentative で作られます。RS なしの RA だけでは「RS のあとに RA を受けた」ことにならず、全ノード ff02::1 は送る側の正しい宛先ではないので、この教材では受け付けないことにしています。ff02::1（全ノード）と ff02::2（全ルータ）の取り違えに注意してください。"
   - id: ns-na-address-resolution
     type: command
     prompt: "N2 で、B（2001:db8:1:1::20）の MAC が未知の状態から、NS（from=A src=2001:db8:1:1::10 dst=ff02::1:ff00:20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10）を送って近傍を INCOMPLETE にし、続けて B の NA（from=B src=2001:db8:1:1::20 dst=2001:db8:1:1::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:20 flags=S）を受けて REACHABLE にする"
@@ -215,11 +215,11 @@ tasks:
     reference_query: |-
       send N2 NS from=A src=2001:db8:1:1::10 dst=ff02::1:ff00:20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10
       send N2 NA from=B src=2001:db8:1:1::20 dst=2001:db8:1:1::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:20 flags=S
-    explanation: "NS を solicited-node マルチキャスト ff02::1:ff00:20 へ送ると、A の近傍に ::20 の INCOMPLETE エントリができます。S フラグ付きの NA を受けると MAC 02:00:00:00:00:20 で REACHABLE になります。NS だけでは MAC が分からず、ff02::1（全ノード）宛ての NS は宛先違いで破棄されます。IPv4 の ARP と違い、NDP にブロードキャストはありません。"
+    explanation: "NS を solicited-node マルチキャスト ff02::1:ff00:20 へ送ると、A の近傍に ::20 の INCOMPLETE エントリができます。S フラグ付きの NA を受けると MAC 02:00:00:00:00:20 で REACHABLE になります。NS だけでは MAC が分からず、ff02::1（全ノード）は送る側の正しい宛先ではないので、この教材では受け付けないことにしています。IPv4 の ARP と違い、NDP にブロードキャストはありません。"
   - id: nud-unicast-probe
     type: command
-    prompt: "N3 で、STALE の ::20 に対してユニキャスト NS（from=A src=2001:db8:1:1::10 dst=2001:db8:1:1::20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10）で到達確認（PROBE）を行い、B の NA（from=B src=2001:db8:1:1::20 dst=2001:db8:1:1::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:20 flags=S）を受けて REACHABLE に戻す。宛先は solicited-node マルチキャストではなく B 自身のユニキャストにする"
-    hint: "既存の STALE エントリへの確認はユニキャスト NS で行います。宛先を対象アドレスそのものにします。マルチキャスト宛てにすると確認（PROBE）にはなりません。NA は B から A へのユニキャストで S フラグを付けます。"
+    prompt: "N3 で、STALE の ::20 へパケットを送ると DELAY になり、DELAY_FIRST_PROBE_TIME（5 秒）待っても到達確認がなければ PROBE でユニキャスト NS を送ります。この教材では DELAY の待ち時間を省略しているので、STALE の ::20 に対してユニキャスト NS（from=A src=2001:db8:1:1::10 dst=2001:db8:1:1::20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10）で到達確認（PROBE）を行い、B の NA（from=B src=2001:db8:1:1::20 dst=2001:db8:1:1::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:20 flags=S）を受けて REACHABLE に戻す。宛先は solicited-node マルチキャストではなく B 自身のユニキャストにする"
+    hint: "STALE のエントリへパケットを送ると DELAY になり、DELAY_FIRST_PROBE_TIME（5 秒）待っても到達確認がなければ PROBE でユニキャスト NS を送ります。この教材では DELAY の待ち時間を省略しているので、STALE エントリへの確認はユニキャスト NS で行います。宛先を対象アドレスそのものにします。マルチキャスト宛てにすると確認（PROBE）にはなりません。NA は B から A へのユニキャストで S フラグを付けます。"
     required_features: [n3-probe-unicast-ok, n3-na-solicited-ok]
     accept:
       - |-
@@ -236,7 +236,7 @@ tasks:
     reference_query: |-
       send N3 NS from=A src=2001:db8:1:1::10 dst=2001:db8:1:1::20 hop=255 target=2001:db8:1:1::20 sll=02:00:00:00:00:10
       send N3 NA from=B src=2001:db8:1:1::20 dst=2001:db8:1:1::10 hop=255 target=2001:db8:1:1::20 tll=02:00:00:00:00:20 flags=S
-    explanation: "STALE のエントリへのユニキャスト NS で状態が PROBE になり、S フラグ付き NA を受けて REACHABLE に戻ります。solicited-node マルチキャスト宛ての NS では STALE のまま確認にならず、NA だけを送っても PROBE の確認をしたことにはなりません。ユニキャスト NS（確認）とマルチキャスト NS（解決）の取り違えに注意してください。"
+    explanation: "STALE のエントリへパケットを送ると DELAY になり、DELAY_FIRST_PROBE_TIME（5 秒）待っても到達確認がなければ PROBE でユニキャスト NS を送ります。この教材では DELAY の待ち時間を省略しているので、ユニキャスト NS で状態が PROBE になり、S フラグ付き NA を受けて REACHABLE に戻ります。solicited-node マルチキャスト宛ての NS では STALE のまま確認にならず、NA だけを送っても PROBE の確認をしたことにはなりません。ユニキャスト NS（確認）とマルチキャスト NS（解決）の取り違えに注意してください。"
   - id: dad-tentative-address
     type: command
     prompt: "N4 で、tentative な候補 2001:db8:1:1::40 に対して DAD の NS（from=A src=:: dst=ff02::1:ff00:40 hop=255 target=2001:db8:1:1::40、sll なし）を送り、続けて tick N4 で応答待ちの経過を表す。応答がないため候補が使用可能（preferred）になること"

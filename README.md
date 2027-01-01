@@ -65,7 +65,7 @@
 | `tasks` | ○ | 問題数（`spec.yaml` の `tasks` の数と一致させる。`tasks` を持たない `subnet` は `quiz` と `allocation` の課題数の合計） |
 | `minutes` | ○ | 目安の所要時間（分数の整数） |
 
-分野の一覧（表示名・色）は `site/tracks.json` に、コース（基本情報コース・AI 入門コース）の順番は `site/courses.json` に置きます。トップページは `tracks.json` の順に分野ごとへ教材を並べ、`courses.json` のコースへリンクします。
+分野の一覧（表示名・色）は `site/tracks.json` に、コースの順番は `site/courses.json` に置きます（`group` はトップページの見出し。同じコースの中では、前提の教材を先に置きます。順番が逆だと検査でエラーになります）。トップページは `tracks.json` の順に分野ごとへ教材を並べ、`courses.json` のコースへリンクします。
 
 ## 教材の作り方
 

@@ -258,6 +258,9 @@ let coursesData = null;
         if ("description" in course && typeof course.description !== "string") {
           error(where, "description は文字列にしてください: " + show(course.description));
         }
+        if ("group" in course && !isText(course.group)) {
+          error(where, "group は空でない文字列にしてください: " + show(course.group));
+        }
         if (!Array.isArray(course.lessons) || course.lessons.length === 0
           || !course.lessons.every(isText)) {
           error(where, "lessons は空でない文字列の配列にしてください: " + show(course.lessons));
@@ -877,6 +880,16 @@ if (coursesData) {
       if (seen.has(lessonId)) error(where, "lessons に同じ教材が重複しています: " + lessonId);
       seen.add(lessonId);
       if (!ids.has(lessonId)) error(where, "lessons の教材がカタログにありません: " + lessonId);
+    }
+    // A prerequisite in the same course must come before the lesson.
+    const position = new Map(course.lessons.map((id, index) => [id, index]));
+    for (const line of fs.readFileSync(path.join(root, "catalog.jsonl"), "utf8").split(/\r?\n/)) {
+      let item = null;
+      try { item = JSON.parse(line); } catch { continue; }
+      if (!item || !position.has(item.id) || !Array.isArray(item.prereq)) continue;
+      for (const pre of item.prereq) {
+        if (position.get(pre) > position.get(item.id)) error(where, pre + " は前提なので " + item.id + " より前に置いてください");
+      }
     }
   }
 }

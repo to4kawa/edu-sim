@@ -208,6 +208,8 @@ function coursePage(course) {
         </div>
       </li>`;
   }).join('\n');
+  const hours = Math.round(course.lessons.reduce((sum, id) => sum + byId.get(id).minutes, 0) / 30) / 2;
+  const total = `全${course.lessons.length}本・目安 約${hours}時間`;
   const description = typeof course.description === 'string' && course.description
     ? `  <p class="lead">${escapeHtml(course.description)}</p>\n`
     : '';
@@ -224,6 +226,7 @@ function coursePage(course) {
   .wrap{max-width:920px;margin:0 auto;padding:48px 20px 60px}
   h1{font-size:26px;margin:0 0 8px}
   .lead{color:var(--dim);margin:0 0 24px;line-height:1.6}
+  .total{color:var(--dim);margin:0 0 16px;font-size:13px}
   .back{display:inline-block;margin-bottom:20px;color:var(--accent);text-decoration:none;font-size:14px}
   .back:hover{text-decoration:underline}
   ol.lessons{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
@@ -245,7 +248,8 @@ function coursePage(course) {
 <div class="wrap">
   <a class="back" href="../../index.html">トップページ（edu-sim — IT・AI 学習シミュレータ）に戻る</a>
   <h1>${escapeHtml(course.title)}</h1>
-${description}  <ol class="lessons">
+${description}  <p class="total">${total}</p>
+  <ol class="lessons">
 ${items}
   </ol>
   <footer>各教材は単一 HTML です。タイトルから開いて、オフラインで使えます。</footer>

@@ -25,6 +25,13 @@
 //   - scenario: each accept path (option ids joined by ">") must end with
 //              "○ 達成" in data-result, each reject path with "✕ 未達成".
 //              Options are the [data-option="<id>"] buttons in data-task.
+//   - record_contract (common-spec.yaml): after an accept, the task's
+//              #tasks > li must carry class "done" (and not "done-after"
+//              when answered without peeking); after a reject it must not
+//              carry "done". One extra test per lesson peeks at the first
+//              task's answer first, then answers accept and expects both
+//              "done" and "done-after", and expects reset to clear both
+//              from every li.
 //
 // Lesson DOMs differ (verdict element is .msg in most value lessons but
 // .verdict in fe-availability; inputs/buttons are generated per lesson),
@@ -117,6 +124,31 @@ for (const id of scopeIds) {
 const catalog = scope === 'all' ? fullCatalog : fullCatalog.filter(entry => scopeIds.includes(entry.id));
 const commonSpec = parseYaml(fs.readFileSync(path.join(rootDir, 'common-spec.yaml'), 'utf8'));
 const legacyLessons = new Set(commonSpec?.scope?.legacy?.lessons ?? []);
+
+// Lessons whose index.html contains no "done-after" string at all (old
+// lessons predating the record contract's done-after class). In the peek
+// test below only the done-after expectation is waived for these ids;
+// "done" and the reset behaviour are still asserted. This is a snapshot
+// list of pre-existing lessons: do NOT add new lessons to it -- new
+// lessons must implement done-after.
+// 新しい教材は一覧に足さないこと。
+const NO_DONE_AFTER_LESSONS = new Set([
+  'cisco-router', 'wireshark', 'splunk', 'windows-eventlog', 'fe-sql',
+  'intro-spreadsheet', 'intro-csv', 'data-csv-select', 'data-aggregate',
+  'py-pandas-filter', 'sec-acl', 'sec-log-correlation', 'py-pandas-groupby',
+  'cloud-cli-sandbox', 'agent-log-triage', 'ap-txn-lock', 'agent-policy',
+  'net-routing', 'net-vlan', 'net-dns', 'cloud-healthcheck', 'data-join',
+  'pro-ops-automation', 'py-pandas-clean', 'net-dhcp-nat', 'sec-web-log',
+  'cloud-iam-policy', 'net-tcp-session', 'sec-mail-log', 'cloud-network',
+  'data-time-series', 'net-bgp-path', 'cloud-k8s-basics', 'py-pandas-window',
+  'net-tls-handshake', 'net-http-request', 'net-ndp', 'cloud-logging-basics',
+  'net-lb-algorithm', 'cloud-tag-policy', 'fe-sql-setops', 'net-ospf-area',
+  'net-snmp-monitor', 'net-multicast', 'net-switching-fdb', 'cloud-event-driven',
+  'py-pandas-reshape', 'data-text-count', 'sec-secure-baseline', 'soc-sigma-rules',
+  'soc-hunting-query', 'ir-disk-image', 'ir-network-forensic', 'vuln-lab-web-sqli-lab',
+  'vuln-lab-xss-lab', 'appsec-secret-management', 'cloudsec-workload-protection',
+  'db-index-tuning', 'sw-cicd-pipeline', 'mlops-model-registry',
+]);
 
 function lessonUrl(entry) {
   return pathToFileURL(path.join(distDir, entry.path, entry.file)).href;
@@ -267,11 +299,48 @@ async function commandControls(page) {
 }
 
 async function taskMark(page, taskIndex, taskCount) {
-  const items = page.locator('#tasks > li, #taskList > li');
-  expect(await items.count(), '#tasks の項目数が spec.yaml の tasks 数と一致しません').toBe(taskCount);
+  const items = page.locator('#tasks > li');
+  expect(await items.count(), '#tasks > li の数が spec.yaml の tasks 数と一致しません').toBe(taskCount);
   const li = items.nth(taskIndex);
   const marks = li.locator('.mark, .st, .tstate, [class*="state"]');
   return (await marks.count()) >= 1 ? marks.first() : li;
+}
+
+// record_contract: the nth #tasks > li carries class "done" after an
+// accept (and not "done-after" when answered without peeking first), and
+// does not carry "done" after a reject.
+async function expectRecorded(page, taskIndex, taskCount, achieved) {
+  const items = page.locator('#tasks > li');
+  expect(await items.count(), '#tasks > li の数が spec.yaml の tasks 数と一致しません').toBe(taskCount);
+  const li = items.nth(taskIndex);
+  const hasClass = cls => li.evaluate((el, c) => el.classList.contains(c), cls);
+  if (achieved) {
+    await expect.poll(() => hasClass('done'), { message: `task #${taskIndex + 1}: accept 後に #tasks > li に done が付きません` }).toBe(true);
+    await expect.poll(() => hasClass('done-after'), { message: `task #${taskIndex + 1}: 解答を見ずに accept したのに done-after が付いています` }).toBe(false);
+  } else {
+    await expect.poll(() => hasClass('done'), { message: `task #${taskIndex + 1}: reject なのに #tasks > li に done が付いています` }).toBe(false);
+  }
+}
+
+// Click the first task's 「解答を見る」 button, wherever the lesson puts
+// it: in the task card for value/choice/scenario lessons, in the first
+// #tasks li (or as the first such button) for command lessons.
+async function peekFirstTask(page, firstTask) {
+  if (firstTask.type === 'value') {
+    const inputs = page.locator('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])');
+    const card = inputs.nth(0).locator(VALUE_CARD_XPATH);
+    expect(await card.count(), 'task #1: 「回答」ボタンと判定欄を持つカードが見つかりません').toBe(1);
+    await card.getByRole('button', { name: '解答を見る', exact: true }).click();
+  } else if (firstTask.type === 'choice' || firstTask.type === 'scenario') {
+    const card = taskCard(page, firstTask.id);
+    expect(await card.count(), `task ${firstTask.id}: data-task の容器が 1 つではありません`).toBe(1);
+    await card.getByRole('button', { name: '解答を見る', exact: true }).click();
+  } else {
+    const li = page.locator('#tasks > li').nth(0);
+    let peek = li.getByRole('button', { name: '解答を見る', exact: true });
+    if (await peek.count() !== 1) peek = page.getByRole('button', { name: '解答を見る', exact: true }).first();
+    await peek.click();
+  }
 }
 
 for (const entry of catalog) {
@@ -361,10 +430,57 @@ for (const entry of catalog) {
                 await expect(mark).not.toContainText('○ 達成');
               }
             }
+            await expectRecorded(page, taskIndex, spec.tasks.length, kind === 'accept');
             expectClean(tracked, entry);
           });
         });
       }
+    });
+
+    // record_contract, once per lesson: peek at the first task's answer,
+    // then answer it correctly. The first #tasks > li must carry "done"
+    // (and "done-after", unless the lesson is a pre-existing one without
+    // done-after -- see NO_DONE_AFTER_LESSONS), and reset must clear both
+    // classes from every li.
+    const firstTask = spec.tasks[0];
+    const waiveDoneAfter = NO_DONE_AFTER_LESSONS.has(entry.id);
+    test(`record_contract: 解答を見てから accept で done${waiveDoneAfter ? '' : ' + done-after'}、リセットで外れる`, async ({ page }) => {
+      const tracked = await openOffline(page, url);
+      const answer = firstTask.accept[0];
+      await peekFirstTask(page, firstTask);
+      if (firstTask.type === 'value') {
+        const verdict = await answerValueTask(page, 0, answer);
+        await expect(verdict).toContainText('○ 正解');
+      } else if (firstTask.type === 'choice') {
+        const result = await answerChoiceTask(page, firstTask, answer);
+        await expect(result).toContainText('○ 正解');
+      } else if (firstTask.type === 'scenario') {
+        const result = await answerScenarioTask(page, firstTask, answer);
+        await expect(result).toContainText('○ 達成');
+      } else {
+        const { input, run } = await commandControls(page);
+        await input.fill(answer);
+        await run.click();
+        const status = page.locator('[role="status"]').first();
+        await expect.poll(async () => ((await status.textContent()) ?? '').trim().length)
+          .toBeGreaterThan(0);
+        const mark = await taskMark(page, 0, spec.tasks.length);
+        await expect(mark).toContainText('○ 達成');
+      }
+      const firstLi = page.locator('#tasks > li').nth(0);
+      const hasClass = cls => firstLi.evaluate((el, c) => el.classList.contains(c), cls);
+      await expect.poll(() => hasClass('done'), { message: '解答を見てから accept したのに先頭の li に done が付きません' }).toBe(true);
+      if (!waiveDoneAfter) {
+        await expect.poll(() => hasClass('done-after'), { message: '解答を見てから accept したのに先頭の li に done-after が付きません' }).toBe(true);
+      }
+      let reset = page.locator('#reset');
+      if (await reset.count() !== 1) reset = page.getByRole('button', { name: 'リセット', exact: true }).first();
+      await reset.click();
+      await expect.poll(async () => page.evaluate(() =>
+        [...document.querySelectorAll('#tasks > li')]
+          .filter(el => el.classList.contains('done') || el.classList.contains('done-after')).length),
+      { message: 'リセット後も done / done-after が付いた li が残っています' }).toBe(0);
+      expectClean(tracked, entry);
     });
   });
 }

@@ -87,6 +87,8 @@
 
 共通部品: `choice` 型の判定と表示は `shared/choice.js` が正です。教材の `<script>` に `TASKS` と `UI`（資料の見出し `material`、選択欄の説明 `single` / `multi`）を定義し、その後ろに `/* shared:choice begin */` と `/* shared:end */` の 2 行を置いて `node scripts/sync-shared.mjs` を実行すると中身が書き込まれます。HTML は 1 ファイルのまま単独で動きます。目印の間は手で直さず、共通部品を直して同期し、使っている教材の版を上げてください（`npm run check` が食い違いを検出します）。今使っているのは 3 本です。
 
+学習記録サイトとの約束: 別サイトの学習記録が、問題一覧（`#tasks > li`）と達成の印（`done`、解答を見た後は `done-after` も）を読みます。ブラウザテストが教材ごとに確かめます。計算問題を別の数字で解き直せる教材には「別の数字でもう一度」（`#reroll`）があり、手本は `lessons/fe-radix/` です。
+
 教材の追加方法:
 
 1. `common-spec.yaml` に従い、`lessons/<id>/index.html` と `lessons/<id>/spec.yaml` を置く。HTML は外部ファイルやネットワークに依存しない 1 ファイルにする。

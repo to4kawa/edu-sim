@@ -42,8 +42,8 @@
   ul.tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
   ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);font-size:12.5px}
   ul.tasks li.done{border-color:var(--ok)}
-  ul.tasks li.seen-done{border-color:var(--warn);border-style:dashed}
-  ul.tasks li.seen-done .st{color:var(--warn)}
+  ul.tasks li.done.done-after{border-color:var(--warn);border-style:dashed}
+  ul.tasks li.done.done-after .st{color:var(--warn)}
   ul.tasks li .st{color:var(--dim)}
   ul.tasks li.done .st{color:var(--ok)}
   .mono{font-family:Consolas,monospace}
@@ -55,9 +55,10 @@
 </head>
 <body>
 <header>
-  <h1>論理演算とビット操作 <span data-version="1.0.1" style="font-size:11px;font-weight:400;opacity:.7">v1.0.1</span></h1>
+  <h1>論理演算とビット操作 <span data-version="1.0.2" style="font-size:11px;font-weight:400;opacity:.7">v1.0.2</span></h1>
   <span id="count">達成 0 / 10</span>
   <button id="reset" type="button">リセット</button>
+  <button id="reroll" type="button">別の数字でもう一度</button>
 </header>
 <p id="live" role="status" aria-live="polite"></p>
 <main>
@@ -66,8 +67,8 @@
       <summary>この教材について（最初に読む）</summary>
       <ul>
         <li><b>できるようになること:</b> AND / OR / XOR / NOT を8ビットで計算する、マスク演算、論理右シフトと算術右シフトの違い、真理値表、ド・モルガンの法則、半加算器の和と桁上げ。</li>
-        <li><b>前提知識:</b> 2進数の8ビット表現（例: <span class="mono">10110110</span>）。1 は真、0 は偽として扱います。10進への変換は扱いません。</li>
-        <li><b>進め方:</b> 各問の入力欄に答えを書き、「回答」ボタンか Enter で判定します（入力途中では判定しません）。その問題の場所に ○ 正解 / ✕ 不正解 が出て、右側のタスク一覧と達成数にも反映されます。書き直すとその問題の判定は消えます。空欄は判定しません。</li>
+        <li><b>前提知識:</b> 2進数の8ビット表現（例: <span class="mono" id="guide-example">10110110</span>）。1 は真、0 は偽として扱います。10進への変換は扱いません。</li>
+        <li><b>進め方:</b> 各問の入力欄に答えを書き、「回答」ボタンか Enter で判定します（入力途中では判定しません）。その問題の場所に ○ 正解 / ✕ 不正解 が出て、右側のタスク一覧と達成数にも反映されます。書き直すとその問題の判定は消えます。空欄は判定しません。「別の数字でもう一度」ボタンでは計算問題の数字を作り直せます（変わらない問題もあります）。「リセット」は今表示している数字のまま未達成に戻します。元の問題に戻すにはページを再読み込みしてください。</li>
         <li><b>入力の決まり:</b> 2進の答えは前ゼロを含めて8桁の 0 と 1 だけで答えます（空白は無視します）。真理値表の行数は整数で、半加算器の和は 0 か 1 で答えます。各問のヒントは、閉じた状態から「ヒント」ボタンで開けます。</li>
         <li><b>解答について:</b> 正解したとき、または「解答を見る」を押したときに解答と解説が出ます。解答を見てから達成した問題は達成数とは区別して「解答を見て達成」と表示します。</li>
         <li><b>解く順番:</b> 順不同でも解けますが、1問目から順に進むと基本演算→マスクとシフト→法則の順に学べます。</li>
@@ -210,7 +211,8 @@ TASKS.forEach((task, i) => {
   const hintBox = el("div", { className: "hint", hidden: true }, "ヒント: " + task.hint);
   const answerBox = el("div", { className: "answer", hidden: true });
   const ansLine = el("span", { className: "ans" }, "解答: " + task.answer);
-  answerBox.append(ansLine, document.createTextNode(" — " + task.explanation));
+  const explNode = document.createTextNode(" — " + task.explanation);
+  answerBox.append(ansLine, explNode);
 
   const state = { task, index: i, input, msg, hintBox, answerBox, judged: false, normalized: "", seenBefore: false };
   states.push(state);
@@ -279,16 +281,20 @@ TASKS.forEach((task, i) => {
   answerButton.addEventListener("click", submit);
 
   const controls = el("div", { className: "controls" }, input, answerButton, hintBtn, answerBtn);
-  const row = el("div", { className: "q" },
-    el("div", { className: "prompt" }, (i + 1) + ". " + task.prompt),
-    controls, msg, hintBox, answerBox);
+  const promptEl = el("div", { className: "prompt" }, (i + 1) + ". " + task.prompt);
+  const row = el("div", { className: "q" }, promptEl, controls, msg, hintBox, answerBox);
   quizEl.append(row);
 
   const st = el("span", { className: "st" }, "・ 未達成");
-  const li = el("li", {}, el("div", {}, (i + 1) + ". " + task.short), st);
+  const shortEl = el("div", {}, (i + 1) + ". " + task.short);
+  const li = el("li", {}, shortEl, st);
   tasksEl.append(li);
   state.li = li;
   state.st = st;
+  state.promptEl = promptEl;
+  state.shortEl = shortEl;
+  state.ansLine = ansLine;
+  state.explNode = explNode;
 });
 
 function isDone(state) {
@@ -297,22 +303,22 @@ function isDone(state) {
 
 function updateAll() {
   let done = 0;
-  let seenDone = 0;
+  let afterDone = 0;
   for (const state of states) {
     const ok = isDone(state);
-    if (ok && state.seenBefore) seenDone++;
+    if (ok && state.seenBefore) afterDone++;
     else if (ok) done++;
-    state.li.classList.toggle("done", ok && !state.seenBefore);
-    state.li.classList.toggle("seen-done", ok && state.seenBefore);
+    state.li.classList.toggle("done", ok);
+    state.li.classList.toggle("done-after", ok && state.seenBefore);
     if (ok && state.seenBefore) state.st.textContent = "○ 達成（解答後）";
     else if (ok) state.st.textContent = "○ 達成";
     else if (state.seenBefore) state.st.textContent = "・ 未達成（解答表示済み）";
     else state.st.textContent = "・ 未達成";
   }
-  $("count").textContent = "達成 " + done + " / " + states.length + (seenDone ? "（解答を見て達成 " + seenDone + "）" : "");
+  $("count").textContent = "達成 " + done + " / " + states.length + (afterDone ? "（解答を見て達成 " + afterDone + "）" : "");
 }
 
-$("reset").addEventListener("click", () => {
+function resetAll() {
   for (const state of states) {
     state.input.value = "";
     state.input.className = "";
@@ -328,6 +334,86 @@ $("reset").addEventListener("click", () => {
   $("guide").open = true;
   live.textContent = "";
   updateAll();
+}
+$("reset").addEventListener("click", resetAll);
+
+function syncTaskText(state) {
+  const t = state.task;
+  state.promptEl.textContent = (state.index + 1) + ". " + t.prompt;
+  state.input.setAttribute("aria-label", t.prompt);
+  state.hintBox.textContent = "ヒント: " + t.hint;
+  state.ansLine.textContent = "解答: " + t.answer;
+  state.explNode.nodeValue = " — " + t.explanation;
+  state.shortEl.textContent = (state.index + 1) + ". " + t.short;
+}
+
+function regenerate() {
+  const prev = TASKS.map(t => t.answer);
+  let A, B, C, K, HA, HB;
+  let andA, orA, xorA, notA, demA, logA, ariA, maskA, sA, logWrong, ariWrong, cS;
+  do {
+    A = Math.floor(Math.random() * 256);
+    B = Math.floor(Math.random() * 256);
+    C = 128 + Math.floor(Math.random() * 128);
+    K = 3 + Math.floor(Math.random() * 3);
+    HA = Math.floor(Math.random() * 2);
+    HB = Math.floor(Math.random() * 2);
+    andA = f8(A & B); orA = f8(A | B); xorA = f8(A ^ B);
+    notA = f8(~A); demA = f8(~(A & B));
+    logA = f8(C >>> 2);
+    const signedC = C - 256;
+    ariA = f8(signedC >> 2);
+    logWrong = f8(C >>> 1); ariWrong = f8(signedC >> 1); cS = f8(C);
+    maskA = f8((1 << K) - 1);
+    sA = String(HA ^ HB);
+  } while (
+    A === 0 || A === 255 || B === 0 || B === 255 || A === B || (A ^ B) === 255 ||
+    andA === orA || andA === xorA || orA === xorA ||
+    demA === andA || demA === orA || demA === xorA || demA === notA || demA === f8(~B) ||
+    logA === ariA || logA === logWrong || ariA === ariWrong || logA === cS || ariA === cS ||
+    maskA === f8(255 ^ ((1 << K) - 1)) || maskA === "11111111" ||
+    sA === String(HA & HB) ||
+    andA === prev[0] || orA === prev[1] || xorA === prev[2] || notA === prev[3] || maskA === prev[4] ||
+    logA === prev[5] || ariA === prev[6] || demA === prev[8] || sA === prev[9]
+  );
+  const aS = f8(A), bS = f8(B);
+  TASKS[0].prompt = `${aS} AND ${bS} を計算しなさい（8ビット）`;
+  TASKS[0].answer = andA;
+  TASKS[0].explanation = `両方1の桁だけ1になります。${aS} AND ${bS} = ${andA} です。`;
+  TASKS[1].prompt = `${aS} OR ${bS} を計算しなさい（8ビット）`;
+  TASKS[1].answer = orA;
+  TASKS[1].explanation = `どちらか一方が1の桁は1、両方0の桁だけ0です。${aS} OR ${bS} = ${orA} です。`;
+  TASKS[2].prompt = `${aS} XOR ${bS} を計算しなさい（8ビット）`;
+  TASKS[2].answer = xorA;
+  TASKS[2].explanation = `異なる桁だけ1になります。${aS} XOR ${bS} = ${xorA} です。`;
+  TASKS[3].prompt = `8ビット ${aS} を NOT（ビット反転）しなさい`;
+  TASKS[3].answer = notA;
+  TASKS[3].explanation = `8ビットすべて反転します。1→0、0→1を最上位から順に行い、${aS} は ${notA} になります。`;
+  TASKS[4].prompt = `8ビットの値の下位${K}ビットだけを反転させる XOR 用マスクを答えなさい（8ビット）`;
+  TASKS[4].answer = maskA;
+  TASKS[4].short = `下位${K}ビット反転マスク`;
+  TASKS[4].explanation = `XORでは1と組み合わせると反転し、0ではそのままです。反転したい下位${K}ビットだけ1にしたマスクが必要で、それ以外は0にします。`;
+  TASKS[4].wrongTip = `反転したい下位${K}ビットの位置に1を置き、それ以外は0にしてください（上位ビットとの取り違えに注意）。`;
+  TASKS[5].prompt = `${cS} を論理右シフト2しなさい（8ビット）`;
+  TASKS[5].answer = logA;
+  TASKS[5].explanation = `${cS} を2桁右へずらすと左に空きができ、論理シフトでは0を入れます。結果は ${logA} です。`;
+  TASKS[6].prompt = `${cS} を算術右シフト2しなさい（8ビット。符号ビットを保持）`;
+  TASKS[6].answer = ariA;
+  TASKS[6].explanation = `${cS} は最上位が1の負数です。符号ビット1を保持して右へ2桁ずらすと、上位2ビットは1のままになります。論理シフトとは上位2ビットが違います。結果は ${ariA} です。`;
+  TASKS[8].prompt = `NOT（${aS} AND ${bS}）を計算しなさい（8ビット）`;
+  TASKS[8].answer = demA;
+  TASKS[8].explanation = `${aS} AND ${bS} = ${andA} で、これを8ビットすべて反転します。ド・モルガンでは NOT(A AND B) = (NOT A) OR (NOT B) でも同じ結果になります。`;
+  TASKS[9].prompt = `半加算器で A=${HA}、B=${HB} のとき、和 S（= A XOR B）の値を答えなさい（0か1で）`;
+  TASKS[9].answer = sA;
+  TASKS[9].explanation = `${HA}+${HB}は2進で${(HA + HB).toString(2)}です。和のビット S = ${HA} XOR ${HB} = ${sA}、桁上げ C = ${HA} AND ${HB} = ${HA & HB} です。問われている S は${sA}です。`;
+  TASKS[9].wrongTip = `${HA}+${HB}は2進で${(HA + HB).toString(2)}です。和のビットと桁上げを取り違えないでください。`;
+  for (const state of states) syncTaskText(state);
+  $("guide-example").textContent = aS;
+}
+$("reroll").addEventListener("click", () => {
+  regenerate();
+  resetAll();
+  live.textContent = "別の数字で問題を作り直しました。";
 });
 
 updateAll();

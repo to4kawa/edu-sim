@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>在庫と発注の計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>在庫と発注の計算 <span data-version="1.0.1" style="font-size:11px;font-weight:400;opacity:.7">v1.0.1</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+  <button id="reroll" type="button">別の数字でもう一度</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>はじめに（できるようになること・進め方・解く順番）</summary>
+      <p><strong>できるようになること:</strong> 発注点、安全在庫、平均在庫、在庫回転率と在庫回転期間を求め、先入先出法と移動平均法で払出単価と払出金額を計算できるようになります。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを書いて「回答」ボタン（またはEnter）を押し、ヒントや解答で確認します。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+    </details>
+    <details class="card guide">
+      <summary>入力の決まりと細かい説明（前提知識・進め方の詳細・記録について）</summary>
+      <p><strong>前提知識:</strong> 売上原価と在庫金額の意味、および平均を求める割り算は、解く前に確認してください。各問題文に対象の式と前提を書いていますので、式の意味が分からなければそのつど確認してください。</p>
+      <p><strong>進め方の詳細:</strong> 各問の入力欄に答えを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力と丸めの決まり:</strong> 空白とカンマは無視します。全角の英数字と記号は半角にそろえます。単位（個・円・回・日）は付けず、数字だけを書いてください。すべての問題で答えは、整数で答えるものは割り切れて端数が出ず、在庫回転率の問いは小数第1位までで端数が出ないようにしています（各問題文にも書いています）。在庫回転率では 8 と 8.0 のどちらでも構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」は今表示している数字のまま、入力・判定・ヒントの開閉を最初に戻します。「別の数字でもう一度」を押すと、数字を作り直して全問を未達成に戻します。元の問題に戻すには再読み込みしてください。</p>
+    </details>
+    <section>
+      <h2>問題（10問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>早見表</summary>
+      <p class="mono">発注点＝日平均需要量×リードタイム＋安全在庫</p>
+      <p class="mono">平均在庫＝（期首在庫＋期末在庫）÷2（数量・金額とも同じ形）</p>
+      <p class="mono">在庫回転率＝年間売上原価÷平均在庫金額</p>
+      <p class="mono">在庫回転期間＝平均在庫数量÷年間需要量×365（日）</p>
+      <p class="mono">先入先出法: 先に受け入れた在庫から払い出す</p>
+      <p class="mono">移動平均法: 受入のたびに平均単価を作り直し、その単価で払い出す</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"rop-basic", format:"qty",
+    prompt:"日平均需要量が1日20個、調達リードタイムは4日、安全在庫は40個です。発注点＝日平均需要量×リードタイム＋安全在庫とするとき、発注点は何個ですか。答えは割り切れて整数になります。整数で答えてください。",
+    hint:"まずリードタイム中の需要量を求めます（20×4）。次に安全在庫40個を加えます。",
+    wrong:"安全在庫の40個を足し忘れていませんか。20×4でリードタイム中の需要量を求めてから、安全在庫を加えてください。",
+    explanation:"20×4＋40＝120なので、発注点は120個です。",
+    accept:["120"], reject:["80","60"] },
+  { id:"rop-safety-max", format:"qty",
+    prompt:"日平均需要量は1日24個、最大日需要量は1日36個、調達リードタイムは3日です。安全在庫＝（最大日需要量−日平均需要量）×リードタイム、発注点＝日平均需要量×リードタイム＋安全在庫とするとき、発注点は何個ですか。答えは割り切れて整数になります。整数で答えてください。",
+    hint:"安全在庫は（36−24）×3です。発注点は24×3にその安全在庫を加えます。",
+    wrong:"安全在庫を（36−24）とするだけでは、リードタイムの3日分になっていません。1日の差にリードタイムを掛けてください。",
+    explanation:"安全在庫は（36−24）×3＝36個。発注点は24×3＋36＝108個です。",
+    accept:["108"], reject:["72","84"] },
+  { id:"avg-stock-qty", format:"qty",
+    prompt:"期首在庫は180個、期末在庫は260個です。平均在庫＝（期首在庫＋期末在庫）÷2とするとき、平均在庫は何個ですか。答えは割り切れて整数になります。整数で答えてください。",
+    hint:"（180＋260）÷2です。期首と期末を足して2で割ります。",
+    wrong:"期末在庫だけを使っていませんか。平均在庫は期首と期末の平均なので、両方を足して2で割ります。",
+    explanation:"（180＋260）÷2＝220なので、平均在庫は220個です。",
+    accept:["220"], reject:["260","440"] },
+  { id:"avg-stock-amount", format:"qty",
+    prompt:"期首在庫金額は800,000円、期末在庫金額は1,200,000円です。平均在庫金額＝（期首在庫金額＋期末在庫金額）÷2とするとき、平均在庫金額は何円ですか。答えは割り切れて整数になります。整数で答えてください。",
+    hint:"（800,000＋1,200,000）÷2です。期首と期末を足して2で割ります。",
+    wrong:"期末在庫金額だけを使っていませんか。平均在庫金額は期首と期末の平均なので、両方を足して2で割ります。",
+    explanation:"（800,000＋1,200,000）÷2＝1,000,000なので、平均在庫金額は1,000,000円です。",
+    accept:["1000000"], reject:["1200000","2000000"] },
+  { id:"turnover-rate-value", format:"dec",
+    prompt:"年間の売上原価は9,600,000円、平均在庫金額は1,200,000円です。在庫回転率＝年間売上原価÷平均在庫金額とするとき、在庫回転率は年何回ですか。答えは小数第1位までで、端数は出ません。小数で答えてください（整数で構いません）。",
+    hint:"9,600,000÷1,200,000です。売上原価を平均在庫金額で割ります。",
+    wrong:"割る側と割られる側を逆にしていませんか。在庫回転率は年間売上原価÷平均在庫金額です。",
+    explanation:"9,600,000÷1,200,000＝8なので、在庫回転率は年8回です。",
+    accept:["8"], reject:["0.125","6"] },
+  { id:"turnover-days", format:"qty",
+    prompt:"平均在庫数量は1,000個、年間の需要量は7,300個です。1年は365日とし、在庫回転期間＝平均在庫数量÷年間の需要量×365（日）とするとき、在庫回転期間は何日ですか。答えは割り切れて整数になります。整数で答えてください。",
+    hint:"1,000÷7,300×365です。まず平均在庫が年間需要量の何割に当たるかを求めます。",
+    wrong:"365を掛ける前に、1年分の需要に対する平均在庫の割合を求めます。平均在庫÷年間需要量に365を掛けてください。",
+    explanation:"1,000÷7,300×365＝50なので、在庫回転期間は50日です。",
+    accept:["50"], reject:["40","65"] },
+  { id:"fifo-unit-price", format:"qty",
+    prompt:"先入先出法では、先に受け入れた在庫から払い出します。受け入れはこの順に、30個・1個100円、30個・1個140円でした。このあと40個を払い出したとき、払出単価＝払出金額÷払出数量は何円ですか。答えは割り切れて整数になります。整数で答えてください。",
+    hint:"古い30個は1個100円、次の10個は1個140円で払い出します。払出金額を足して40で割ります。",
+    wrong:"単純に（100＋140）÷2としていませんか。数量が違うので、払出金額を求めてから払出数量で割ります。",
+    explanation:"（30×100＋10×140）÷40＝110なので、払出単価は110円です。",
+    accept:["110"], reject:["120","100"] },
+  { id:"fifo-amount", format:"qty",
+    prompt:"先入先出法では、先に受け入れた在庫から払い出します。受け入れはこの順に、1番目のロットは20個・1個90円、2番目のロットは20個・1個150円、3番目のロットは20個・1個110円でした。このあと35個を払い出したとき、払出金額は何円ですか。答えは割り切れて整数になります。整数で答えてください。",
+    hint:"古い順に、1番目の20個と2番目の15個です。20×90＋15×150を計算します。",
+    wrong:"新しい順に払い出す後入先出法と取り違えていませんか。先入先出法では、先に受け入れた在庫から払い出します。",
+    explanation:"20×90＋15×150＝4,050なので、払出金額は4,050円です。",
+    accept:["4050"], reject:["4450","3150"] },
+  { id:"moving-average-unit", format:"qty",
+    prompt:"移動平均法では、受け入れのたびに（受け入れ前の在庫金額＋受入金額）÷（受け入れ前の数量＋受入数量）で単価を計算します。期首在庫は20個・1個100円から始め、この順に20個・1個180円、40個・1個110円を受け入れました。2回目の受け入れ直後の移動平均単価は何円ですか。答えは割り切れて整数になります。整数で答えてください。",
+    hint:"1回目の移動平均単価は（20×100＋20×180）÷40＝140円です。2回目は、数量40個・単価140円の在庫に40個・1個110円を加えて計算します。",
+    wrong:"受け入れのたびに単価を作り直すことを忘れて、最後の単価110円や1回目の移動平均単価140円で止まっていませんか。2回目の受け入れ後にもう一度計算します。",
+    explanation:"1回目は（20×100＋20×180）÷40＝140円。2回目は（40×140＋40×110）÷80＝125円です。",
+    accept:["125"], reject:["140","110"] },
+  { id:"moving-average-amount", format:"qty",
+    prompt:"移動平均法では、受け入れのたびに（受け入れ前の在庫金額＋受入金額）÷（受け入れ前の数量＋受入数量）で単価を計算し、払出単価は最後に計算した移動平均単価とします。期首在庫は30個・1個100円から始め、この順に30個・1個160円を受け入れました。その後20個を払い出したとき、払出金額は何円ですか。答えは割り切れて整数になります。整数で答えてください。",
+    hint:"受け入れ直後の移動平均単価は（30×100＋30×160）÷60＝130円です。払出金額は20×130です。",
+    wrong:"先入先出法で古い在庫から払い出した金額2,000円と取り違えていませんか。移動平均法では、移動平均単価で払い出します。",
+    explanation:"移動平均単価は130円なので、払出金額は20×130＝2,600円です。",
+    accept:["2600"], reject:["2000","3200"] }
+];
+
+const FORMAT_EXAMPLE = {
+  qty:"整数で書いてください（例: 120）",
+  dec:"整数か小数で書いてください（例: 6.5）"
+};
+const PLACEHOLDER = { qty:"例: 120", dec:"例: 6.5" };
+const FORMAT_RE = {
+  qty:/^[+-]?\d+$/, dec:/^[+-]?\d+(\.\d+)?$/
+};
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop whitespace and commas.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "").replace(/[,，]/g, "");
+}
+function normalizeAnswer(format, raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  if (pt.length === 2){
+    const ip = pt[0].replace(/^0+(?=\d)/, "") || "0";
+    const fp = pt[1].replace(/0+$/, "");
+    return sign + ip + (fp ? "." + fp : "");
+  }
+  return sign + s.replace(/^0+(?=\d)/, "");
+}
+function formatOk(task, raw){
+  return FORMAT_RE[task.format].test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(20 * 4 + 40 === 120, "reorder point");
+console.assert(24 * 3 + (36 - 24) * 3 === 108, "reorder point with safety stock");
+console.assert((180 + 260) / 2 === 220, "average stock quantity");
+console.assert((800000 + 1200000) / 2 === 1000000, "average stock amount");
+console.assert(9600000 / 1200000 === 8, "turnover rate");
+console.assert(1000 * 365 / 7300 === 50, "turnover days");
+console.assert((30 * 100 + 10 * 140) / 40 === 110, "FIFO unit price");
+console.assert(20 * 90 + 15 * 150 === 4050, "FIFO amount");
+console.assert((40 * 140 + 40 * 110) / 80 === 125, "moving average unit price");
+console.assert(20 * 130 === 2600, "moving average amount");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+// reroll-gen-start
+const ri = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+const fmt = n => n.toLocaleString("en-US");
+const trimDec = s => s.includes(".") ? s.replace(/0+$/, "").replace(/\.$/, "") : s;
+const fifoAmt = (lots, issued) => {
+  let left = issued, total = 0;
+  for (const [q, p] of lots){
+    const take = Math.min(left, q);
+    total += take * p;
+    left -= take;
+    if (!left) break;
+  }
+  return total;
+};
+const pickPrices = () => {
+  const s = new Set();
+  while (s.size < 3) s.add(10 * ri(7, 18));
+  return [...s];
+};
+const GEN = {
+  "rop-basic": prev => {
+    let d, L, s, a;
+    do { d = ri(12, 32); L = ri(2, 6); s = 10 * ri(2, 8); a = d * L + s; } while (String(a) === prev || d * L === d + s);
+    return {
+      prompt: `日平均需要量が1日${d}個、調達リードタイムは${L}日、安全在庫は${s}個です。発注点＝日平均需要量×リードタイム＋安全在庫とするとき、発注点は何個ですか。答えは割り切れて整数になります。整数で答えてください。`,
+      hint: `まずリードタイム中の需要量を求めます（${d}×${L}）。次に安全在庫${s}個を加えます。`,
+      wrong: `安全在庫の${s}個を足し忘れていませんか。${d}×${L}でリードタイム中の需要量を求めてから、安全在庫を加えてください。`,
+      explanation: `${d}×${L}＋${s}＝${a}なので、発注点は${a}個です。`,
+      accept: [String(a)], reject: [String(d * L), String(d + s)]
+    };
+  },
+  "rop-safety-max": prev => {
+    let avg, diff, L, max, a;
+    do { avg = ri(15, 35); diff = ri(5, 15); L = ri(2, 5); max = avg + diff; a = avg * L + diff * L; } while (String(a) === prev);
+    return {
+      prompt: `日平均需要量は1日${avg}個、最大日需要量は1日${max}個、調達リードタイムは${L}日です。安全在庫＝（最大日需要量−日平均需要量）×リードタイム、発注点＝日平均需要量×リードタイム＋安全在庫とするとき、発注点は何個ですか。答えは割り切れて整数になります。整数で答えてください。`,
+      hint: `安全在庫は（${max}−${avg}）×${L}です。発注点は${avg}×${L}にその安全在庫を加えます。`,
+      wrong: `安全在庫を（${max}−${avg}）とするだけでは、リードタイムの${L}日分になっていません。1日の差にリードタイムを掛けてください。`,
+      explanation: `安全在庫は（${max}−${avg}）×${L}＝${diff * L}個。発注点は${avg}×${L}＋${diff * L}＝${a}個です。`,
+      accept: [String(a)], reject: [String(avg * L), String(avg * L + diff)]
+    };
+  },
+  "avg-stock-qty": prev => {
+    let s, delta, e, a;
+    do { s = ri(60, 320); delta = 2 * ri(10, 80); e = s + delta; a = s + delta / 2; } while (String(a) === prev);
+    return {
+      prompt: `期首在庫は${s}個、期末在庫は${e}個です。平均在庫＝（期首在庫＋期末在庫）÷2とするとき、平均在庫は何個ですか。答えは割り切れて整数になります。整数で答えてください。`,
+      hint: `（${s}＋${e}）÷2です。期首と期末を足して2で割ります。`,
+      wrong: "期末在庫だけを使っていませんか。平均在庫は期首と期末の平均なので、両方を足して2で割ります。",
+      explanation: `（${s}＋${e}）÷2＝${a}なので、平均在庫は${a}個です。`,
+      accept: [String(a)], reject: [String(e), String(s + e)]
+    };
+  },
+  "avg-stock-amount": prev => {
+    let su, du, s, e, a;
+    do { su = ri(4, 12); du = 2 * ri(1, 4); s = su * 100000; e = (su + du) * 100000; a = (2 * su + du) / 2 * 100000; } while (String(a) === prev);
+    return {
+      prompt: `期首在庫金額は${fmt(s)}円、期末在庫金額は${fmt(e)}円です。平均在庫金額＝（期首在庫金額＋期末在庫金額）÷2とするとき、平均在庫金額は何円ですか。答えは割り切れて整数になります。整数で答えてください。`,
+      hint: `（${fmt(s)}＋${fmt(e)}）÷2です。期首と期末を足して2で割ります。`,
+      wrong: "期末在庫金額だけを使っていませんか。平均在庫金額は期首と期末の平均なので、両方を足して2で割ります。",
+      explanation: `（${fmt(s)}＋${fmt(e)}）÷2＝${fmt(a)}なので、平均在庫金額は${fmt(a)}円です。`,
+      accept: [String(a)], reject: [String(e), String(s + e)]
+    };
+  },
+  "turnover-rate-value": prev => {
+    let au, half, a, stockAmt, cogs, ansStr;
+    do { au = ri(8, 24); half = ri(8, 24); a = half / 2; ansStr = Number.isInteger(a) ? String(a) : a.toFixed(1); } while (ansStr === prev);
+    stockAmt = au * 100000;
+    cogs = stockAmt * a;
+    return {
+      prompt: `年間の売上原価は${fmt(cogs)}円、平均在庫金額は${fmt(stockAmt)}円です。在庫回転率＝年間売上原価÷平均在庫金額とするとき、在庫回転率は年何回ですか。答えは小数第1位までで、端数は出ません。小数で答えてください（整数で構いません）。`,
+      hint: `${fmt(cogs)}÷${fmt(stockAmt)}です。売上原価を平均在庫金額で割ります。`,
+      wrong: "割る側と割られる側を逆にしていませんか。在庫回転率は年間売上原価÷平均在庫金額です。",
+      explanation: `${fmt(cogs)}÷${fmt(stockAmt)}＝${ansStr}なので、在庫回転率は年${ansStr}回です。`,
+      accept: [ansStr],
+      reject: [trimDec((Math.round(1000 / a) / 1000).toFixed(3)), trimDec((a - 2).toFixed(1))]
+    };
+  },
+  "turnover-days": prev => {
+    let d, T, avg, annual;
+    do { d = ri(12, 28); T = 5 * ri(7, 16); avg = d * T; annual = d * 365; } while (String(T) === prev);
+    return {
+      prompt: `平均在庫数量は${fmt(avg)}個、年間の需要量は${fmt(annual)}個です。1年は365日とし、在庫回転期間＝平均在庫数量÷年間の需要量×365（日）とするとき、在庫回転期間は何日ですか。答えは割り切れて整数になります。整数で答えてください。`,
+      hint: `${fmt(avg)}÷${fmt(annual)}×365です。まず平均在庫が年間需要量の何割に当たるかを求めます。`,
+      wrong: "365を掛ける前に、1年分の需要に対する平均在庫の割合を求めます。平均在庫÷年間需要量に365を掛けてください。",
+      explanation: `${fmt(avg)}÷${fmt(annual)}×365＝${T}なので、在庫回転期間は${T}日です。`,
+      accept: [String(T)], reject: [String(T - 10), String(T + 15)]
+    };
+  },
+  "fifo-unit-price": prev => {
+    let p1, d1, d2, t, q1, x, q2, p2, issued, a, simple;
+    do {
+      p1 = 10 * ri(8, 13);
+      d1 = 10 * ri(1, 2);
+      d2 = 10 * ri(1, 3);
+      t = ri(1, 3);
+      q1 = d2 * t; x = d1 * t; q2 = x + 10 * ri(1, 4);
+      p2 = p1 + d1 + d2; a = p1 + d1; issued = q1 + x; simple = (p1 + p2) / 2;
+    } while (String(a) === prev || d1 === d2 || simple === a);
+    return {
+      prompt: `先入先出法では、先に受け入れた在庫から払い出します。受け入れはこの順に、${q1}個・1個${p1}円、${q2}個・1個${p2}円でした。このあと${issued}個を払い出したとき、払出単価＝払出金額÷払出数量は何円ですか。答えは割り切れて整数になります。整数で答えてください。`,
+      hint: `古い${q1}個は1個${p1}円、次の${x}個は1個${p2}円で払い出します。払出金額を足して${issued}で割ります。`,
+      wrong: `単純に（${p1}＋${p2}）÷2としていませんか。数量が違うので、払出金額を求めてから払出数量で割ります。`,
+      explanation: `（${q1}×${p1}＋${x}×${p2}）÷${issued}＝${a}なので、払出単価は${a}円です。`,
+      accept: [String(a)], reject: [String(simple), String(p1)]
+    };
+  },
+  "fifo-amount": prev => {
+    let q1, q2, q3, p1, p2, p3, x, issued, a, lifo, oldest;
+    do {
+      q1 = 5 * ri(3, 6); q2 = 5 * ri(3, 6); q3 = 5 * ri(3, 6);
+      x = 5 * ri(1, q2 / 5 - 1); issued = q1 + x;
+      [p1, p2, p3] = pickPrices();
+      a = fifoAmt([[q1, p1], [q2, p2], [q3, p3]], issued);
+      lifo = fifoAmt([[q3, p3], [q2, p2], [q1, p1]], issued);
+      oldest = issued * p1;
+    } while (String(a) === prev || a === lifo || a === oldest || lifo === oldest);
+    return {
+      prompt: `先入先出法では、先に受け入れた在庫から払い出します。受け入れはこの順に、1番目のロットは${q1}個・1個${p1}円、2番目のロットは${q2}個・1個${p2}円、3番目のロットは${q3}個・1個${p3}円でした。このあと${issued}個を払い出したとき、払出金額は何円ですか。答えは割り切れて整数になります。整数で答えてください。`,
+      hint: `古い順に、1番目の${q1}個と2番目の${x}個です。${q1}×${p1}＋${x}×${p2}を計算します。`,
+      wrong: "新しい順に払い出す後入先出法と取り違えていませんか。先入先出法では、先に受け入れた在庫から払い出します。",
+      explanation: `${q1}×${p1}＋${x}×${p2}＝${fmt(a)}なので、払出金額は${fmt(a)}円です。`,
+      accept: [String(a)], reject: [String(lifo), String(oldest)]
+    };
+  },
+  "moving-average-unit": prev => {
+    let q0, p0, q1, p1, q2, p2, a1, a2;
+    do {
+      q0 = 10 * ri(2, 5); p0 = 10 * ri(8, 13);
+      q1 = 10 * ri(2, 5); p1 = 10 * ri(8, 19);
+      a1 = (q0 * p0 + q1 * p1) / (q0 + q1);
+      q2 = 10 * ri(2, 6); p2 = 10 * ri(8, 19);
+      a2 = ((q0 + q1) * a1 + q2 * p2) / (q0 + q1 + q2);
+    } while (p1 === p0 || p2 === p0 || p2 === p1 || !Number.isInteger(a1) || !Number.isInteger(a2) || a2 === a1 || a2 === p2 || String(a2) === prev);
+    return {
+      prompt: `移動平均法では、受け入れのたびに（受け入れ前の在庫金額＋受入金額）÷（受け入れ前の数量＋受入数量）で単価を計算します。期首在庫は${q0}個・1個${p0}円から始め、この順に${q1}個・1個${p1}円、${q2}個・1個${p2}円を受け入れました。2回目の受け入れ直後の移動平均単価は何円ですか。答えは割り切れて整数になります。整数で答えてください。`,
+      hint: `1回目の移動平均単価は（${q0}×${p0}＋${q1}×${p1}）÷${q0 + q1}＝${a1}円です。2回目は、数量${q0 + q1}個・単価${a1}円の在庫に${q2}個・1個${p2}円を加えて計算します。`,
+      wrong: `受け入れのたびに単価を作り直すことを忘れて、最後の単価${p2}円や1回目の移動平均単価${a1}円で止まっていませんか。2回目の受け入れ後にもう一度計算します。`,
+      explanation: `1回目は（${q0}×${p0}＋${q1}×${p1}）÷${q0 + q1}＝${a1}円。2回目は（${q0 + q1}×${a1}＋${q2}×${p2}）÷${q0 + q1 + q2}＝${a2}円です。`,
+      accept: [String(a2)], reject: [String(a1), String(p2)]
+    };
+  },
+  "moving-average-amount": prev => {
+    let q0, p0, q1, p1, issued, a, fifo, amt, lastAmt;
+    do {
+      q0 = 10 * ri(2, 5); p0 = 10 * ri(8, 18);
+      q1 = 10 * ri(2, 5); p1 = 10 * ri(8, 18);
+      a = (q0 * p0 + q1 * p1) / (q0 + q1);
+      issued = 10 * ri(1, 5);
+      fifo = fifoAmt([[q0, p0], [q1, p1]], issued);
+      amt = issued * a;
+      lastAmt = issued * p1;
+    } while (p1 === p0 || !Number.isInteger(a) || issued > q0 + q1 || String(amt) === prev || amt === fifo || amt === lastAmt);
+    return {
+      prompt: `移動平均法では、受け入れのたびに（受け入れ前の在庫金額＋受入金額）÷（受け入れ前の数量＋受入数量）で単価を計算し、払出単価は最後に計算した移動平均単価とします。期首在庫は${q0}個・1個${p0}円から始め、この順に${q1}個・1個${p1}円を受け入れました。その後${issued}個を払い出したとき、払出金額は何円ですか。答えは割り切れて整数になります。整数で答えてください。`,
+      hint: `受け入れ直後の移動平均単価は（${q0}×${p0}＋${q1}×${p1}）÷${q0 + q1}＝${a}円です。払出金額は${issued}×${a}です。`,
+      wrong: `先入先出法で古い在庫から払い出した金額${fmt(fifo)}円と取り違えていませんか。移動平均法では、移動平均単価で払い出します。`,
+      explanation: `移動平均単価は${a}円なので、払出金額は${issued}×${a}＝${fmt(amt)}円です。`,
+      accept: [String(amt)], reject: [String(fifo), String(lastAmt)]
+    };
+  }
+};
+function rerollTask(task){
+  const g = GEN[task.id];
+  if (!g) return false;
+  Object.assign(task, g(task.accept[0]));
+  return true;
+}
+// reroll-gen-end
+function applyTask(row){
+  const label = (row.idx + 1) + ". " + row.task.prompt;
+  row.titleEl.textContent = label;
+  row.liText.textContent = label;
+  row.input.ariaLabel = row.task.prompt;
+  row.hintBody.textContent = row.task.hint;
+  row.acceptSet = new Set(row.task.accept.map(a => normalizeAnswer(row.task.format, a)));
+}
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER[task.format] || "" });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const titleEl = el("h3", {}, (i + 1) + ". " + task.prompt);
+  const card = el("article", { className:"qcard" },
+    titleEl,
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const liText = el("span", {}, (i + 1) + ". " + task.prompt);
+  const li = el("li", {}, mark, liText);
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, hintBody, li, liText, titleEl, mark, idx:i,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(task.format, a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(row.task.format, raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(row.task, raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(row.task.format, cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+  }
+}
+
+function resetAll(){
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+}
+$("reset").addEventListener("click", resetAll);
+$("reroll").addEventListener("click", () => {
+  for (const row of rows){
+    if (rerollTask(row.task)) applyTask(row);
+  }
+  resetAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

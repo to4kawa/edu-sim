@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>クラウドネットワーク設計の見直し</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>クラウドネットワーク設計の見直し <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空の既存ネットワーク設計見直し案（VPC のサブネット関連付け・NAT の AZ 配置・ピアリングとパートナー網の経路範囲・拠点側 OSPF のエリアと集約／スタブ・変更時の確認）から、誤っている記述を見つけられます。</p>
+      <p><strong>前提知識:</strong> cloud-network（VPC のルートテーブル、メイン関連付け、IGW／NAT、ピア先 10.48.32.0/20、パートナー網 198.51.100.0/24）と net-ospf-area（area 0 のバックボーン、ABR、area range、not-advertise、stub／totally stubby、リンクコスト 10 と LAN コスト 1）を確認しておくと読み進めやすくなります。右側の「早見表」にもまとめています。</p>
+      <p><strong>この教材と cloud-network の違い:</strong> cloud-network ではコマンドを書いて設定を操作しましたが、この教材ではコマンドは書きません。既存構成と見直し案の記述を比べ、誤っている記述を選ぶ「見直し判断」だけを行います。net-ospf-area の設定を書く練習とも区別し、エリア設計の記述の正誤を判断します。</p>
+      <p><strong>進め方:</strong> 下部の見直し案（§1〜§6）がレビューの対象です。各問では対象の節が示されます。複数選択では誤っている記述をすべて、単一選択では正しいものを1つ選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。設計書の名称・数値・構成はすべて架空で、特定の製品や組織の設計手順ではありません。</p>
+    </details>
+    <section>
+      <h2>見直し案（架空）既存ネットワーク設計見直し案</h2>
+      <div class="docsec">
+        <h3>§1 サブネットとルートテーブルの関連付け</h3>
+        <p>VPC は <strong>10.47.0.0/16</strong>。sn-public-a（<strong>10.47.1.0/24</strong>）は明示的に <strong>rtb-public（メイン）</strong>へ、sn-public-b（<strong>10.47.2.0/24</strong>）は明示的な関連付けなし。sn-private-a（<strong>10.47.11.0/24</strong>）は明示的に <strong>rtb-private</strong>へ、sn-private-b（<strong>10.47.12.0/24</strong>）は明示的な関連付けなし。sn-db-a（<strong>10.47.21.0/24</strong>）は明示的に <strong>rtb-db（既定経路なし）</strong>へ、sn-db-b（<strong>10.47.22.0/24</strong>）は明示的な関連付けなし。</p>
+        <p>見直し案の記述: 「private-b と db-b は名前どおり private / db のテーブルを使っているので、関連付けはそのままでよい」</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 NAT ゲートウェイと AZ</h3>
+        <p>sn-public-a と sn-private-a は <strong>AZ-a</strong>、sn-public-b と sn-private-b は <strong>AZ-b</strong> とする。<strong>nat-a</strong> は sn-public-a（AZ-a）の中の NAT ゲートウェイ、<strong>nat-b</strong> は sn-public-b（AZ-b）の中の別 AZ 用 NAT ゲートウェイである。</p>
+        <p>見直し案の記述: 「NAT は nat-a 1台に寄せて台数を減らす。private-b も nat-a を既定経路にすれば十分で、AZ が違っても外向き通信はそのまま続く」</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 ピアリングとパートナー網の経路範囲</h3>
+        <p>ピア先の使う範囲は <strong>10.48.32.0/20（10.48.32.0〜10.48.47.255）</strong>でターゲットは <strong>pcx-peer</strong>、パートナー網は <strong>198.51.100.0/24（198.51.100.0〜198.51.100.255）</strong>でターゲットは <strong>vgw-partner</strong> とする。既定経路 <strong>0.0.0.0/0</strong> も別のターゲットへ置く。</p>
+        <p>見直し案の記述: 「範囲は広い /16 でまとめた方が分かりやすい。10.48.0.0/16 と 198.51.0.0/16 で書き直しても、使う宛先への転送は変わらない」</p>
+      </div>
+      <div class="docsec">
+        <h3>§4 拠点側 OSPF エリアと ABR</h3>
+        <p>R1 は Gi0/0（10.0.12.1/24、R2 へのリンク）を <strong>area 0</strong>、Gi0/1（10.0.13.1/24、R3 へのリンク）を <strong>area 10</strong>、Gi0/2（10.0.15.1/24、R5 へのリンク）を <strong>area 20</strong> に入れる設計である。R2-R6 のリンクは area 0、R3-R4 のリンクは area 10、R5-R7 のリンクは area 20 である。§3 のパートナー網 <strong>198.51.100.0/24</strong> は R7 の LAN として area 20 に入る。</p>
+        <p>見直し案の記述: 「エリア番号は名前なので、バックボーンも area 10 のままでよい。network の行はサブネットマスク 255.255.255.0 で書く」</p>
+      </div>
+      <div class="docsec">
+        <h3>§5 OSPF の集約・広告抑制・スタブ</h3>
+        <p>area 10 には R3 の <strong>192.168.12.0/24〜15.0/24 の 4 つの LAN</strong>と、R4 の <strong>192.168.20.0/24</strong>がある。area 20 には R5 の 192.168.30.0/24・31.0/24 と、R7 の <strong>198.51.100.0/24</strong>がある。外部経路は R6 の <strong>203.0.113.0/24（O E2、コスト 50）</strong>と R2 の <strong>203.0.114.0/24（O E1、コスト 20）</strong>で、どちらも area 0 側にある。</p>
+        <p>見直し案の記述: 「4 つの LAN は 192.168.12.0/23 で集約できる。192.168.20.0/24 を not-advertise にすればエリア内からも見えなくなる。area 20 を totally stubby にしてもエリア間経路は残る」</p>
+      </div>
+      <div class="docsec">
+        <h3>§6 変更時の確認</h3>
+        <p>経路と関連付けはサブネットが使うルートテーブルごとに効く。見直し案の検証計画は、sn-public-a からインターネットと sn-private-a からインターネットの <strong>2 件だけ</strong>を確認し、それで十分とする。確認の候補には、sn-public-b・sn-private-b・sn-db-b の関連付けの違い、sn-db-a からピア先への到達、ピア範囲の内側（<strong>10.48.47.15</strong>）と外側（<strong>10.48.64.15</strong>）、パートナー範囲の外側（<strong>198.51.101.77</strong>）が含まれる。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（9問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>判定の早見表</summary>
+      <p><strong>サブネットの関連付け:</strong> 明示的な関連付けがあればそのテーブル、なければメインのルートテーブル（ここでは rtb-public）を使います。サブネットの名前からは決まりません。</p>
+      <p><strong>NAT:</strong> NAT ゲートウェイは public サブネットの中に置き、private サブネットからの外向き通信の出口として使います。既定の NAT 経路だけでは、インターネットから private へ新規に接続を開始する経路は開きません。</p>
+      <p><strong>最長一致と範囲:</strong> 宛先を含む経路のうちプレフィックス長のいちばん長いものを選びます。10.48.32.0/20 は 10.48.32.0〜10.48.47.255、198.51.100.0/24 は 198.51.100.0〜198.51.100.255 です。/16 へ広げると範囲外の宛先までその経路へ行きます。</p>
+      <p><strong>OSPF のエリア:</strong> バックボーンは必ず area 0 です。network の行はワイルドカードマスク（/24 なら 0.0.0.255）で書きます。area 0 と非バックボーンエリアの両方に接続する ABR が、エリア間経路（O IA）を area 0 経由で伝えます。</p>
+      <p><strong>集約と抑制:</strong> 192.168.12.0/22 は 12.0〜15.255 の 4 つの /24 を含みます（/23 は 12・13 まで）。not-advertise は他エリアへの広告を止めるだけで、エリア内からは O のまま見えます。他エリアへは集約経路 1 本だけが出ます。</p>
+      <p><strong>スタブ:</strong> stub では外部経路（O E2・O E1）が入らず、ABR の既定経路（Type 3、コスト 1）が出ます。stub no-summary（totally stubby）ではエリア間経路も入らなくなります。エリア内の経路は O のまま見えます。</p>
+      <p><strong>OSPF のコスト:</strong> リンクコストは 10、LAN へのコストは 1 です。集約を cost 25 で広告したとき、R2 からは 25+10=35 になります。</p>
+      <p><strong>変更時の確認:</strong> 経路はルートテーブルごとに効きます。届く宛先だけでなく届かないはずの宛先や範囲外の宛先も、サブネットごとに確認します。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"subnet-main-association", multiple:true, accept:["a","c"], reject:["a","a,b,c"],
+    prompt:"§1 のサブネット関連付けについて、誤っている記述をすべて選ぶ",
+    material:"§1 サブネットとルートテーブルの関連付け。明示的な関連付けがないサブネットはメインの rtb-public を使います。sn-public-b・sn-private-b・sn-db-b は明示的な関連付けがありません。",
+    hint:"サブネットの名前（private や db）ではなく、関連付けの有無を見ます。明示的な関連付けがないものが、どのテーブルを使うかを思い出してください。",
+    explanation:"正解（誤り）は a、c です。明示的な関連付けがない sn-public-b・sn-private-b・sn-db-b はいずれもメインの rtb-public を使います。名前からテーブルは決まらないため、sn-db-b に rtb-db の隔離は効いていません。rtb-public に public 用の既定経路を入れると、関連付けを直すまで sn-db-b からもその経路が使われ得ます。b、d、e は正しい記述です。",
+    choices:[
+      { key:"a", text:"sn-private-b と sn-db-b は明示的な関連付けがないため、local ルートだけでインターネットへは出ない", why:"明示なしのサブネットはメインの rtb-public を使い、local だけとは限りません。" },
+      { key:"b", text:"明示的な関連付けがないサブネットは、メインのルートテーブル（rtb-public）を使う", why:"明示なしの場合はメインのテーブルを使うという正しい記述です。" },
+      { key:"c", text:"sn-db-b は rtb-db を使っているため、rtb-db の隔離が効いている", why:"sn-db-b は明示なしでメインを使い、rtb-db は使っていません。" },
+      { key:"d", text:"sn-public-b はメイン関連付けで rtb-public を使うため、rtb-public の public 用の既定経路は sn-public-b にも効く", why:"メイン関連付けで rtb-public の既定経路が効くという正しい記述です。" },
+      { key:"e", text:"sn-private-a は明示的に rtb-private に関連付けている", why:"sn-private-a は明示的に rtb-private に関連付いているという正しい記述です。" } ] },
+  { id:"nat-az-pairing", multiple:true, accept:["a","f"], reject:["a","a,d,f"],
+    prompt:"§2 の NAT と AZ について、誤っている記述をすべて選ぶ",
+    material:"§2 NAT ゲートウェイと AZ。nat-a は sn-public-a（AZ-a）、nat-b は sn-public-b（AZ-b）にあります。private-a は AZ-a、private-b は AZ-b です。",
+    hint:"NAT の置き場所の AZ と、通信の方向を分けます。台数を減らすことと、AZ が止まったときの影響は別に考えます。",
+    explanation:"正解（誤り）は a、f です。private-b の既定経路を AZ-a の nat-a にすると、AZ-a の障害でその外向き経路も止まります。NAT を 1 台に寄せれば台数は減らせますが、両方の private の出口が nat-a に集中します。public の既定経路は IGW へ出すのがこの設計で、nat-a に変えると意味が変わります。b、c、d、e は正しい記述です。",
+    choices:[
+      { key:"a", text:"private-b（AZ-b）の既定経路を nat-a（AZ-a）にしても、AZ-a の障害の影響は受けない", why:"nat-a のある AZ-a が止まれば、その経路の外向き通信も止まります。" },
+      { key:"b", text:"NAT ゲートウェイは public サブネットの中に置き、private サブネットからの外向き通信の出口として使う", why:"NAT を public の中に置き、private の外向き出口として使うという正しい記述です。" },
+      { key:"c", text:"インターネットから private サブネットへ新規に接続を開始する経路は、NAT 経由の既定経路だけでは開かない", why:"既定の NAT 経路は外向き中心で、内向きの新規接続は開かないという正しい記述です。" },
+      { key:"d", text:"AZ の対応をそろえる組み合わせとして、private-a には nat-a、private-b には nat-b を使う考え方がある", why:"AZ ごとに NAT を対応させる考え方として正しい記述です。" },
+      { key:"e", text:"nat-a 1台に寄せれば NAT の台数は減らせるが、nat-a が止まったとき private-a と private-b の両方の外向き経路が止まる", why:"台数は減らせても、止まったときの影響が両方へ広がるという正しい記述です。" },
+      { key:"f", text:"public サブネットの既定経路を nat-a に変えれば、IGW へ直接出す場合と同じ意味になる", why:"public の出口は IGW で、nat-a に変えると出口の意味が変わります。" } ] },
+  { id:"peer-partner-scope", multiple:true, accept:["b","e"], reject:["b","b,c,e"],
+    prompt:"§3 のピアリングとパートナー網の経路範囲について、誤っている記述をすべて選ぶ",
+    material:"§3 ピアリングとパートナー網の経路範囲。使う範囲は 10.48.32.0/20（10.48.32.0〜47.255、pcx-peer）と 198.51.100.0/24（198.51.100.0〜255、vgw-partner）で、既定経路 0.0.0.0/0 も置きます。",
+    hint:"まず /20 と /24 の範囲を書き出します（/20 は第3オクテット 32〜47）。次に範囲の外側のアドレスが、/16 で書いたときはどこへ行くか比べます。",
+    explanation:"正解（誤り）は b、e です。10.48.32.0/20 が既定経路より長く一致するため範囲内は pcx-peer へ行きますが、10.48.64.15 は /20 の外側で既定経路（または別の具体経路）側へ行きます。/16 で書くとその範囲外まで pcx-peer へ送ってしまいます。パートナー側も /24 の外側の 198.51.101.77 は含みません。a、c、d、f は正しい記述です。",
+    choices:[
+      { key:"a", text:"10.48.32.0/20 への経路は 0.0.0.0/0 より長いため、範囲内の宛先では pcx-peer が選ばれる", why:"長いプレフィックスが最長一致で選ばれるという正しい記述です。" },
+      { key:"b", text:"10.48.0.0/16 で書いても、10.48.64.15 への転送先は 10.48.32.0/20 の場合と変わらない", why:"/20 では範囲外で既定経路側へ行き、/16 では pcx-peer へ行くため変わります。" },
+      { key:"c", text:"198.51.100.0/24 の範囲は 198.51.100.0〜198.51.100.255 で、198.51.101.77 は含まない", why:"/24 の範囲と外側のアドレスとして正しい記述です。" },
+      { key:"d", text:"パートナー網を 198.51.0.0/16 で書けば 198.51.101.77 まで vgw-partner へ送ることになり、使う範囲 /24 のときとは転送が変わる", why:"/16 なら範囲外まで vgw-partner へ行き転送が変わるという正しい記述です。" },
+      { key:"e", text:"使う範囲が /20 や /24 と分かっているのに /16 へ広げても、意図しない宛先への転送が増えることはない", why:"範囲を広げると範囲外の宛先まで具体経路へ送ってしまいます。" },
+      { key:"f", text:"最長一致では、プレフィックス長が長い経路が既定経路（/0）より優先される", why:"最長一致の決まりとして正しい記述です。" } ] },
+  { id:"ospf-area-abr", multiple:true, accept:["a","b","e"], reject:["a,b","a,b,c,e"],
+    prompt:"§4 の OSPF エリアと ABR について、誤っている記述をすべて選ぶ",
+    material:"§4 拠点側 OSPF エリアと ABR。R1 の Gi0/0 は area 0、Gi0/1 は area 10、Gi0/2 は area 20 の設計です。/24 のワイルドカードマスクは 0.0.0.255 です。",
+    hint:"バックボーンのエリア番号と、network の行のマスクの向きを確認します。ABR になる条件（接するエリア）と、エリア間経路が通る道を考えます。",
+    explanation:"正解（誤り）は a、b、e です。バックボーンは必ず area 0 で、network の行はワイルドカードマスク 0.0.0.255 を書きます（サブネットマスク 255.255.255.0 では一致しません）。Gi0/1 を area 0 に入れると設計上の area 10 と違い隣接が張れません。R1 が area 0・10・20 に接続すれば ABR になり、エリア 10 と 20 の経路は area 0 経由で O IA として伝わります。c、d は正しい記述です。",
+    choices:[
+      { key:"a", text:"エリア番号は自由に付けられるので、バックボーンも area 10 のままでよい", why:"バックボーンは area 0 でなければならず、番号は自由ではありません。" },
+      { key:"b", text:"network の行でワイルドカードマスクではなくサブネットマスク 255.255.255.0 を書けば、/24 のインターフェースに一致する", why:"network の行はワイルドカードマスク 0.0.0.255 を書き、マスクをそのまま書くと一致しません。" },
+      { key:"c", text:"R1 が area 0 と area 10・20 の両方に接続すれば、ABR としてエリア間経路を area 0 経由で伝える", why:"複数のエリアに接続する ABR がエリア間経路を伝えるという正しい記述です。" },
+      { key:"d", text:"エリア 10 とエリア 20 は直接つながっていなくても、R1 と area 0 を経由すれば互いの経路を O IA で見られる", why:"area 0 経由で O IA が伝わるという正しい記述です。" },
+      { key:"e", text:"Gi0/1 を area 0 に入れれば、R3 との設計上のエリア 10 のままで隣接が張れる", why:"相手とエリアが違えば隣接は張れず、設計上の area 10 のままにはなりません。" } ] },
+  { id:"ospf-summary-suppress", multiple:true, accept:["b","e","f"], reject:["b,e","b,c,e,f"],
+    prompt:"§5 の集約と広告抑制について、誤っている記述をすべて選ぶ",
+    material:"§5 OSPF の集約・広告抑制・スタブ。集約対象は 192.168.12.0/24〜15.0/24 の 4 つで、抑制対象は 192.168.20.0/24 の 1 本です。",
+    hint:"まず /23 と /22 の範囲を書き出します（/23 は 12.0〜13.255、/22 は 12.0〜15.255）。次に not-advertise が「他エリアへ出さない」ことで、エリア内でも消えるかどうかを分けます。",
+    explanation:"正解（誤り）は b、e、f です。192.168.12.0/23 は 12・13 の 2 つまでしか含まず、4 つをまとめるには /22 が必要です。not-advertise は他エリアへの広告を止めるだけで、エリア内の R3 からは O のまま見えます。集約後は個別の /24 が他エリアへ個別に出ることはなく、集約経路 1 本が出ます。a、c、d は正しい記述です。",
+    choices:[
+      { key:"a", text:"192.168.12.0/23 の範囲は 192.168.12.0〜192.168.13.255 で、14・15 の /24 は含まない", why:"/23 の範囲として正しい記述です。" },
+      { key:"b", text:"192.168.12.0/23 の集約範囲で、12〜15 の 4 経路をすべて 1 本にまとめられる", why:"/23 は 12・13 までしか含まず、4 つはまとめられません。" },
+      { key:"c", text:"192.168.12.0/22（255.255.252.0）なら 12.0〜15.255 の 4 つの /24 を含む", why:"/22 の範囲として正しい記述です。" },
+      { key:"d", text:"192.168.20.0/24 だけを not-advertise にしても、エリア内の R3 からは O のまま見える", why:"not-advertise は他エリアへの広告を止めるだけで、エリア内では見えるという正しい記述です。" },
+      { key:"e", text:"not-advertise にした経路は、エリア内からも見えなくなる", why:"エリア内からは O のまま見え、消えるのは他エリアへの広告です。" },
+      { key:"f", text:"集約した個別の /24 は、集約後も他エリアへ個別に出続ける", why:"他エリアへは集約経路 1 本だけが出て、個別の /24 は出ません。" } ] },
+  { id:"ospf-stub-area20", multiple:true, accept:["b","d"], reject:["b","b,c,d"],
+    prompt:"§5 のスタブエリアについて、誤っている記述をすべて選ぶ",
+    material:"§5 OSPF の集約・広告抑制・スタブ。area 20 の R5 から見たとき、通常エリアでは外部経路とエリア間経路が個別に見えます。外部経路は O E2（203.0.113.0/24）と O E1（203.0.114.0/24）です。",
+    hint:"stub と stub no-summary（totally stubby）を分けます。外部経路（Type 5）、エリア間経路（Type 3）、既定経路のどれが残るかを確認します。",
+    explanation:"正解（誤り）は b、d です。area 20 stub では外部経路が入らず、ABR が既定経路 0.0.0.0/0（Type 3、コスト 1）を出します。stub no-summary ではエリア間経路も入らなくなり、R5 のエリア外は既定経路にまとまります。一方、エリア内の 198.51.100.0/24 は O のまま見えます。通常エリアに戻せば外部経路とエリア間経路を個別に見られます。a、c、e は正しい記述です。",
+    choices:[
+      { key:"a", text:"area 20 stub では外部経路（O E2・O E1）がエリア 20 に入らず、ABR が既定経路 0.0.0.0/0（Type 3、コスト 1）を出す", why:"スタブでは外部経路が入らず ABR の既定経路が出るという正しい記述です。" },
+      { key:"b", text:"stub no-summary にしても、エリア間経路（O IA）は area 20 の中でも従来どおり見える", why:"no-summary ではエリア間経路も入らなくなり、既定経路にまとまります。" },
+      { key:"c", text:"totally stubby の R5 では、エリア外の宛先は既定経路にまとまるが、エリア内の 198.51.100.0/24 は O で見える", why:"エリア内は O のまま残り、エリア外だけ既定経路にまとまるという正しい記述です。" },
+      { key:"d", text:"スタブエリアにすれば、外部経路のコストがそのまま O E2 で R5 に入ってくる", why:"スタブエリアには外部経路が入らず、O E2 のままは入りません。" },
+      { key:"e", text:"area 20 を通常エリアに戻せば、R5 から外部経路とエリア間経路を個別に見られる", why:"通常エリアでは外部経路とエリア間経路を個別に見られるという正しい記述です。" } ] },
+  { id:"change-verification-scope", multiple:true, accept:["a","b","e"], reject:["a,b","a,b,c,e"],
+    prompt:"§6 の変更時の確認について、誤っている記述をすべて選ぶ",
+    material:"§6 変更時の確認。見直し案は sn-public-a と sn-private-a からインターネットへの 2 件だけで十分とします。経路はルートテーブルごとに効きます。",
+    hint:"確認していないサブネット（private-b、db-b）と、確認していないテーブル（rtb-db）を思い出します。範囲の内側だけでなく外側も見ると、広げすぎに気づけます。",
+    explanation:"正解（誤り）は a、b、e です。sn-public-a の確認だけでは sn-private-b や sn-db-b の関連付けの誤りは分かりません。ピア経路はテーブルごとに書くもので、rtb-private に足しても rtb-db を使うサブネットには自動では効きません。届かないはずの宛先や範囲外の宛先も含めて確認すると、隔離や /20 と /16 の取り違えに気づけます。c、d、f は正しい記述です。",
+    choices:[
+      { key:"a", text:"rtb-public の確認だけで、sn-private-b と sn-db-b の関連付けの誤りも確認できる", why:"使うテーブルが違うサブネットは、public の確認だけでは関連付けの誤りに気づけません。" },
+      { key:"b", text:"rtb-private にピア経路を足せば、rtb-db を使うサブネットからも自動で同じピア経路が使える", why:"経路はテーブルごとに効くため、rtb-db 側には別に書く必要があります。" },
+      { key:"c", text:"確認には、意図どおり届く宛先だけでなく、db サブネットからインターネットへ出ないことや範囲外の宛先が既定経路へ行くことも含めるとよい", why:"届く確認と届かない確認の両方を含めるという正しい記述です。" },
+      { key:"d", text:"変更前に現在の関連付けとルートテーブルを確認し、変更後にサブネットごとに到達確認を分けて記録すると、問題の切り分けがしやすい", why:"前後をサブネットごとに分けて記録するという正しい記述です。" },
+      { key:"e", text:"到達確認は 1 件成功すれば十分で、テーブルごとに分ける必要はない", why:"テーブルやサブネットごとに確認しないと、効いていない経路や誤った関連付けに気づけません。" },
+      { key:"f", text:"ピア範囲の内側（10.48.47.15）と外側（10.48.64.15）の両方を確認すると、/20 と /16 の取り違えに気づける", why:"内側と外側の両方で転送先が変わることを確かめられるという正しい記述です。" } ] },
+  { id:"peer-longest-match-edge", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"§3 の rtb-private から 10.48.47.15 宛ての転送先として正しいものを選ぶ",
+    material:"§3 ピアリングとパートナー網の経路範囲。rtb-private の経路は local（10.47.0.0/16）、既定経路 0.0.0.0/0（nat-a）、10.48.32.0/20（pcx-peer）、198.51.100.0/24（vgw-partner）とします。",
+    hint:"まず 10.48.47.15 が 10.48.32.0/20（第3オクテット 32〜47）の範囲内かどうかを確認します。次に、その経路と既定経路のどちらが長いか比べます。",
+    explanation:"正解は a の pcx-peer です。10.48.47.15 は 10.48.32.0/20 の範囲内（32〜47）で、/20 は既定経路 /0 より長いため pcx-peer が選ばれます。b の nat-a は範囲外のときに既定経路で選ばれる転送先で、c の local は VPC の 10.47.0.0/16 の中だけです。d の到達不能は、範囲外で既定経路もない場合の取り違えです。",
+    choices:[
+      { key:"a", text:"pcx-peer（ピアリング接続）", why:"/20 の範囲内で最長一致となり pcx-peer が選ばれるため正しい転送先です。" },
+      { key:"b", text:"nat-a（既定経路）", why:"これは範囲外のときに既定経路で選ばれる転送先で、範囲内では /20 が優先されます。" },
+      { key:"c", text:"local（VPC 内）", why:"local は VPC の 10.47.0.0/16 の中だけであり、10.48.47.15 はその外です。" },
+      { key:"d", text:"到達不能", why:"47 は /20 の範囲内であり、一致する経路があるため到達不能にはなりません。" } ] },
+  { id:"ospf-summary-cost", multiple:false, accept:["c"], reject:["a","b"],
+    prompt:"§5 で area 10 の集約 192.168.12.0/22 を cost 25 で広告したとき、R2 から見た集約経路の O IA コストとして正しいものを選ぶ",
+    material:"§5 OSPF の集約・広告抑制・スタブ。R1 は ABR で、R1 と R2 のリンクコストは 10 です。集約経路は ABR が cost 25 で広告します。",
+    hint:"R2 から見たコストは、ABR の広告コストに R1-R2 間のリンクコストを足したものです。構成経路のコスト（最大 11）と混同しないでください。",
+    explanation:"正解は c の 35 です。集約コスト 25 に R2-R1 間のリンクコスト 10 を足した 35 が、R2 から見た O IA のコストになります。a の 11 は集約前の構成経路の最大コスト（リンク 10 + LAN 1）で、b の 25 は広告コストそのものです。d の 45 は 25 に 10 を 2 回足した値です。",
+    choices:[
+      { key:"a", text:"11", why:"集約前の構成経路の最大コスト 11 で、広告コスト 25 からは求められません。" },
+      { key:"b", text:"25", why:"広告コストそのもので、R2 までのリンクコスト 10 を足していません。" },
+      { key:"c", text:"35", why:"広告コスト 25 に R1-R2 のリンクコスト 10 を足した 35 で正しい値です。" },
+      { key:"d", text:"45", why:"25 にリンクコスト 10 を 2 回足した値で、重ねて足す根拠はありません。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "あてはまるものをすべて選ぶ" : "1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "対象節: "), task.material),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

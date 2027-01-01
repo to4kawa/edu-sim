@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>エラーバジェットの使い切り判断</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>エラーバジェットの使い切り判断 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空の注文サービスのエラーバジェットについて、残量と直近の消費ペース（バーン率・見込み残量）から、通常の変更を進める・小さく可逆な変更だけ条件付きで進める・変更を止めるを判断し、予算を使い切ったあとの対応や緊急例外の範囲を見分けられます。</p>
+      <p><strong>前提知識:</strong> 前提教材 pro-slo-design（SLOとエラーバジェットの計算）と pro-alert-tuning（アラートしきい値の見直し）を確認しておくと読み進めやすくなります。本教材は計算そのものではなく、計算結果を受けて進める・止めるを判断する運用判断に絞ります。用語（残量率・バーン率・期間末見込み残量）と教材ポリシーは下の概要と各問の資料、右側の早見表に示します。根拠は教材内の数値・変更内容とポリシーだけにし、一般知識で補わないでください。</p>
+      <p><strong>進め方:</strong> 各問では観点とポリシーの区分（通常可・条件付き可・停止・緊急例外）が示されます。複数選択の問では当てはまるものをすべて、単一選択の問では最も適切なものを1つ選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。サービス名・数値はすべて架空で、特定の製品や組織の監視設定ではありません。</p>
+    </details>
+    <section>
+      <h2>対象と用語（架空）</h2>
+      <div class="docsec">
+        <h3>§1 対象と期間</h3>
+        <p>架空の注文サービス<strong>「みなとオーダー」</strong>の主要API（決済・検索・通知・在庫・配送・予約など）を対象に、<strong>30日期間</strong>のエラーバジェットの残量と消費ペースから変更の判断を見直します。</p>
+        <p>各問では、対象APIの予算総量・消費済み・直近7日の消費・残り日数と、行おうとする変更の内容を示します。同じAPI名が別の問に出ることがありますが、各問の資料の数値とポリシーで判定してください。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 用語と計算</h3>
+        <p><strong>残量:</strong> 予算総量 − 消費済み件数（件）。<strong>残量率:</strong> 残量 ÷ 予算総量 × 100（%）</p>
+        <p><strong>日次消費:</strong> 直近7日の消費件数 ÷ 7（件/日）</p>
+        <p><strong>バーン率:</strong> 日次消費 ÷（予算総量 ÷ 30）（倍）。1を超えると予算を1倍より速いペースで消費しています。pro-slo-design で計算した値です</p>
+        <p><strong>期間末見込み残量:</strong> 現在の残量 − 日次消費 × 残り日数（件）。直近ペースが残り日数続くと仮定した見込みです。負なら期間内に使い切る見込みです</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 教材ポリシー（進める・条件付き・止める）</h3>
+        <p><strong>通常可:</strong> 見込み残量が総量の20%以上、かつバーン率が2未満です。</p>
+        <p><strong>条件付き可:</strong> 停止条件に当たらず、見込み残量が0以上総量の20%未満、またはバーン率が2以上5未満の場合に、変更が小さく可逆で監視と切戻しが可能なときに限ります。</p>
+        <p><strong>停止:</strong> 見込み残量が負、バーン率が5以上、または残量が0の場合です。停止条件があれば条件付き可より優先します。</p>
+        <p><strong>緊急例外:</strong> 障害復旧やセキュリティ修正など止めると影響が大きい変更は、残量が0でも、規模が小さく可逆で監視と記録がある場合に限り進めてよいものとします。機能追加は対象外です。</p>
+        <p><strong>禁止:</strong> SLO目標を下げて予算を復活させること、翌期間の予算を前借りすること、しきい値を上げて不良を検出せず消費を隠すことは認めません。具体的な区分は各問の資料に示します。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>判断の見方の早見表</summary>
+      <p><strong>残量率:</strong> 残量 ÷ 予算総量 × 100（%）。残量率だけではペースの速さは分かりません。</p>
+      <p><strong>バーン率:</strong> 日次消費 ÷（予算総量 ÷ 30）。日次消費は直近7日の消費 ÷ 7です。pro-slo-design で計算した値です。</p>
+      <p><strong>期間末見込み残量:</strong> 現在の残量 − 日次消費 × 残り日数。負なら期間内に使い切る見込みです。</p>
+      <p><strong>通常可:</strong> 見込み残量が総量の20%以上、かつバーン率が2未満です。</p>
+      <p><strong>条件付き可:</strong> 停止条件に当たらず、見込み残量が0以上20%未満、またはバーン率が2以上5未満で、変更が小さく可逆・監視付き・切戻し可能なときだけです。</p>
+      <p><strong>停止:</strong> 見込み残量が負、バーン率が5以上、または残量が0。停止条件を優先します。</p>
+      <p><strong>緊急例外:</strong> 障害復旧・セキュリティ修正で、規模が小さく可逆で監視と記録がある場合に限ります。機能追加は対象外です。</p>
+      <p><strong>禁止:</strong> 目標下げによる予算復活、翌期間からの前借り、しきい値上げによる消費の隠蔽は認めません。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"proceed-with-ample-budget", multiple:true, accept:["a","d","f"], reject:["a,d","a,c,d,f"],
+    prompt:"残量と消費ペースに余裕があり、通常の変更を進めてよいケースをすべて選ぶ",
+    material:["架空の注文サービス「みなとオーダー」の主要APIについて、30日期間の予算の中で、現在までの消費済み件数と直近7日の消費件数、残り日数を示します","見込み残量 = 現在の残量 −（直近7日の消費 ÷ 7）× 残り日数、バーン率 =（直近7日の消費 ÷ 7）÷（予算総量 ÷ 30）とします","本教材のポリシーでは、見込み残量が予算総量の20%以上、かつバーン率が2未満のケースを通常の変更を進めてよいものとします"],
+    hint:"各案について、まず残量（総量−消費済み）を出し、直近7日の日次消費で残り日数分を引いて見込み残量を求めます。次に日次消費を予算の日次（総量÷30）で割ってバーン率を出します。",
+    explanation:"正解は a、d、f です。a は残840件、日次40件、見込み残量440件（36.7%）、バーン率1.0倍です。d は残480件、日次10件、見込み380件（63.3%）、バーン率0.5倍です。f は残630件、日次15件、見込み555件（61.7%）、バーン率0.5倍です。b は見込み残量−120件、c は見込み150件（10.0%）で20%未満、e は見込み−500件で、通常可の条件を満たしません。",
+    choices:[
+      { key:"a", text:"決済API：予算総量1200件、消費済み360件、直近7日の消費280件、残り10日", why:"残量840件、日次消費40件、見込み残量440件（36.7%）、バーン率1.0倍です。見込みが20%以上でバーン率2未満のため通常可です。" },
+      { key:"b", text:"検索API：予算総量900件、消費済み720件、直近7日の消費210件、残り10日", why:"残量180件、日次消費30件、見込み残量は−120件です。期間内に使い切る見込みのため通常可ではありません。" },
+      { key:"c", text:"通知API：予算総量1500件、消費済み600件、直近7日の消費350件、残り15日", why:"残量900件、日次消費50件、見込み残量150件（10.0%）です。20%未満のため通常可ではなく、条件付きの範囲です。" },
+      { key:"d", text:"在庫API：予算総量600件、消費済み120件、直近7日の消費70件、残り10日", why:"残量480件、日次消費10件、見込み残量380件（63.3%）、バーン率0.5倍です。通常可です。" },
+      { key:"e", text:"配送API：予算総量1200件、消費済み900件、直近7日の消費560件、残り10日", why:"残量300件、日次消費80件、見込み残量−500件、バーン率2.0倍です。通常可ではありません。" },
+      { key:"f", text:"予約API：予算総量900件、消費済み270件、直近7日の消費105件、残り5日", why:"残量630件、日次消費15件、見込み残量555件（61.7%）、バーン率0.5倍です。通常可です。" } ] },
+  { id:"stop-fast-burn", multiple:true, accept:["a","b","e"], reject:["a,b","a,b,c,e"],
+    prompt:"残量が一見あっても、消費ペースの速さから変更を止めるべきケースをすべて選ぶ",
+    material:["同じ予算管理の下で、各APIの現在残量と直近7日の消費、残り日数を示します","見込み残量 = 現在の残量 −（直近7日の消費 ÷ 7）× 残り日数、バーン率 =（直近7日の消費 ÷ 7）÷（予算総量 ÷ 30）とします","本教材のポリシーでは、見込み残量が負、またはバーン率が5以上の場合を停止条件とし、停止条件があれば他の区分より優先します。残量率が高いだけでは止めない判断にはなりません"],
+    hint:"残量率だけでなく、直近ペースで引いた見込み残量が負になるか、バーン率が5以上かに着目します。見込み残量が正でもバーン率5以上なら停止条件に当たります。",
+    explanation:"正解は a、b、e です。a は残720件、日次120件、見込み−480件で期間内に使い切る見込みです。b は残450件、日次150件、見込み−300件、バーン率5.0倍です。e は残960件（80.0%）で見込み360件ありますが、日次200件でバーン率5.0倍のため停止条件に当たります。c は見込み250件（16.7%）、バーン率1.0倍、d は見込み20件（3.3%）、バーン率0.5倍、f は見込み270件（30.0%）、バーン率1.0倍で、停止条件には当たりません。",
+    choices:[
+      { key:"a", text:"決済API：予算総量1200件、消費済み480件、直近7日の消費840件、残り10日", why:"残量720件（60.0%）ですが日次120件、見込み残量−480件です。期間内に使い切る見込みのため停止です。" },
+      { key:"b", text:"検索API：予算総量900件、消費済み450件、直近7日の消費1050件、残り5日", why:"残量450件、日次150件、見込み残量−300件、バーン率5.0倍です。停止条件に2つ当たります。" },
+      { key:"c", text:"通知API：予算総量1500件、消費済み750件、直近7日の消費350件、残り10日", why:"残量750件、日次50件、見込み残量250件（16.7%）、バーン率1.0倍です。停止条件には当たりません。" },
+      { key:"d", text:"在庫API：予算総量600件、消費済み480件、直近7日の消費70件、残り10日", why:"残量120件（20.0%）で少なめですが、日次10件、見込み残量20件（3.3%）が残ります。バーン率0.5倍で、停止条件には当たりません。" },
+      { key:"e", text:"配送API：予算総量1200件、消費済み240件、直近7日の消費1400件、残り3日", why:"残量960件（80.0%）、見込み残量360件ありますが、日次200件でバーン率5.0倍です。バーン率5以上で停止条件に当たります。" },
+      { key:"f", text:"予約API：予算総量900件、消費済み180件、直近7日の消費210件、残り15日", why:"残量720件、日次30件、見込み残量270件（30.0%）、バーン率1.0倍です。停止条件には当たりません。" } ] },
+  { id:"conditional-small-reversible", multiple:true, accept:["a","d","e"], reject:["a,d","a,b,d,e"],
+    prompt:"見込み残量が20%未満の範囲にあり、小さく可逆な変更だけを条件付きで進めてよいケースをすべて選ぶ",
+    material:["各APIの予算状況と、これから行う変更の内容を示します","見込み残量 = 現在の残量 −（直近7日の消費 ÷ 7）× 残り日数、バーン率 =（直近7日の消費 ÷ 7）÷（予算総量 ÷ 30）とします","本教材のポリシーでは、停止条件（見込み残量が負、またはバーン率5以上）に当たらず、見込み残量が0以上総量の20%未満で、変更が小さく可逆で監視と切戻しが可能な場合に限り、条件付きで進めてよいものとします。数値が条件付きの範囲でも、変更が大きく切戻しできない場合は進めてよいものとはしません"],
+    hint:"数値で見込み残量とバーン率を出し、停止条件に当たらないかを見ます。そのうえで、変更の記述が小さく可逆で、監視と切戻しが可能かを見ます。",
+    explanation:"正解は a、d、e です。a は見込み40件（3.3%）で手数料表示の小変更、可逆です。d は見込み100件（16.7%）、バーン率2.0倍で在庫表示の小変更、カナリアと即時切戻しが可能です。e は見込み200件（16.7%）で配送ポリシー文面の小変更、可逆です。b は見込み30件（3.3%）ですが検索順序の全面切替で戻し手順が未確立のため条件を満たしません。c は見込み−550件で停止条件に当たります。f は見込み555件（61.7%）で条件付きの範囲ではなく通常可の範囲です。",
+    choices:[
+      { key:"a", text:"決済API：予算総量1200件、消費済み960件、直近7日の消費140件、残り10日。変更は手数料表示の設定変更で、小さく可逆であり、切戻し手順と監視がある", why:"残量240件、日次20件、見込み残量40件（3.3%）で停止条件に当たりません。変更も小さく可逆で監視と切戻しがあるため条件付き可です。" },
+      { key:"b", text:"検索API：予算総量900件、消費済み720件、直近7日の消費210件、残り5日。変更は検索順序の全面切替で、戻し手順がまだ確立していない", why:"見込み残量30件（3.3%）で数値は条件付きの範囲ですが、全面切替で戻し手順が未確立のため、条件を満たしません。" },
+      { key:"c", text:"通知API：予算総量1500件、消費済み1050件、直近7日の消費700件、残り10日。変更は通知文面の小変更で、可逆であり監視がある", why:"残量450件、日次100件、見込み残量−550件、バーン率2.0倍です。見込みが負の停止条件に当たるため進めてはいけません。" },
+      { key:"d", text:"在庫API：予算総量600件、消費済み420件、直近7日の消費280件、残り2日。変更は在庫表示の小さな変更で、カナリア1%から始め、即時切戻しが可能である", why:"残量180件、日次40件、見込み残量100件（16.7%）、バーン率2.0倍です。停止条件に当たらず、変更も小さく可逆で監視できるため条件付き可です。" },
+      { key:"e", text:"配送API：予算総量1200件、消費済み600件、直近7日の消費280件、残り10日。変更は配送ポリシー文面の小変更で、小さく可逆であり監視がある", why:"残量600件、日次40件、見込み残量200件（16.7%）、バーン率1.0倍です。条件付きの範囲で変更も小規模・可逆のため条件付き可です。" },
+      { key:"f", text:"予約API：予算総量900件、消費済み270件、直近7日の消費105件、残り5日。変更は予約確認メール文面の小変更で、小さく可逆である", why:"残量630件、日次15件、見込み残量555件（61.7%）です。通常可の範囲であり、この問で対象とする見込み20%未満の条件付き域には入りません。" } ] },
+  { id:"exhausted-budget-response", multiple:true, accept:["a","b","f"], reject:["a,b","a,b,c,f"],
+    prompt:"予算を使い切ったサービスで適切な対応をすべて選ぶ",
+    material:["あるAPIで、期間の予算総量に対する消費が予算を使い切り、残量が0件になりました","本教材のポリシーでは、残量0では新規機能の変更を停止し、信頼性改善と障害再発防止に関係する変更を優先します。SLO目標を下げて予算を復活させる、翌期間の予算を前借りする、しきい値を上げて不良を検出せず消費を隠すことは認めません","止めると利用者影響が大きい障害復旧やセキュリティ修正の例外は、別の問で扱います"],
+    hint:"残量0のときに継続してよいのは、信頼性と再発防止に関係する変更と、状況の共有です。予算そのものを増やしたり、消費を隠したりする対応は選ばないものとして見ます。",
+    explanation:"正解は a、b、f です。a は新規機能を止めて信頼性改善だけを承認対象にし、f は再発防止の理由と影響を記録して進めます。b は使い切ったことを共有して次期間までの方針を決めます。c の目標下げ、d のしきい値上げによる隠蔽、e の翌期間からの前借りは、いずれもポリシーで認めない対応です。",
+    choices:[
+      { key:"a", text:"新規機能のリリースを停止し、信頼性改善と障害再発防止に関係する変更だけを承認対象にする", why:"残量0では新規機能変更を止め、信頼性に関係する変更を優先するポリシーに合います。" },
+      { key:"b", text:"予算を使い切ったことを関係者に共有し、期間末までの監視・障害対応の方針を決める", why:"使い切った事実を共有し、残り期間の対応方針を決めることは適切です。" },
+      { key:"c", text:"SLO目標を下げてエラーバジェットを復活させ、予定どおり変更を続ける", why:"目標を下げて予算を復活させる行為はポリシーで認めていません。消費した事実は変わりません。" },
+      { key:"d", text:"不良を検出するしきい値を上げて消費が止まったように見せ、変更を続ける", why:"しきい値を上げて消費を隠す行為は認めていません。実際の不良は検出されなくなります。" },
+      { key:"e", text:"翌期間の予算を前借りして、予定どおりの機能変更を進める", why:"翌期間の予算の前借りはポリシーで認めていません。次期間の予算が実質的に減ります。" },
+      { key:"f", text:"障害の再発防止など信頼性に関係する変更は進め、理由と影響を記録する", why:"信頼性に関係する変更を、理由と影響の記録付きで進めることはポリシーに合います。" } ] },
+  { id:"irreversible-large-change", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"残量が条件付きの範囲にあるときに提案された不可逆な大きな変更について、最も適切な対応を1つ選ぶ",
+    material:["あるAPIで、残量率は35%、期間末見込み残量は総量の12%、直近のバーン率は2.5倍でした。ポリシー上は条件付きの範囲です","提案されている変更は、利用ピーク時にデータベースのスキーマを一斉に移行するもので、戻す手順は検証されておらず、変更は不可逆です","ポリシーでは、条件付きの範囲で進めてよいのは、変更が小さく可逆で監視と即時の切戻しが可能な場合に限ります"],
+    hint:"数値の区分だけでなく、変更の規模と可逆性を見ます。不可逆な一斉移行をそのまま進める案と、分割して可逆な単位にする案を分けます。",
+    explanation:"正解は b です。数値は条件付きの範囲ですが、不可逆な一斉移行は条件付き可の要件を満たしません。b のように小さな可逆な単位に分割し、検証と切戻し手順を確認してから進めるためします。a と d は残量やバーン率だけを見て無条件に進める案、c は残量率だけを理由に規模を無視する案、e はアラートを隠す案、f は緊急例外まで含めて一律に凍結する案であり、ポリシーに合いません。",
+    choices:[
+      { key:"a", text:"予定どおり、利用ピーク時に一斉移行を実施する", why:"不可逆な一斉移行を検証なしに進めるため、条件付き可の要件を満たしません。" },
+      { key:"b", text:"小さな可逆な単位に分割し、検証と切戻し手順を確認してから条件付きで進める", why:"変更を小さく可逆な単位にし、検証と切戻しをそろえてから進めるため、条件付き可の要件に合います。" },
+      { key:"c", text:"残量率が35%あるので、変更の規模は気にせず一斉移行を進める", why:"残量率だけでは判断しません。規模と可逆性が要件を満たさないため進めてはいけません。" },
+      { key:"d", text:"バーン率が5未満なので、無条件で一斉移行を進める", why:"バーン率が停止条件でないことは進めてよい理由にはなりません。不可逆な変更には監視と切戻しが必要です。" },
+      { key:"e", text:"移行中のアラート通知を抑制して、一斉移行を進める", why:"アラートを止めて問題を隠しながら進めるため適切ではありません。" },
+      { key:"f", text:"提案を白紙に戻し、期間末まで緊急修正も含めて一切の変更を認めない", why:"条件付きの範囲では、小さく可逆な変更は進めてよいことになっています。緊急例外まで一律に禁じる案はポリシーに合いません。" } ] },
+  { id:"budget-policy-flaws", multiple:true, accept:["a","c","e"], reject:["a,c","a,b,c,e"],
+    prompt:"エラーバジェットのポリシー文案のうち、教材のポリシーと合わず問題となるものをすべて選ぶ",
+    material:["ポリシー文案の候補です。本教材では、残量率・期間末見込み・バーン率を併せて判断し、停止条件を優先すること、変更が小さく可逆で監視と切戻しが可能な場合に条件付きで進めること、緊急例外は規模・可逆性・監視を条件に承認し機能追加には使わないこと、目標下げ・前借り・隠蔽を行わないことを求めます"],
+    hint:"各文案を、判断材料（残量だけでなくペースと見込み）、変更の性質、例外の範囲、禁止事項の観点で見ます。",
+    explanation:"正解は a、c、e です。a は残量率だけでペースと変更規模を無視し、c は目標を下げて変更を続けることを認め、e はペースが増えていても残量だけを見るため、いずれもポリシーと合いません。b、d、f は判断材料の併用、小さく可逆な変更の条件付き可、緊急例外の条件をそれぞれ正しく述べています。",
+    choices:[
+      { key:"a", text:"残量が20%以上なら、消費ペースや変更の規模にかかわらず、常に変更を進める", why:"残量率だけで判断し、ペースと変更規模を無視するため問題です。" },
+      { key:"b", text:"残量率、期間末見込み残量、バーン率を併せて判断し、停止条件に当たる場合は優先して止める", why:"複数の判断材料を併用し、停止条件を優先するため問題ではありません。" },
+      { key:"c", text:"予算が不足したらSLO目標を下げて予算を増やし、変更を続ける", why:"目標を下げて予算を復活させる行為はポリシーで禁止しているため問題です。" },
+      { key:"d", text:"変更が小さく可逆で監視と切戻しが可能な場合は、条件付きで進めてよい", why:"条件付き可の要件を正しく述べているため問題ではありません。" },
+      { key:"e", text:"直近の消費ペースが増えていても、期間の残量だけを見て判断する", why:"ペースが増えているのに残量だけを見るため、期間内に使い切る見込みを見逃します。問題です。" },
+      { key:"f", text:"緊急例外は、規模が小さく可逆で監視と記録がある場合に承認し、機能追加には使わない", why:"緊急例外の条件と範囲を正しく述べているため問題ではありません。" } ] },
+  { id:"burn-rate-surge-response", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"バーン率が急上昇したときの対応として、最も適切なものを1つ選ぶ",
+    material:["あるAPIで残量率は55%ありましたが、直近3日でバーン率は8倍まで上昇し、原因はまだ特定できていません。当日は新規リリースが予定されています","本教材のポリシーでは、バーン率5以上は停止条件です。停止条件に当たった場合は新規変更を止め、原因の確認をしてから再判断し、状況を関係者に共有します"],
+    hint:"残量率の高さではなく、バーン率5以上の停止条件に当たっているかを見ます。しきい値を上げたり目標を下げたりして数値を見かけ上戻す対応とは分けます。",
+    explanation:"正解は b です。残量率55%でもバーン率8倍は停止条件に当たるため、新規リリースを止めて直近の事象と変更履歴を確認し、収束してから再判断します。a は残量率だけで予定どおり進める案、c と e はしきい値上げや目標下げで数値を隠す案、d は共有を遅らせる案、f は原因確認なしに監視だけを続ける案であり、いずれもポリシーに合いません。",
+    choices:[
+      { key:"a", text:"残量率が55%あるので、予定どおり新規リリースを実施し、様子を見る", why:"バーン率8倍は停止条件です。残量率だけで予定どおり進めるため適切ではありません。" },
+      { key:"b", text:"新規変更を一時停止し、直近の事象と変更履歴を確認したうえで、収束してから再判断する", why:"停止条件に当たったため変更を止め、原因を確認してから再判断するため適切です。" },
+      { key:"c", text:"アラートのしきい値を上げてバーン率が下がったように見せ、リリースを進める", why:"しきい値を上げて数値を隠すため適切ではありません。" },
+      { key:"d", text:"残量の報告だけを次週に回し、関係者への共有なしにリリースを進める", why:"状況を共有せずに進めるため適切ではありません。" },
+      { key:"e", text:"SLO目標を下げてバーン率を1未満に見せ、リリースを進める", why:"目標を下げて数値を改善したように見せるため適切ではありません。" },
+      { key:"f", text:"原因の確認はせず、1週間は監視の結果だけを見て判断を先送りする", why:"原因の確認なしに先送りするだけでは、収束の見通しが立ちません。" } ] },
+  { id:"emergency-exception-changes", multiple:true, accept:["a","b","e"], reject:["a,b","a,b,c,e"],
+    prompt:"残量が0の状況でも、緊急例外として進めてよい変更をすべて選ぶ",
+    material:["あるAPIでエラーバジェットの残量が0になりました","本教材のポリシーでは、止めると利用者影響が大きい障害復旧やセキュリティ修正は、規模が小さく可逆で監視と記録を伴うときに限り、残量が0でも緊急例外として進めてよいものとします。機能追加や、大きく不可逆な変更は例外の対象としません"],
+    hint:"各変更について、止めた場合の影響の大きさと、規模・可逆性・監視の有無を見ます。予防的な変更でも、大きく不可逆であれば例外には入りません。",
+    explanation:"正解は a、b、e です。a は決済障害の原因となった設定を戻す小さな修正で、b は深刻度の高い脆弱性へのパッチをカナリアと切戻し付きで適用し、e はデータ破損からの復旧手順という、いずれも影響が大きく規模が小さく可逆で監視できます。c の機能追加、d の大きな一斉リデザイン、f の大きく不可逆な予防移行は例外の対象ではありません。",
+    choices:[
+      { key:"a", text:"決済障害の原因となった設定を戻す、小さな可逆な修正（監視付き）", why:"止めると決済の利用者影響が続く障害復旧で、規模が小さく可逆で監視があるため例外として進めてよいものです。" },
+      { key:"b", text:"深刻度の高い脆弱性へのパッチを、カナリアと切戻し手順付きで適用する", why:"セキュリティ修正で、規模が小さく可逆で監視できるため例外として進めてよいものです。" },
+      { key:"c", text:"新しい決済機能を、予定どおりリリースする", why:"機能追加は緊急例外の対象ではありません。" },
+      { key:"d", text:"広告表示の大きなリデザインを、全利用者に一斉適用する", why:"大きく一斉な変更で、緊急例外の要件（小さく可逆）を満たしません。" },
+      { key:"e", text:"データ破損からの復旧手順を実行する、検証済みの小さな修正（監視付き）", why:"障害復旧のための検証済みで小さな修正のため、例外として進めてよいものです。" },
+      { key:"f", text:"予防保守として、影響範囲が広く切戻しできないデータベース移行を今週実施する", why:"予防的な変更でも、大きく不可逆なため緊急例外の要件を満たしません。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "当てはまるものをすべて選ぶ" : "最も適切なものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "対象と根拠: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

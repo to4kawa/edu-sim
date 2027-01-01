@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>容量の自動調整の見直し</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>容量の自動調整の見直し <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空の予約サイトの自動調整の設定表から、ピーク時に届かない最大台数、夜間に過剰な最小台数、目標使用率が高すぎる・低すぎる設定、増台と減台のしきい値の差が狭い設定、実際に不足する資源を表さない指標、短すぎる・長すぎるクールダウン、定期ピークへの増台予約の誤り、試算・観察・戻す基準のない設定変更の進め方を選べます。</p>
+      <p><strong>前提知識:</strong> 前提教材 cloud-cost-optimize（コスト最適化の計算）と pro-capacity-plan（容量計画の見直し）を確認しておくと読み進めやすくなります。pro-capacity-plan は毎月比で数か月先の需要を読む計画の見直しですが、本教材は分単位で台数を増減する自動調整そのものの設定（最小・最大台数、しきい値、クールダウン、指標、予約）を見直します。用語は下の概要と各問の資料、右側の早見表に示します。根拠は教材内の設定表と記録だけにし、一般知識で補わないでください。</p>
+      <p><strong>進め方:</strong> 各問では観点と目安（目標使用率60%での必要台数、可用性の最低2台、目標使用率の範囲35〜70%、しきい値の差10ポイント、クールダウン3〜10分、定期ピーク9:00、変更手順の3点）が示されます。問題のある設定・進め方をすべて（単一選択の問では正しいものを1つ）選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。サービス名・数値はすべて架空で、特定の製品や組織の自動調整設定ではありません。</p>
+    </details>
+    <section>
+      <h2>対象と用語（架空）</h2>
+      <div class="docsec">
+        <h3>§1 対象</h3>
+        <p>架空の予約サイト<strong>「そらよやく」</strong>の自動調整（オートスケーリング）の設定を見直します。各問では、対象のサブシステム（予約API・決済API・検索・在庫照会など）の設定表を示します。問ごとに独立した設定表として扱い、同じサービス名でも数値は問ごとに違います。</p>
+        <p>これは数か月先の需要を読む容量計画ではありません。分単位で台数を増減する自動化の設定が、実際のピークや夜間の需要に追随できるかを確かめます。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 台数と目標使用率</h3>
+        <p><strong>必要台数:</strong> 需要÷（1台の処理能力×目標使用率）を切り上げた台数。目標使用率60%では1台の上限は処理能力×0.60です</p>
+        <p><strong>最大台数:</strong> 増やせる上限。ピーク時の必要台数未満だと不足します</p>
+        <p><strong>最小台数:</strong> 減らせる下限。夜間の必要台数と可用性の最低2台の大きい方を超えると過剰です</p>
+        <p><strong>目標使用率:</strong> 70%超は高すぎ、35%未満は低すぎとしてこの教材では扱います</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 しきい値・指標・クールダウン・予約・手順</h3>
+        <p><strong>しきい値の差:</strong> 増台しきい値と減台しきい値の差が10ポイント未満だと増減を繰り返しやすくなります</p>
+        <p><strong>指標:</strong> 実際に不足する資源（CPU・メモリ・データベース接続数・キュー滞留件数など）を表す必要があります</p>
+        <p><strong>クールダウン:</strong> 増減してから次に増減できるまでの間隔です。3分未満は短すぎ、10分を超えると長すぎとして扱います</p>
+        <p><strong>定期ピークの予約:</strong> 毎日決まったピークでは開始時刻から起動時間を逆算して増台を予約します</p>
+        <p>設定変更は、過去記録での試算、1つだけの変更と観察期間、時期・担当・根拠と戻す基準・最大コスト上限の記録の3点で確かめます。具体的な目安は各問の資料に示します。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>自動調整の見方の早見表</summary>
+      <p><strong>最大台数:</strong> ピーク時の必要台数は「需要÷（処理能力×目標使用率）」の切り上げです。最大台数が必要台数未満なら不足します。</p>
+      <p><strong>最小台数:</strong> 夜間の必要台数と2台の大きい方が基準です。最小台数が基準を超えると夜間でも過剰です。</p>
+      <p><strong>目標使用率:</strong> 70%超は高すぎ、35%未満は低すぎとして扱います。</p>
+      <p><strong>しきい値の差:</strong> 増台しきい値−減台しきい値が10ポイント未満だと増減を繰り返しやすくなります。</p>
+      <p><strong>指標:</strong> 実際に不足する資源を見ている必要があります。CPUだけではメモリ不足やキュー滞留や接続数不足を検知できません。</p>
+      <p><strong>クールダウン:</strong> 3分未満は短すぎ、10分を超えると長すぎとして扱います。</p>
+      <p><strong>定期ピーク:</strong> 開始時刻に起動時間を足して完了時刻を求めます。9:00のピークなら完了が9:00以前で、長く維持しすぎない設定が正しいです。</p>
+      <p><strong>手順:</strong> 過去記録での試算、1つだけの変更と観察期間、時期・担当・根拠と戻す基準・最大コスト上限の記録の3点を求めます。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"max-below-peak-required", multiple:true, accept:["b","c","f"], reject:["b,c","a,b,c,f"],
+    prompt:"ピーク時に必要台数へ届かず、最大台数で不足する自動調整設定をすべて選ぶ",
+    material:["そらよやくの各サービスについて、ピーク時の需要、1台の処理能力、目標使用率60%、自動調整の最大台数が記録されています","ピーク時に目標使用率60%以下に収める必要台数は「ピーク時の需要÷（1台の処理能力×0.60）」を切り上げて求めます。本教材では、最大台数がこの必要台数未満の設定を不足として問題にします。最大台数が必要台数ちょうどの設定は足りるものとします"],
+    hint:"各設定について、1台あたりの上限（処理能力×0.60）を求め、ピーク需要をその上限で割って切り上げます。次に最大台数と比べます。",
+    explanation:"正解は b、c、f です。b は900÷60=15台必要なのに最大12台、c は480÷48=10台必要なのに最大9台、f は1000÷60≈16.67を切り上げて17台必要なのに最大15台です。a は600÷60=10台で最大12台に収まり、d は300÷60=5台で最大8台に収まり、e は720÷54≈13.33を切り上げて14台で最大14台ちょうどです。",
+    choices:[
+      { key:"a", text:"予約API：ピーク時600件/秒、1台100件/秒、目標使用率60%、最大台数12台", why:"600÷（100×0.60）=10台で、最大12台に収まります。この基準では不足しません。" },
+      { key:"b", text:"決済API：ピーク時900件/秒、1台100件/秒、目標使用率60%、最大台数12台", why:"900÷60=15台必要なのに最大12台です。ピーク時に不足します。" },
+      { key:"c", text:"検索サービス：ピーク時480件/秒、1台80件/秒、目標使用率60%、最大台数9台", why:"480÷48=10台必要なのに最大9台です。ピーク時に不足します。" },
+      { key:"d", text:"お知らせ配信：ピーク時300件/秒、1台100件/秒、目標使用率60%、最大台数8台", why:"300÷60=5台で、最大8台に収まります。この基準では不足しません。" },
+      { key:"e", text:"在庫照会：ピーク時720件/秒、1台90件/秒、目標使用率60%、最大台数14台", why:"720÷54≈13.33を切り上げて14台で、最大14台ちょうどです。この基準では足りるものとします。" },
+      { key:"f", text:"画像変換：ピーク時1000件/秒、1台100件/秒、目標使用率60%、最大台数15台", why:"1000÷60≈16.67を切り上げて17台必要なのに最大15台です。ピーク時に不足します。" } ] },
+  { id:"min-above-night-required", multiple:true, accept:["b","d","f"], reject:["b,d","a,b,d,f"],
+    prompt:"夜間の低い需要に対して最小台数が過剰な自動調整設定をすべて選ぶ",
+    material:["各サービスについて、夜間の需要、1台の処理能力、目標使用率60%、自動調整の最小台数が記録されています。最小台数は需要が下がってもこれ以下には減らさない下限です","夜間に必要な台数は「夜間の需要÷（1台の処理能力×0.60）」を切り上げて求めます。可用性のため最低2台を基準に含め、基準は「必要台数と2台の大きい方」とします。本教材では、最小台数がこの基準を超える設定を過剰として問題にします"],
+    hint:"夜間需要から必要な台数を切り上げで求め、2台と比較して大きい方を基準にします。最小台数がその基準を超えているかを見ます。",
+    explanation:"正解は b、d、f です。b は必要台数1台に基準2台を取っても最小5台が基準を超え、d は必要台数4台・基準4台に対して最小6台が基準を超え、f は必要台数1台・基準2台に対して最小4台が基準を超えます。a は必要台数2台・基準2台で最小2台ちょうど、c は必要台数4台・基準4台で最小3台は基準を超えず、e は必要台数4台・基準4台で最小4台ちょうどです。",
+    choices:[
+      { key:"a", text:"予約API：夜間90件/秒、1台100件/秒、目標使用率60%、最小台数2台", why:"90÷60=1.5を切り上げて必要台数2台、基準も2台で最小2台ちょうどです。過剰ではありません。" },
+      { key:"b", text:"決済API：夜間60件/秒、1台100件/秒、目標使用率60%、最小台数5台", why:"必要台数は1台、基準は2台ですが最小5台が基準を超えます。夜間も過剰な台数が続きます。" },
+      { key:"c", text:"検索サービス：夜間180件/秒、1台80件/秒、目標使用率60%、最小台数3台", why:"180÷48=3.75を切り上げて必要台数4台、基準4台に対して最小3台は基準を超えません。過剰ではありません。" },
+      { key:"d", text:"在庫照会：夜間240件/秒、1台100件/秒、目標使用率60%、最小台数6台", why:"必要台数は4台、基準も4台ですが最小6台が基準を超えます。夜間に過剰な台数が続きます。" },
+      { key:"e", text:"管理画面：夜間120件/秒、1台60件/秒、目標使用率60%、最小台数4台", why:"120÷36≈3.33を切り上げて必要台数4台、基準も4台で最小4台ちょうどです。過剰ではありません。" },
+      { key:"f", text:"お知らせ配信：夜間30件/秒、1台50件/秒、目標使用率60%、最小台数4台", why:"必要台数は1台、基準は2台ですが最小4台が基準を超えます。夜間も過剰な台数が続きます。" } ] },
+  { id:"target-utilization-extremes", multiple:true, accept:["a","c","e"], reject:["a,c","a,c,e,f"],
+    prompt:"目標使用率が高すぎるか低すぎる自動調整設定をすべて選ぶ",
+    material:["各サービスについて、自動調整が目指す目標使用率（目標CPU使用率）の設定が記録されています。目標使用率を上げると、同じ需要でも必要な台数は減りますが、使用率は高止まりします。下げると、必要な台数は増えます","本教材の基準では、目標使用率が70%を超える設定を高すぎ（ピーク時の余裕が不足）、35%未満の設定を低すぎ（必要台数が膨らみ過剰なコスト）として問題にします。35%以上70%以下の設定はこの基準では問題にしません"],
+    hint:"目標使用率が70%を超えているか、35%未満かを見ます。目標が低いほど、同じ需要に必要な台数は増える点も確かめます。",
+    explanation:"正解は a、c、e です。a の85%と e の90%は70%を超えて高すぎ、c の25%は35%未満で低すぎます。目標25%では、同じ需要なら目標60%のときの約2.4倍（60÷25）の台数が必要になるため、過剰なコストになります。b の60%、d の50%、f の40%はいずれも35%以上70%以下です。",
+    choices:[
+      { key:"a", text:"予約API：目標CPU使用率85%", why:"85%は70%を超えて高すぎます。使用率が高止まりし、ピーク時の余裕が不足します。" },
+      { key:"b", text:"検索サービス：目標CPU使用率60%", why:"60%は35%以上70%以下で、この基準では問題ではありません。" },
+      { key:"c", text:"決済API：目標CPU使用率25%", why:"25%は35%未満で低すぎます。同じ需要でも目標60%のときの約2.4倍の台数が必要になり、過剰なコストになります。" },
+      { key:"d", text:"在庫照会：目標CPU使用率50%", why:"50%は35%以上70%以下で、この基準では問題ではありません。" },
+      { key:"e", text:"画像変換：目標CPU使用率90%", why:"90%は70%を超えて高すぎます。使用率が高止まりし、ピーク時の余裕が不足します。" },
+      { key:"f", text:"お知らせ配信：目標CPU使用率40%", why:"40%は35%以上70%以下で、この基準では問題ではありません。" } ] },
+  { id:"scale-threshold-gap-too-narrow", multiple:true, accept:["b","d","f"], reject:["b,d","a,b,d,f"],
+    prompt:"増台しきい値と減台しきい値の差が狭く、増減を繰り返しやすい自動調整設定をすべて選ぶ",
+    material:["各サービスは架空のしきい値方式です。平均CPU使用率が増台しきい値以上になると台数を増やし、減台しきい値以下になると台数を減らします。その間の使用率では台数を変えません","本教材では、この問の基準として、増台しきい値と減台しきい値の差が10ポイント未満の設定を問題にします。差が狭いと、通常の使用率の上下で増台と減台を繰り返しやすくなります。この問では差だけを見ます"],
+    hint:"各設定の増台しきい値から減台しきい値を引いて、差が10ポイント未満かを見ます。",
+    explanation:"正解は b、d、f です。差は b が62-55=7ポイント、d が60-52=8ポイント、f が58-50=8ポイントで、いずれも10ポイント未満です。a は70-30=40ポイント、c は65-40=25ポイント、e は80-50=30ポイントで、この基準では問題にしません。",
+    choices:[
+      { key:"a", text:"予約API：増台しきい値70%、減台しきい値30%", why:"差は40ポイントで10ポイント未満ではありません。この基準では問題ではありません。" },
+      { key:"b", text:"決済API：増台しきい値62%、減台しきい値55%", why:"差は7ポイントで10ポイント未満です。通常の上下でも増台と減台を繰り返しやすくなります。" },
+      { key:"c", text:"検索サービス：増台しきい値65%、減台しきい値40%", why:"差は25ポイントで10ポイント未満ではありません。この基準では問題ではありません。" },
+      { key:"d", text:"在庫照会：増台しきい値60%、減台しきい値52%", why:"差は8ポイントで10ポイント未満です。通常の上下でも増台と減台を繰り返しやすくなります。" },
+      { key:"e", text:"画像変換：増台しきい値80%、減台しきい値50%", why:"差は30ポイントで10ポイント未満ではありません。この問の基準では問題ではありません。" },
+      { key:"f", text:"お知らせ配信：増台しきい値58%、減台しきい値50%", why:"差は8ポイントで10ポイント未満です。通常の上下でも増台と減台を繰り返しやすくなります。" } ] },
+  { id:"metric-does-not-match-bottleneck", multiple:true, accept:["b","d","f"], reject:["b,d","a,b,d,f"],
+    prompt:"実際に不足する資源を表さない指標で自動調整する設定をすべて選ぶ",
+    material:["本教材では、自動調整の指標が、実際に不足して待ちや失敗が起きる資源を表すことを求めます。処理能力がCPUで決まるサービスのCPU指標、キュー滞留件数や応答時間も含む複合指標は、この基準では問題にしません","（1）不足がデータベース接続数なのにウェブサーバの台数だけをCPUで調整しても、接続数の不足は解消しません。（2）不足がメモリ使用率なのにCPUだけを見ると、使用率が上がるまで増台が始まりません。（3）不足が処理待ちキュー（滞留件数）なのにCPUだけを見ると、キューが増えても増台を検知できません"],
+    hint:"各設定で、実際に不足している資源と、自動調整が見ている指標が同じかどうかを見ます。指標が違う資源を見ていても、台数を増やす対象が合っていなければ不足は解消しません。",
+    explanation:"正解は b、d、f です。b はメモリ不足なのにCPUだけを見ており増台が始まらず、d はデータベース接続数の不足なのにウェブサーバのCPUだけで調整して不足が解消せず、f はキュー滞留が不足の表れなのにCPUだけを見て滞留を検知できません。a はCPUで決まる処理にCPU指標を使っており、c は滞留件数を含む複合指標で、e は応答時間の悪化で増台するため、この基準では問題としません。",
+    choices:[
+      { key:"a", text:"検索サービス：処理能力はCPU使用率で決まり、自動調整も平均CPU使用率の目標追跡で増台する", why:"CPUが実際の不足を表しており、指標が合っています。この基準では問題ではありません。" },
+      { key:"b", text:"画像変換サービス：メモリ使用率が95%に達して処理に失敗するのに、自動調整はCPU使用率だけを見てメモリを見ない", why:"メモリ不足を見ていないため、メモリがいっぱいになっても増台が始まりません。問題です。" },
+      { key:"c", text:"お知らせ配信：キューの滞留件数とCPU使用率の複合指標で増台し、滞留が増えたときにも台数を増やす", why:"滞留件数も含む複合指標で不足を検知できています。この基準では問題ではありません。" },
+      { key:"d", text:"予約API：データベース接続数が上限に達して待機が起きるのに、ウェブサーバのCPU使用率だけで台数を自動調整し接続数を見ない", why:"ウェブサーバの台数を増やしてもデータベース接続数の不足は解消しません。問題です。" },
+      { key:"e", text:"在庫照会：リクエスト数と応答時間の悪化を指標に自動調整し、CPUが低くても応答が悪化すれば増台する", why:"応答時間の悪化で不足を検知できています。この基準では問題ではありません。" },
+      { key:"f", text:"バッチ結果サービス：処理待ちキューの滞留件数が増えることが不足の表れなのに、自動調整はCPU使用率だけを見て滞留件数を見ない", why:"キュー滞留を見ていないため、滞留が増えても増台を検知できません。問題です。" } ] },
+  { id:"cooldown-too-short-or-long", multiple:true, accept:["a","c","e"], reject:["a,c","a,c,e,f"],
+    prompt:"クールダウンが短すぎるか長すぎる自動調整設定をすべて選ぶ",
+    material:["クールダウンは、台数が実際に増減してから次に増減できるまでの間隔です。本教材では、1台が起動して処理を始めるまで約3分かかります","本教材の基準では、クールダウンが3分未満の設定は起動中の台数を見誤って増減を繰り返しやすい問題な設定とし、10分を超える設定は需要が急増したときに次の増台が遅れる問題な設定とします。3分以上10分以下の設定はこの基準では問題にしません"],
+    hint:"各設定のクールダウンが3分未満か、10分を超えるかを見ます。短い場合は増減の繰り返し、長い場合は急増時の増台の遅れです。",
+    explanation:"正解は a、c、e です。a の1分と e の2分は3分未満で短すぎ、c の20分は10分を超えて長すぎます。b の5分、d の8分、f の6分はいずれも3分以上10分以下の範囲内です。",
+    choices:[
+      { key:"a", text:"予約API：クールダウン1分", why:"3分未満で短すぎます。起動中の台数を見誤って増減を繰り返しやすくなります。" },
+      { key:"b", text:"検索サービス：クールダウン5分", why:"5分は3分以上10分以下で、この基準では問題ではありません。" },
+      { key:"c", text:"決済API：クールダウン20分", why:"10分を超えて長すぎます。需要が急増したときに次の増台が遅れ、不足が続きます。" },
+      { key:"d", text:"在庫照会：クールダウン8分", why:"8分は3分以上10分以下で、この基準では問題ではありません。" },
+      { key:"e", text:"画像変換：クールダウン2分", why:"3分未満で短すぎます。起動中の台数を見誤って増減を繰り返しやすくなります。" },
+      { key:"f", text:"お知らせ配信：クールダウン6分", why:"6分は3分以上10分以下で、この基準では問題ではありません。" } ] },
+  { id:"scheduled-peak-scale-out", multiple:false, accept:["b"], reject:["a","c","d"],
+    prompt:"毎日決まった9時ピークに合わせて、正しく増台を予約する設定を1つ選ぶ",
+    material:["そらよやくでは毎日9:00〜9:20に決まった利用のピークがあります。各設定について、増台を始める時刻と、1台が起動して処理を始めるまでの時間が記録されています","本教材では、9:00までに増台が完了し、ピークが終わるまで台数を保ってから通常の設定に戻す設定を正しいものとします。9:00を過ぎてから完了する設定は遅く、ピークの1時間も前に最大台数へ上げて長く維持する設定は過剰なものとして扱います"],
+    hint:"増台を始める時刻に起動時間を足して、完了時刻を求めます。完了が9:00より後では遅く、始めすぎて長く維持すると過剰です。",
+    explanation:"正解は b です。b は8:50に始めて起動8分で8:58に完了し、9:20のピーク後まで増やした台数を保ちます。a は9:00開始で起動8分だと9:08完了と遅く、c は8:08に完了しても8:00から9:30まで最大台数を維持し過剰で、d は8:55開始で起動10分だと9:05完了と遅れます。",
+    choices:[
+      { key:"a", text:"9:00に需要の上昇を検知してから増台を始め、起動に8分かかる", why:"9:00+8分=9:08に完了するため、ピーク開始に遅れます。" },
+      { key:"b", text:"8:50にスケジュールで増台を始め、起動に8分かかり、9:20まで増やした台数を保つ", why:"8:50+8分=8:58に完了し、9:00のピーク開始に間に合います。ピーク後まで保ってから戻すため、正しい設定です。" },
+      { key:"c", text:"8:00に最大台数まで増台を始め、起動に8分かかり、9:30まで最大台数を維持する", why:"完了は間に合いますが、1時間も前から最大台数を長く維持するため過剰です。" },
+      { key:"d", text:"8:55にスケジュールで増台を始め、起動に10分かかる", why:"8:55+10分=9:05に完了するため、ピーク開始に遅れます。" } ] },
+  { id:"unsafe-automation-change-procedure", multiple:true, accept:["a","c","f"], reject:["a,c","a,b,c,f"],
+    prompt:"試算も観察も戻す基準もない自動調整設定の変更の進め方をすべて選ぶ",
+    material:["本教材では、自動調整の設定変更が次の3点を満たすことを求めます","（1）過去のピークと夜間の記録で、変更後の台数の推移を試算する。（2）一度に変えるのは設定1つにし、観察期間を決める。（3）変更の時期・担当・根拠を記録し、戻す基準と最大台数から求める最大コストの上限を決める"],
+    hint:"各進め方が3点を満たすかを1点ずつ見ます。様子を見るだけでは、試算や戻す基準の代わりにはなりません。",
+    explanation:"正解は a、c、f です。a は最大台数と目標使用率を同時に変え、試算も戻す基準もありません。c はしきい値とクールダウンを同時に変え、記録も最大コストの上限もありません。f は全サービスの最大台数を一斉に増やし、試算も観察期間も次回の見直し時期も決めていません。b、d、e はいずれも過去記録での試算、1つだけの変更と観察期間、時期・担当・根拠の記録をそろえています。",
+    choices:[
+      { key:"a", text:"最大台数と目標使用率を同日に同時に変え、過去のピーク記録での試算はせず、戻す基準も決めないまま様子を見る", why:"2つの設定を同時に変えており、試算も戻す基準もありません。問題です。" },
+      { key:"b", text:"過去30日のピーク推移で試算し、目標使用率だけを変更して2週間観察する。次回の見直し月と担当を記録する", why:"過去記録での試算、1つだけの変更と観察期間、時期と担当の記録を満たします。問題ではありません。" },
+      { key:"c", text:"増台しきい値とクールダウンを同じ日に変え、効果の確かめ方も記録もなく、最大コストの上限も決めない", why:"2つの設定を同時に変えており、記録も最大コストの上限もありません。問題です。" },
+      { key:"d", text:"過去のピークと夜間需要で試算し、最小台数だけを変更する。観察期間と、需要が計画を超えたら戻す基準を決め、最大コストの上限を記録する", why:"過去記録での試算、1つだけの変更、観察期間、戻す基準と最大コストの上限の記録を満たします。問題ではありません。" },
+      { key:"e", text:"設定変更の根拠（対象期間と夜間需要の記録）を記録し、最小・最大台数は変えずに目標使用率だけを直して観察期間を決める", why:"根拠の記録、1つだけの変更と観察期間を満たします。問題ではありません。" },
+      { key:"f", text:"予算に余りが出たため全サービスの最大台数を一斉に増やし、試算も観察期間も次回の見直し時期も決めない", why:"試算も観察期間も次回の見直し時期も決めていません。問題です。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "問題のある記述をすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "対象と根拠: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>監視の3面設計</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>監視の3面設計 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空のフードデリバリ注文サービス「まちごはん」の新規監視設計案から、構成要素ごとの3面の欠け、検知できる形のメトリクス面、検索できるログ面、経路を辿れるトレース面、面同士の連結、保持とサンプリング、1時間平均で隠れるスパイク、設計確定前の点検の欠けを選べます。</p>
+      <p><strong>前提知識:</strong> 前提教材 cloud-observability（監視指標の設計）と cloud-logging-basics（クラウド監査ログの調査）を確認しておくと読み進めやすくなります。cloud-observability は「何を測るか」を中心に扱い、本教材は設計を確定する前に3面をどう揃え、面同士をどうつなぐかを扱います。用語は下の概要と各問の資料、右側の早見表に示します。根拠は教材内の設計案と数値だけにし、一般知識で補わないでください。</p>
+      <p><strong>進め方:</strong> すべての問で「揃っていない面・設計」をすべて選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。サービス名・数値はすべて架空で、特定の製品や組織の監視設定ではありません。</p>
+    </details>
+    <section>
+      <h2>対象と用語（架空）</h2>
+      <div class="docsec">
+        <h3>§1 対象</h3>
+        <p>架空のフードデリバリ注文サービス<strong>「まちごはん」</strong>の新規監視基盤を対象に、設計を確定する前の案を選別します。対象は、注文受付API、店舗在庫連携、決済連携（外部決済APIへの呼び出しを含む）、配達追跡表示、通知配信（キューで処理）、売上集計バッチ、推奨ランキング計算バッチです。</p>
+        <p>各問では、対象の構成要素と設計案、基準や数値を示します。同じ名前が別の問に出ることがありますが、各問の資料の基準で判定してください。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 3面の役割と、求める面の違い</h3>
+        <p><strong>メトリクス面:</strong> 時系列の数値。失敗の検知と推移の確認に使います。集計するだけでなく、ダッシュボードとアラートで使える形にします</p>
+        <p><strong>ログ面:</strong> 出来事1件の記録。障害時の詳細や理由を検索して確認します</p>
+        <p><strong>トレース面:</strong> 1リクエストが通ったサービスと段階ごとの時間・エラー。経路の確認に使います</p>
+        <p><strong>求める面:</strong> 利用者が直接使うオンライン処理には3面すべてを求めます。内部バッチにはメトリクスとログを必須とし、トレースは任意とします。収集設定だけあって使えない面は、備わっていないとして数えます</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 連結・保持・粒度</h3>
+        <p><strong>3面の連結:</strong> メトリクスで異常に気づき、同じ request_id でログの詳細を引き、トレースで経路を確認できることです。service・env・version の共通タグと UTC 時刻を3面でそろえ、異常点から該当ログ・トレースへ辿るリンクまたは exemplar を置きます。</p>
+        <p><strong>保持とサンプリング:</strong> 障害調査は発生から14日後まで行います。3面とも14日以上保持し、発生したエラートレースの50%以上を保存することを求めます。14日ちょうどと50%ちょうどは「以上」に含みます。</p>
+        <p><strong>粒度:</strong> 失敗率5%以上が5分続いたら検出したいものとします。1時間平均 =（5×スパイク中の失敗率＋55×残りの失敗率）÷60 で、1時間平均だけの保存では短いスパイクが薄まります。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>3面設計の見方の早見表</summary>
+      <p><strong>求める面:</strong> オンライン処理はメトリクス・ログ・トレースの3面すべて。内部バッチはメトリクスとログが必須でトレースは任意。使えない形の面は無いものとして数えます。</p>
+      <p><strong>メトリクス面:</strong> 分母付きの症状指標（失敗率など）を service・endpoint・status で分け、ダッシュボードとアラートに接続します。</p>
+      <p><strong>ログ面:</strong> 構造化され service・env・version・request_id・level・error_code で検索でき、本番でもエラー詳細が残り、一元検索に集まり、秘密を平文で記録しません。</p>
+      <p><strong>トレース面:</strong> 各サービスに span があり、外部連携とキュー越しでも親子関係が続き、所要時間とエラーの属性があり、サービス名が3面で一致します。</p>
+      <p><strong>連結:</strong> 同じ request_id、異常点からのリンクまたは exemplar、共通タグ（service・env・version）、UTC時刻の4点をそろえます。</p>
+      <p><strong>保持・サンプリング・粒度:</strong> 保持は14日以上、エラートレース保存率は50%以上（ちょうどを含む）。5分間のスパイクは1時間平均では薄まるため、1時間平均が5%未満だと検出できません。</p>
+      <p><strong>設計確定前の点検:</strong> 構成要素×3面の棚卸し、1件のリクエストでの連結試験、保持・サンプリング・保存量の見積りと上限確認、担当者と命名・共通タグの決めごとの4点です。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"pillar-gaps-by-component", multiple:true, accept:["a","c","e"], reject:["a,c","a,b,c,e"],
+    prompt:"構成要素ごとに、必須の3面が揃っていないものをすべて選ぶ",
+    material:["架空のフードデリバリ注文サービス「まちごはん」の新規設計案です。各構成要素について、メトリクス（検知用）・ログ（詳細用）・トレース（経路用）が、画面・アラート・検索で実際に使える形で備わっているかを示します","本教材では、利用者が直接使うオンライン処理には3面すべてを求めます。内部バッチについては、メトリクスとログを必須とし、トレースは備えなくてもよいものとします","収集設定だけあって画面・アラート・検索で使えない面は、備わっていないとして数えます"],
+    hint:"各要素に求められる面（オンラインは3面、内部バッチはメトリクスとログ）と、用意された面を比べます。使えない形の面は「ある」に数えません。",
+    explanation:"正解は a、c、e です。a はオンライン処理なのにトレースが無く、c は詳細ログが無く、e はメトリクスが画面・アラートで使えない形です。b と f はオンライン処理で3面がすべて使えます。d は内部バッチで、メトリクスとログが必須を満たすため、トレースが無くてもこの基準では選びません。",
+    choices:[
+      { key:"a", text:"店舗在庫連携（オンライン）：メトリクスとログは使えるが、トレースが無い", why:"オンライン処理なのにトレースが欠けています。問題です。" },
+      { key:"b", text:"注文受付API（オンライン）：メトリクス・ログ・トレースの3面すべてが使える", why:"オンライン処理に求める3面がそろっています。問題ではありません。" },
+      { key:"c", text:"決済連携（オンライン、外部決済APIへの呼び出しを含む）：メトリクスとトレースは使えるが、障害時の詳細を検索できるログが無い", why:"オンライン処理なのに詳細ログが欠けています。問題です。" },
+      { key:"d", text:"推奨ランキング計算（内部バッチ）：メトリクスとログは使えるが、トレースは無い", why:"内部バッチに必須のメトリクスとログはそろっています。トレースは任意のため、この基準では問題ではありません。" },
+      { key:"e", text:"通知配信（オンライン）：ログとトレースは使えるが、メトリクスは収集設定だけで画面・アラートに使えず、失敗の検知に使えない", why:"使える形のメトリクスが欠けています。問題です。" },
+      { key:"f", text:"配達追跡表示（オンライン）：メトリクス・ログ・トレースの3面すべてが使える", why:"オンライン処理に求める3面がそろっています。問題ではありません。" } ] },
+  { id:"metrics-face-not-detectable", multiple:true, accept:["b","d","f"], reject:["b,d","a,b,d,f"],
+    prompt:"メトリクス面のうち、失敗を検知できる形になっていないものをすべて選ぶ",
+    material:["メトリクス面の設計案です。本教材では、メトリクス面に次の4点を求めます。（1）利用者が体感する症状（失敗率など）を集める。（2）失敗率には分母（総リクエスト件数）がある。（3）ダッシュボードとアラートに接続され、実際に使える。（4）service・endpoint・statusの分類で分けられる"],
+    hint:"集めるだけでなく「使える形」になっているかを見ます。件数だけでは率にならず、保存するだけでは検知できません。",
+    explanation:"正解は b、d、f です。b は分母が無く失敗率が出せません。d は保存するだけでダッシュボードとアラートに接続されていません。f はCPU平均だけで症状の失敗率も分類分けもありません。a、c、e は分母付きの症状指標を分類して集め、ダッシュボードとアラートに接続しています。",
+    choices:[
+      { key:"a", text:"注文受付：失敗率（失敗÷総リクエスト）をendpoint別に集め、ダッシュボードとアラートに接続する", why:"分母付きの症状指標を分類して集め、検知に使える形です。問題ではありません。" },
+      { key:"b", text:"店舗在庫連携：失敗件数だけを集め、総リクエスト件数を集めないため失敗率が出せない", why:"分母が無く失敗率が出せないため、利用者数の変化と失敗の増加を分けられません。問題です。" },
+      { key:"c", text:"配達追跡：失敗率と応答時間p95をendpoint別に集め、アラートに接続する", why:"症状を分類して集め、アラートに接続しています。問題ではありません。" },
+      { key:"d", text:"決済連携：失敗率を集計するが、ダッシュボードにもアラートにも接続せず、保存だけする", why:"保存するだけで使える形になっていないため、失敗を検知できません。問題です。" },
+      { key:"e", text:"通知配信：service別・status分類別の成功率を集め、ダッシュボードとアラートに接続する", why:"症状の成功率を分類して集め、検知に使える形です。問題ではありません。" },
+      { key:"f", text:"推奨計算バッチ：全体のCPU使用率の平均だけを集め、失敗率も処理別の分け方も無い", why:"症状の失敗率が無く、分類分けも無いため、失敗を検知できません。問題です。" } ] },
+  { id:"log-face-not-searchable", multiple:true, accept:["b","d","e"], reject:["b,d","a,b,d,e"],
+    prompt:"ログ面のうち、障害の詳細を検索して確認できる形になっていないものをすべて選ぶ",
+    material:["ログ面の設計案です。本教材では、ログ面に次の4点を求めます。（1）構造化され、service・env・version・request_id・level・error_codeで検索できる。（2）本番でもエラー詳細が残る。（3）一元検索できる保存先に集まる。（4）パスワード・トークン・カード番号などを平文で記録しない"],
+    hint:"ファイルがあることと、後から検索して詳細を確認できることは別です。構造化、一元化、エラー時にも残ること、平文の秘密が無いことを見ます。",
+    explanation:"正解は b、d、e です。b はサーバ内のファイルにだけで一元検索できません。d は自由文で共通項目検索ができません。e はパスワードとトークンを平文で記録しています。a、c、f は構造化され共通項目で検索でき、エラー詳細が残り、一元検索に集まります。a はトークンをマスクし、c はカード番号を下4桁だけ記録するため、平文の秘密・個人情報はありません。",
+    choices:[
+      { key:"a", text:"注文受付ログ：構造化され共通項目で検索でき、エラー詳細が本番でも残り、一元検索に集める。トークンはマスクする", why:"検索でき、エラー詳細が残り、一元検索でき、秘密も平文ではありません。問題ではありません。" },
+      { key:"b", text:"店舗在庫連携ログ：サーバ内のファイルにだけ残し、一元検索に集めない", why:"障害時に集めて検索できず、詳細を確認できません。問題です。" },
+      { key:"c", text:"決済連携ログ：構造化され共通項目で検索でき、エラー詳細が残り、一元検索に集める。カード番号は下4桁だけ記録する", why:"検索でき、エラー詳細が残り、カード番号も全文は記録されません。問題ではありません。" },
+      { key:"d", text:"通知配信ログ：自由文テキストだけで、serviceやrequest_id、error_codeで検索できない", why:"共通項目で検索できないため、該当ログを絞り込めません。問題です。" },
+      { key:"e", text:"配達追跡ログ：入力されたパスワードと決済トークンをそのまま全文記録する", why:"パスワードとトークンが平文で記録されます。問題です。" },
+      { key:"f", text:"売上集計バッチログ：構造化され共通項目で検索でき、失敗時も詳細が残り、一元検索に集める", why:"検索でき、詳細が残り、一元検索に集まります。問題ではありません。" } ] },
+  { id:"trace-face-path-gaps", multiple:true, accept:["a","c","d","e"], reject:["a,c,d","a,b,c,d,e"],
+    prompt:"トレース面のうち、1リクエストの経路を追えないものをすべて選ぶ",
+    material:["トレース面の設計案です。本教材では、トレース面に次の4点を求めます。（1）オンライン処理の各サービスにspanがある。（2）外部連携とキュー越しでも親子関係が続き、1つのtraceとして辿れる。（3）各spanに所要時間とエラーかどうかが分かる属性がある。（4）サービス名はメトリクス・ログのservice値と一致する"],
+    hint:"入口の時間だけでは、どの段階で止まり、どこで失敗したかは分かりません。外部呼び出しとキューをまたぐところまで見ます。",
+    explanation:"正解は a、c、d、e です。a は外部決済APIのspanが無く、c はキューでtraceが切れて親子関係が辿れません。d は在庫連携のspan自体が無く、e は所要時間とエラーの属性が無く、遅い段階と失敗した段階を見分けられません。b と f は全経路にspanがあり、時間とエラー属性付きで、サービス名も3面で一致します。",
+    choices:[
+      { key:"a", text:"決済連携：注文APIまでのspanはあるが、外部決済API呼び出しのspanが無く、外部で止まったか分からない", why:"外部連携の段階が見えず、経路を追えません。問題です。" },
+      { key:"b", text:"注文受付から決済・配達追跡まで全サービスにspanがあり、所要時間とエラー属性付きで、サービス名もメトリクス・ログと一致する", why:"全経路を辿れ、遅い段階と失敗した段階も見分けられます。問題ではありません。" },
+      { key:"c", text:"通知配信：キューに投入したところでtraceが切れ、通知側は別のtraceになり、親子関係が辿れない", why:"キュー越しに親子関係が続かず、1つのtraceとして辿れません。問題です。" },
+      { key:"d", text:"店舗在庫連携：span自体が無く、入口APIの時間しか分からず、在庫連携の段階が見えない", why:"サービスの段階が見えず、経路を追えません。問題です。" },
+      { key:"e", text:"配達追跡表示：spanはあるが所要時間とエラーの属性が無く、遅い段階と失敗した段階を見分けられない", why:"時間とエラーの属性が無いため、どこで遅くどこで失敗したか分かりません。問題です。" },
+      { key:"f", text:"在庫連携を含む全経路にspanがあり、所要時間とエラー属性付きで、サービス名もメトリクス・ログと一致する", why:"全経路を辿れ、サービス名も3面で一致します。問題ではありません。" } ] },
+  { id:"cross-face-links-misaligned", multiple:true, accept:["a","b","d","f"], reject:["a,b,d","a,b,c,d,f"],
+    prompt:"3面の間を辿れるようになっていない設計をすべて選ぶ",
+    material:["3面の連結の設計案です。検知（メトリクス）から詳細（ログ）、経路（トレース）へ順に辿れなければ、原因特定に進めません","本教材では次の4点を求めます。（1）ログとトレースで同じ項目名request_idの同じ値が引ける。（2）メトリクスの異常点から該当ログ・トレースへ辿れるリンクまたはexemplarがある。（3）service・env・versionの共通タグが3面で同じ値である。（4）時刻がUTCで統一されている"],
+    hint:"各面が揃っていても、ID・タグ・時刻のそろえ方が違うと突き合わせられません。異常点から先へ辿れるかも確かめます。",
+    explanation:"正解は a、b、d、f です。a はrequest_idの項目名と値がログとトレースで違い、b は異常点からログ・トレースへ辿るリンクやexemplarがありません。d はservice値が3面で違い、f は時刻がローカル時刻のままUTCにそろっていません。c と e は同じrequest_id、異常点からのリンク、共通タグ、UTC時刻をそろえています。",
+    choices:[
+      { key:"a", text:"店舗在庫連携：ログはreq_id、トレースはtrace_idという別の項目名と別の値で、同じ値を引けない", why:"同じrequest_idでログとトレースを引けません。問題です。" },
+      { key:"b", text:"決済連携：ダッシュボードの異常点から該当ログやトレースへ辿るリンクもexemplarも無い", why:"異常に気づいても該当ログ・トレースへ進めません。問題です。" },
+      { key:"c", text:"注文受付：ログとトレースで同じrequest_idが引け、異常点から該当トレースへリンクでき、共通タグとUTCも一致する", why:"異常から詳細と経路へ辿れ、共通タグと時刻もそろっています。問題ではありません。" },
+      { key:"d", text:"配達追跡表示：service値がメトリクスではdelivery-tracking、ログでは配達追跡アプリ、トレースではDeliveryAppと3面で違う", why:"service値が3面で違うため、同じサービスとして突き合わせられません。問題です。" },
+      { key:"e", text:"通知配信：ログとトレースで同じrequest_idが引け、異常点からログへ辿るリンクがあり、共通タグが一致し、時刻はUTCで統一する", why:"異常から詳細へ辿れ、ID・タグ・時刻がそろっています。問題ではありません。" },
+      { key:"f", text:"売上集計バッチ：サーバごとにローカル時刻のままでUTCにそろえておらず、時刻範囲で3面を合わせられない", why:"時刻がUTCに統一されておらず、時刻範囲で面を合わせられません。問題です。" } ] },
+  { id:"sampling-retention-mismatch", multiple:true, accept:["b","c","e"], reject:["b,c","a,b,c,e"],
+    prompt:"サンプリングと保持の観点で、後からの調査に必要な信号が残らないものをすべて選ぶ",
+    material:["障害調査は発生から14日後まで行います。本教材では、メトリクス・ログ・トレース（エラー時）の保持が14日以上であることと、発生したエラートレースの50%以上が保存されることを求めます。14日ちょうどと50%ちょうどは、それぞれ「以上」に含みます","通常時のサンプリング率ではなく、発生したエラートレースのうち実際に保存された割合で比べます"],
+    hint:"保存率と言い換えると「保存したエラートレース÷発生したエラートレース」です。保持日数は14日と比較し、ちょうどの場合は含むことに注意してください。",
+    explanation:"正解は b、c、e です。b はログ保持が7日で14日後の調査に残りません。c は60÷200=30%で50%未満です。e はメトリクス保持が7日です。a は380÷400=95%で30日保持、d は240÷300=80%で14日保持、f は80÷160=50%ちょうどで「以上」に含み、いずれも基準を満たします。",
+    choices:[
+      { key:"a", text:"注文受付：発生したエラートレース400件中380件が保存され、3面とも30日保持する", why:"380÷400=95%で、保持も30日あります。問題ではありません。" },
+      { key:"b", text:"決済連携：ログの保持が7日で、14日後の調査では詳細ログが残っていない。エラートレースの保存率は90%だった", why:"保存率は満たしますが、ログ保持が7日で14日後の調査に残りません。問題です。" },
+      { key:"c", text:"店舗在庫連携：発生したエラートレース200件中60件だけが保存され、保持は30日である", why:"60÷200=30%で50%未満です。エラーの大半が残りません。問題です。" },
+      { key:"d", text:"配達追跡表示：発生したエラートレース300件中240件が保存され、3面とも14日保持する", why:"240÷300=80%で、保持は14日ちょうどで基準を含みます。問題ではありません。" },
+      { key:"e", text:"通知配信：メトリクスの保持が7日で、14日後の調査では障害当時の推移が残っていない。エラートレースの保存率は85%だった", why:"保存率は満たしますが、メトリクス保持が7日で14日後の調査に残りません。問題です。" },
+      { key:"f", text:"売上集計バッチ：発生したエラートレース160件中80件が保存され、3面とも30日保持する", why:"80÷160=50%ちょうどで「50%以上」に含まれます。問題ではありません。" } ] },
+  { id:"hourly-average-hides-spike", multiple:true, accept:["a","b","d","f"], reject:["a,b,d","a,b,c,d,f"],
+    prompt:"1時間平均だけの保存では、短時間の失敗スパイクを検出できないものをすべて選ぶ",
+    material:["本教材では、失敗率5%以上の状態が5分続いたら利用者影響として検出したいものとします。1分粒度のメトリクスならそのまま検出できますが、1時間平均だけを保存する設計では、1時間平均が5%未満だとしきい値5%のアラートに届きません","各案とも、最初の5分間だけ失敗率が上がり、残り55分は表のとおりです。1時間平均 =（5×スパイク中の失敗率＋55×残りの失敗率）÷60 で計算します"],
+    hint:"まず1時間平均を計算し、しきい値の5%に届くかを見ます。1分粒度で保存する案は、時間平均の計算には入れません。",
+    explanation:"正解は a、b、d、f です。1時間平均は a（5×20＋55×1）÷60=2.58%、b（5×40＋55×1）÷60=4.25%、d（5×10＋55×0）÷60=0.83%、f（5×30＋55×2）÷60=4.33%で、いずれも5%に届きません。c は（5×60＋55×1）÷60=5.92%で5%を超えます。e は1分粒度で保存するため、スパイク中の15%をそのまま検出できます。",
+    choices:[
+      { key:"a", text:"スパイク中の失敗率は20%、残り55分は1%。保存は1時間平均だけである", why:"1時間平均は（5×20＋55×1）÷60=2.58%で、5%に届きません。問題です。" },
+      { key:"b", text:"スパイク中の失敗率は40%、残り55分は1%。保存は1時間平均だけである", why:"1時間平均は（5×40＋55×1）÷60=4.25%で、5%に届きません。問題です。" },
+      { key:"c", text:"スパイク中の失敗率は60%、残り55分は1%。保存は1時間平均だけである", why:"1時間平均は（5×60＋55×1）÷60=5.92%で、5%を超えます。この基準では問題ではありません。" },
+      { key:"d", text:"スパイク中の失敗率は10%、残り55分は0%。保存は1時間平均だけである", why:"1時間平均は（5×10＋55×0）÷60=0.83%で、5%に届きません。問題です。" },
+      { key:"e", text:"スパイク中の失敗率は15%、残り55分は1%。保存は1分粒度である", why:"1分粒度で保存するため、5分続く15%のスパイクをそのまま検出できます。問題ではありません。" },
+      { key:"f", text:"スパイク中の失敗率は30%、残り55分は2%。保存は1時間平均だけである", why:"1時間平均は（5×30＋55×2）÷60=4.33%で、5%に届きません。問題です。" } ] },
+  { id:"incomplete-launch-design-review", multiple:true, accept:["a","b","d","e"], reject:["a,b,d","a,b,d,e,f"],
+    prompt:"設計を確定する前の点検として不十分なものをすべて選ぶ",
+    material:["設計を確定する前の点検案です。本教材では、点検が次の4点を満たすことを求めます","（1）構成要素×3面の棚卸しをする。（2）1件のリクエストでメトリクス→ログ→トレースを辿る連結試験をする。（3）保持・サンプリング・保存量の見積りと上限確認をする。（4）3面の担当者と、命名・共通タグの決めごとを決める"],
+    hint:"表示や発火を確認しただけでは、棚卸し・連結試験・見積りの代わりにはなりません。各案が4点を満たすかを1点ずつ見ます。",
+    explanation:"正解は a、b、d、e です。a は表示の確認だけで、b は棚卸しと担当決めだけがあり連結試験も命名の決めごとも無く、d は保持と保存量の見積りが無く、e は発火の確認だけで棚卸しも連結試験もありません。c と f は棚卸し、連結試験、保持・サンプリング・保存量の見積りと上限確認、担当と命名の決めごとをそろえています。",
+    choices:[
+      { key:"a", text:"ダッシュボードの表示だけを確認し、棚卸しも連結試験も見積りも実施しない", why:"棚卸しも連結試験も見積りも無く、3面の揃いを確認できません。問題です。" },
+      { key:"b", text:"棚卸しと担当決めはしたが、連結試験をせず、命名・共通タグの決めごとも決めない", why:"連結試験が無く、命名・共通タグも決まっていないため、面間を辿れるか確認できません。問題です。" },
+      { key:"c", text:"棚卸し、連結試験、保持・サンプリング・保存量の見積りと上限確認、担当と命名の決めごとを実施する", why:"点検の4点をそろえています。問題ではありません。" },
+      { key:"d", text:"棚卸しと連結試験と担当決めは実施するが、保持期間と保存量の見積りはしない", why:"保持と保存量の見積りが無いため、後からの調査に耐えるか上限を超えないか確認できません。問題です。" },
+      { key:"e", text:"アラートの発火だけを確認し、棚卸しも連結試験も実施しない", why:"棚卸しも連結試験も無いため、欠けた面や辿れない連結に気づけません。問題です。" },
+      { key:"f", text:"構成要素×3面の棚卸し、1件のリクエストでの連結試験、保持・サンプリング・保存量の見積り、担当と命名・共通タグの決めごとを実施する", why:"点検の4点をそろえています。問題ではありません。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "該当するものをすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "対象と根拠: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

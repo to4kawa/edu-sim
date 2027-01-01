@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>災害復旧の設計</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#79b8ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b0f16;border:1px solid var(--line);border-radius:5px;color:var(--text);padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>災害復旧の設計 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 災害復旧（DR）を設計するときの算定として、RPO目標からスナップショット間隔の上限と保持世代数を求め、RTO目標から固定工程を引いて復旧・転送に使える時間予算と必要な転送速度を逆算し、未複製の遅れを取り戻す複製速度、起動時間予算から予熱しておく台数、並行ストリームの本数、フルと増分のサイクル数と複製部数からのDR保管容量を計算できるようになります。</p>
+      <p><strong>前提知識:</strong> 前提教材 cloud-region-failover（障害時の切替工程の所要時間の計算）と cloud-backup（すでに取ったバックアップの容量と復旧の計算）を確認してください。この教材はそれらとは区別し、<strong>設計時に目標時間と容量から必要な値</strong>を逆算します。時間・容量・速度はすべて架空で、実在の製品の値ではありません。この教材では、フルはその時点の全データ、増分は前回のバックアップ以降に変わった分だけとします。RPOは「失ってよいデータの期間」、RTOは「復旧にかかる時間」です。スナップショットについては「障害で失われる期間は最大でスナップショット間隔になる」と定義し、割り切れない台数・本数は切り上げます。各問題文の定義どおりに計算してください。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白はすべて無視します。全角の英数字と記号は半角にそろえます。単位（GB・分・GB/分・個・台・本など）、カンマ（桁区切り）、% は書かないでください（数値だけ）。同じ値は同じ扱いです（例: 3120と3120.0は同じ値として判定します）。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし3問目と4問目は、RTO目標から時間予算を求めて速度に進む流れでつながっています。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">1サイクルの容量 = フル + 増分1回分の大きさ × 6回（日次）</p>
+      <p class="mono">保持容量 = 1サイクルの容量 × 保持するサイクル数</p>
+      <p class="mono">スナップショット間隔の上限 = RPO目標（この教材の定義）</p>
+      <p class="mono">保持する世代数 = 保持期間（分）÷ 間隔</p>
+      <p class="mono">復旧・転送の時間予算 = RTO目標 − 固定の直列工程の合計</p>
+      <p class="mono">必要な転送速度 = 復旧データ量 ÷ 使える時間</p>
+      <p class="mono">必要な複製速度 = 遅れ ÷ 取り戻す分数 + 新しく発生する書き込み速度</p>
+      <p class="mono">予熱しておく台数 = 必要な台数 − 時間予算 ÷ 1台あたりの起動時間</p>
+      <p class="mono">ストリーム数 = 切り上げ（データ量 ÷（1ストリームの速度 × 時間））</p>
+      <p class="mono">DR保管容量 = 複製の容量 + 1サイクルの容量 × サイクル数</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"dr-retention-cycles-capacity", format:"decimal",
+    prompt:"架空の環境で、データ総量600GBのフルバックアップを7日ごとに1回取り、その後の6日間は毎日、増分バックアップ（前回のバックアップ以降に変わった分だけ）を1回ずつ取る。増分の大きさは1回30GBで一定とする。1サイクル（フル1回と増分6回）を1組とし、その1組を4組分（28日分）保持する設計にする。災害復旧用の保管先に必要な容量を求める（単位はGB）",
+    hint:"まず1サイクルの中身（フル600GB＋増分30GB×6回）を求め、それを保持する組数4で掛けます。1サイクルだけでは28日分の保持にはなりません。",
+    wrong:"1サイクル分の780GBだけ、またはフル4回分だけの2400GBになっていませんか。保持するのは4組分で、各組には増分も含まれます。",
+    explanation:"1サイクルは600+30×6=780GBです。4組分保持するので780×4=3120GBです。",
+    accept:["3120"], reject:["780","2400"] },
+  { id:"rpo-snapshot-generations", format:"decimal",
+    prompt:"架空の環境で、復旧目標RPO（目標：失ってよいデータの期間）は15分である。スナップショットはその時刻までのデータを含み、障害で失われる期間は最大でスナップショット間隔になるものとする（この教材の定義）。RPOを満たす間隔の上限でスナップショットを取り、過去24時間分を保持する設計にする。保持する世代数を求める（単位は個）",
+    hint:"間隔の上限はRPO目標そのものです。24時間は1440分なので、世代数は1440分÷間隔で求めます。時間の24をそのまま世代数にしません。",
+    wrong:"保持時間の24や、間隔の15になっていませんか。世代数は24時間を分に直して間隔で割った個数です。",
+    explanation:"間隔の上限は15分です。24時間は1440分で、1440÷15=96世代を保持します。",
+    accept:["96"], reject:["24","15"] },
+  { id:"rto-restore-time-budget", format:"decimal",
+    prompt:"架空の災害復旧設計で、復旧目標RTO（目標：復旧にかかる時間）は90分である。データの復旧・転送以外に、直列（順番に進む）で、障害の検知8分、待機側の昇格12分、名前解決（DNS）の切替5分、アプリの起動15分、起動後の確認10分が必ずかかる。データの復旧・転送に使える時間の予算を求める（単位は分）",
+    hint:"直列の工程はすべて足し、RTO目標からその合計を引きます。求めるのは目標90分そのものではなく、残りの予算です。",
+    wrong:"目標90分そのものや、固定の工程の合計50分になっていませんか。予算は90分から固定工程の合計を引いた残りです。",
+    explanation:"固定工程は8+12+5+15+10=50分です。予算は90−50=40分です。復旧・転送がこの40分に収まらなければ、RTO目標を満たしません。",
+    accept:["40"], reject:["90","50"] },
+  { id:"required-restore-rate", format:"decimal",
+    prompt:"架空の環境で、復旧に必要なデータ1200GBを、使える時間40分以内に転送して復旧する設計にする。必要な転送速度を求める（単位はGB/分）",
+    hint:"必要な速度は、転送するデータ量を使える時間で割ります。時間が40分あるぶん、毎分ずつに分けて考えます。",
+    wrong:"使える時間の40分や、データ量の1200GBそのものになっていませんか。速度は1200GB÷40分で求めます。",
+    explanation:"必要な速度は1200÷40=30GB/分です。この速度を下回ると40分以内に転送が終わりません。",
+    accept:["30"], reject:["40","1200"] },
+  { id:"replica-catchup-speed-design", format:"decimal",
+    prompt:"架空の環境で、主側から待機側への複製が遅れ、未複製のデータが360GBたまっている。これから24分間でその遅れを取り戻す設計にする。ただし、その24分間も主側では毎分10GBの書き込みが続く（複製速度は一定）。遅れを取り戻すために必要な複製速度を求める（単位はGB/分）",
+    hint:"必要な複製速度は、新しく発生する書き込みの分に、遅れを取り戻す分の合計です。まず360GBを24分で割って、毎分取り戻す量を求めます。",
+    wrong:"取り戻す分だけの15GB/分や、遅れの360GBになっていませんか。取り戻している間も新しい書き込みが10GB/分発生するので、その分も複製速度に入ります。",
+    explanation:"毎分取り戻す量は360÷24=15GB/分です。新しく発生する10GB/分も複製する必要があるので、必要な速度は15+10=25GB/分です。",
+    accept:["25"], reject:["15","360"] },
+  { id:"prewarm-count-from-budget", format:"decimal",
+    prompt:"架空の環境で、災害時に業務を再開するにはアプリが24台必要である。待機側では一部の台数をあらかじめ起動しておき（予熱）、残りは切り替え後に1台ごとに3分ずつ順番に起動する（直列）。切り替えからすべての台数がそろうまでを18分以内にする設計にする。あらかじめ起動しておく必要がある台数の最低数を求める（単位は台）",
+    hint:"18分以内に新しく起動できる台数は、18÷3で求めます。必要な24台から、その台数を引いた分をあらかじめ起動しておきます。",
+    wrong:"18分以内に起動できる6台そのものや、全部の24台になっていませんか。予熱する台数は、必要台数から起動できる台数を引いた残りです。",
+    explanation:"18分以内に起動できるのは18÷3=6台です。残りの24−6=18台をあらかじめ起動しておく必要があります。予熱していないと、そろうまでに時間がかかります。",
+    accept:["18"], reject:["6","24"] },
+  { id:"parallel-restore-streams-needed", format:"decimal",
+    prompt:"架空の環境で、復旧データ2000GBを30分以内に転送して復旧する。転送は同じ速さのストリーム（並行して進める転送）で分け、それぞれが毎分20GBを転送できる。必要なストリームの数を求める（単位は本。ストリーム数は整数なので、足りない場合は切り上げる）",
+    hint:"1ストリームが30分で運べる量は20GB×30分です。2000GBをその量で割り、整数に切り上げます。割り切れないときは切り捨てると不足します。",
+    wrong:"3本や、1ストリームで運ぶ時間の100分になっていませんか。1ストリームが30分で運べる量で割って、切り上げます。3本では200GB不足します。",
+    explanation:"1ストリームが30分で運べるのは20×30=600GBです。2000÷600=3.33…本で、切り上げて4本必要です。3本では200GB不足します。",
+    accept:["4"], reject:["3","100"] },
+  { id:"dr-site-total-capacity", format:"decimal",
+    prompt:"架空の災害復旧設計で、災害復旧（DR）用のリージョンには、次の2種類を分けて保管する。1つ目は主側データ1000GBの複製（最新状態のコピー）を1部。2つ目はバックアップで、フル1000GBを7日ごとに1回取り、その後の6日間は毎日、増分（前回以降に変わった分だけ）50GBを1回ずつ取り、この1サイクルを2サイクル分保持する。DR用リージョンに必要な保管容量の合計を求める（単位はGB）",
+    hint:"複製1部と、バックアップの2サイクル分をそれぞれ求めて足します。バックアップの1サイクルはフルと増分6回分です。",
+    wrong:"バックアップだけの2600GBや、複製だけの1000GBになっていませんか。DR用リージョンには複製とバックアップの両方を保管するので、両方を足します。",
+    explanation:"バックアップの1サイクルは1000+50×6=1300GBで、2サイクル分は2600GBです。複製1000GBを足すと1000+2600=3600GBです。",
+    accept:["3600"], reject:["2600","1000"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 3120、40）。単位・カンマ・% は不要です";
+const PLACEHOLDER = "例: 3120";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert((600 + 30 * 6) * 4 === 3120, "retention cycles capacity");
+console.assert((24 * 60) / 15 === 96, "rpo snapshot generations");
+console.assert(90 - (8 + 12 + 5 + 15 + 10) === 40, "rto restore time budget");
+console.assert(1200 / 40 === 30, "required restore rate");
+console.assert(360 / 24 + 10 === 25, "replica catch-up speed design");
+console.assert(24 - 18 / 3 === 18, "prewarm count from budget");
+console.assert(Math.ceil(2000 / (20 * 30)) === 4, "parallel restore streams needed");
+console.assert(Math.ceil(2000 / (20 * 30)) * 20 * 30 >= 2000 && 3 * 20 * 30 < 2000, "streams ceil check");
+console.assert(1000 + (1000 + 50 * 6) * 2 === 3600, "dr site total capacity");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return;
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

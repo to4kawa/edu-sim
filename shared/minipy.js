@@ -1044,7 +1044,7 @@ defB('print',(c,ar,kw,l)=>{
   if(en[0]==='sep'){if(typeof en[1]!=='string')tE(l);sep=en[1];}
   else if(en[0]==='end'){if(typeof en[1]!=='string')tE(l);end=en[1];}
   else tE(l,'「'+en[0]+'」という引数はありません');}
- c.ou+=ar.map(x=>pStr(x)).join(sep)+end;return null;});
+ const tx=ar.map(x=>pStr(x)).join(sep)+end;c.ou+=tx;c.pr+=tx;return null;});
 defB('len',(c,ar,kw,l)=>{
  const o=bindS(ar,kw,['obj'],{},l)[0];
  if(typeof o==='string')return mInt(cLen(o),l);
@@ -1206,11 +1206,11 @@ function runPython(src,options){
   src=src===null||src===undefined?'':String(src);
   options=options||{};
   let inp=Array.isArray(options.input)?options.input.slice():(options.input===undefined||options.input===null?[]:[options.input]);
-  c={ou:'',inp:inp,ix:0,mS:Number.isFinite(options.maxSteps)?options.maxSteps:20000,mT:Number.isFinite(options.maxTrace)?options.maxTrace:500,tr:[],st:0,ln:1,cd:0};
+  c={ou:'',pr:'',inp:inp,ix:0,mS:Number.isFinite(options.maxSteps)?options.maxSteps:20000,mT:Number.isFinite(options.maxTrace)?options.maxTrace:500,tr:[],st:0,ln:1,cd:0};
   gE=mEnv(null);
   const prog=mp(tk(src,1,false)).pMod();
   rB(prog,gE,c);
-  return{out:c.ou,vars:visV(gE),trace:c.tr,error:null};
+  return{out:c.ou,printed:c.pr,vars:visV(gE),trace:c.tr,error:null};
  }catch(e){
   let perr;
   if(e&&e.pyerr)perr={type:e.type,line:e.ln||(c?c.ln:1),message:e.message};
@@ -1219,7 +1219,7 @@ function runPython(src,options){
   else perr={type:'RuntimeError',line:c?c.ln:1,message:'実行中に問題が起きました'+(e&&e.message?'（'+e.message+'）':'')};
   let vars={};
   try{vars=gE?visV(gE):{};}catch(_){vars={};}
-  return{out:c?c.ou:'',vars:vars,trace:c?c.tr:[],error:perr};
+  return{out:c?c.ou:'',printed:c?c.pr:'',vars:vars,trace:c?c.tr:[],error:perr};
  }}
 globalThis.runPython=runPython;
 })();

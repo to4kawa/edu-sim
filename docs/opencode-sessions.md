@@ -22,7 +22,7 @@
 
 <!-- lessons:start -->
 
-教材 394 本（日付は UTC）
+教材 402 本（日付は UTC）
 
 | 作成セッション | 担当 | 作成日 | 現在の版（更新日） | 解き直し | 修正セッション |
 | --- | --- | --- | --- | --- | --- |
@@ -420,5 +420,13 @@
 | `ses_nist-800-88-disposal` | `lessons/nist-800-88-disposal/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_nist-fips-140-level` | `lessons/nist-fips-140-level/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_nist-800-61-phase` | `lessons/nist-800-61-phase/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-800-61-phase` |
+| `ses_py-intro-print` | `lessons/py-intro-print/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_py-intro-input` | `lessons/py-intro-input/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_py-intro-if` | `lessons/py-intro-if/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_py-intro-list` | `lessons/py-intro-list/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_py-intro-func` | `lessons/py-intro-func/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_py-intro-debug` | `lessons/py-intro-debug/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_py-intro-dict` | `lessons/py-intro-dict/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_py-intro-loop` | `lessons/py-intro-loop/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 
 <!-- lessons:end -->

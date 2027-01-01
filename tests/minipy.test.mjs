@@ -588,7 +588,7 @@ test('ファイルの決まり', () => {
 
 test('入口の形', () => {
   const r = runPython("x=2\nprint(x*3)");
-  assert.deepEqual(Object.keys(r).sort(), ['error', 'out', 'trace', 'vars']);
+  assert.deepEqual(Object.keys(r).sort(), ['error', 'out', 'printed', 'trace', 'vars']);
   assert.equal(r.out, '6\n');
   assert.deepEqual(r.vars, { x: '2' });
   assert.equal(r.error, null);
@@ -652,7 +652,7 @@ test('対応外の書き方', () => {
 
 test('空のプログラム', () => {
   const r = runPython('');
-  assert.deepEqual(r, { out: '', vars: {}, trace: [], error: null });
+  assert.deepEqual(r, { out: '', printed: '', vars: {}, trace: [], error: null });
 });
 
 if (!hasPython) {
@@ -683,3 +683,9 @@ if (!hasPython) {
     });
   }
 }
+
+test('printed は input の案内文を含まず print の出力だけを返す', () => {
+  const r = runPython('a = int(input("数: "))\nprint(a + 1)', { input: ['4'] });
+  assert.equal(r.out, '数: 5\n');
+  assert.equal(r.printed, '5\n');
+});

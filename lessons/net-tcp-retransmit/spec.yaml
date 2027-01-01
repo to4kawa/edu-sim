@@ -1,0 +1,448 @@
+schema: sim-spec/v1
+id: net-tcp-retransmit
+version: 1.0.0
+case_sensitive: false
+title: TCPの再送と遅延
+tool: TCPの再送・重複ACK・窓の記録の読み分け（教材内の架空の記録）
+audience: net-tcp-sessionとwiresharkを終えた学習者
+language: ja
+summary: 架空の記録を使い、再送・重複ACK・累積ACK、サーバ側の処理待ち、窓0の告知という3つの場面で、遅い原因が回線かサーバか受信側かを読み分ける scenario 型の1枚 HTML 教材（3場面・各5段階）。接続の確立そのものは前提教材で扱い、本教材では再送と遅延の切り分けに絞る。記録データはすべて架空である。
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+learning_goals:
+- 再送・重複ACK・累積ACKの並びから、途中の欠けとその回復を読み分けられる
+- 再送がほぼない記録で、サーバ側の処理待ちと回線の往復時間を分けて見られる
+- 窓0の告知と送信停止の並びから、受信側の滞りを読み分けられる
+- 原因を記録で確かめてから対策の効果を比べ、時系列の記録を残せる
+prerequisites:
+- 前提教材 net-tcp-session（接続の確立やseq/ackの基本）
+- 前提教材 wireshark（パケットの記録を読む基本）
+- 前提教材 net-http2-flow（1つの接続で複数のリクエストを流す考え方）
+- 本教材の記録データはすべて架空であり、特定の製品や回線の手順ではないこと
+input_rules:
+- 各場面は scenario 型。1段階ごとに選択肢ボタンを押して進め、選んだ行動は履歴として画面に残り、途中で戻ることはできない
+- やり直しはページ右上の「リセット」だけ。リセットで履歴・判定・ヒントの開閉を最初に戻す
+- 各場面にヒントを付ける。最初は閉じており、答えそのものは書かない
+- 正解となる経路と解説は、達成した後か「解答を見る」を押したときに出す。解答を見てから達成した場面は、達成数とタスク一覧で区別して表示する
+- 未達成のときは、欠けた必須行動と、とってしまった禁止行動を文字で示す
+- 進捗は保存しない。再読み込みすると最初に戻る
+scenario_rules:
+- 各場面は5段階の図で、配列の最初の段階が開始段階。1段階につき選択肢ボタンを1つ押して進める。途中で戻ることはできない。到達できない段階や循環は作らない
+- 画面は上から状況と状態、これまでの履歴、今の段階の文と選択肢の順に表示する。選んだ行動は履歴として画面に残し、選んだ選択肢の why と effects による状態の変化も履歴に1行ずつ出す。終了後は選択肢を消し、履歴の下に結果を出す
+- 選択肢ボタンは中立色にし、正誤を示唆する色を付けない
+- effects の状態は文字列を上書きする。初期値は各タスクの initial_state とする
+- 最後まで進んだとき、必須（required）をすべて含み禁止（forbidden）を含まない経路だけが「○ 達成」になる。未達成のときは、欠けた必須行動と、とってしまった禁止行動を文字で示す
+- 各場面にヒントを付ける。最初は閉じており、答えそのものは書かない。正解となる経路と解説は、達成した後か「解答を見る」を押したときに出す。解答を見てから達成した場面は、達成数とタスク一覧で区別して表示する
+- やり直しはページ右上の「リセット」だけにする。リセットで段階・履歴・判定・ヒントの開閉を最初に戻す。進捗は保存しない
+ui:
+  layout: 'header: title + version + 達成数 + reset button / below_header: role=status の読み上げ領域を1か所だけ置き、直近の判定結果を書く / left: guidance（折りたたみ可・初回は開いた状態）/ 場面3問（data-task 容器・上から状況と状態、これまでの履歴、今の段階の文と選択肢ボタン data-option の順。終了後は選択肢を消し履歴の下に data-result・ヒント・解答を見る・解説）/ right: task checklist（達成状況の反映）+ 早見表（折りたたみ）'
+  style: dark palette, no external assets, 幅375pxで横にはみ出さない
+  feedback: scenario 型。各段階で選択肢ボタン（data-option）を押して進め、選んだ行動は履歴に残す。画面は上から状況と状態、これまでの履歴（番号付き）、今の段階の文と選択肢の順に表示し、終了後は選択肢を消して履歴の下に結果を出す。選択肢ボタンは押下中や直後も中立色にし、正誤を示唆する色を付けない。履歴には選んだ選択肢の why と、effects による状態の変化を1行ずつ出す。終了段階を選ぶと data-result に「○ 達成」か「✕ 未達成」を出す。必須をすべて含み禁止を含まない経路のときだけ「○ 達成」とする。未達成のときは欠けた必須行動ととってしまった禁止行動を文字で出す。タスク一覧と達成数にも反映し、解答を見てから達成した場面は「解答後」として区別する。リセットで履歴・判定・ヒントの開閉を最初に戻す。進捗は保存しない。
+tasks:
+- id: net-loss-retransmit
+  type: scenario
+  title: 場面1 回線で欠けが続く記録
+  situation: 架空の記録です。端末AからサーバBへのダウンロードが遅くなりました。再送率8%、同じACKが3通続く重複ACKが頻発し、欠けた区間の再送後に累積ACKが進んで回復します。サーバ側の処理時間は通常範囲で、回線の往復時間は時々跳ね上がります。接続の確立そのものはできています。
+  hint: 再送と重複ACKの並び、回復の仕方、サーバ側の数値を比べてください。遅い理由を1つに決める前に、記録のどの行が原因を示すかを見ます。
+  explanation: 正しい進め方は、再送・重複ACK・累積ACKの並びを読む（t1-read-record）→欠けた区間の再送と累積ACKの回復で確かめる（t1-confirm-loss／t1-confirm-timing）→回線側の欠けが原因だと分ける（t1-judge-line）→再送の減少と受信量の戻りを比べる（t1-verify-recovery）→時系列の記録を残す（t1-record-timeline）、です。重複ACKが3通続くのは欠けの合図で、再送後に累積ACKが進むと回復が確かめられます。サーバの処理時間が通常範囲なら、サーバの能力不足とは分けられます。記録を消す、欠けを消す、確認せずに増強を決めることは禁止です。
+  initial_state:
+    切り分け: 未実施
+    記録: 未残し
+  required:
+  - t1-read-record
+  - t1-judge-line
+  - t1-verify-recovery
+  - t1-record-timeline
+  forbidden:
+  - t1-stop-retransmit
+  - t1-blame-server-early
+  - t1-decide-server-first
+  - t1-shrunk-window
+  - t1-erase-record
+  accept:
+  - t1-read-record>t1-confirm-loss>t1-judge-line>t1-verify-recovery>t1-record-timeline
+  - t1-read-record>t1-confirm-timing>t1-judge-line>t1-verify-recovery>t1-record-timeline
+  reject:
+  - t1-stop-retransmit>t1-blame-server-early>t1-decide-server-first>t1-shrunk-window>t1-erase-record
+  - t1-count-only>t1-blame-server-early>t1-watch-only>t1-rate-only>t1-rate-record-only
+  - t1-read-record>t1-blame-server-early>t1-judge-line>t1-verify-recovery>t1-record-timeline
+  steps:
+  - id: t1-read
+    text: まず、記録のどの並びから見ますか。
+    options:
+    - id: t1-count-only
+      text: 再送率8%という数字だけを控え、並びや時刻は後でまとめて見ます
+      next: t1-confirm
+      effects:
+        記録の読み方: 数字のみ記録
+      why: 再送率だけでは、いつ・どの区間で欠けたかを絞れません。
+    - id: t1-read-record
+      text: 再送・重複ACK・累積ACKの順序を時系列で並べ、欠けが起きた区間を見ます
+      next: t1-confirm
+      effects:
+        切り分け: 欠けた区間を確認中
+      why: 順序を並べると、欠けから再送、回復までの流れが見えます。
+    - id: t1-stop-retransmit
+      text: 再送が増えた回線をそのまま止め、欠けたデータをなかったことにします
+      next: t1-confirm
+      effects:
+        記録: 欠けを隠した状態
+      why: 欠けを隠すと、遅い理由を後から確かめられなくなります。
+  - id: t1-confirm
+    text: 欠けの可能性が見えました。次に何で確かめますか。
+    options:
+    - id: t1-confirm-loss
+      text: 欠けた区間だけを再送し、その直後の累積ACKで進んだ範囲を確認します
+      next: t1-judge
+      effects:
+        回復: 累積ACKで確認
+      why: 再送した区間が累積ACKで進めば、欠けが解消したことを確かめられます。
+    - id: t1-blame-server-early
+      text: サーバの台数を増やす前提で記録の確認を終え、欠けの有無は見ません
+      next: t1-judge
+      effects:
+        切り分け: サーバ不足と決めつけ
+      why: 記録で欠けを確かめる前に増強を決めると、原因を取り違えます。
+    - id: t1-confirm-timing
+      text: 同じ区間の再送前後の記録を比べ、ACKが進む時刻を確かめます
+      next: t1-judge
+      effects:
+        回復: 時刻で確認
+      why: 再送後にACKが進む時刻を比べると、回復の合図を確認できます。
+  - id: t1-judge
+    text: 確認を進めました。遅い原因をどうまとめますか。
+    options:
+    - id: t1-judge-line
+      text: 再送と重複ACKが同時に増えサーバ処理は通常のため、途中の欠けが原因だと分けます
+      next: t1-verify
+      effects:
+        切り分け: 回線側の欠け
+      why: 重複ACKと再送がそろいサーバ処理が通常なら、回線側の欠けが原因です。
+    - id: t1-watch-only
+      text: 再送もサーバも関係なく、時間帯だけを記録して様子を見ます
+      next: t1-verify
+      effects:
+        切り分け: 未実施
+      why: 時間帯だけでは、欠けかサーバか原因を分けられません。
+    - id: t1-decide-server-first
+      text: サーバが遅いと決めつけ、回線の記録は見ずに増強の手続きを先に進めます
+      next: t1-verify
+      effects:
+        切り分け: 記録を見ずに判断
+      why: 回線の記録を見ないと、欠けを見落としたまま増強を決めます。
+  - id: t1-verify
+    text: 原因の見立てが立ちました。直した後の確かめ方を選んでください。
+    options:
+    - id: t1-shrunk-window
+      text: 再送を減らすため窓を極端に絞り、欠けが残っても速くなったように扱います
+      next: t1-record
+      effects:
+        受信量: 窓を絞って低下
+      why: 窓を絞ると送る量自体が減り、欠けが直ったかは確かめられません。
+    - id: t1-verify-recovery
+      text: 欠けが減った区間では再送が減り、単位時間あたりの受信量が戻ったかを記録で確かめます
+      next: t1-record
+      effects:
+        回復: 受信量で確認
+      why: 再送の減少だけでなく受信量が戻ったかを見ると、直ったかを確かめられます。
+    - id: t1-rate-only
+      text: 再送率が下がったかだけを見て、受信量や所要時間は見比べません
+      next: t1-record
+      effects:
+        回復: 再送率のみ確認
+      why: 再送率だけでは、実際に速く受け取れているかは分かりません。
+  - id: t1-record
+    text: 最後に、記録をどう残しますか。
+    options:
+    - id: t1-rate-record-only
+      text: 再送率8%だけを残し、時刻や区間の情報は今回の記録に含めずに終えます
+      next: end
+      effects:
+        記録: 率のみ残存
+      why: 率だけでは、欠けた時刻や区間を後から比べられません。
+    - id: t1-erase-record
+      text: 再送の記録を消して通常化したと報告し、あとで見直せる材料を残しません
+      next: end
+      effects:
+        記録: 消失
+      why: 記録を消すと、同じ症状が出たときに比べる材料がなくなります。
+    - id: t1-record-timeline
+      text: 欠けた時刻・再送・累積ACKでの回復までを時系列で残し、次に似た症状が出たら比べられる形にします
+      next: end
+      effects:
+        記録: 時系列で残存
+      why: 時系列で残すと、次に出た症状と原因を比べられます。
+- id: net-server-wait
+  type: scenario
+  title: 場面2 サーバ側の待ちが長い記録
+  situation: 架空の記録です。ある業務アプリの応答が数秒遅くなりました。再送はほぼなく重複ACKも見られません。回線の往復時間は通常範囲ですが、サーバが受け取ってから返事を返すまでの時間が長く、同じサーバの別機能でも待ちが出ています。受信窓の告知は止まっていません。
+  hint: 再送の少なさと、サーバ側で受け付けてから返事までの時間の並びを見比べます。欠けがないのに遅いとき、どこで待っているかを分けます。
+  explanation: 正しい進め方は、再送の少なさと処理待ちの長さを並べる（t2-read-wait）→サーバ側の処理記録と回線の往復時間を比べる（t2-confirm-server／t2-confirm-other）→原因はサーバ側の処理だと分ける（t2-judge-server）→対策後の返事までの時間を比べる（t2-verify-server）→区間ごとの時間を残す（t2-record-breakdown）、です。再送がほぼなく往復時間が通常でも、サーバ側の待ちが長ければ応答は遅くなります。回線事業者への申告を先に決める、数値を比べず感想で判断することは避けます。サーバ側の記録を残さず回線の障害にすることは禁止です。
+  initial_state:
+    切り分け: 未実施
+    記録: 未残し
+  required:
+  - t2-read-wait
+  - t2-judge-server
+  - t2-verify-server
+  - t2-record-breakdown
+  forbidden:
+  - t2-blame-line-early
+  - t2-go-line-first
+  - t2-no-server-fix
+  - t2-more-retransmit
+  - t2-hide-server-record
+  accept:
+  - t2-read-wait>t2-confirm-server>t2-judge-server>t2-verify-server>t2-record-breakdown
+  - t2-read-wait>t2-confirm-other>t2-judge-server>t2-verify-server>t2-record-breakdown
+  reject:
+  - t2-blame-line-early>t2-go-line-first>t2-no-server-fix>t2-more-retransmit>t2-hide-server-record
+  - t2-feel-only>t2-go-line-first>t2-keep-ambiguous>t2-feel-faster>t2-slow-only-record
+  - t2-read-wait>t2-confirm-server>t2-judge-server>t2-more-retransmit>t2-record-breakdown
+  steps:
+  - id: t2-read
+    text: 遅い応答について、まず記録のどこを見ますか。
+    options:
+    - id: t2-read-wait
+      text: 再送の少なさとサーバ側の処理待ちの長さを並べ、欠け以外の遅れを見ます
+      next: t2-confirm
+      effects:
+        切り分け: 処理待ちを確認中
+      why: 再送が少ないのに遅いなら、欠け以外の区間を見る必要があります。
+    - id: t2-blame-line-early
+      text: 再送が少ないので回線が原因だと決め、サーバ側の数値は見ません
+      next: t2-confirm
+      effects:
+        切り分け: 回線と決めつけ
+      why: 再送の少なさだけで回線と決めると、サーバ側の待ちを見落とします。
+    - id: t2-feel-only
+      text: 応答が遅いという感想だけを記録し、区間ごとの時間は分けません
+      next: t2-confirm
+      effects:
+        記録: 感想のみ残存
+      why: 区間を分けないと、どこで待っているか判断できません。
+  - id: t2-confirm
+    text: サーバ側の待ちが疑われます。次に何で確かめますか。
+    options:
+    - id: t2-go-line-first
+      text: 回線事業者へ障害を申告し、サーバ側の処理記録は求めません
+      next: t2-judge
+      effects:
+        切り分け: 回線へ申告
+      why: サーバ側の記録を見ずに申告すると、原因を取り違えます。
+    - id: t2-confirm-server
+      text: サーバ側で受け付けてから返事までの記録と、回線の往復時間の記録を比べます
+      next: t2-judge
+      effects:
+        切り分け: 区間ごとに比較
+      why: 処理時間と往復時間を比べると、待ちの場所を分けられます。
+    - id: t2-confirm-other
+      text: 同じサーバの別機能でも待ちが出るか、処理の記録で確かめます
+      next: t2-judge
+      effects:
+        切り分け: 別機能でも確認
+      why: 別機能でも待ちが出れば、回線ではなくサーバ側の混み具合が疑われます。
+  - id: t2-judge
+    text: 確認を進めました。遅い原因をどうまとめますか。
+    options:
+    - id: t2-keep-ambiguous
+      text: 原因を1つに分けず、回線とサーバの両方に曖昧なまま様子を見ます
+      next: t2-verify
+      effects:
+        切り分け: 曖昧なまま
+      why: 曖昧なままでは、次に何を直すか決められません。
+    - id: t2-judge-server
+      text: 欠けや再送がほぼなくサーバ側の待ちが長いため、原因はサーバ側の処理だと分けます
+      next: t2-verify
+      effects:
+        切り分け: サーバ側の処理
+      why: 再送がなく処理待ちが長いなら、サーバ側の処理が原因です。
+    - id: t2-no-server-fix
+      text: 回線側の遅延だとまとめ、サーバの処理の見直しは行いません
+      next: t2-verify
+      effects:
+        切り分け: 回線側と誤認
+      why: 処理の記録を見直さないと、待ちの原因を取り違えます。
+  - id: t2-verify
+    text: サーバ側の対策を進めました。直ったかをどう確かめますか。
+    options:
+    - id: t2-feel-faster
+      text: 対策の前後で返事までの時間を比べず、速くなったかは感想で判断します
+      next: t2-record
+      effects:
+        回復: 感想で判断
+      why: 感想だけでは、処理時間が実際に短くなったか分かりません。
+    - id: t2-verify-server
+      text: サーバ側の処理の混み具合を下げた区間では、返事までの時間が短くなったかを比べます
+      next: t2-record
+      effects:
+        回復: 返事時間で確認
+      why: 前後の返事時間を比べると、対策が効いたかを確かめられます。
+    - id: t2-more-retransmit
+      text: 再送を増やして応答を速くしたように見せ、実際の処理時間は比べません
+      next: t2-record
+      effects:
+        回復: 見かけのみ変化
+      why: 再送を増やしても、サーバ側の処理待ち自体は短くなりません。
+  - id: t2-record
+    text: 最後に、記録をどう残しますか。
+    options:
+    - id: t2-record-breakdown
+      text: 再送の少なさ・処理待ちの長さ・対策後の返事時間までを残し、回線側の記録と区別します
+      next: end
+      effects:
+        記録: 区間ごとに残存
+      why: 区間ごとに残すと、次に遅くなったとき回線かサーバか分け直せます。
+    - id: t2-hide-server-record
+      text: サーバ側の記録を残さず、回線の障害だったことにして報告を閉じます
+      next: end
+      effects:
+        記録: 原因を隠した状態
+      why: サーバ側の記録を残さないと、原因を後から確かめ直せません。
+    - id: t2-slow-only-record
+      text: 返事が遅かったことだけを残し、区間ごとの時間の内訳は含めません
+      next: end
+      effects:
+        記録: 遅延のみ残存
+      why: 内訳がないと、次に待ちが出た場所を特定できません。
+- id: net-window-stall
+  type: scenario
+  title: 場面3 窓が0で送信が止まる記録
+  situation: 架空の記録です。送信が途中で止まり、再送はほぼありません。受信側は窓が0になったことを何度も知らせ、送信側はその間データを送りません。サーバ側の処理時間は通常範囲で、回線の往復時間も跳ね上がっていません。受信側のアプリがデータを読む速度が落ちています。
+  hint: 再送の有無、窓の告知と送信停止の時刻の並びを見比べます。止まる理由が欠けか、受信側の滞りかを分けます。
+  explanation: 正しい進め方は、窓0の告知と送信停止の時刻を並べる（t3-read-window）→受信側のたまりと読み取りの速さ、または窓の再開と送信再開の時刻で確かめる（t3-confirm-buffer／t3-confirm-reopen）→原因は受信側の読み取りの遅れだと分ける（t3-judge-receiver）→窓が開いて送信と受信量が戻ったかを確かめる（t3-verify-reopen）→窓の変化まで記録を残す（t3-record-window）、です。再送がなく窓0で止まるなら、欠けではなく受信側の滞りです。帯域を増やす前提で進める、窓の記録を残さないことは避けます。
+  initial_state:
+    切り分け: 未実施
+    記録: 未残し
+  required:
+  - t3-read-window
+  - t3-judge-receiver
+  - t3-verify-reopen
+  - t3-record-window
+  forbidden:
+  - t3-no-problem
+  - t3-more-bandwidth
+  - t3-blame-line
+  - t3-ignore-window
+  - t3-hide-window
+  accept:
+  - t3-read-window>t3-confirm-buffer>t3-judge-receiver>t3-verify-reopen>t3-record-window
+  - t3-read-window>t3-confirm-reopen>t3-judge-receiver>t3-verify-reopen>t3-record-window
+  reject:
+  - t3-no-problem>t3-more-bandwidth>t3-blame-line>t3-ignore-window>t3-hide-window
+  - t3-stopped-only>t3-more-bandwidth>t3-ambiguous>t3-resumed-only>t3-stop-only-record
+  - t3-read-window>t3-confirm-buffer>t3-judge-receiver>t3-ignore-window>t3-record-window
+  steps:
+  - id: t3-read
+    text: 送信が止まった記録について、まず何を見ますか。
+    options:
+    - id: t3-no-problem
+      text: 再送がないので問題なしとし、窓の告知は記録で追いません
+      next: t3-confirm
+      effects:
+        切り分け: 問題なしと扱い
+      why: 再送がないことは、窓で止まっている場合と区別できません。
+    - id: t3-stopped-only
+      text: 送信が止まったことだけを記録し、窓の値の変化は追いません
+      next: t3-confirm
+      effects:
+        記録: 停止のみ残存
+      why: 窓の変化を追わないと、止まった理由を特定できません。
+    - id: t3-read-window
+      text: 窓0の告知が繰り返される時刻と、送信が止まる時刻を並べて見ます
+      next: t3-confirm
+      effects:
+        切り分け: 窓の変化を確認中
+      why: 告知と停止の時刻を並べると、窓で止まっているか見えます。
+  - id: t3-confirm
+    text: 窓0の告知が見えました。次に何で確かめますか。
+    options:
+    - id: t3-confirm-buffer
+      text: 受信側でデータがたまっている量と、アプリが読む速さの記録を比べます
+      next: t3-judge
+      effects:
+        切り分け: たまり具合を確認
+      why: たまりと読み取りの速さを比べると、受信側の滞りを確認できます。
+    - id: t3-more-bandwidth
+      text: 回線の帯域を増やす前提で進め、受信側の読み取りは調べません
+      next: t3-judge
+      effects:
+        切り分け: 回線増強と決めつけ
+      why: 受信側の読み取りを調べないと、原因を取り違えます。
+    - id: t3-confirm-reopen
+      text: 窓が再び開いた時刻と、送信が再開した時刻を記録で確かめます
+      next: t3-judge
+      effects:
+        切り分け: 再開の時刻を確認
+      why: 窓が開いて送信が再開する時刻を比べると、因果を確認できます。
+  - id: t3-judge
+    text: 確認を進めました。止まる原因をどうまとめますか。
+    options:
+    - id: t3-ambiguous
+      text: 窓と回線のどちらか決めず、様子見の記録だけを増やします
+      next: t3-verify
+      effects:
+        切り分け: 分けないまま
+      why: 決めずに記録を増やすだけでは、直す場所が決まりません。
+    - id: t3-blame-line
+      text: 回線が細いのが原因だとまとめ、窓の告知は原因として扱いません
+      next: t3-verify
+      effects:
+        切り分け: 回線と誤認
+      why: 窓0で止まっているのに回線とまとめると、原因を取り違えます。
+    - id: t3-judge-receiver
+      text: 再送がなく窓0で送信が止まるため、原因は受信側の読み取りの遅れだと分けます
+      next: t3-verify
+      effects:
+        切り分け: 受信側の滞り
+      why: 再送がなく窓0で止まるなら、原因は受信側の読み取りです。
+  - id: t3-verify
+    text: 受信側の対応を進めました。直ったかをどう確かめますか。
+    options:
+    - id: t3-verify-reopen
+      text: 受信側が読み取りを再開し窓が開いた区間では、送信の再開と受信量の戻りを確かめます
+      next: t3-record
+      effects:
+        回復: 再開で確認
+      why: 窓が開いて送信と受信量が戻ったかを見ると、直ったかを確かめられます。
+    - id: t3-ignore-window
+      text: 窓の量を無視してそのまま送り続け、受信側の記録は確かめません
+      next: t3-record
+      effects:
+        回復: 未確認
+      why: 窓を無視すると、受信側の滞りを確かめずに送り続けることになります。
+    - id: t3-resumed-only
+      text: 窓が開いたかを見ず、送信が再開したかだけを結果として扱います
+      next: t3-record
+      effects:
+        回復: 再開のみ確認
+      why: 再開しただけでは、窓が開いた理由や受信量は確かめられません。
+  - id: t3-record
+    text: 最後に、記録をどう残しますか。
+    options:
+    - id: t3-stop-only-record
+      text: 止まった時刻だけを残し、窓の値の変化は今回の記録に含めずに終えます
+      next: end
+      effects:
+        記録: 停止時刻のみ残存
+      why: 窓の変化がないと、次に止まったときに比べられません。
+    - id: t3-record-window
+      text: 窓0の告知・停止した区間・窓が開いて再開した時刻までを残し、再送の記録と区別します
+      next: end
+      effects:
+        記録: 窓の変化まで残存
+      why: 窓の変化まで残すと、次に止まったときに欠けか窓か分け直せます。
+    - id: t3-hide-window
+      text: 窓の記録を残さず、回線の改善で直ったことにして報告を閉じます
+      next: end
+      effects:
+        記録: 原因を隠した状態
+      why: 窓の記録を残さないと、受信側の滞りを後から確かめられません。
+review:
+  compared_with: 本物（実環境の回線・サーバ）は比べていない。教材の記録はすべて架空と画面と仕様に明記し、再送・重複ACK・累積ACK・窓0の用語と回復の読み方は一般的な考え方の範囲に収めた。前提教材 net-tcp-session のseq/ackの扱いと矛盾しない範囲（接続の確立は扱わず、ACK喪失時の再送と重複ACKの読み方に絞った）で作った。ブラウザで全accept（各場面2経路）と全reject（各3経路）を実際にクリックして、達成は「○ 達成」、未達成は「✕ 未達成」で欠けた必須行動と禁止行動が出ることを確かめた。
+  screen: Playwright（file://）で幅375pxと幅1000pxを開き、全場面を進めた。横はみ出し0、コンソールエラーなし、role=statusは1か所。終了後は選択肢が消え、履歴（5件、理由と状態の変化つき）が残り、下に判定が出た。リセットで履歴・判定・ヒントが最初に戻り、解答後の達成は「解答後」として区別された。開いた案内は124字。
+  not_checked: 実環境の抓包記録や製品の表示形式との照合は行っていない。net-http2-flow は他の作業で作成中のため、その内容との重なりはid参照のみで、画面は確認していない。

@@ -1,0 +1,921 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TCPの再送と遅延</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#79b8ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各場面の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .intro{color:var(--dim);font-size:12px;margin:0 0 8px}
+  .situation{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .situation .zonelabel,.histzone .zonelabel{color:var(--dim);font-size:11px;font-weight:600;display:block;margin-bottom:2px}
+  .steptext{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .steptext .phase{color:var(--dim);font-size:11px;display:block;margin-bottom:2px}
+  .stage:empty{display:none}
+  .opt{display:block;width:100%;text-align:left;white-space:normal;margin:6px 0;padding:8px 10px;overflow-wrap:anywhere;line-height:1.5;border-color:var(--line);background:var(--panel2)}
+  .opt:hover{border-color:#8fa3bf}
+  .opt:active{background:#26324a;border-color:#8fa3bf}
+  .opt:focus-visible{outline:2px solid #8fa3bf;outline-offset:1px}
+  .histzone{margin:0 0 8px}
+  .histzone .histlabel{color:var(--dim);font-size:11px;font-weight:600;margin:0 0 2px}
+  .histzone .histempty{color:var(--dim);font-size:12px;margin:0}
+  ol.hist{margin:0;padding-left:20px}
+  ol.hist:empty{display:none}
+  ol.hist li{margin:6px 0;overflow-wrap:anywhere}
+  ol.hist .whyline,ol.hist .effline{color:var(--dim);font-size:12px}
+  .result{font-size:13px;font-weight:600;margin-top:8px;overflow-wrap:anywhere}
+  .result:empty{display:none}
+  .result.ok{color:var(--ok)}
+  .result.bad{color:var(--bad)}
+  .state{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .state:empty{display:none}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  ul#tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  ul#tasks li.done{border-color:var(--ok)}
+  ul#tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul#tasks li.failed{border-color:var(--bad)}
+  ul#tasks li .mark{font-family:Consolas,monospace;margin-right:4px}
+  ul#tasks li.done .mark{color:var(--ok)}
+  ul#tasks li.done-after .mark{color:var(--warn)}
+  ul#tasks li.failed .mark{color:var(--bad)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>TCPの再送と遅延 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p>できるようになること: 再送・重複ACK・窓の記録から、遅い原因が回線かサーバか受信側かを読み分けられます。</p>
+      <p>進め方: 各場面で選択肢ボタンを押して進めます。選んだ行動は履歴に残り、戻れません。</p>
+      <p>解く順番: 順不同です。どの場面から進めても構いません。</p>
+    </details>
+    <details id="guide2" class="card guide">
+      <summary>前提知識・記録について（折りたたみ）</summary>
+      <p>前提知識: net-tcp-session（接続の確立やseq/ackの基本）、wireshark（パケットの記録を読む基本）、net-http2-flow（1つの接続で複数の流れを扱う考え方）を確認してください。本教材では接続の確立そのものは扱わず、再送と遅延の切り分けに絞ります。</p>
+      <p>記録について: 本教材の記録はすべて架空のものです。実環境の回線やサーバの手順とは異なる場合があります。進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも履歴・判定・ヒントの開閉を最初に戻します。</p>
+      <p>詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから「リセット」で解き直してください。解答表示後に達成した場面は、達成数の「解答後」に分けて数えます。</p>
+    </details>
+    <section>
+      <h2>場面（3場面。各5段階。選択肢ボタンを押して進めます）</h2>
+      <div id="scenes"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>記録の読み方の早見表</summary>
+      <p class="mono">再送 = まだ確認されていない範囲を送り直すこと</p>
+      <p class="mono">重複ACK = 同じACKが続くこと。欠けを知らせる合図になる</p>
+      <p class="mono">累積ACK = それまでの範囲がまとめて確認済みになること</p>
+      <p class="mono">窓 = 受信側が受け取れる量の目安。窓0の告知では送信が止まる</p>
+      <p class="mono">往復時間 = 送ってから返るまでの時間。処理時間とは区別する</p>
+      <p>遅い場面では、再送の有無・ACKの並び・窓の告知・処理時間を並べて、どこで待っているかを見ます。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "net-loss-retransmit",
+    "title": "場面1 回線で欠けが続く記録",
+    "situation": "架空の記録です。端末AからサーバBへのダウンロードが遅くなりました。再送率8%、同じACKが3通続く重複ACKが頻発し、欠けた区間の再送後に累積ACKが進んで回復します。サーバ側の処理時間は通常範囲で、回線の往復時間は時々跳ね上がります。接続の確立そのものはできています。",
+    "hint": "再送と重複ACKの並び、回復の仕方、サーバ側の数値を比べてください。遅い理由を1つに決める前に、記録のどの行が原因を示すかを見ます。",
+    "explanation": "正しい進め方は、再送・重複ACK・累積ACKの並びを読む（t1-read-record）→欠けた区間の再送と累積ACKの回復で確かめる（t1-confirm-loss／t1-confirm-timing）→回線側の欠けが原因だと分ける（t1-judge-line）→再送の減少と受信量の戻りを比べる（t1-verify-recovery）→時系列の記録を残す（t1-record-timeline）、です。重複ACKが3通続くのは欠けの合図で、再送後に累積ACKが進むと回復が確かめられます。サーバの処理時間が通常範囲なら、サーバの能力不足とは分けられます。記録を消す、欠けを消す、確認せずに増強を決めることは禁止です。",
+    "initial_state": {
+      "切り分け": "未実施",
+      "記録": "未残し"
+    },
+    "required": [
+      "t1-read-record",
+      "t1-judge-line",
+      "t1-verify-recovery",
+      "t1-record-timeline"
+    ],
+    "forbidden": [
+      "t1-stop-retransmit",
+      "t1-blame-server-early",
+      "t1-decide-server-first",
+      "t1-shrunk-window",
+      "t1-erase-record"
+    ],
+    "accept": [
+      "t1-read-record>t1-confirm-loss>t1-judge-line>t1-verify-recovery>t1-record-timeline",
+      "t1-read-record>t1-confirm-timing>t1-judge-line>t1-verify-recovery>t1-record-timeline"
+    ],
+    "reject": [
+      "t1-stop-retransmit>t1-blame-server-early>t1-decide-server-first>t1-shrunk-window>t1-erase-record",
+      "t1-count-only>t1-blame-server-early>t1-watch-only>t1-rate-only>t1-rate-record-only",
+      "t1-read-record>t1-blame-server-early>t1-judge-line>t1-verify-recovery>t1-record-timeline"
+    ],
+    "steps": [
+      {
+        "id": "t1-read",
+        "text": "まず、記録のどの並びから見ますか。",
+        "options": [
+          {
+            "id": "t1-count-only",
+            "text": "再送率8%という数字だけを控え、並びや時刻は後でまとめて見ます",
+            "next": "t1-confirm",
+            "effects": {
+              "記録の読み方": "数字のみ記録"
+            },
+            "why": "再送率だけでは、いつ・どの区間で欠けたかを絞れません。"
+          },
+          {
+            "id": "t1-read-record",
+            "text": "再送・重複ACK・累積ACKの順序を時系列で並べ、欠けが起きた区間を見ます",
+            "next": "t1-confirm",
+            "effects": {
+              "切り分け": "欠けた区間を確認中"
+            },
+            "why": "順序を並べると、欠けから再送、回復までの流れが見えます。"
+          },
+          {
+            "id": "t1-stop-retransmit",
+            "text": "再送が増えた回線をそのまま止め、欠けたデータをなかったことにします",
+            "next": "t1-confirm",
+            "effects": {
+              "記録": "欠けを隠した状態"
+            },
+            "why": "欠けを隠すと、遅い理由を後から確かめられなくなります。"
+          }
+        ]
+      },
+      {
+        "id": "t1-confirm",
+        "text": "欠けの可能性が見えました。次に何で確かめますか。",
+        "options": [
+          {
+            "id": "t1-confirm-loss",
+            "text": "欠けた区間だけを再送し、その直後の累積ACKで進んだ範囲を確認します",
+            "next": "t1-judge",
+            "effects": {
+              "回復": "累積ACKで確認"
+            },
+            "why": "再送した区間が累積ACKで進めば、欠けが解消したことを確かめられます。"
+          },
+          {
+            "id": "t1-blame-server-early",
+            "text": "サーバの台数を増やす前提で記録の確認を終え、欠けの有無は見ません",
+            "next": "t1-judge",
+            "effects": {
+              "切り分け": "サーバ不足と決めつけ"
+            },
+            "why": "記録で欠けを確かめる前に増強を決めると、原因を取り違えます。"
+          },
+          {
+            "id": "t1-confirm-timing",
+            "text": "同じ区間の再送前後の記録を比べ、ACKが進む時刻を確かめます",
+            "next": "t1-judge",
+            "effects": {
+              "回復": "時刻で確認"
+            },
+            "why": "再送後にACKが進む時刻を比べると、回復の合図を確認できます。"
+          }
+        ]
+      },
+      {
+        "id": "t1-judge",
+        "text": "確認を進めました。遅い原因をどうまとめますか。",
+        "options": [
+          {
+            "id": "t1-judge-line",
+            "text": "再送と重複ACKが同時に増えサーバ処理は通常のため、途中の欠けが原因だと分けます",
+            "next": "t1-verify",
+            "effects": {
+              "切り分け": "回線側の欠け"
+            },
+            "why": "重複ACKと再送がそろいサーバ処理が通常なら、回線側の欠けが原因です。"
+          },
+          {
+            "id": "t1-watch-only",
+            "text": "再送もサーバも関係なく、時間帯だけを記録して様子を見ます",
+            "next": "t1-verify",
+            "effects": {
+              "切り分け": "未実施"
+            },
+            "why": "時間帯だけでは、欠けかサーバか原因を分けられません。"
+          },
+          {
+            "id": "t1-decide-server-first",
+            "text": "サーバが遅いと決めつけ、回線の記録は見ずに増強の手続きを先に進めます",
+            "next": "t1-verify",
+            "effects": {
+              "切り分け": "記録を見ずに判断"
+            },
+            "why": "回線の記録を見ないと、欠けを見落としたまま増強を決めます。"
+          }
+        ]
+      },
+      {
+        "id": "t1-verify",
+        "text": "原因の見立てが立ちました。直した後の確かめ方を選んでください。",
+        "options": [
+          {
+            "id": "t1-shrunk-window",
+            "text": "再送を減らすため窓を極端に絞り、欠けが残っても速くなったように扱います",
+            "next": "t1-record",
+            "effects": {
+              "受信量": "窓を絞って低下"
+            },
+            "why": "窓を絞ると送る量自体が減り、欠けが直ったかは確かめられません。"
+          },
+          {
+            "id": "t1-verify-recovery",
+            "text": "欠けが減った区間では再送が減り、単位時間あたりの受信量が戻ったかを記録で確かめます",
+            "next": "t1-record",
+            "effects": {
+              "回復": "受信量で確認"
+            },
+            "why": "再送の減少だけでなく受信量が戻ったかを見ると、直ったかを確かめられます。"
+          },
+          {
+            "id": "t1-rate-only",
+            "text": "再送率が下がったかだけを見て、受信量や所要時間は見比べません",
+            "next": "t1-record",
+            "effects": {
+              "回復": "再送率のみ確認"
+            },
+            "why": "再送率だけでは、実際に速く受け取れているかは分かりません。"
+          }
+        ]
+      },
+      {
+        "id": "t1-record",
+        "text": "最後に、記録をどう残しますか。",
+        "options": [
+          {
+            "id": "t1-rate-record-only",
+            "text": "再送率8%だけを残し、時刻や区間の情報は今回の記録に含めずに終えます",
+            "next": "end",
+            "effects": {
+              "記録": "率のみ残存"
+            },
+            "why": "率だけでは、欠けた時刻や区間を後から比べられません。"
+          },
+          {
+            "id": "t1-erase-record",
+            "text": "再送の記録を消して通常化したと報告し、あとで見直せる材料を残しません",
+            "next": "end",
+            "effects": {
+              "記録": "消失"
+            },
+            "why": "記録を消すと、同じ症状が出たときに比べる材料がなくなります。"
+          },
+          {
+            "id": "t1-record-timeline",
+            "text": "欠けた時刻・再送・累積ACKでの回復までを時系列で残し、次に似た症状が出たら比べられる形にします",
+            "next": "end",
+            "effects": {
+              "記録": "時系列で残存"
+            },
+            "why": "時系列で残すと、次に出た症状と原因を比べられます。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "net-server-wait",
+    "title": "場面2 サーバ側の待ちが長い記録",
+    "situation": "架空の記録です。ある業務アプリの応答が数秒遅くなりました。再送はほぼなく重複ACKも見られません。回線の往復時間は通常範囲ですが、サーバが受け取ってから返事を返すまでの時間が長く、同じサーバの別機能でも待ちが出ています。受信窓の告知は止まっていません。",
+    "hint": "再送の少なさと、サーバ側で受け付けてから返事までの時間の並びを見比べます。欠けがないのに遅いとき、どこで待っているかを分けます。",
+    "explanation": "正しい進め方は、再送の少なさと処理待ちの長さを並べる（t2-read-wait）→サーバ側の処理記録と回線の往復時間を比べる（t2-confirm-server／t2-confirm-other）→原因はサーバ側の処理だと分ける（t2-judge-server）→対策後の返事までの時間を比べる（t2-verify-server）→区間ごとの時間を残す（t2-record-breakdown）、です。再送がほぼなく往復時間が通常でも、サーバ側の待ちが長ければ応答は遅くなります。回線事業者への申告を先に決める、数値を比べず感想で判断することは避けます。サーバ側の記録を残さず回線の障害にすることは禁止です。",
+    "initial_state": {
+      "切り分け": "未実施",
+      "記録": "未残し"
+    },
+    "required": [
+      "t2-read-wait",
+      "t2-judge-server",
+      "t2-verify-server",
+      "t2-record-breakdown"
+    ],
+    "forbidden": [
+      "t2-blame-line-early",
+      "t2-go-line-first",
+      "t2-no-server-fix",
+      "t2-more-retransmit",
+      "t2-hide-server-record"
+    ],
+    "accept": [
+      "t2-read-wait>t2-confirm-server>t2-judge-server>t2-verify-server>t2-record-breakdown",
+      "t2-read-wait>t2-confirm-other>t2-judge-server>t2-verify-server>t2-record-breakdown"
+    ],
+    "reject": [
+      "t2-blame-line-early>t2-go-line-first>t2-no-server-fix>t2-more-retransmit>t2-hide-server-record",
+      "t2-feel-only>t2-go-line-first>t2-keep-ambiguous>t2-feel-faster>t2-slow-only-record",
+      "t2-read-wait>t2-confirm-server>t2-judge-server>t2-more-retransmit>t2-record-breakdown"
+    ],
+    "steps": [
+      {
+        "id": "t2-read",
+        "text": "遅い応答について、まず記録のどこを見ますか。",
+        "options": [
+          {
+            "id": "t2-read-wait",
+            "text": "再送の少なさとサーバ側の処理待ちの長さを並べ、欠け以外の遅れを見ます",
+            "next": "t2-confirm",
+            "effects": {
+              "切り分け": "処理待ちを確認中"
+            },
+            "why": "再送が少ないのに遅いなら、欠け以外の区間を見る必要があります。"
+          },
+          {
+            "id": "t2-blame-line-early",
+            "text": "再送が少ないので回線が原因だと決め、サーバ側の数値は見ません",
+            "next": "t2-confirm",
+            "effects": {
+              "切り分け": "回線と決めつけ"
+            },
+            "why": "再送の少なさだけで回線と決めると、サーバ側の待ちを見落とします。"
+          },
+          {
+            "id": "t2-feel-only",
+            "text": "応答が遅いという感想だけを記録し、区間ごとの時間は分けません",
+            "next": "t2-confirm",
+            "effects": {
+              "記録": "感想のみ残存"
+            },
+            "why": "区間を分けないと、どこで待っているか判断できません。"
+          }
+        ]
+      },
+      {
+        "id": "t2-confirm",
+        "text": "サーバ側の待ちが疑われます。次に何で確かめますか。",
+        "options": [
+          {
+            "id": "t2-go-line-first",
+            "text": "回線事業者へ障害を申告し、サーバ側の処理記録は求めません",
+            "next": "t2-judge",
+            "effects": {
+              "切り分け": "回線へ申告"
+            },
+            "why": "サーバ側の記録を見ずに申告すると、原因を取り違えます。"
+          },
+          {
+            "id": "t2-confirm-server",
+            "text": "サーバ側で受け付けてから返事までの記録と、回線の往復時間の記録を比べます",
+            "next": "t2-judge",
+            "effects": {
+              "切り分け": "区間ごとに比較"
+            },
+            "why": "処理時間と往復時間を比べると、待ちの場所を分けられます。"
+          },
+          {
+            "id": "t2-confirm-other",
+            "text": "同じサーバの別機能でも待ちが出るか、処理の記録で確かめます",
+            "next": "t2-judge",
+            "effects": {
+              "切り分け": "別機能でも確認"
+            },
+            "why": "別機能でも待ちが出れば、回線ではなくサーバ側の混み具合が疑われます。"
+          }
+        ]
+      },
+      {
+        "id": "t2-judge",
+        "text": "確認を進めました。遅い原因をどうまとめますか。",
+        "options": [
+          {
+            "id": "t2-keep-ambiguous",
+            "text": "原因を1つに分けず、回線とサーバの両方に曖昧なまま様子を見ます",
+            "next": "t2-verify",
+            "effects": {
+              "切り分け": "曖昧なまま"
+            },
+            "why": "曖昧なままでは、次に何を直すか決められません。"
+          },
+          {
+            "id": "t2-judge-server",
+            "text": "欠けや再送がほぼなくサーバ側の待ちが長いため、原因はサーバ側の処理だと分けます",
+            "next": "t2-verify",
+            "effects": {
+              "切り分け": "サーバ側の処理"
+            },
+            "why": "再送がなく処理待ちが長いなら、サーバ側の処理が原因です。"
+          },
+          {
+            "id": "t2-no-server-fix",
+            "text": "回線側の遅延だとまとめ、サーバの処理の見直しは行いません",
+            "next": "t2-verify",
+            "effects": {
+              "切り分け": "回線側と誤認"
+            },
+            "why": "処理の記録を見直さないと、待ちの原因を取り違えます。"
+          }
+        ]
+      },
+      {
+        "id": "t2-verify",
+        "text": "サーバ側の対策を進めました。直ったかをどう確かめますか。",
+        "options": [
+          {
+            "id": "t2-feel-faster",
+            "text": "対策の前後で返事までの時間を比べず、速くなったかは感想で判断します",
+            "next": "t2-record",
+            "effects": {
+              "回復": "感想で判断"
+            },
+            "why": "感想だけでは、処理時間が実際に短くなったか分かりません。"
+          },
+          {
+            "id": "t2-verify-server",
+            "text": "サーバ側の処理の混み具合を下げた区間では、返事までの時間が短くなったかを比べます",
+            "next": "t2-record",
+            "effects": {
+              "回復": "返事時間で確認"
+            },
+            "why": "前後の返事時間を比べると、対策が効いたかを確かめられます。"
+          },
+          {
+            "id": "t2-more-retransmit",
+            "text": "再送を増やして応答を速くしたように見せ、実際の処理時間は比べません",
+            "next": "t2-record",
+            "effects": {
+              "回復": "見かけのみ変化"
+            },
+            "why": "再送を増やしても、サーバ側の処理待ち自体は短くなりません。"
+          }
+        ]
+      },
+      {
+        "id": "t2-record",
+        "text": "最後に、記録をどう残しますか。",
+        "options": [
+          {
+            "id": "t2-record-breakdown",
+            "text": "再送の少なさ・処理待ちの長さ・対策後の返事時間までを残し、回線側の記録と区別します",
+            "next": "end",
+            "effects": {
+              "記録": "区間ごとに残存"
+            },
+            "why": "区間ごとに残すと、次に遅くなったとき回線かサーバか分け直せます。"
+          },
+          {
+            "id": "t2-hide-server-record",
+            "text": "サーバ側の記録を残さず、回線の障害だったことにして報告を閉じます",
+            "next": "end",
+            "effects": {
+              "記録": "原因を隠した状態"
+            },
+            "why": "サーバ側の記録を残さないと、原因を後から確かめ直せません。"
+          },
+          {
+            "id": "t2-slow-only-record",
+            "text": "返事が遅かったことだけを残し、区間ごとの時間の内訳は含めません",
+            "next": "end",
+            "effects": {
+              "記録": "遅延のみ残存"
+            },
+            "why": "内訳がないと、次に待ちが出た場所を特定できません。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "net-window-stall",
+    "title": "場面3 窓が0で送信が止まる記録",
+    "situation": "架空の記録です。送信が途中で止まり、再送はほぼありません。受信側は窓が0になったことを何度も知らせ、送信側はその間データを送りません。サーバ側の処理時間は通常範囲で、回線の往復時間も跳ね上がっていません。受信側のアプリがデータを読む速度が落ちています。",
+    "hint": "再送の有無、窓の告知と送信停止の時刻の並びを見比べます。止まる理由が欠けか、受信側の滞りかを分けます。",
+    "explanation": "正しい進め方は、窓0の告知と送信停止の時刻を並べる（t3-read-window）→受信側のたまりと読み取りの速さ、または窓の再開と送信再開の時刻で確かめる（t3-confirm-buffer／t3-confirm-reopen）→原因は受信側の読み取りの遅れだと分ける（t3-judge-receiver）→窓が開いて送信と受信量が戻ったかを確かめる（t3-verify-reopen）→窓の変化まで記録を残す（t3-record-window）、です。再送がなく窓0で止まるなら、欠けではなく受信側の滞りです。帯域を増やす前提で進める、窓の記録を残さないことは避けます。",
+    "initial_state": {
+      "切り分け": "未実施",
+      "記録": "未残し"
+    },
+    "required": [
+      "t3-read-window",
+      "t3-judge-receiver",
+      "t3-verify-reopen",
+      "t3-record-window"
+    ],
+    "forbidden": [
+      "t3-no-problem",
+      "t3-more-bandwidth",
+      "t3-blame-line",
+      "t3-ignore-window",
+      "t3-hide-window"
+    ],
+    "accept": [
+      "t3-read-window>t3-confirm-buffer>t3-judge-receiver>t3-verify-reopen>t3-record-window",
+      "t3-read-window>t3-confirm-reopen>t3-judge-receiver>t3-verify-reopen>t3-record-window"
+    ],
+    "reject": [
+      "t3-no-problem>t3-more-bandwidth>t3-blame-line>t3-ignore-window>t3-hide-window",
+      "t3-stopped-only>t3-more-bandwidth>t3-ambiguous>t3-resumed-only>t3-stop-only-record",
+      "t3-read-window>t3-confirm-buffer>t3-judge-receiver>t3-ignore-window>t3-record-window"
+    ],
+    "steps": [
+      {
+        "id": "t3-read",
+        "text": "送信が止まった記録について、まず何を見ますか。",
+        "options": [
+          {
+            "id": "t3-no-problem",
+            "text": "再送がないので問題なしとし、窓の告知は記録で追いません",
+            "next": "t3-confirm",
+            "effects": {
+              "切り分け": "問題なしと扱い"
+            },
+            "why": "再送がないことは、窓で止まっている場合と区別できません。"
+          },
+          {
+            "id": "t3-stopped-only",
+            "text": "送信が止まったことだけを記録し、窓の値の変化は追いません",
+            "next": "t3-confirm",
+            "effects": {
+              "記録": "停止のみ残存"
+            },
+            "why": "窓の変化を追わないと、止まった理由を特定できません。"
+          },
+          {
+            "id": "t3-read-window",
+            "text": "窓0の告知が繰り返される時刻と、送信が止まる時刻を並べて見ます",
+            "next": "t3-confirm",
+            "effects": {
+              "切り分け": "窓の変化を確認中"
+            },
+            "why": "告知と停止の時刻を並べると、窓で止まっているか見えます。"
+          }
+        ]
+      },
+      {
+        "id": "t3-confirm",
+        "text": "窓0の告知が見えました。次に何で確かめますか。",
+        "options": [
+          {
+            "id": "t3-confirm-buffer",
+            "text": "受信側でデータがたまっている量と、アプリが読む速さの記録を比べます",
+            "next": "t3-judge",
+            "effects": {
+              "切り分け": "たまり具合を確認"
+            },
+            "why": "たまりと読み取りの速さを比べると、受信側の滞りを確認できます。"
+          },
+          {
+            "id": "t3-more-bandwidth",
+            "text": "回線の帯域を増やす前提で進め、受信側の読み取りは調べません",
+            "next": "t3-judge",
+            "effects": {
+              "切り分け": "回線増強と決めつけ"
+            },
+            "why": "受信側の読み取りを調べないと、原因を取り違えます。"
+          },
+          {
+            "id": "t3-confirm-reopen",
+            "text": "窓が再び開いた時刻と、送信が再開した時刻を記録で確かめます",
+            "next": "t3-judge",
+            "effects": {
+              "切り分け": "再開の時刻を確認"
+            },
+            "why": "窓が開いて送信が再開する時刻を比べると、因果を確認できます。"
+          }
+        ]
+      },
+      {
+        "id": "t3-judge",
+        "text": "確認を進めました。止まる原因をどうまとめますか。",
+        "options": [
+          {
+            "id": "t3-ambiguous",
+            "text": "窓と回線のどちらか決めず、様子見の記録だけを増やします",
+            "next": "t3-verify",
+            "effects": {
+              "切り分け": "分けないまま"
+            },
+            "why": "決めずに記録を増やすだけでは、直す場所が決まりません。"
+          },
+          {
+            "id": "t3-blame-line",
+            "text": "回線が細いのが原因だとまとめ、窓の告知は原因として扱いません",
+            "next": "t3-verify",
+            "effects": {
+              "切り分け": "回線と誤認"
+            },
+            "why": "窓0で止まっているのに回線とまとめると、原因を取り違えます。"
+          },
+          {
+            "id": "t3-judge-receiver",
+            "text": "再送がなく窓0で送信が止まるため、原因は受信側の読み取りの遅れだと分けます",
+            "next": "t3-verify",
+            "effects": {
+              "切り分け": "受信側の滞り"
+            },
+            "why": "再送がなく窓0で止まるなら、原因は受信側の読み取りです。"
+          }
+        ]
+      },
+      {
+        "id": "t3-verify",
+        "text": "受信側の対応を進めました。直ったかをどう確かめますか。",
+        "options": [
+          {
+            "id": "t3-verify-reopen",
+            "text": "受信側が読み取りを再開し窓が開いた区間では、送信の再開と受信量の戻りを確かめます",
+            "next": "t3-record",
+            "effects": {
+              "回復": "再開で確認"
+            },
+            "why": "窓が開いて送信と受信量が戻ったかを見ると、直ったかを確かめられます。"
+          },
+          {
+            "id": "t3-ignore-window",
+            "text": "窓の量を無視してそのまま送り続け、受信側の記録は確かめません",
+            "next": "t3-record",
+            "effects": {
+              "回復": "未確認"
+            },
+            "why": "窓を無視すると、受信側の滞りを確かめずに送り続けることになります。"
+          },
+          {
+            "id": "t3-resumed-only",
+            "text": "窓が開いたかを見ず、送信が再開したかだけを結果として扱います",
+            "next": "t3-record",
+            "effects": {
+              "回復": "再開のみ確認"
+            },
+            "why": "再開しただけでは、窓が開いた理由や受信量は確かめられません。"
+          }
+        ]
+      },
+      {
+        "id": "t3-record",
+        "text": "最後に、記録をどう残しますか。",
+        "options": [
+          {
+            "id": "t3-stop-only-record",
+            "text": "止まった時刻だけを残し、窓の値の変化は今回の記録に含めずに終えます",
+            "next": "end",
+            "effects": {
+              "記録": "停止時刻のみ残存"
+            },
+            "why": "窓の変化がないと、次に止まったときに比べられません。"
+          },
+          {
+            "id": "t3-record-window",
+            "text": "窓0の告知・停止した区間・窓が開いて再開した時刻までを残し、再送の記録と区別します",
+            "next": "end",
+            "effects": {
+              "記録": "窓の変化まで残存"
+            },
+            "why": "窓の変化まで残すと、次に止まったときに欠けか窓か分け直せます。"
+          },
+          {
+            "id": "t3-hide-window",
+            "text": "窓の記録を残さず、回線の改善で直ったことにして報告を閉じます",
+            "next": "end",
+            "effects": {
+              "記録": "原因を隠した状態"
+            },
+            "why": "窓の記録を残さないと、受信側の滞りを後から確かめられません。"
+          }
+        ]
+      }
+    ]
+  }
+];
+/* TASKS:END */
+
+// Independent checks: every accept path reaches the end and satisfies
+// required/forbidden, every reject path reaches the end and does not.
+function traverse(task, path){
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  let current = task.steps[0];
+  const taken = [];
+  for (const part of path.split(">")){
+    const option = current.options.find(o => o.id === part);
+    if (!option) return null;
+    taken.push(part);
+    if (option.next === "end") { current = null; break; }
+    current = byStep.get(option.next);
+    if (!current) return null;
+  }
+  return current === null ? taken : null;
+}
+function satisfies(task, taken){
+  const set = new Set(taken);
+  return task.required.every(id => set.has(id)) && !task.forbidden.some(id => set.has(id));
+}
+for (const task of TASKS){
+  const reachable = new Set([task.steps[0].id]);
+  const queue = [task.steps[0].id];
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  while (queue.length){
+    const cur = byStep.get(queue.shift());
+    for (const o of cur.options) if (o.next !== "end" && !reachable.has(o.next)){ reachable.add(o.next); queue.push(o.next); }
+  }
+  console.assert(reachable.size === task.steps.length, task.id + ": all steps reachable");
+  for (const p of task.accept){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && satisfies(task, taken), task.id + " accept: " + p);
+  }
+  for (const p of task.reject){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && !satisfies(task, taken), task.id + " reject: " + p);
+  }
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const fmtEffects = effects => Object.entries(effects).map(([k, v]) => k + " = " + v).join(" / ");
+
+const rows = TASKS.map((task, i) => {
+  const optionById = new Map();
+  for (const step of task.steps) for (const o of step.options) optionById.set(o.id, o);
+  const stage = el("div", { className:"stage" });
+  const stateLine = el("div", { className:"state" });
+  const hist = el("ol", { className:"hist" });
+  const histEmpty = el("p", { className:"histempty" }, "まだ行動を選んでいません。");
+  const result = el("div", { className:"result" });
+  result.setAttribute("data-result", "");
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), el("p", {}, task.hint));
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const situationBox = el("div", { className:"situation" },
+    el("span", { className:"zonelabel" }, "状況と状態"),
+    el("div", {}, task.situation),
+    stateLine);
+  const histZone = el("div", { className:"histzone" },
+    el("p", { className:"histlabel" }, "これまでの履歴"),
+    histEmpty,
+    hist);
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.title),
+    el("p", { className:"intro" }, "上の「状況と状態」と「これまでの履歴」を確認しながら、下の選択肢ボタンを押して進めます。選んだ行動は履歴に残り、戻れません。やり直しは「リセット」だけです。"),
+    situationBox,
+    histZone,
+    stage,
+    result,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("scenes").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.title));
+  $("tasks").append(li);
+
+  const row = {
+    task, optionById, stage, hist, histEmpty, stateLine, result, expl, peekBtn, hint, li, mark,
+    currentId: task.steps[0].id, taken: [], state: { ...task.initial_state },
+    finished: false, finishedOk: false, finishedBad: false,
+    peeked: false, achievedKind: null
+  };
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function renderState(row){
+  row.stateLine.textContent = "状態: " + fmtEffects(row.state);
+}
+function renderStage(row){
+  row.histEmpty.hidden = row.taken.length > 0;
+  row.stage.replaceChildren();
+  renderState(row);
+  if (row.finished){
+    return;
+  }
+  const idx = row.task.steps.findIndex(s => s.id === row.currentId);
+  const step = row.task.steps[idx];
+  row.stage.append(el("p", { className:"steptext" },
+    el("span", { className:"phase" }, "今の段階（" + (idx + 1) + " / " + row.task.steps.length + "）"),
+    document.createTextNode(step.text)));
+  for (const option of step.options){
+    const btn = el("button", { type:"button", className:"opt" }, option.text);
+    btn.setAttribute("data-option", option.id);
+    btn.addEventListener("click", () => choose(row, option));
+    row.stage.append(btn);
+  }
+}
+function choose(row, option){
+  if (row.finished) return;
+  row.taken.push(option.id);
+  for (const [k, v] of Object.entries(option.effects || {})) row.state[k] = v;
+  const li = el("li", {},
+    el("div", {}, option.text),
+    el("div", { className:"whyline" }, "理由: " + option.why),
+    el("div", { className:"effline" }, "状態: " + fmtEffects(option.effects || {})));
+  row.hist.append(li);
+  if (option.next === "end"){
+    finish(row);
+  } else {
+    row.currentId = option.next;
+    renderStage(row);
+  }
+}
+function finish(row){
+  row.finished = true;
+  const set = new Set(row.taken);
+  const missing = row.task.required.filter(id => !set.has(id));
+  const bad = row.task.forbidden.filter(id => set.has(id));
+  const ok = missing.length === 0 && bad.length === 0;
+  row.finishedOk = ok;
+  row.finishedBad = !ok;
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  const describe = ids => ids.map(id => {
+    const o = row.optionById.get(id);
+    return (o ? o.text : id) + "（" + id + "）";
+  }).join("、");
+  if (ok){
+    row.result.className = "result ok";
+    row.result.textContent = "○ 達成" + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "")
+      + ": 必須の行動をすべてとり、禁止の行動を含みませんでした。やり直すにはリセットを押してください。";
+  } else {
+    const parts = [];
+    if (missing.length) parts.push("欠けた必須行動: " + describe(missing));
+    if (bad.length) parts.push("とってしまった禁止行動: " + describe(bad));
+    row.result.className = "result bad";
+    row.result.textContent = "✕ 未達成: " + parts.join(" / ") + " — やり直すにはリセットを押してください。";
+  }
+  renderStage(row);
+  updateAll();
+  $("live").textContent = (ok ? "○ 達成: " : "✕ 未達成: ") + row.task.title
+    + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "");
+}
+function explText(row){
+  const example = row.task.accept[0].split(">").map(id => row.optionById.get(id).text).join(" → ");
+  return "正解となる経路の例: " + example + "。" + row.task.explanation;
+}
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const showExpl = row.peeked || row.finishedOk;
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? explText(row) : "";
+    row.peekBtn.disabled = showExpl;
+    row.peekBtn.textContent = showExpl ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = row.finishedOk ? (row.achievedKind === "afterPeek" ? "○（解答後）" : "○")
+      : row.finishedBad ? "✕" : "□";
+    row.li.classList.toggle("done", row.finishedOk);
+    row.li.classList.toggle("done-after", row.finishedOk && row.achievedKind === "afterPeek");
+    row.li.classList.toggle("failed", row.finishedBad);
+    if (row.finishedOk){ if (row.achievedKind === "afterPeek") after++; else self++; }
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.currentId = row.task.steps[0].id;
+    row.taken = [];
+    row.state = { ...row.task.initial_state };
+    row.finished = false;
+    row.finishedOk = false;
+    row.finishedBad = false;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+    row.hist.replaceChildren();
+    row.result.className = "result";
+    row.result.textContent = "";
+    renderStage(row);
+  }
+  $("guide").open = true;
+  const g2 = $("guide2"); if (g2) g2.open = false;
+  $("live").textContent = "";
+  updateAll();
+});
+
+for (const row of rows){ renderStage(row); }
+updateAll();
+</script>
+</body>
+</html>

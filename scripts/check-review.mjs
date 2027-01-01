@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // 解き直しの一部を機械で確かめる(spec.yaml だけで分かるもの)。画面を使う検査は tests/review.spec.mjs。
-//   node scripts/check-review.mjs [--all | id1,id2,...]   引数なしは origin/master から変えた教材
+//   node scripts/check-review.mjs [--guess] [--all | id1,id2,...]   引数なしは origin/master から変えた教材
 //   エラー(新しい教材 = origin/master の catalog にない id だけ):
 //     どのコースにもない / spec.yaml の review 欄が書かれていない / value 型で前の問の答えが後の問の正解になる
-//   警告(すべての対象教材。エラーにしない。Issue #42):
+//   --guess を付けた時だけ出す警告(すべての対象教材。エラーにしない。Issue #42):
 //     choice の単一選択で、正解だけが長い・短い / 正解だけが具体的(数字・条件語が多い) /
 //     正解だけが問題文・資料の語と一致する。common-spec.yaml の choice_distractors の目安
 import { execFileSync } from 'node:child_process';
@@ -15,8 +15,9 @@ const read = p => readFileSync(new URL(p, root), 'utf8');
 const jsonl = text => text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#')).map(l => JSON.parse(l));
 const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'] });
 
-const scope = process.argv[2] === '--all' ? 'all'
-  : process.argv[2] ?? execFileSync('node', ['scripts/changed-lessons.mjs'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+const arg = process.argv.slice(2).find(a => a !== '--guess');
+const scope = arg === '--all' ? 'all'
+  : arg ?? execFileSync('node', ['scripts/changed-lessons.mjs'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 const catalog = jsonl(read('catalog.jsonl'));
 const targets = scope === 'all' ? catalog : catalog.filter(e => scope.split(',').includes(e.id));
 let before = null;
@@ -26,6 +27,7 @@ const inCourse = new Set(JSON.parse(read('site/courses.json')).courses.flatMap(c
 const REVIEW = ['compared_with', 'screen', 'not_checked'];
 const errors = [];
 const warnings = [];
+const guess = process.argv.includes('--guess');
 const norm = v => String(v).normalize('NFKC').replace(/[\s,]/g, '').toLowerCase();
 
 // choice の「当てられ方」の警告(Issue #42)。誤検知があるのでエラーにしない。
@@ -82,11 +84,11 @@ for (const entry of targets) {
       if (hit) errors.push(`${entry.id}: ${hit.id} の答えを貼ると ${task.id} も正解になります`);
     });
   }
-  for (const task of tasks) {
+  for (const task of guess ? tasks : []) {
     for (const msg of choiceWarnings(task)) warnings.push(`${entry.id} ${task.id}: ${msg} — 誤答肢を正解と同じ長さ・具体度にそろえてください(common-spec.yaml choice_distractors)`);
   }
 }
 for (const e of errors) console.log(`ERROR ${e}`);
 for (const w of warnings) console.log(`WARN ${w}`);
-console.log(`${errors.length ? 'FAILED' : 'OK'}: review ${targets.filter(e => !before?.has(e.id)).length} new lessons, ${errors.length} errors, ${warnings.length} warnings`);
+console.log(`${errors.length ? 'FAILED' : 'OK'}: review ${targets.filter(e => !before?.has(e.id)).length} new lessons, ${errors.length} errors${guess ? `, ${warnings.length} warnings` : ''}`);
 process.exitCode = errors.length ? 1 : 0;

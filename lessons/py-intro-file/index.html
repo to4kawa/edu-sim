@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ファイル操作を読む</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-wrap;font-family:Consolas,monospace}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>ファイル操作を読む <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（できるようになること・進め方）</summary>
+      <p><strong>できるようになること:</strong> open・read・write、モードの文字、withの範囲を読み、結果を予測できます。</p>
+      <p><strong>進め方:</strong> 各問のコードを読み、答えを1つ選んで「回答」ボタンを押してください。この教材の実行環境ではファイル操作は実行できず、読むだけの練習です。withは、ブロックを抜けるときにファイルを自動で閉じる書き方です。</p>
+      <p><strong>解く順番:</strong> 上から順がおすすめです。</p>
+    </details>
+    <details class="card guide">
+      <summary>前提知識・進め方の詳細</summary>
+      <p><strong>前提知識:</strong> 前教材「Python の例外」（py-intro-exception）を終えた人向けです。try / except でエラーを受け取る流れが分かると進めやすくなります。</p>
+      <p><strong>進め方の詳細:</strong> コードは実際に実行されません。ファイル名・モード・メソッド・字下げの範囲だけを手がかりに、表示される文とファイルの状態を予測してください。不正解のときは、選んだ選択肢の理由が1行表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。ファイル名と中身はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>問題（9問。コードを読み、答えを1つ選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>コードを読むときの見方</summary>
+      <p><strong>open の引数:</strong> 第1引数はファイル名です。第2引数にモードの文字を書く場合は、その文字が何を表すかを確認します。</p>
+      <p><strong>メソッド:</strong> 読む操作か書く操作かによって、表示される文もファイルの状態も変わります。</p>
+      <p><strong>with の範囲:</strong> 字下げされた行が with ブロックです。範囲を抜けるときに何が起きるかをその都度確かめます。</p>
+      <p><strong>例外:</strong> ファイルが無いときや、モードと操作が合わないときは、例外が起きる場合があります。try / except の受け取り方も読みます。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "read-all-default",
+    "multiple": false,
+    "accept": [
+      "b"
+    ],
+    "reject": [
+      "a",
+      "c",
+      "d"
+    ],
+    "prompt": "既存ファイルを読むコードの表示結果を選ぶ",
+    "material": [
+      "ファイル memo.txt の中身は次の2行です。\n朝のメモ\n昼のメモ",
+      "コード:\ntext = open(\"memo.txt\").read()\nprint(text)"
+    ],
+    "hint": "モードを書かずに開いたときの既定と、read() がファイル全体の文字列を返す点を確認します。",
+    "explanation": "正解は b です。モードを省略すると読み取り用で開き、read() はファイル全体を文字列として返します。そのため朝のメモと昼のメモの2行が表示されます。ファイル名だけを表示したり、1行目だけを読んだりする書き方ではありません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "朝のメモだけが1行で表示される",
+        "why": "read() は先頭の1行だけを返すのではなく、ファイル全体を返します。"
+      },
+      {
+        "key": "b",
+        "text": "朝のメモと昼のメモが2行で表示される",
+        "why": "読み取り用で開いて read() で全体を読むため、2行とも表示されます。"
+      },
+      {
+        "key": "c",
+        "text": "ファイル名の「memo.txt」だけが表示される",
+        "why": "表示されるのは print に渡した文字列です。ファイル名そのものではありません。"
+      },
+      {
+        "key": "d",
+        "text": "空の文字列が1行だけ表示される",
+        "why": "ファイルに2行の中身があるため、空の文字列にはなりません。"
+      }
+    ]
+  },
+  {
+    "id": "write-overwrite-mode",
+    "multiple": false,
+    "accept": [
+      "c"
+    ],
+    "reject": [
+      "a",
+      "b",
+      "d"
+    ],
+    "prompt": "wモードで書いたあとのファイルの中身を選ぶ",
+    "material": [
+      "ファイル memo.txt には「古い文」と1行だけ書かれています。",
+      "コード:\nwith open(\"memo.txt\", \"w\") as f:\n    f.write(\"新しい文\")"
+    ],
+    "hint": "モードの文字と、write の前にファイルがどう扱われるかを確認します。",
+    "explanation": "正解は c です。w モードで開くと既存の中身は消され、そこに新しい文だけが書かれます。古い文の後に続くのは追記用のモードを選んだ場合です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "古い文の後に新しい文が続いた内容",
+        "why": "w モードでは既存の中身を残して末尾に足す扱いにはなりません。"
+      },
+      {
+        "key": "b",
+        "text": "古い文のまま変わらずに残る内容",
+        "why": "w モードで開くと中身は書き換えの対象になります。古い文は残りません。"
+      },
+      {
+        "key": "c",
+        "text": "新しい文だけの内容になっている",
+        "why": "w モードでは既存の中身を消してから、新しい文を書きます。"
+      },
+      {
+        "key": "d",
+        "text": "空になり、新しい文は書かれない",
+        "why": "write(\"新しい文\") が実行されるため、空のままにはなりません。"
+      }
+    ]
+  },
+  {
+    "id": "append-mode-content",
+    "multiple": false,
+    "accept": [
+      "a"
+    ],
+    "reject": [
+      "b",
+      "c",
+      "d"
+    ],
+    "prompt": "aモードで書いたあとのファイルの中身を選ぶ",
+    "material": [
+      "ファイル memo.txt には「古い文」と改行が1行分だけ入っています。",
+      "コード:\nwith open(\"memo.txt\", \"a\") as f:\n    f.write(\"新しい文\")"
+    ],
+    "hint": "追記用のモードが、既存の中身をどう扱うかを確認します。",
+    "explanation": "正解は a です。a モードは既存の中身を残し、末尾に新しい文を足します。古い文の後に新しい文が続いた内容になります。置き換えは w モードを選んだ場合です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "古い文の後に新しい文が続いた内容",
+        "why": "a モードでは既存の中身を残して末尾に足します。"
+      },
+      {
+        "key": "b",
+        "text": "新しい文だけに置き換わった内容",
+        "why": "置き換えるのは w モードの場合で、a モードでは既存の中身は残ります。"
+      },
+      {
+        "key": "c",
+        "text": "古い文のまま変わらずに残る内容",
+        "why": "write(\"新しい文\") が実行されるため、末尾に新しい文が足されます。"
+      },
+      {
+        "key": "d",
+        "text": "空になり、新しい文は書かれない",
+        "why": "a モードで write すると、既存の中身は空にされません。"
+      }
+    ]
+  },
+  {
+    "id": "missing-file-exception",
+    "multiple": false,
+    "accept": [
+      "d"
+    ],
+    "reject": [
+      "a",
+      "b",
+      "c"
+    ],
+    "prompt": "無いファイルを読むコードの表示を選ぶ",
+    "material": [
+      "ファイル「探し物.txt」は存在しません。",
+      "コード:\ntry:\n    text = open(\"探し物.txt\").read()\nexcept FileNotFoundError:\n    text = \"見つかりません\"\nprint(text)"
+    ],
+    "hint": "例外が起きる行と、except が受け取る例外の種類を確認します。",
+    "explanation": "正解は d です。存在しないファイルを読み取り用に開くと FileNotFoundError が起きます。その例外を except が受け取るため text は「見つかりません」になり、それが表示されます。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "空の文字列がそのまま表示される",
+        "why": "無いファイルを開く場合は空の文字列が返るのではなく、例外が起きます。"
+      },
+      {
+        "key": "b",
+        "text": "ファイル名だけがそのまま表示される",
+        "why": "表示されるのは変数 text の中身で、エラー時には except の文が入ります。"
+      },
+      {
+        "key": "c",
+        "text": "探し物.txt の中身が表示される",
+        "why": "ファイルが存在しないため、中身を読むところまで進みません。"
+      },
+      {
+        "key": "d",
+        "text": "「見つかりません」が表示される",
+        "why": "FileNotFoundError を except が受け取り、text にその文を入れて表示します。"
+      }
+    ]
+  },
+  {
+    "id": "read-mode-write-error",
+    "multiple": false,
+    "accept": [
+      "b"
+    ],
+    "reject": [
+      "a",
+      "c",
+      "d"
+    ],
+    "prompt": "読み取り用の開き方で書くコードの結果を選ぶ",
+    "material": [
+      "ファイル memo.txt は存在します。",
+      "コード:\ntry:\n    f = open(\"memo.txt\", \"r\")\n    f.write(\"追記\")\nexcept OSError:\n    print(\"書けません\")\nprint(\"終わり\")"
+    ],
+    "hint": "開いたモードと、write() がそのモードでできる操作かを確認します。例外の種類も見ます。",
+    "explanation": "正解は b です。r モードは読み取り専用で、write() を呼ぶとエラーになります。そのエラーは OSError の仲間として except で受け取られ、「書けません」のあとに「終わり」が表示されます。ファイルへの追記は行われません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "ファイルに追記され、「終わり」が表示される",
+        "why": "r モードではファイルに書き込むことができません。"
+      },
+      {
+        "key": "b",
+        "text": "「書けません」と「終わり」が表示される",
+        "why": "write のエラーを受け取り、続く行まで進みます。"
+      },
+      {
+        "key": "c",
+        "text": "ファイルは変わらず、「終わり」だけ表示される",
+        "why": "エラーのあと except の行も実行されるため、「書けません」も表示されます。"
+      },
+      {
+        "key": "d",
+        "text": "エラーで止まり、「終わり」は表示されない",
+        "why": "try / except の形なので、エラーを受け取って次の行へ進みます。"
+      }
+    ]
+  },
+  {
+    "id": "with-closes-normally",
+    "multiple": false,
+    "accept": [
+      "c"
+    ],
+    "reject": [
+      "a",
+      "b",
+      "d"
+    ],
+    "prompt": "withブロックを抜けたあとのファイルの状態を選ぶ",
+    "material": [
+      "コード:\nwith open(\"log.txt\", \"w\") as f:\n    f.write(\"記録\")\nprint(\"終わり\")",
+      "状態: print(\"終わり\") の行は、with の字下げの外にあります。"
+    ],
+    "hint": "with の字下げの範囲がどこまでか、その範囲を抜けたときの扱いを確認します。",
+    "explanation": "正解は c です。print(\"終わり\") の行は with の外にあるため、その時点ではブロックを抜けています。ブロックを抜けると f のファイルは閉じられ、書いた「記録」はファイルに残ります。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "ファイルは開いたまま、まだ閉じられない",
+        "why": "with の字下げの外に出た行では、ブロックを抜けた扱いになります。"
+      },
+      {
+        "key": "b",
+        "text": "ファイルは消え、記録は残らない",
+        "why": "with を抜けてもファイルが消えることはありません。書いた記録は残ります。"
+      },
+      {
+        "key": "c",
+        "text": "ファイルは閉じられ、記録は残る",
+        "why": "ブロックを抜けると自動で閉じられ、書いた内容はファイルに残ります。"
+      },
+      {
+        "key": "d",
+        "text": "ファイルは開いたまま、記録も消える",
+        "why": "開いたままになる場合でもブロック移行の扱いとは違い、記録が消える理由にもなりません。"
+      }
+    ]
+  },
+  {
+    "id": "with-closes-on-error",
+    "multiple": false,
+    "accept": [
+      "b"
+    ],
+    "reject": [
+      "a",
+      "c",
+      "d"
+    ],
+    "prompt": "途中でエラーが起きたあとのファイルの状態を選ぶ",
+    "material": [
+      "コード:\ntry:\n    with open(\"log.txt\", \"w\") as f:\n        f.write(\"記録\")\n        x = 1 / 0\nexcept ZeroDivisionError:\n    print(\"計算エラー\")"
+    ],
+    "hint": "例外で with を抜けるときも範囲の終わりになるか、write 済みの内容がどうなるかを確認します。",
+    "explanation": "正解は b です。1 / 0 で例外が起きても、with を抜ける処理は行われます。ファイルは閉じられ、それまでに書いた「記録」はファイルに残ります。例外のあとで print される文とは別に、ファイルの状態も変わります。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "開いたまま、記録はファイルに残らない",
+        "why": "例外で抜けるときも with の終わりの処理が行われます。"
+      },
+      {
+        "key": "b",
+        "text": "閉じられ、記録はファイルに残る",
+        "why": "エラーでもブロックを抜けると閉じられ、書いた記録は残ります。"
+      },
+      {
+        "key": "c",
+        "text": "閉じられるが、記録は消えて残らない",
+        "why": "閉じる処理で書いた内容が消えることはありません。"
+      },
+      {
+        "key": "d",
+        "text": "開いたまま、記録だけファイルに残る",
+        "why": "例外時も閉じられるため、開いたままにはなりません。"
+      }
+    ]
+  },
+  {
+    "id": "write-mode-creates-file",
+    "multiple": false,
+    "accept": [
+      "d"
+    ],
+    "reject": [
+      "a",
+      "b",
+      "c"
+    ],
+    "prompt": "無いファイルにwモードで書いたあとの状態を選ぶ",
+    "material": [
+      "ファイル「新しいメモ.txt」は存在しません。",
+      "コード:\nwith open(\"新しいメモ.txt\", \"w\") as f:\n    f.write(\"初めの文\")"
+    ],
+    "hint": "書き込みを含むモードが、無いファイルに対してどう扱うかを確認します。",
+    "explanation": "正解は d です。w モードは無いファイルなら新しく作って書きます。処理のあとファイルが存在し、中身は「初めの文」になります。読み取り専用の開き方ではファイルが無いと例外になります。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "エラーになり、ファイルは作られない",
+        "why": "w モードでは無いファイルでも新しく作られます。"
+      },
+      {
+        "key": "b",
+        "text": "空のファイルだけが新しく作られる",
+        "why": "write(\"初めの文\") が実行されるため、中身も入ります。"
+      },
+      {
+        "key": "c",
+        "text": "既存の文が残り、初めの文は書かれない",
+        "why": "ファイルが存在しないため残る既存の文はありません。"
+      },
+      {
+        "key": "d",
+        "text": "新しく作られ、「初めの文」が入る",
+        "why": "無いファイルは作られ、書いた文がそのまま入ります。"
+      }
+    ]
+  },
+  {
+    "id": "choose-append-code",
+    "multiple": false,
+    "accept": [
+      "a"
+    ],
+    "reject": [
+      "b",
+      "c",
+      "d"
+    ],
+    "prompt": "古い文を残して末尾に足すコードを選ぶ",
+    "material": [
+      "ファイル memo.txt には「古い文」が入っています。",
+      "したいこと: 古い文を残したまま、末尾に「新しい文」を足す"
+    ],
+    "hint": "残したい場合と置き換えたい場合で、選ぶモードがどう違うかを確認します。",
+    "explanation": "正解は a です。a モードは既存の中身を残して末尾に足します。w モードでは置き換わり、r モードでは書けず、x モードは無いファイル専用で既存ファイルではエラーになります。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "with open(\"memo.txt\", \"a\") as f: f.write(\"新しい文\")",
+        "why": "a モードは既存の中身を残して末尾に新しい文を足します。"
+      },
+      {
+        "key": "b",
+        "text": "with open(\"memo.txt\", \"w\") as f: f.write(\"新しい文\")",
+        "why": "w モードでは既存の中身が置き換わるため、古い文は残りません。"
+      },
+      {
+        "key": "c",
+        "text": "with open(\"memo.txt\", \"r\") as f: f.write(\"新しい文\")",
+        "why": "r モードは読み取り専用のため、write できません。"
+      },
+      {
+        "key": "d",
+        "text": "with open(\"memo.txt\", \"x\") as f: f.write(\"新しい文\")",
+        "why": "x モードは無いファイル専用で、既存の memo.txt ではエラーになります。"
+      }
+    ]
+  }
+];
+/* TASKS:END */
+
+const UI = { material:"", single:"答えを1つ選ぶ", multi:"答えを選ぶ" };
+
+/* shared:choice begin */
+// choice 型の共通部品。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。
+// 教材側で TASKS と UI = { material, single, multi } を先に定義する。
+function sameKeys(a, b){
+  return [...a].sort().join(",") === [...b].sort().join(",");
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? UI.multi : UI.single);
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, UI.material), [].concat(task.material).join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+/* shared:end */
+</script>
+</body>
+</html>

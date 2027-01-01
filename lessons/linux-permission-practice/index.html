@@ -1,0 +1,661 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>権限の事故と直し方</title>
+<style>
+  :root{--bg:#0c1016;--panel:#151b24;--panel2:#1d2633;--line:#2c394a;--text:#dce6f2;--dim:#91a0b4;--accent:#3fb950;--warn:#e3b341;--bad:#ff6b6b;--mono:Consolas,"Courier New",monospace;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.55}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:8px 12px;margin:8px 14px 0;min-width:0}
+  summary.g{font-size:12px;color:var(--dim);margin:0 0 4px;font-weight:600;cursor:pointer}
+  .guide ul{margin:4px 0 8px;padding-left:18px}
+  .guide li{margin:2px 0;overflow-wrap:anywhere}
+  .guide pre{margin:6px 0;background:#0b1710;border:1px solid #2f6b3f;border-radius:5px;color:#d7ffe4;padding:8px 10px;font-family:var(--mono);font-size:12px;line-height:1.6;overflow-x:auto;white-space:pre}
+  .mono{font-family:var(--mono);overflow-wrap:anywhere}
+  .btn{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px}
+  .btn:hover{border-color:var(--accent);color:#fff}
+  .termbar{padding:8px 10px 10px;border-top:1px solid var(--line);background:var(--panel2)}
+  .trow{display:flex;gap:6px;align-items:flex-start;flex-wrap:wrap;margin-top:6px}
+  #cmd{flex:1 1 320px;min-width:200px;min-height:3.4em;background:#0b1710;border:1px solid #2f6b3f;border-radius:5px;color:#d7ffe4;padding:6px 9px;font-family:var(--mono);font-size:13px;outline:none;resize:vertical}
+  #cmd:focus{border-color:var(--accent)}
+  #cmd.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  #err{color:var(--bad);font-size:12px;min-height:1.2em;word-break:break-word}
+  #err:empty{display:none}
+  #status{font-size:12.5px;margin:4px 0 0;min-height:1.2em;color:var(--dim);word-break:break-word}
+  #status.ok{color:var(--accent)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:10px;padding:10px 14px 14px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:900px){main{grid-template-columns:1fr}#term{height:140px}#cmd{flex:1 1 150px;min-width:0}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:7px;display:flex;flex-direction:column;min-height:0;overflow:hidden;min-width:0}
+  .card h2{font-size:11px;color:var(--dim);margin:0;padding:7px 10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border-bottom:1px solid var(--line);background:var(--panel2);display:flex;justify-content:space-between;gap:8px}
+  #term{overflow:auto;padding:10px 12px;height:clamp(170px,34vh,320px);background:#0b0f14;color:#d7e6f8;font-family:var(--mono);font-size:12.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word;margin:0}
+  #term .promptline{color:#8aff9a}
+  ul.tasks{list-style:none;margin:0;padding:8px;display:flex;flex-direction:column;gap:7px}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:var(--panel2);min-width:0}
+  ul.tasks li.done{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+  ul.tasks li.done-after{border-color:var(--warn);border-style:dashed;box-shadow:inset 3px 0 0 var(--warn)}
+  .mark{font-weight:700;color:var(--accent);min-height:1em}
+  li.done-after .mark{color:var(--warn)}
+  .mark:empty{display:none}
+  .prompt{font-size:12.5px;line-height:1.45;margin-top:2px;overflow-wrap:anywhere}
+  .btns{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+  .hint,.answerbox{margin-top:6px;color:var(--dim);font-size:12px;word-break:break-word}
+  .hint[hidden],.answerbox[hidden]{display:none}
+  .answerbox{color:var(--text);background:#121a26;border:1px solid var(--line);border-radius:5px;padding:7px 9px}
+  .answerbox code{display:block;font-family:var(--mono);font-size:12px;color:#9fd0ff;white-space:pre-wrap;word-break:break-word;margin-bottom:5px}
+  .answerbox p{margin:0}
+</style>
+</head>
+<body>
+<header>
+  <h1>権限の事故と直し方 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="shown" class="dim" aria-hidden="true"></span>
+  <button class="btn" id="reset" type="button">リセット</button>
+</header>
+<details class="card guide" open><summary class="g">はじめに</summary><ul><li>できるようになること: 読めない・書けない・入れないなどの症状から、所有者・権限・フォルダの権限のどれが原因か切り分け、最小の直し方を実行できます。</li><li>進め方: まず ls -l や cat の失敗で症状を確かめ、原因の枠にだけ手を入れて、読める・書ける・入れることを確認します。</li><li>解く順番: 順不同です。進捗は保存されず、再読み込みで最初に戻ります。</li></ul></details>
+<details class="card" id="detailsMore">
+  <summary class="g">使えるコマンドと細かい決まり</summary>
+  <ul>
+    <li>前提知識: 前提の <span class="mono">linux-permission</span> で、ls -l の権限行の読み方（種類・持ち主/グループ/その他・rwx）と数字への換算、chmod の記号の書き方を見たこと。</li>
+    <li>仮想端末の状態: 利用者は <span class="mono">aoi</span>（グループ aoi と reports に所属）、作業場所は <span class="mono">/home/aoi</span> です。利用者・ファイル・中身はすべて架空で、リセットで戻ります。</li>
+    <li>切り分けの見方: まず「いまの利用者はこのファイルの持ち主・グループ・その他、どの枠に当たるか」を決め、その枠に必要な文字（r/w/x）があるかを見ます。フォルダは r が一覧を見る、x が中に入るです。持ち主でないファイルの chmod や、他の利用者への chown には sudo が必要です。</li>
+    <li>最初の見本: <pre>$ ls -l welcome.txt
+-rw-r--r-- 1 aoi aoi 72 Jan  5 09:00 welcome.txt
+$ cat welcome.txt
+ようこそ。架空の練習用フォルダです。</pre> これは正常な例で、どのタスクの答えでもありません。</li>
+    <li>使えるコマンド: <span class="mono">ls [-l] [-d] [パス]</span>、<span class="mono">cd フォルダ</span>（<span class="mono">..</span> や <span class="mono">~</span> も可）、<span class="mono">cat パス</span>、<span class="mono">echo 文面 &gt;&gt; ファイル</span>、<span class="mono">chmod 権限 パス</span>、<span class="mono">chown [持ち主][:グループ] パス</span>、<span class="mono">chgrp グループ パス</span>、<span class="mono">pwd</span>・<span class="mono">whoami</span>・<span class="mono">id</span>・<span class="mono">help</span>、<span class="mono">sudo コマンド</span>（この仮想端末ではパスワード不要という約束）です。</li>
+    <li>対応しない書き方（エラーで知らせ、クラッシュしません）: <span class="mono">cp</span>・<span class="mono">mv</span>・<span class="mono">mkdir</span>、<span class="mono">chmod -R</span> のような再帰オプション、存在しない利用者・グループ・パスへの操作です。</li>
+    <li>進め方（詳しい決まり）: 入力欄に複数行を書いて「実行」（Ctrl+Enter）を押すと上から順に実行されます。1回の実行結果を全タスクと照らします。chmod 777 のように広げすぎた権限では、事故を直したことにはなりません。sudo で読むだけでは権限は直りません。</li>
+  </ul>
+</details>
+<main>
+  <section class="card">
+    <h2><span>仮想端末（/home/aoi）</span><span id="resMeta"></span></h2>
+    <pre id="term" aria-label="端末の出力"></pre>
+    <div class="termbar">
+      <label for="cmd" style="font-size:12px;color:var(--dim)">端末コマンド（複数行可。Ctrl+Enter で実行）</label>
+      <div class="trow">
+        <textarea id="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ls -l で権限を確認する"></textarea>
+        <button class="btn" id="run" type="button">実行</button>
+        <button class="btn" id="clear" type="button">クリア</button>
+      </div>
+      <div id="err"></div>
+      <p id="status" role="status"></p>
+    </div>
+  </section>
+  <aside class="card">
+    <h2><span>タスク</span><span id="taskCount"></span></h2>
+    <ul class="tasks" id="tasks"></ul>
+  </aside>
+</main>
+<script>
+(function(){
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  // ==CORE-BEGIN==
+  const CURRENT_USER = "aoi";
+  const MY_GROUPS = ["aoi", "reports"];
+  const USERS = ["aoi", "ren"];
+  const GROUPS = ["aoi", "reports"];
+  const HOME_DIR = "/home/aoi";
+  const PROMPT = "aoi@edu-sim:~$";
+  function initialFiles(){
+    return [
+      { path:"project", type:"dir", mode:0o640, owner:"aoi", group:"aoi", size:4096, date:"Jan  5 09:00", content:"" },
+      { path:"vault", type:"dir", mode:0o150, owner:"aoi", group:"reports", size:4096, date:"Jan  5 09:01", content:"" },
+      { path:"final-report.txt", type:"file", mode:0o600, owner:"ren", group:"aoi", size:184, date:"Jan  5 09:12", content:"最終報告の下書き\n締切前に直す" },
+      { path:"handover.txt", type:"file", mode:0o600, owner:"ren", group:"reports", size:142, date:"Jan  5 09:11", content:"引き継ぎメモ\n次の担当へ" },
+      { path:"notes.txt", type:"file", mode:0o444, owner:"aoi", group:"aoi", size:96, date:"Jan  5 09:10", content:"連絡事項\n会議は金曜です" },
+      { path:"project/plan.txt", type:"file", mode:0o644, owner:"aoi", group:"aoi", size:88, date:"Jan  5 09:02", content:"企画のメモ\n表紙を直す" },
+      { path:"public-note.txt", type:"file", mode:0o666, owner:"aoi", group:"reports", size:120, date:"Jan  5 09:13", content:"みんなの掲示メモ\n書き換えに注意" },
+      { path:"report.txt", type:"file", mode:0o000, owner:"aoi", group:"aoi", size:110, date:"Jan  5 09:09", content:"月次報告の下書き\nまだ確認中" },
+      { path:"shared.txt", type:"file", mode:0o600, owner:"ren", group:"reports", size:166, date:"Jan  5 09:14", content:"共有資料\n研修の案内" },
+      { path:"vault/keylist.txt", type:"file", mode:0o640, owner:"aoi", group:"reports", size:104, date:"Jan  5 09:03", content:"鍵の貸出台帳（架空）\n倉庫の鍵 1本" },
+      { path:"welcome.txt", type:"file", mode:0o644, owner:"aoi", group:"aoi", size:72, date:"Jan  5 09:00", content:"ようこそ。架空の練習用フォルダです。" }
+    ].map(f => Object.assign({}, f));
+  }
+  function initialSeen(){ return { events:[], cwd:"" }; }
+  function findFile(files, resolved){ return files.find(f => f.path === resolved) || null; }
+  function basenameOf(p){ const parts = String(p).split("/"); return parts[parts.length - 1]; }
+  function parentOf(p){ const i = String(p).lastIndexOf("/"); return i < 0 ? "" : String(p).slice(0, i); }
+  function ancestorsOf(p){
+    const parts = String(p).split("/").filter(Boolean); const out = [];
+    for (let i = 0; i < parts.length - 1; i++) out.push(parts.slice(0, i + 1).join("/"));
+    return out;
+  }
+  function resolvePath(seen, input){
+    let s = String(input || "");
+    if (s === "~" || s === "~/") return "";
+    if (s.indexOf("~/") === 0) s = s.slice(2);
+    else if (s === "/home/aoi" || s === "/home/aoi/") return "";
+    else if (s.indexOf("/home/aoi/") === 0) s = s.slice("/home/aoi/".length);
+    else if (s.indexOf("/") === 0) s = s.slice(1);
+    const joined = s ? (seen.cwd ? seen.cwd + "/" + s : s) : seen.cwd;
+    const parts = [];
+    for (const seg of joined.split("/")){
+      if (seg === "" || seg === ".") continue;
+      if (seg === ".."){ parts.pop(); continue; }
+      parts.push(seg);
+    }
+    return parts.join("/");
+  }
+  function permString(f){
+    let s = f.type === "dir" ? "d" : "-";
+    const bits = [[0o400,"r"],[0o200,"w"],[0o100,"x"],[0o040,"r"],[0o020,"w"],[0o010,"x"],[0o004,"r"],[0o002,"w"],[0o001,"x"]];
+    for (const [m, ch] of bits) s += (f.mode & m) ? ch : "-";
+    return s;
+  }
+  function lsLine(f, display){
+    const links = f.type === "dir" ? 2 : 1;
+    return permString(f) + " " + links + " " + f.owner + " " + f.group + " " + f.size + " " + f.date + " " + display;
+  }
+  function classBits(f, user, groups){
+    if (!f) return 0;
+    if (f.owner === user) return (f.mode >> 6) & 7;
+    if (groups.indexOf(f.group) >= 0) return (f.mode >> 3) & 7;
+    return f.mode & 7;
+  }
+  function canTraverse(files, seen, targetPath, sudo, includeSelfDir){
+    if (sudo) return true;
+    const dirs = ancestorsOf(targetPath);
+    if (includeSelfDir) dirs.push(targetPath);
+    for (const d of dirs){
+      const df = findFile(files, d);
+      if (!df) return false;
+      if ((classBits(df, CURRENT_USER, MY_GROUPS) & 1) === 0) return false;
+    }
+    return true;
+  }
+  function tokenize(line){
+    const tokens = []; let cur = "", quote = null, has = false;
+    const s = String(line || "");
+    for (let i = 0; i < s.length; i++){
+      const c = s[i];
+      if (quote){
+        if (c === quote) quote = null;
+        else cur += c;
+        continue;
+      }
+      if (c === '"' || c === "'"){ quote = c; has = true; continue; }
+      if (c === "\\" && i + 1 < s.length){ cur += s[++i]; has = true; continue; }
+      if (c === ">"){
+        if (has || cur){ tokens.push(cur); cur = ""; has = false; }
+        if (s[i+1] === ">"){ tokens.push(">>"); i++; } else tokens.push(">");
+        continue;
+      }
+      if (/\s/.test(c)){ if (has || cur){ tokens.push(cur); cur = ""; has = false; } continue; }
+      cur += c; has = true;
+    }
+    if (quote) return { tokens:null, error:"bash: syntax error: unexpected end of file" };
+    if (has || cur) tokens.push(cur);
+    return { tokens:tokens, error:null };
+  }
+  function parseChmodMode(spec, currentMode){
+    if (/^[0-7]{3}$/.test(spec)) return parseInt(spec, 8);
+    if (/^0[0-7]{3}$/.test(spec)) return parseInt(spec, 8);
+    const parts = spec.split(",");
+    let mode = currentMode;
+    if (!parts.length) return null;
+    for (const part of parts){
+      const m = /^([ugoa]*)([+-=])([rwx]*)$/.exec(part);
+      if (!m) return null;
+      let who = m[1];
+      if (who === "" || who.indexOf("a") >= 0) who = "ugo";
+      const valMap = { r:4, w:2, x:1 };
+      let bits = 0;
+      for (const ch of m[3]) bits |= valMap[ch];
+      for (const cls of [...new Set(who.split(""))]){
+        const shift = cls === "u" ? 6 : cls === "g" ? 3 : 0;
+        const mask = 7 << shift;
+        if (m[2] === "+") mode |= bits << shift;
+        else if (m[2] === "-") mode &= ~(bits << shift);
+        else mode = (mode & ~mask) | (bits << shift);
+      }
+    }
+    return mode & 0o777;
+  }
+  const HELP_LINES = [
+    "使えるコマンド:",
+    "  ls [-l] [-d] [パス]        一覧や権限行を表示する (フォルダの中もパスで指定できる)",
+    "  cd フォルダ / cd ..        フォルダに入る・戻る (x が必要)",
+    "  cat パス                    中身を表示する (フォルダの x とファイルの r が必要)",
+    "  echo 文面 >> ファイル      ファイルに1行足す (w が必要。存在しない場合は作る)",
+    "  chmod 権限 パス             権限を変える (持ち主本人か sudo)",
+    "  chown [持ち主][:グループ] パス / chgrp グループ パス",
+    "  pwd / whoami / id / echo / help",
+    "  sudo コマンド              管理者として実行する (この仮想端末ではパスワード不要)"
+  ];
+  function executeLine(files, seen, rawLine){
+    const out = [];
+    let firstErr = null;
+    function fail(msg){ out.push(msg); if (!firstErr) firstErr = msg; return { out:out, err:firstErr }; }
+    function noteErr(msg){ out.push(msg); if (!firstErr) firstErr = msg; }
+    const tk = tokenize(String(rawLine || ""));
+    if (tk.error) return fail(tk.error);
+    const tokensAll = tk.tokens;
+    if (!tokensAll.length) return { out:out, err:null };
+    let sudo = false;
+    let tokens = tokensAll;
+    if (tokens[0] === "sudo"){
+      sudo = true; tokens = tokens.slice(1);
+      if (!tokens.length) return fail("sudo: コマンドが指定されていません");
+    }
+    const cmd = tokens[0];
+    const args = tokens.slice(1);
+    if (cmd === "pwd"){
+      out.push(seen.cwd ? HOME_DIR + "/" + seen.cwd : HOME_DIR);
+    } else if (cmd === "whoami"){
+      out.push(sudo ? "root" : CURRENT_USER);
+    } else if (cmd === "id"){
+      out.push(sudo ? "uid=0(root) gid=0(root) groups=0(root)" : "uid=1000(aoi) gid=1000(aoi) groups=1000(aoi),1002(reports)");
+    } else if (cmd === "help"){
+      for (const l of HELP_LINES) out.push(l);
+    } else if (cmd === "cd"){
+      if (args.length > 1) return fail("bash: cd: too many arguments");
+      const destInput = args.length ? args[0] : "~";
+      const dest = resolvePath(seen, destInput);
+      if (dest === ""){ seen.cwd = ""; seen.events.push({ type:"cd", path:"", sudo:sudo }); return { out:out, err:null }; }
+      const f = findFile(files, dest);
+      if (!f) return fail("bash: cd: " + destInput + ": No such file or directory");
+      if (f.type !== "dir") return fail("bash: cd: " + destInput + ": Not a directory");
+      if (!canTraverse(files, seen, dest, sudo, true)) return fail("bash: cd: " + destInput + ": Permission denied");
+      seen.cwd = dest;
+      seen.events.push({ type:"cd", path:dest, sudo:sudo });
+    } else if (cmd === "echo"){
+      let redirect = null; const words = [];
+      for (let i = 0; i < args.length; i++){
+        if ((args[i] === ">" || args[i] === ">>") && i + 1 < args.length){ redirect = { op:args[i], target:args[i+1] }; i++; continue; }
+        words.push(args[i]);
+      }
+      const line = words.join(" ");
+      if (!redirect){
+        out.push(line);
+      } else {
+        const target = resolvePath(seen, redirect.target);
+        let f = findFile(files, target);
+        if (f && f.type === "dir") return fail("bash: " + redirect.target + ": Is a directory");
+        if (!canTraverse(files, seen, target, sudo, false)) return fail("bash: " + redirect.target + ": Permission denied");
+        if (f){
+          const canWrite = sudo || (classBits(f, CURRENT_USER, MY_GROUPS) & 2) !== 0;
+          if (!canWrite) return fail("bash: " + redirect.target + ": Permission denied");
+        } else {
+          const parent = parentOf(target);
+          const pf = parent ? findFile(files, parent) : null;
+          if (pf && !sudo && (classBits(pf, CURRENT_USER, MY_GROUPS) & 3) !== 3) return fail("bash: " + redirect.target + ": Permission denied");
+          f = { path:target, type:"file", mode:0o644, owner:CURRENT_USER, group:CURRENT_USER, size:0, date:"Jan  5 09:20", content:"" };
+          files.push(f);
+        }
+        if (redirect.op === ">") f.content = line;
+        else f.content = f.content ? f.content + "\n" + line : line;
+        seen.events.push({ type:"echoWrite", path:target, sudo:sudo });
+      }
+    } else if (cmd === "ls"){
+      let long = false, dirOnly = false; const targets = [];
+      for (const a of args){
+        if (/^-[A-Za-z]+$/.test(a)){
+          for (const ch of a.slice(1)){
+            if (ch === "l") long = true;
+            else if (ch === "d") dirOnly = true;
+            else return fail("ls: invalid option -- '" + ch + "'");
+          }
+        } else targets.push(a);
+      }
+      const shownLong = [];
+      function listDir(dirPath, displayInput){
+        const dirFile = dirPath ? findFile(files, dirPath) : null;
+        if (dirFile){
+          if (!canTraverse(files, seen, dirPath, sudo, false)){ noteErr("ls: cannot open directory '" + displayInput + "': Permission denied"); return; }
+          if (!sudo && (classBits(dirFile, CURRENT_USER, MY_GROUPS) & 4) === 0){ noteErr("ls: cannot open directory '" + displayInput + "': Permission denied"); return; }
+        }
+        const entries = files.filter(x => parentOf(x.path) === dirPath).sort((x, y) => x.path < y.path ? -1 : 1);
+        seen.events.push({ type:"lsDir", path:dirPath, sudo:sudo });
+        if (long){
+          const canStat = !dirFile || sudo || (classBits(dirFile, CURRENT_USER, MY_GROUPS) & 1) !== 0;
+          for (const e of entries){
+            if (!canStat){ noteErr("ls: cannot access '" + (dirPath ? dirPath + "/" : "") + basenameOf(e.path) + "': Permission denied"); continue; }
+            out.push(lsLine(e, basenameOf(e.path))); shownLong.push(e.path);
+          }
+        } else {
+          for (const e of entries) out.push(basenameOf(e.path));
+        }
+      }
+      if (!targets.length){
+        listDir(seen.cwd, ".");
+      } else {
+        for (const t of targets){
+          const resolved = resolvePath(seen, t);
+          const f = resolved === "" ? null : findFile(files, resolved);
+          if (resolved === "" || (f && f.type === "dir" && !dirOnly)){
+            listDir(resolved, t);
+            continue;
+          }
+          if (!f){ noteErr("ls: cannot access '" + t + "': No such file or directory"); continue; }
+          if (!canTraverse(files, seen, resolved, sudo, false)){ noteErr("ls: cannot access '" + t + "': Permission denied"); continue; }
+          if (long){ out.push(lsLine(f, t)); shownLong.push(resolved); }
+          else out.push(t);
+        }
+      }
+      if (shownLong.length) seen.events.push({ type:"lsLong", paths:shownLong.slice(), sudo:sudo });
+    } else if (cmd === "cat"){
+      if (!args.length) return fail("cat: missing operand");
+      for (const t of args){
+        const resolved = resolvePath(seen, t);
+        const f = findFile(files, resolved);
+        if (!f){ noteErr("cat: " + t + ": No such file or directory"); continue; }
+        if (f.type === "dir"){ noteErr("cat: " + t + ": Is a directory"); continue; }
+        if (!canTraverse(files, seen, resolved, sudo, false)){ noteErr("cat: " + t + ": Permission denied"); continue; }
+        const canRead = sudo || (classBits(f, CURRENT_USER, MY_GROUPS) & 4) !== 0;
+        if (!canRead){ noteErr("cat: " + t + ": Permission denied"); continue; }
+        for (const l of String(f.content || "").split("\n")) out.push(l);
+        seen.events.push({ type:"cat", path:resolved, sudo:sudo });
+      }
+    } else if (cmd === "chmod"){
+      if (args.length < 2) return fail("chmod: missing operand");
+      const modeSpec = args[0]; const targetArgs = args.slice(1);
+      const probe = parseChmodMode(modeSpec, 0o644);
+      if (probe === null) return fail("chmod: invalid mode: '" + modeSpec + "'");
+      for (const t of targetArgs){
+        const resolved = resolvePath(seen, t);
+        const f = findFile(files, resolved);
+        if (!f){ noteErr("chmod: cannot access '" + t + "': No such file or directory"); continue; }
+        if (!canTraverse(files, seen, resolved, sudo, false)){ noteErr("chmod: cannot access '" + t + "': Permission denied"); continue; }
+        if (!sudo && f.owner !== CURRENT_USER){ noteErr("chmod: changing permissions of '" + t + "': Operation not permitted"); continue; }
+        f.mode = parseChmodMode(modeSpec, f.mode);
+      }
+    } else if (cmd === "chown"){
+      if (args.length < 2) return fail("chown: missing operand");
+      const spec = args[0]; const targetArgs = args.slice(1);
+      const ci = spec.indexOf(":");
+      const ownerPart = ci >= 0 ? spec.slice(0, ci) : spec;
+      const groupPart = ci >= 0 ? spec.slice(ci + 1) : "";
+      if (ownerPart && USERS.indexOf(ownerPart) < 0) return fail("chown: invalid user: '" + ownerPart + "'");
+      if (groupPart && GROUPS.indexOf(groupPart) < 0) return fail("chown: invalid group: '" + groupPart + "'");
+      for (const t of targetArgs){
+        const resolved = resolvePath(seen, t);
+        const f = findFile(files, resolved);
+        if (!f){ noteErr("chown: cannot access '" + t + "': No such file or directory"); continue; }
+        const newOwner = ownerPart || f.owner;
+        const newGroup = groupPart || f.group;
+        const permitted = sudo || (f.owner === CURRENT_USER && newOwner === CURRENT_USER && (newGroup === f.group || MY_GROUPS.indexOf(newGroup) >= 0));
+        if (!permitted){ noteErr("chown: changing ownership of '" + t + "': Operation not permitted"); continue; }
+        f.owner = newOwner; f.group = newGroup;
+      }
+    } else if (cmd === "chgrp"){
+      if (args.length < 2) return fail("chgrp: missing operand");
+      const groupPart = args[0]; const targetArgs = args.slice(1);
+      if (GROUPS.indexOf(groupPart) < 0) return fail("chgrp: invalid group: '" + groupPart + "'");
+      for (const t of targetArgs){
+        const resolved = resolvePath(seen, t);
+        const f = findFile(files, resolved);
+        if (!f){ noteErr("chgrp: cannot access '" + t + "': No such file or directory"); continue; }
+        const permitted = sudo || (f.owner === CURRENT_USER && MY_GROUPS.indexOf(groupPart) >= 0);
+        if (!permitted){ noteErr("chgrp: changing group of '" + t + "': Operation not permitted"); continue; }
+        f.group = groupPart;
+      }
+    } else {
+      return fail("bash: " + cmd + ": command not found");
+    }
+    return { out:out, err:firstErr };
+  }
+  function runLines(files, seen, lines){
+    let firstErr = null;
+    const allOut = [];
+    for (const line of lines){
+      const r = executeLine(files, seen, line);
+      for (const o of r.out) allOut.push(o);
+      if (!firstErr && r.err) firstErr = r.err;
+    }
+    return { out:allOut, err:firstErr };
+  }
+  const TASKS = [
+    { id:"see-report-perm", prompt:"`ls -l report.txt` を実行し、`report.txt` の権限・持ち主・グループを確認する（cat では読めません）",
+      hint:"スターターの ls は名前だけです。詳細表示で権限行を見ます。先頭の9文字を3つの枠に分けて読みます。",
+      ref:"ls -l report.txt",
+      answer:"report.txt は ----------（000）で、持ち主もグループも aoi です。どの枠にも r が無いため cat は Permission denied になります。ファイルが消えたわけではありません。" },
+    { id:"fix-report-read", prompt:"`report.txt` を「持ち主 aoi だけが読める（書けないまま）」形に直し、cat で読めるところまで行う",
+      hint:"自分のファイルで、持ち主の枠だけに読む権限を足します。グループやその他には広げません。直したら cat で確認します。",
+      ref:"chmod 400 report.txt\ncat report.txt",
+      answer:"000 に持ち主の r だけを足すと 400（-r--------）になり、cat で読めます。chmod 777 や a+r では他の利用者にも広がるため合いません。sudo で読むだけではファイルの権限は直りません。" },
+    { id:"fix-notes-write", prompt:"読み取り専用の `notes.txt`（持ち主 aoi は444）に、持ち主が書けるように書き込みだけを足す（グループ・その他は変えない）",
+      hint:"持ち主の枠に w が無いことが原因です。記号なら u を、数字なら持ち主の枠だけを上げます。",
+      ref:"chmod u+w notes.txt",
+      answer:"444（-r--r--r--）に u+w を足すと 644（-rw-r--r--）になり持ち主が書けます。666 や 777 では他者にも書き込みが広がるため合いません。" },
+    { id:"fix-shared-group-read", prompt:"持ち主が ren の `shared.txt`（600、グループ reports）を、reports のメンバーである aoi が読めるように直し、cat で読む（持ち主は ren のまま、他者には広げない）",
+      hint:"aoi は持ち主ではないのでグループの枠が当たります。グループに r を足すには持ち主か管理者として行います。",
+      ref:"sudo chmod g+r shared.txt\ncat shared.txt",
+      answer:"グループ reports に r が足され 640（-rw-r-----）になり、aoi はグループとして読めます。chmod o+r の 604 ではその他にも読めるため合いません。777 では過剰です。sudo なしの chmod は持ち主ではないため Operation not permitted になります。" },
+    { id:"fix-project-enter", prompt:"`ls project` では名前が見えるのに `cat project/plan.txt` が読めない。原因を直し、`project/plan.txt` を読めるようにする（project の他の枠は変えない）",
+      hint:"フォルダへの x は中に入る意味です。一覧を見る r と、中のファイルを触る x は別の権限です。持ち主の枠だけを見ます。",
+      ref:"chmod u+x project\ncat project/plan.txt",
+      answer:"project は 640（drw-r-----）で持ち主に x が無く、中のファイルに届けませんでした。u+x で740（drwxr-----）になり plan.txt が読めます。cd project が成功する書き方でも同じです。777 では他者にも中に入れます。" },
+    { id:"fix-vault-list", prompt:"`vault` フォルダはファイル名が分かれば `vault/keylist.txt` は読めるのに、`ls vault` は Permission denied になる。直して `ls vault` で中身の一覧が見えるようにする（グループの枠は変えない）",
+      hint:"フォルダの r は一覧を見る、x は中に入るです。持ち主 aoi の枠で不足しているのはどちらでしょうか。",
+      ref:"chmod u+r vault\nls vault",
+      answer:"vault は 150（d--xr-x---）で、持ち主 aoi は x だけがあり一覧は見られませんでした。u+r で550（dr-xr-x---）になり ls vault ができます。グループの枠にはもともと r-x があり、変える必要はありません。" },
+    { id:"fix-handover-owner", prompt:"`handover.txt`（持ち主 ren、600）を、aoi が読めるようにする。権限を広げるのではなく持ち主を aoi に変えて直し、cat で読む",
+      hint:"自分のものではないファイルは chmod できません。持ち主を変える操作には管理者として行う形を使います。",
+      ref:"sudo chown aoi handover.txt\ncat handover.txt",
+      answer:"sudo chown aoi handover.txt で持ち主が aoi になり、600 のまま aoi が読めます。sudo なしでは Operation not permitted です。chmod 777 では持ち主は変わらず、他者にも広がります。" },
+    { id:"tighten-public-note", prompt:"`public-note.txt`（666）は誰でも書き換えられます。「持ち主 aoi は読み書き、グループ reports は読み取り、その他は何もできない」形に締める",
+      hint:"広げる事故を直すときは3つの枠をそれぞれ決めます。数字なら各枠の合計を考えます。",
+      ref:"chmod 640 public-note.txt",
+      answer:"666 から 640（-rw-r-----）に締めると、持ち主だけが書き込み、reports は読み取りだけ、その他はできません。644 ではその他も読めてしまいます。777 は逆に広げてしまいます。" },
+    { id:"fix-final-report-group", prompt:"`final-report.txt`（持ち主 ren、グループ aoi、600）は reports のメンバーである aoi が読めません。グループを reports に変え、グループが読めるよう直して、cat で読む（持ち主は ren のまま）",
+      hint:"原因は2つあります。aoi が当たる枠（グループ名）と、その枠の r の有無の両方を見ます。どちらも持ち主ではない操作になります。",
+      ref:"sudo chgrp reports final-report.txt\nsudo chmod g+r final-report.txt\ncat final-report.txt",
+      answer:"グループを reports に変え、g+r で640（-rw-r-----、持ち主 ren、グループ reports）になると aoi が読めます。グループ変更だけでは 600 のままグループに r が無く、chmod だけではグループ aoi の枠で reports のメンバーには広がりません。" }
+  ];
+  function taskDone(id, files, seen){
+    const f = (n) => findFile(files, n);
+    const catOk = (p) => seen.events.some(e => e.type === "cat" && e.path === p && !e.sudo);
+    if (id === "see-report-perm") return seen.events.some(e => e.type === "lsLong" && e.paths.indexOf("report.txt") >= 0);
+    if (id === "fix-report-read"){ const x = f("report.txt"); return !!x && x.mode === 0o400 && catOk("report.txt"); }
+    if (id === "fix-notes-write"){ const x = f("notes.txt"); return !!x && x.mode === 0o644; }
+    if (id === "fix-shared-group-read"){ const x = f("shared.txt"); return !!x && x.mode === 0o640 && x.owner === "ren" && x.group === "reports" && catOk("shared.txt"); }
+    if (id === "fix-project-enter"){ const x = f("project"); return !!x && x.mode === 0o740 && (catOk("project/plan.txt") || seen.events.some(e => e.type === "cd" && e.path === "project" && !e.sudo)); }
+    if (id === "fix-vault-list"){ const x = f("vault"); return !!x && x.mode === 0o550 && seen.events.some(e => e.type === "lsDir" && e.path === "vault" && !e.sudo); }
+    if (id === "fix-handover-owner"){ const x = f("handover.txt"); return !!x && x.owner === "aoi" && x.mode === 0o600 && catOk("handover.txt"); }
+    if (id === "tighten-public-note"){ const x = f("public-note.txt"); return !!x && x.mode === 0o640 && x.owner === "aoi" && x.group === "reports"; }
+    if (id === "fix-final-report-group"){ const x = f("final-report.txt"); return !!x && x.owner === "ren" && x.group === "reports" && x.mode === 0o640 && catOk("final-report.txt"); }
+    return false;
+  }
+  function selfTest(){
+    for (const t of TASKS){
+      const files = initialFiles(); const seen = initialSeen();
+      runLines(files, seen, t.ref.split("\n"));
+      console.assert(taskDone(t.id, files, seen), "linux-permission-practice: ref satisfies " + t.id);
+    }
+    const altCases = [
+      ["chmod u+r report.txt\ncat report.txt", "fix-report-read"],
+      ["chmod 644 notes.txt", "fix-notes-write"],
+      ["sudo chmod 640 shared.txt\ncat shared.txt", "fix-shared-group-read"],
+      ["chmod 740 project\ncat project/plan.txt", "fix-project-enter"],
+      ["chmod 550 vault\nls vault", "fix-vault-list"],
+      ["sudo chown aoi:reports handover.txt\ncat handover.txt", "fix-handover-owner"],
+      ["chmod u=rw,g=r,o= public-note.txt", "tighten-public-note"],
+      ["sudo chown ren:reports final-report.txt\nsudo chmod 640 final-report.txt\ncat final-report.txt", "fix-final-report-group"]
+    ];
+    for (const [input, id] of altCases){
+      const files = initialFiles(); const seen = initialSeen();
+      runLines(files, seen, input.split("\n"));
+      console.assert(taskDone(id, files, seen), "linux-permission-practice: alternative satisfies " + id);
+    }
+    const rejectCases = [
+      ["cat report.txt", "see-report-perm"],
+      ["ls report.txt", "see-report-perm"],
+      ["sudo cat report.txt", "fix-report-read"],
+      ["chmod 777 report.txt\ncat report.txt", "fix-report-read"],
+      ["chmod 666 notes.txt", "fix-notes-write"],
+      ["chmod 777 notes.txt", "fix-notes-write"],
+      ["chmod g+r shared.txt\ncat shared.txt", "fix-shared-group-read"],
+      ["sudo chmod o+r shared.txt\ncat shared.txt", "fix-shared-group-read"],
+      ["sudo chmod 777 shared.txt\ncat shared.txt", "fix-shared-group-read"],
+      ["ls project", "fix-project-enter"],
+      ["chmod g+x project\ncat project/plan.txt", "fix-project-enter"],
+      ["ls vault", "fix-vault-list"],
+      ["chmod g+r vault\nls vault", "fix-vault-list"],
+      ["cat vault/keylist.txt", "fix-vault-list"],
+      ["chown aoi handover.txt\ncat handover.txt", "fix-handover-owner"],
+      ["sudo chmod 777 handover.txt\ncat handover.txt", "fix-handover-owner"],
+      ["chmod 644 public-note.txt", "tighten-public-note"],
+      ["chmod 777 public-note.txt", "tighten-public-note"],
+      ["sudo chgrp reports final-report.txt\ncat final-report.txt", "fix-final-report-group"],
+      ["sudo chmod g+r final-report.txt\ncat final-report.txt", "fix-final-report-group"]
+    ];
+    for (const [input, id] of rejectCases){
+      const files = initialFiles(); const seen = initialSeen();
+      runLines(files, seen, input.split("\n"));
+      console.assert(!taskDone(id, files, seen), "linux-permission-practice: reject does not satisfy " + id);
+    }
+  }
+  selfTest();
+  // ==CORE-END==
+  // ---- UI -----------------------------------------------------------------
+  let files = initialFiles();
+  let seen = initialSeen();
+  let transcript = [];
+  const termEl = $("term"), cmdEl = $("cmd"), errEl = $("err"), statusEl = $("status"), countEl = $("taskCount");
+  function setStatus(text, ok){
+    statusEl.textContent = text || "";
+    statusEl.className = ok ? "ok" : "";
+  }
+  function renderTerm(){
+    termEl.textContent = transcript.join("\n");
+    termEl.scrollTop = termEl.scrollHeight;
+  }
+  function initTranscript(){
+    transcript = [
+      "仮想端末に接続しました: aoi@edu-sim:~$",
+      "ホームは " + HOME_DIR + " です。`help` で使えるコマンドを確認できます。",
+      PROMPT
+    ];
+    renderTerm();
+  }
+  const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); for (const k of kids) { if (k === null || k === undefined) continue; e.append(k.nodeType ? k : document.createTextNode(String(k))); } return e; };
+  const taskStates = TASKS.map(t => {
+    const mark = el("div", { className:"mark" });
+    mark.setAttribute("data-result", "");
+    const hintBox = el("div", { className:"hint", hidden:true }, t.hint);
+    const answerBox = el("div", { className:"answerbox", hidden:true }, el("code", {}, t.ref), el("p", {}, t.answer));
+    const hintBtn = el("button", { type:"button", className:"btn" }, "ヒント");
+    const ansBtn = el("button", { type:"button", className:"btn" }, "解答を見る");
+    const state = { task:t, mark, hintBox, answerBox, hintBtn, ansBtn, achieved:false, seenBeforeAnswer:false, seenBeforeAchieved:false };
+    hintBtn.addEventListener("click", () => {
+      hintBox.hidden = !hintBox.hidden;
+      hintBtn.textContent = hintBox.hidden ? "ヒント" : "ヒントを隠す";
+    });
+    ansBtn.addEventListener("click", () => {
+      const opening = answerBox.hidden;
+      answerBox.hidden = !opening;
+      if (opening && !state.achieved) state.seenBeforeAnswer = true;
+      ansBtn.textContent = opening ? "解答を隠す" : "解答を見る";
+    });
+    const li = el("li", {}, mark, el("div", { className:"prompt" }, t.prompt), el("div", { className:"btns" }, hintBtn, ansBtn), hintBox, answerBox);
+    li.setAttribute("data-task", t.id);
+    state.li = li;
+    $("tasks").append(li);
+    return state;
+  });
+  function updateTasks(){
+    let done = 0, seenDone = 0;
+    for (const s of taskStates){
+      s.li.classList.toggle("done", s.achieved);
+      s.li.classList.toggle("done-after", s.achieved && s.seenBeforeAchieved);
+      s.mark.textContent = s.achieved ? (s.seenBeforeAchieved ? "○ 達成（解答を見て達成）" : "○ 達成") : "";
+      if (s.achieved){ done++; if (s.seenBeforeAchieved) seenDone++; }
+    }
+    countEl.textContent = "達成 " + done + " / " + TASKS.length + (seenDone ? "（うち解答を見て達成 " + seenDone + "）" : "");
+    $("shown").textContent = done + " / " + TASKS.length + " 達成";
+    $("resMeta").textContent = HOME_DIR;
+  }
+  function evaluateTasks(){
+    const newly = [];
+    for (const s of taskStates){
+      if (!s.achieved && taskDone(s.task.id, files, seen)) newly.push(s);
+    }
+    for (const s of newly){
+      s.achieved = true;
+      s.seenBeforeAchieved = s.seenBeforeAnswer;
+      s.answerBox.hidden = false;
+      s.ansBtn.textContent = "解答を隠す";
+    }
+    if (newly.length) updateTasks();
+    return newly;
+  }
+  function applyBatch(raw){
+    const q = String(raw || "").normalize("NFKC").trim();
+    if (!q){
+      errEl.textContent = "";
+      cmdEl.classList.remove("bad");
+      setStatus("コマンドを入力して「実行」を押してください。");
+      return;
+    }
+    const lines = q.split("\n").map(s => s.trim()).filter(s => s.length > 0 && s[0] !== "#");
+    if (!lines.length){
+      setStatus("コマンドを入力して「実行」を押してください。");
+      return;
+    }
+    const errors = [];
+    for (const line of lines){
+      transcript.push(PROMPT + " " + line);
+      const r = executeLine(files, seen, line);
+      for (const o of r.out) transcript.push(o);
+      if (r.err) errors.push(r.err);
+    }
+    transcript.push(PROMPT);
+    renderTerm();
+    if (errors.length){
+      errEl.textContent = errors.join(" / ");
+      cmdEl.classList.add("bad");
+    } else {
+      errEl.textContent = "";
+      cmdEl.classList.remove("bad");
+    }
+    const newly = evaluateTasks();
+    updateTasks();
+    if (newly.length) setStatus("○ 達成: " + newly.map(s => s.task.prompt).join(" / "), true);
+    else if (errors.length) setStatus("実行できませんでした。端末のエラー行と、現在の利用者が当たる枠（持ち主・グループ・その他）を見て、書き直して再実行してください。777 など広げすぎた権限では達成になりません。");
+    else setStatus("新しい達成はありませんでした。端末の権限行・持ち主・グループと、タスクで指定された直し方を比べてください。広げすぎた権限では達成になりません。");
+  }
+  $("run").addEventListener("click", () => applyBatch(cmdEl.value));
+  $("clear").addEventListener("click", () => {
+    cmdEl.value = "";
+    errEl.textContent = "";
+    cmdEl.classList.remove("bad");
+    setStatus("入力を消しました。ファイルの状態は変わりません。");
+    cmdEl.focus();
+  });
+  cmdEl.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.isComposing && e.keyCode !== 229){
+      e.preventDefault();
+      applyBatch(cmdEl.value);
+    }
+  });
+  $("reset").addEventListener("click", () => {
+    files = initialFiles();
+    seen = initialSeen();
+    cmdEl.value = "";
+    cmdEl.classList.remove("bad");
+    errEl.textContent = "";
+    setStatus("");
+    initTranscript();
+    document.querySelector("details.guide").open = true;
+    const moreEl = $("detailsMore"); if (moreEl) moreEl.open = false;
+    for (const s of taskStates){
+      s.achieved = false; s.seenBeforeAnswer = false; s.seenBeforeAchieved = false;
+      s.hintBox.hidden = true; s.hintBtn.textContent = "ヒント";
+      s.answerBox.hidden = true; s.ansBtn.textContent = "解答を見る";
+    }
+    updateTasks();
+    cmdEl.focus();
+  });
+  initTranscript();
+  updateTasks();
+  cmdEl.focus();
+})();
+</script>
+</body>
+</html>

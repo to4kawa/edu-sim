@@ -1,0 +1,300 @@
+schema: sim-spec/v1
+id: linux-permission-practice
+version: "1.0.0"
+case_sensitive: true
+title: 権限の事故と直し方
+tool: Linux (bash / chmod・chown・chgrp)
+audience: linux-permission を終えた人（権限の読み方は学んだが、事故の切り分けは初めての人）
+language: ja
+summary: >
+  画面の中だけの仮想端末で、読めない・書けない・入れないなどの症状から原因を
+  切り分け、最小の権限の直し方を実行して確認する 1 枚 HTML の教材。
+  利用者・ファイル・中身はすべて架空。何でも 777 にする答えは達成にしない。
+  linux-permission（権限の読み方）の続きとして、実務の切り分けに絞る。全9問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - ls -l の権限行から、現在の利用者が当たる枠（持ち主・グループ・その他）と不足する文字を切り分けられる
+  - ファイルの r・w の不足を、対象の枠だけを直して解消し、cat や書き込みで確認できる
+  - フォルダの r（一覧を見る）と x（中に入る）の不足を見分け、それぞれ直せる
+  - 持ち主でないファイルの権限変更や所有者変更に sudo が必要な場面を判断できる
+  - 広げすぎた権限（666 など）を枠ごとに締め直せる
+  - グループ変更と権限変更の両方が必要な事故を、順に直せる
+
+prerequisites:
+  - linux-permission: ls -l の権限行の読み方（種類・3枠・数字への換算）、chmod / chown / chgrp の基本、sudo の考え方
+  - コマンド名・利用者名・ファイル名・パスの大文字小文字は区別されること（case_sensitive: true）
+
+dataset:
+  home: /home/aoi
+  current_user: aoi
+  current_user_groups: [aoi, reports]
+  users: [aoi, ren]
+  groups: [aoi, reports]
+  files:
+    - { path: project, type: dir, mode: "640", owner: aoi, group: aoi }
+    - { path: vault, type: dir, mode: "150", owner: aoi, group: reports }
+    - { path: final-report.txt, type: file, mode: "600", owner: ren, group: aoi, content: "最終報告の下書き\n締切前に直す" }
+    - { path: handover.txt, type: file, mode: "600", owner: ren, group: reports, content: "引き継ぎメモ\n次の担当へ" }
+    - { path: notes.txt, type: file, mode: "444", owner: aoi, group: aoi, content: "連絡事項\n会議は金曜です" }
+    - { path: project/plan.txt, type: file, mode: "644", owner: aoi, group: aoi, content: "企画のメモ\n表紙を直す" }
+    - { path: public-note.txt, type: file, mode: "666", owner: aoi, group: reports, content: "みんなの掲示メモ\n書き換えに注意" }
+    - { path: report.txt, type: file, mode: "000", owner: aoi, group: aoi, content: "月次報告の下書き\nまだ確認中" }
+    - { path: shared.txt, type: file, mode: "600", owner: ren, group: reports, content: "共有資料\n研修の案内" }
+    - { path: vault/keylist.txt, type: file, mode: "640", owner: aoi, group: reports, content: "鍵の貸出台帳（架空）\n倉庫の鍵 1本" }
+    - { path: welcome.txt, type: file, mode: "644", owner: aoi, group: aoi, content: "ようこそ。架空の練習用フォルダです。" }
+  notes:
+    - "数値と名前は架空の固定値。リセットで初期状態に戻る"
+    - "project は 640（持ち主 rw-、グループ r--）のため ls では名前が見えるが、持ち主に x が無く中のファイルは読めない"
+    - "vault は 150（持ち主 --x、グループ r-x）のため、ファイル名が分かれば keylist.txt は読めるが ls vault はできない"
+
+virtual_terminal:
+  scope: >
+    画面の中だけで動く小さな仮想端末。ホーム直下と project / vault の中のファイルだけを扱う。
+    cd でフォルダに入る操作に対応する。cp・mv・mkdir は扱わない。
+  supported:
+    - "ls [-l] [-d] [パス]"
+    - "cd フォルダ（..・~・/home/aoi も可）"
+    - "cat パス"
+    - "echo 文面 >> ファイル / echo 文面 > ファイル"
+    - "chmod <数字3桁|記号> パス"
+    - "chown [持ち主][:グループ] パス"
+    - "chgrp グループ パス"
+    - "pwd / whoami / id / echo / help"
+    - "sudo <コマンド>（管理者として実行。仮想端末ではパスワード不要という教材上の約束）"
+  semantics:
+    - "cat は、すべての親フォルダに x があり、ファイル自体の現在の利用者の枠に r がある場合にだけ読める。ls でフォルダの中身を見るには r が必要で、一覧の名前だけなら親フォルダの x は要らない。cd には x が必要"
+    - "chmod の記号は [ugoa]*[+-=][rwx]* をカンマで区切って複数書ける。数字は3桁（先頭に0を付けた4桁も可）"
+    - "chmod は持ち主本人か sudo のみ。chown で他の利用者を新しい持ち主に指定する操作と、属していないグループへの変更は sudo が必要。chgrp は持ち主本人が属するグループへなら sudo なしで可能"
+    - "エラー文は実際の coreutils / bash に近い英語の文（Permission denied、Operation not permitted、No such file or directory など）を端末に出し、処理は止めず次の行へ進む"
+  verified_with_real_tools: >
+    実際の bash / coreutils で次を照合した: 000 のファイルの cat が Permission denied になること、
+    ls -l は親フォルダへの x があれば権限行を表示できること、640 のフォルダは名前が見えても cd と
+    中のファイルの cat が Permission denied になること、150 のフォルダは ls が Permission denied に
+    なるがファイル名が分かれば cat できること、u+x で740・u+r で550 になる数値の換算。
+
+judging:
+  type: command
+  semantics: >
+    入力欄に書かれた複数行を 1 回の実行で上から順に実行し、実行後のファイル状態
+    （権限・持ち主・グループ）と、sudo なしで cat・ls・cd が成功した記録で全タスクを一度に照らす。
+    条件を満たしたタスクに「○ 達成」を付け、タスクごとの「✕ 不正解」は出さない。
+    一度付いた ○ はリセットまで消えない。解答を見てから達成した場合は done-after として区別する。
+    状態は実行をまたいで引き継がれるため、accept / reject はリセット直後の初期状態から実行する形で書く。
+    777 にして済ませる答えは最小の権限を指定したすべてのタスクで正確な権限値と照らすため達成にならない。
+    sudo で一時的に読むだけではファイルの権限は直らないため、達成条件には入れない。
+
+input_rules:
+  - "コマンドは入力欄に 1 行に 1 つずつ書く（複数行をまとめて実行できる。複数操作が必要な回答は改行で区切って 1 要素にする）"
+  - "コマンド名・利用者名・ファイル名・パスの大文字小文字は区別する(case_sensitive: true。実際の Linux と同じ)"
+  - "全角の英数字と記号は半角にそろえる(NFKC)。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。入力欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+  - "行頭の # の行はコメントとして無視する"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    top: guidance（折りたたみ可、初回は開いた状態。できるようになること・進め方・解く順番のみで250字以内）
+    left_panel: 仮想端末の出力（スクロールバック）+ コマンド入力欄（複数行）+ 実行・クリアボタン + エラー行 + role=status の判定文（1 か所だけ）
+    right_panel: task checklist（#tasks > li、data-task ごとの「○ 達成」表示。done / done-after。ヒントと解答は最初は閉じた状態）
+  style: dark terminal, monospace, accessible contrast, no external fonts/libraries
+  reset: restores all files to the initial owner/group/mode and cwd, clears terminal/input/errors/status, resets tasks and hint/answer open state, guidance back to open
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    構文の誤りは端末のエラー行に加え、実行欄の近くのエラー行にも出し、クラッシュしない。
+    新しい達成がなければ実行欄の近くに 1 回だけその旨を出す。
+
+tasks:
+  - id: see-report-perm
+    type: command
+    prompt: "`ls -l report.txt` を実行し、`report.txt` の権限・持ち主・グループを確認する（cat では読めません）"
+    hint: "スターターの ls は名前だけです。詳細表示で権限行を見ます。先頭の9文字を3つの枠に分けて読みます。"
+    accept:
+      - "ls -l report.txt"
+      - "ls -l"
+    reject:
+      - "cat report.txt"
+      - "ls report.txt"
+    reference_query: "ls -l report.txt"
+    explanation: "report.txt は ----------（000）で、持ち主もグループも aoi です。どの枠にも r が無いため cat は Permission denied になります。ファイルが消えたわけではありません。"
+  - id: fix-report-read
+    type: command
+    prompt: "`report.txt` を「持ち主 aoi だけが読める（書けないまま）」形に直し、cat で読めるところまで行う"
+    hint: "自分のファイルで、持ち主の枠だけに読む権限を足します。グループやその他には広げません。直したら cat で確認します。"
+    accept:
+      - |-
+        chmod 400 report.txt
+        cat report.txt
+      - |-
+        chmod u+r report.txt
+        cat report.txt
+    reject:
+      - "sudo cat report.txt"
+      - |-
+        chmod 777 report.txt
+        cat report.txt
+    reference_query: |-
+      chmod 400 report.txt
+      cat report.txt
+    explanation: "000 に持ち主の r だけを足すと 400（-r--------）になり、cat で読めます。chmod 777 や a+r では他の利用者にも広がるため合いません。sudo で読むだけではファイルの権限は直りません。"
+  - id: fix-notes-write
+    type: command
+    prompt: "読み取り専用の `notes.txt`（持ち主 aoi は444）に、持ち主が書けるように書き込みだけを足す（グループ・その他は変えない）"
+    hint: "持ち主の枠に w が無いことが原因です。記号なら u を、数字なら持ち主の枠だけを上げます。"
+    accept:
+      - "chmod u+w notes.txt"
+      - "chmod 644 notes.txt"
+    reject:
+      - "chmod 666 notes.txt"
+      - "chmod 777 notes.txt"
+    reference_query: "chmod u+w notes.txt"
+    explanation: "444（-r--r--r--）に u+w を足すと 644（-rw-r--r--）になり持ち主が書けます。666 や 777 では他者にも書き込みが広がるため合いません。"
+  - id: fix-shared-group-read
+    type: command
+    prompt: "持ち主が ren の `shared.txt`（600、グループ reports）を、reports のメンバーである aoi が読めるように直し、cat で読む（持ち主は ren のまま、他者には広げない）"
+    hint: "aoi は持ち主ではないのでグループの枠が当たります。グループに r を足すには持ち主か管理者として行います。"
+    accept:
+      - |-
+        sudo chmod g+r shared.txt
+        cat shared.txt
+      - |-
+        sudo chmod 640 shared.txt
+        cat shared.txt
+    reject:
+      - |-
+        chmod g+r shared.txt
+        cat shared.txt
+      - |-
+        sudo chmod o+r shared.txt
+        cat shared.txt
+      - |-
+        sudo chmod 777 shared.txt
+        cat shared.txt
+    reference_query: |-
+      sudo chmod g+r shared.txt
+      cat shared.txt
+    explanation: "グループ reports に r が足され 640（-rw-r-----）になり、aoi はグループとして読めます。chmod o+r の 604 ではその他にも読めるため合いません。777 では過剰です。sudo なしの chmod は持ち主ではないため Operation not permitted になります。"
+  - id: fix-project-enter
+    type: command
+    prompt: "`ls project` では名前が見えるのに `cat project/plan.txt` が読めない。原因を直し、`project/plan.txt` を読めるようにする（project の他の枠は変えない）"
+    hint: "フォルダへの x は中に入る意味です。一覧を見る r と、中のファイルを触る x は別の権限です。持ち主の枠だけを見ます。"
+    accept:
+      - |-
+        chmod u+x project
+        cat project/plan.txt
+      - |-
+        chmod 740 project
+        cat project/plan.txt
+    reject:
+      - "ls project"
+      - |-
+        chmod g+x project
+        cat project/plan.txt
+    reference_query: |-
+      chmod u+x project
+      cat project/plan.txt
+    explanation: "project は 640（drw-r-----）で持ち主に x が無く、中のファイルに届けませんでした。u+x で740（drwxr-----）になり plan.txt が読めます。cd project が成功する書き方でも同じです。777 では他者にも中に入れます。"
+  - id: fix-vault-list
+    type: command
+    prompt: "`vault` フォルダはファイル名が分かれば `vault/keylist.txt` は読めるのに、`ls vault` は Permission denied になる。直して `ls vault` で中身の一覧が見えるようにする（グループの枠は変えない）"
+    hint: "フォルダの r は一覧を見る、x は中に入るです。持ち主 aoi の枠で不足しているのはどちらでしょうか。"
+    accept:
+      - |-
+        chmod u+r vault
+        ls vault
+      - |-
+        chmod 550 vault
+        ls vault
+    reject:
+      - "ls vault"
+      - |-
+        chmod g+r vault
+        ls vault
+      - "cat vault/keylist.txt"
+    reference_query: |-
+      chmod u+r vault
+      ls vault
+    explanation: "vault は 150（d--xr-x---）で、持ち主 aoi は x だけがあり一覧は見られませんでした。u+r で550（dr-xr-x---）になり ls vault ができます。グループの枠にはもともと r-x があり、変える必要はありません。"
+  - id: fix-handover-owner
+    type: command
+    prompt: "`handover.txt`（持ち主 ren、600）を、aoi が読めるようにする。権限を広げるのではなく持ち主を aoi に変えて直し、cat で読む"
+    hint: "自分のものではないファイルは chmod できません。持ち主を変える操作には管理者として行う形を使います。"
+    accept:
+      - |-
+        sudo chown aoi handover.txt
+        cat handover.txt
+      - |-
+        sudo chown aoi:reports handover.txt
+        cat handover.txt
+    reject:
+      - |-
+        chown aoi handover.txt
+        cat handover.txt
+      - |-
+        sudo chmod 777 handover.txt
+        cat handover.txt
+    reference_query: |-
+      sudo chown aoi handover.txt
+      cat handover.txt
+    explanation: "sudo chown aoi handover.txt で持ち主が aoi になり、600 のまま aoi が読めます。sudo なしでは Operation not permitted です。chmod 777 では持ち主は変わらず、他者にも広がります。"
+  - id: tighten-public-note
+    type: command
+    prompt: "`public-note.txt`（666）は誰でも書き換えられます。「持ち主 aoi は読み書き、グループ reports は読み取り、その他は何もできない」形に締める"
+    hint: "広げる事故を直すときは3つの枠をそれぞれ決めます。数字なら各枠の合計を考えます。"
+    accept:
+      - "chmod 640 public-note.txt"
+      - "chmod u=rw,g=r,o= public-note.txt"
+    reject:
+      - "chmod 644 public-note.txt"
+      - "chmod 777 public-note.txt"
+    reference_query: "chmod 640 public-note.txt"
+    explanation: "666 から 640（-rw-r-----）に締めると、持ち主だけが書き込み、reports は読み取りだけ、その他はできません。644 ではその他も読めてしまいます。777 は逆に広げてしまいます。"
+  - id: fix-final-report-group
+    type: command
+    prompt: "`final-report.txt`（持ち主 ren、グループ aoi、600）は reports のメンバーである aoi が読めません。グループを reports に変え、グループが読めるよう直して、cat で読む（持ち主は ren のまま）"
+    hint: "原因は2つあります。aoi が当たる枠（グループ名）と、その枠の r の有無の両方を見ます。どちらも持ち主ではない操作になります。"
+    accept:
+      - |-
+        sudo chgrp reports final-report.txt
+        sudo chmod g+r final-report.txt
+        cat final-report.txt
+      - |-
+        sudo chown ren:reports final-report.txt
+        sudo chmod 640 final-report.txt
+        cat final-report.txt
+    reject:
+      - |-
+        sudo chgrp reports final-report.txt
+        cat final-report.txt
+      - |-
+        sudo chmod g+r final-report.txt
+        cat final-report.txt
+    reference_query: |-
+      sudo chgrp reports final-report.txt
+      sudo chmod g+r final-report.txt
+      cat final-report.txt
+    explanation: "グループを reports に変え、g+r で640（-rw-r-----、持ち主 ren、グループ reports）になると aoi が読めます。グループ変更だけでは 600 のままグループに r が無く、chmod だけではグループ aoi の枠で reports のメンバーには広がりません。"
+
+review:
+  compared_with: "本物の bash / coreutils で照合した（/tmp/opencode/realcheck-shell）: 000 のファイルを cat すると「cat: ファイル: Permission denied」（exit 1）になること、ls -l は権限が無くても親フォルダへの x があれば権限行を出せること、640 のフォルダは ls で名前が見えても cd と中のファイルの cat が Permission denied になること、150 のフォルダは ls が Permission denied になるがファイル名が分かれば cat できること、u+x で 640→740・u+r で 150→550 になる数値の換算は実物と一致させた。sudo なしの chown が Operation not permitted になることは前提教材 linux-permission で照合済みの形に合わせた。"
+  screen: "実ブラウザ（Chromium）で spec の accept と reject を初期状態から全タスク分実行し、accept はすべて達成・reject はどれも達成しないこと、横断達成がないことを確認した。幅 375px ではスクロール幅 375 で横はみ出しがなく、案内・端末・入力欄が最初の画面に見えた。コンソールエラーなし。"
+  not_checked: "ACL、setuid/setgid、スティッキービット、chmod -R のような再帰操作、cp/mv/mkdir は扱わず未確認。sudo のパスワード認証自体は教材上の約束（パスワード不要）とし、実物の認証フローは未確認。cd した先から相対パスで操作する全組み合わせはタスクで使う範囲だけ確認した。"
+
+testing:
+  static:
+    - "spec.yaml は js-yaml で読む"
+    - "deliverable の外部依存、fetch、import、サイズ、catalog.jsonl の行"
+    - "version が spec.yaml、catalog.jsonl、index.html の data-version で一致する"
+    - 'role="status" が index.html に 1 か所だけある'
+  browser:
+    - "accept はすべて達成になり、reject はどれもそうならない"
+    - "command: 1回の実行で、条件を満たさないタスクに何も付かない"
+    - "リセットで最初の状態に戻る"
+    - "幅 375px で横にはみ出さない"
+    - "コンソールエラーがない"

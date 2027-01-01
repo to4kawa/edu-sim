@@ -1,0 +1,660 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>インシデント時の報告判断</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>インシデント時の報告判断 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空の組織「あおば商事」の事案を題材に、対応を進める傍らで、報告する・記録に留めるの判断、判断権限のある報告先（直属の上長・担当窓口など）への速やかな報告、初報と最終報告の期限の考え方、事実と未確認・推測の分け方、宛先ごとの開示範囲の絞り方、範囲が広がったときの追加報告ができます。</p>
+      <p><strong>前提知識:</strong> 前提教材 pro-incident-response（検知から封じ込め・証拠保全・復旧までの技術対応の進行）と sec-privacy-handling（利用目的・最小限・共有範囲・保管削除・本人請求・誤送信対応という個人情報の日常の取り扱い判断）を確認しておくと読み進めやすくなります。本教材は一般的な考え方の練習であり、法令の解釈や個別組織の規程の代わりではありません。本教材に出てくる期限は架空の組織の規程（抜粋）として示す例であり、実際の期限や届出の要否は法令と組織の規程で確認してください。</p>
+      <p><strong>進め方:</strong> 各問では規程（抜粋）と事案の資料が示されます。単一選択の問では選択肢を1つ、複数選択の問では当たまるものをすべて選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。理由には、報告先と期限の考え方が示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。組織・名前・端末・顧客情報はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>報告判断の見方（架空の組織の規程と事案）</h2>
+      <div class="docsec">
+        <h3>§1 報告する・記録に留めるの境目</h3>
+        <p><strong>基準で分ける:</strong> 事案の内容を規程の報告基準と比べ、基準に当たる事案は報告し、当たらない事案は記録に留めます。基準の例は、影響が継続している場合や外部への漏えいが確認できた場合などです。</p>
+        <p><strong>記録に留めること:</strong> 隠すことではありません。事実と判断の根拠、再評価の条件を記録に残し、担当窓口の定期まとめに含めます。条件が変わったら報告に戻します。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 報告先と期限</h3>
+        <p><strong>報告先:</strong> 近い同僚への口頭連絡や個人的な相談ではなく、直属の上長・個人情報の担当窓口・委託管理の担当など、判断権限のある宛先へ報告します。</p>
+        <p><strong>期限と初報:</strong> 影響の確定を待たず、判明後速やかに（規程の期限内に）初報を出します。初報は判明した事実と未確認事項を分けて出し、確定した範囲は最終報告に分けます。</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 事実と未確認、宛先ごとの範囲</h3>
+        <p><strong>事実と未確認:</strong> 確認できた事実と、まだ分からないことを分けて書きます。推測は「現時点の推測」として根拠と確認の予定を添え、影響件数は確認できた範囲で数えて残りを未確認とします。</p>
+        <p><strong>宛先ごとの範囲:</strong> 報告は宛先ごとに必要な情報に絞ります。外部への通知の要否と内容は、担当窓口と法務が確認して決め、自分だけで法令の解釈を断定しません。</p>
+        <p><strong>追加報告:</strong> 初報の後に影響の範囲が広がったことが分かったら、分かった時点で同じ報告先へ追加報告し、訂正として履歴に残します。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref">
+      <summary>報告判断の早見表</summary>
+      <p><strong>報告する・記録に留める:</strong> 規程の報告基準に当たる事案は報告する。当たらない事案は事実と根拠と再評価の条件を記録に残し、定期まとめに含める。記録に留めることは隠すことではない。</p>
+      <p><strong>報告先と期限:</strong> 判断権限のある宛先（上長・担当窓口・委託管理の担当など）へ、影響の確定を待たず判明後速やかに報告する。初報は期限内に事実と未確認を分けて出し、最終報告は確定後。</p>
+      <p><strong>事実と範囲:</strong> 確認できた事実と未確認・推測を分ける。推測には根拠と確認予定を添える。宛先ごとに必要な範囲に絞り、外部通知の要否は担当窓口と法務に委ねる。</p>
+      <p><strong>追加報告:</strong> 範囲が広がったことが分かったら分かった時点で同じ報告先へ追加報告し、訂正として履歴に残す。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "report-personal-data-incident",
+    "multiple": false,
+    "accept": [
+      "a"
+    ],
+    "reject": [
+      "b",
+      "c"
+    ],
+    "prompt": "顧客情報が社内で広く見られる状態だったと分かった。報告の判断として適切なものを1つ選ぶ",
+    "material": [
+      "架空の組織「あおば商事」の社内規程（抜粋）です。個人情報を含む事案の疑いは、影響の確定を待たず、判明後速やかに直属の上長と個人情報の担当窓口へ報告すること。影響の範囲など分からないことは「未確認」と明記すること。",
+      "場面: 共有フォルダの権限設定のミスで、顧客名簿（架空）が社内の広い範囲から閲覧できる状態だったことが分かりました。実際に誰が開いたかは、まだ分かっていません。権限自体は修正済みです。"
+    ],
+    "hint": "権限を直したことと、報告の要否は別です。影響の確定を待ってよいか、誰に・いつまでに伝えるかを見ます。分からないことは未確認と分けて伝えます。",
+    "explanation": "正解は a です。個人情報を含む事案の疑いは影響の確定を待たず速やかに報告する規程に当たるので、直属の上長と個人情報の担当窓口へ、閲覧者は未確認と明記して報告します。b は確定を待つため遅れ、c は報告先にも記録にも届かず、d は権限を直したことをもって報告を省略しますが、過去に見られたかどうかは未確認のままです。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "判明後速やかに、直属の上長と個人情報の担当窓口へ「閲覧できる状態だった期間と範囲。実際に見た人は未確認」と分けて報告し、記録に残す",
+        "why": "個人情報を含む事案は影響の確定を待たず速やかに報告する規程に当たります。報告先は判断権限のある上長と担当窓口で、未確認を明記します。"
+      },
+      {
+        "key": "b",
+        "text": "実際に誰が開いたか確認できてから報告する",
+        "why": "影響の確定を待つと報告が遅れます。疑いの段階で速やかに報告先へ伝えるのが規程です。"
+      },
+      {
+        "key": "c",
+        "text": "近い同僚にだけ伝えて、記録は残さない",
+        "why": "同僚への口頭連絡だけでは判断権限のある報告先にも期限内にも届かず、記録も残りません。"
+      },
+      {
+        "key": "d",
+        "text": "権限は修正済みなので、問題は解消したとして報告せずに終わらせる",
+        "why": "権限を直しても過去に見られたかどうかは未確認です。解消したことと報告の要否は別の判断で、記録も必要です。"
+      }
+    ]
+  },
+  {
+    "id": "record-only-minor-case",
+    "multiple": false,
+    "accept": [
+      "c"
+    ],
+    "reject": [
+      "a",
+      "b"
+    ],
+    "prompt": "影響なしと確認できた軽微な事案の扱いとして適切なものを1つ選ぶ",
+    "material": [
+      "社内規程（抜粋）: 影響なしと確認できた軽微な事案は、事実と根拠を記録し、担当窓口の定期まとめに含めること。緊急の報告は、影響が継続している場合や外部への漏えいが確認できた場合など、規程の報告基準に当たるときに行うこと。",
+      "場面: 社内端末1台でウイルス検知の警告が出ましたが、調査の結果、実行痕跡はなく外部送信も確認できませんでした。影響なしと根拠をもって判断でき、端末は監視を続けることにしました。"
+    ],
+    "hint": "記録に留めることは隠すことではありません。報告基準に当たるかどうかで、緊急報告か定期まとめ付きの記録かを分けます。判断の根拠も記録に残します。",
+    "explanation": "正解は c です。本件は報告基準に当たらないため、緊急報告ではなく、検知から確認までの事実と「影響なし」と判断した根拠を記録し、担当窓口の定期まとめに含めます。a は記録を残さず、b は基準に当たらないのに緊急報告に上げて対応を止め、d は根拠のない結論だけの記録になります。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "記録を残さず、警告を消して終わりにする",
+        "why": "影響なしでも、警告から確認までの事実と根拠を記録しなければ後で判断を確かめ直せません。記録に留めることは隠すことではありません。"
+      },
+      {
+        "key": "b",
+        "text": "経営層へ緊急の報告を上げて、対応を止めて確認を待つ",
+        "why": "報告基準に当たらない事案を緊急報告に上げると基準の意味が薄れます。緊急報告は影響が継続する場合など基準に当たるときの手段です。"
+      },
+      {
+        "key": "c",
+        "text": "検知から確認までの事実と「影響なし」と判断した根拠を記録し、担当窓口の定期まとめに含めて、再発時の監視条件も残す",
+        "why": "基準に当たらない事案は、事実と根拠を記録して定期まとめに含めるのが規程の扱いです。隠さず記録し、条件が変われば報告に戻せます。"
+      },
+      {
+        "key": "d",
+        "text": "影響はなかったとだけメモし、根拠は書かない",
+        "why": "結論だけでは、なぜ影響なしと言えるのかを後で確かめ直せません。記録には根拠が必要です。"
+      }
+    ]
+  },
+  {
+    "id": "vendor-incident-recipients",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c",
+      "e"
+    ],
+    "reject": [
+      "a,c",
+      "a,b,c,e"
+    ],
+    "prompt": "委託先で個人情報の漏えいが起きたと連絡を受けた。社内での報告先と伝え方として適切なものをすべて選ぶ",
+    "material": [
+      "あおば商事は発送業務を委託先（架空）に委託しています。委託先から「保管していた顧客情報の一部が外部に漏えいした可能性がある」との連絡を受けました。漏えいの範囲はまだ分かっていません。",
+      "規程（抜粋）: 委託に伴う事案は、直属の上長、個人情報の担当窓口、委託管理の担当へ速やかに報告すること。外部への説明は担当窓口がまとめること。"
+    ],
+    "hint": "報告先は、判断権限のある担当です。社内全体への開示は必要な範囲を超えます。外部への説明は担当窓口がまとめるため、自分で断定した説明は出しません。",
+    "explanation": "正解は a・c・e です。a は上長・担当窓口・委託管理の担当へ速やかに報告し範囲は未確認と明記し、c は委託先に事実確認と記録の保全を求め、e は外部への説明を担当窓口がまとめる形で連携します。b は社内全体へ詳細を一斉送信し、d は個人的な相談で社内報告を後回しにし、f は委託先の担当者個人への連絡だけで社内報告をしません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "直属の上長と個人情報の担当窓口、委託管理の担当へ速やかに報告し、範囲は未確認と明記する",
+        "why": "報告先は判断権限のある上長と担当窓口、委託管理の担当です。範囲が未確認であることも伝えるため、期限内に正しい宛先へ届きます。"
+      },
+      {
+        "key": "b",
+        "text": "社内全体に、漏えいの経緯と顧客情報の詳細を一斉メールで知らせる",
+        "why": "全社員宛てでは必要な範囲を超え、情報が広がります。報告先は規程に定めた担当で、開示範囲は宛先ごとに絞ります。"
+      },
+      {
+        "key": "c",
+        "text": "委託先に、事実確認の依頼と記録の保全を速やかに求め、回答内容を記録に残す",
+        "why": "委託先への確認と記録の保全を急ぐことで報告の土台がそろいます。確認は報告と並行して進めます。"
+      },
+      {
+        "key": "d",
+        "text": "取引先の担当者に個人的に相談し、社内への報告は後回しにする",
+        "why": "個人的な相談は規程の報告先ではなく、速やかな報告も記録もされません。"
+      },
+      {
+        "key": "e",
+        "text": "外部への説明文は自分で作らず、担当窓口がまとめる形で連携する",
+        "why": "外部への説明は担当窓口がまとめる規程です。宛先ごとに必要な情報に絞る判断も含めて窓口に委ねます。"
+      },
+      {
+        "key": "f",
+        "text": "委託先の担当者個人の連絡先にだけ伝え、社内への報告はしない",
+        "why": "委託先個人への連絡だけでは社内の報告先にも記録にも届きません。"
+      }
+    ]
+  },
+  {
+    "id": "report-deadline-first-notice",
+    "multiple": false,
+    "accept": [
+      "b"
+    ],
+    "reject": [
+      "a",
+      "c"
+    ],
+    "prompt": "重大事案が夜間に判明した。初報の期限と出し方として適切なものを1つ選ぶ",
+    "material": [
+      "規程（抜粋）: 重大事案は判明後24時間以内に初報すること。初報は、判明している事実と未確認事項を分けて出すこと。最終報告は調査の完了を待ってよいが、初報を遅らせる理由にはならないこと。",
+      "場面: 金曜の夜に、公開サーバの改ざん（架空）が見つかりました。改ざんの範囲は調査中です。初報の期限は土曜の夜までです。"
+    ],
+    "hint": "初報と最終報告は別です。期限内に分かっている事実と未確認を分けて出すのが初報で、確定した範囲は最終報告に分けます。",
+    "explanation": "正解は b です。初報は期限内に、判明した事実と未確認事項を分けて出し、確定した範囲は最終報告に分けます。a は範囲の確定まで待って期限を過ぎ、c は調査完了まで1回にまとめ、d は期限を目安として先延ばしにします。いずれも初報の期限の考え方に合いません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "改ざんの範囲が確定する月曜まで初報を待つ",
+        "why": "期限は判明後24時間以内です。確定を待つと期限を過ぎ、関係者が状態を知らないままになります。"
+      },
+      {
+        "key": "b",
+        "text": "期限内に、判明した事実と未確認事項を分けて初報を出し、確定した範囲は後の最終報告に分ける",
+        "why": "初報は期限内の速報、最終報告は確定後という二段の考え方です。未確認を明記すれば確定を待たずに済みます。"
+      },
+      {
+        "key": "c",
+        "text": "初報は調査が終わるまで出さず、終わったらまとめて1回だけ報告する",
+        "why": "1回にまとめると初報の期限を過ぎます。期限は初報の考え方であり、最終報告とは別です。"
+      },
+      {
+        "key": "d",
+        "text": "期限は目安なので、余裕があるときにまとめて報告する",
+        "why": "規程の期限は目安ではありません。期限内に初報を出し、不足は追加報告で補います。"
+      }
+    ]
+  },
+  {
+    "id": "separate-fact-from-guess",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c",
+      "e"
+    ],
+    "reject": [
+      "a,c",
+      "a,c,d,e"
+    ],
+    "prompt": "事案の報告文を書く。事実と推測の扱いとして適切なものをすべて選ぶ",
+    "material": [
+      "あおば商事の報告文の下書きの場面です（架空）。",
+      "規程（抜粋）: 確認できた事実と、まだ分からないことを分けて書くこと。推測を書く場合は根拠と確認の予定を添えること。"
+    ],
+    "hint": "確認できた事実、推測、未確認を分けて見ます。推測の数字や原因の断定は、事実と誤認されます。影響件数は確認できた範囲と未確認を分けて数えます。",
+    "explanation": "正解は a・c・e です。a は事実と未確認を分けて確認の予定を添え、c は推測を「現時点の推測」と明記して根拠を示し、e は確認できた範囲で数えて残りを未確認と分けます。b は推測の数字を事実のように書き、d は確認前に担当者のミスと断定し、f は未確認を省いて影響なしと決めつけます。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "「確認できた事実」と「未確認事項」を分けて書き、未確認には確認の予定を添える",
+        "why": "事実と未確認を分けることで、受けた側が確定したこととこれから確認することを取り違えません。"
+      },
+      {
+        "key": "b",
+        "text": "漏えい件数は調査中だが、概ねそのくらいの数だろうと推測で数字を書く",
+        "why": "推測の数字を事実のように書くと確定した数と誤認されます。数字は確認できた範囲と未確認を分けて書きます。"
+      },
+      {
+        "key": "c",
+        "text": "原因の推測を書くときは「現時点の推測」と明記し、根拠になった記録を示す",
+        "why": "推測は推測として根拠とともに示す形です。事実と区別できれば、後の確認で直しやすくなります。"
+      },
+      {
+        "key": "d",
+        "text": "担当者の操作ミスが原因だと、確認前に断定して書く",
+        "why": "確認前の断定は事実と推測の取り違えです。原因は確認できた範囲で書き、個人を責める書き方にしません。"
+      },
+      {
+        "key": "e",
+        "text": "影響を受けた件数は、記録で確認できた範囲で数え、残りは未確認として分けて書く",
+        "why": "確認できた範囲と未確認を分けて数える形です。分からない部分を隠さず残せます。"
+      },
+      {
+        "key": "f",
+        "text": "影響はないと決めつけて書き、未確認事項は省く",
+        "why": "未確認を省いて影響なしと決めつけると、確認の必要を見落とします。"
+      }
+    ]
+  },
+  {
+    "id": "audience-specific-disclosure",
+    "multiple": true,
+    "accept": [
+      "b",
+      "d",
+      "f"
+    ],
+    "reject": [
+      "b,d",
+      "b,d,e,f"
+    ],
+    "prompt": "事案について社内と外部に伝える範囲の決め方として適切なものをすべて選ぶ",
+    "material": [
+      "規程（抜粋）: 報告は宛先ごとに必要な情報に絞ること。外部への通知の要否と内容は、個人情報の担当窓口と法務が確認して決めること。自分だけで法令の解釈を断定しないこと。",
+      "場面: 社内で対応中の事案（架空）について、社内への共有と外部への説明の準備をしています。"
+    ],
+    "hint": "宛先ごとに必要な範囲が変わります。外部への通知の要否は担当窓口と法務が決めるため、自分で解釈を断定しません。確認中の推測を外部へ伝えることにも注意します。",
+    "explanation": "正解は b・d・f です。b は社内で必要な担当者だけに必要な範囲を伝え、d は外部への説明の要否を担当窓口と法務に確認し、f は社内記録と外部説明文の内容を分けます。a は社内全員へ詳細を含めて共有し、c は通知不要だと自分で解釈して窓口に報告せず、e は確認中の推測をそのまま外部へ伝えます。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "経緯を社内全員に詳しく共有し、顧客情報の詳細もそのまま含める",
+        "why": "社内全員への共有は必要な範囲を超えます。宛先ごとに必要な情報に絞るのが規程です。"
+      },
+      {
+        "key": "b",
+        "text": "社内では対応に必要な担当者だけに必要な範囲を伝え、顧客情報の詳細は含めない",
+        "why": "宛先ごとに必要な範囲に絞る形です。報告先は判断に必要な担当者に限り、詳細の広がりを防ぎます。"
+      },
+      {
+        "key": "c",
+        "text": "外部への通知は不要だと自分で法令を解釈して決め、窓口には報告しない",
+        "why": "通知の要否は担当窓口と法務が確認して決める規程です。自分で解釈を断定すると期限や要否を見落とします。"
+      },
+      {
+        "key": "d",
+        "text": "外部への説明が必要かどうかは担当窓口と法務に確認し、決まるまでは外部へ断定した説明を出さない",
+        "why": "要否の判断は担当窓口と法務です。決まる前に断定を出すと後で訂正が必要になり、期限の判断も窓口と合わせられます。"
+      },
+      {
+        "key": "e",
+        "text": "外部の問い合わせに答えるため、確認中の推測をそのまま伝える",
+        "why": "確認中の推測を外部へ伝えると事実と誤認されます。未確認事項は未確認として伝え、説明は窓口と合わせて行います。"
+      },
+      {
+        "key": "f",
+        "text": "社内報告の記録には事実と対応を残し、外部への説明文とは内容を分けて作る",
+        "why": "宛先ごとに内容を分ける形です。社内記録と外部説明は目的が違うため、必要な範囲も変わります。"
+      }
+    ]
+  },
+  {
+    "id": "record-only-basis",
+    "multiple": true,
+    "accept": [
+      "a",
+      "d",
+      "f"
+    ],
+    "reject": [
+      "a,d",
+      "a,b,d,f"
+    ],
+    "prompt": "記録に留める判断をするときに記録すべきこととして適切なものをすべて選ぶ",
+    "material": [
+      "規程（抜粋）: 記録に留める事案も、検知から確認までの経緯、判断の根拠、次に確認すべき条件を記録に残すこと。条件が変わったら報告に戻すこと。",
+      "場面: 警告が出た端末（架空）について、影響なしと判断できました。本件は記録に留めることにします。"
+    ],
+    "hint": "記録に留めるときも、経緯・根拠・再評価の条件を分けて残します。結論だけや責任を問うメモだけでは、判断を確かめ直せません。",
+    "explanation": "正解は a・d・f です。a は検知から確認までの経緯を残し、d は「影響なし」と判断した根拠を残し、f は再発したら報告に戻すという再評価の条件を残します。b は結論だけを書いて経緯を残さず、c は責任を問うメモだけを残し、e は記録自体を残しません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "検知された時刻と、確認した手順と結果を記録に残す",
+        "why": "経緯を残すことで後から判断の過程を確かめ直せます。記録に留める場合も事実の記録は必要です。"
+      },
+      {
+        "key": "b",
+        "text": "「問題なし」とだけ書いて、確認の経緯は記録しない",
+        "why": "結論だけでは根拠を確かめ直せません。記録に留める判断にも経緯と根拠が必要です。"
+      },
+      {
+        "key": "c",
+        "text": "担当者の責任を問うメモだけを残し、確認の結果は書かない",
+        "why": "責任を問うメモは事案の事実の代わりになりません。記録すべきは経緯・根拠・条件です。"
+      },
+      {
+        "key": "d",
+        "text": "影響なしと判断した根拠（確認した記録や結果）を残す",
+        "why": "根拠を残すと、記録に留める判断が正当だったか後で確かめられます。"
+      },
+      {
+        "key": "e",
+        "text": "記録は残さず、同じ警告が再び出たらそのときに考える",
+        "why": "記録がないと再発したときの比較もできず、報告に戻す判断もできません。"
+      },
+      {
+        "key": "f",
+        "text": "同じ事象が再発したら報告に戻す、といった再評価の条件を残す",
+        "why": "条件を残すと状況が変わったときに記録に留める判断を見直し、報告に戻せます。"
+      }
+    ]
+  },
+  {
+    "id": "update-when-scope-expands",
+    "multiple": false,
+    "accept": [
+      "c"
+    ],
+    "reject": [
+      "a",
+      "b"
+    ],
+    "prompt": "初報の後に影響の範囲が広がったことが分かった。追加報告のタイミングとして適切なものを1つ選ぶ",
+    "material": [
+      "規程（抜粋）: 初報の後に影響の範囲が広がったことが分かったら、分かった時点で速やかに初報の宛先へ追加で報告すること。過去の報告は訂正として履歴に残すこと。",
+      "場面: 影響は1台の端末だけだと初報を出した後、調査で別の端末にも痕跡が見つかりました。"
+    ],
+    "hint": "新しい事実が分かった時点で同じ報告先へ追加します。最終報告まで待つと、古い範囲で判断が続いてしまいます。訂正は履歴として残します。",
+    "explanation": "正解は c です。影響が広がったことが分かった時点で、初報の宛先へ追加報告し、訂正として履歴に残します。a は最終報告まで待ってまとめて伝え、b は初報と食い違うので黙って記録だけ直し、d は別の事案として記録だけに残します。いずれも分かった時点の追加報告と履歴の考え方に合いません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "最終報告のときにまとめて、影響が広がっていたことに触れる",
+        "why": "最終報告まで待つと範囲が広がったことが遅れて伝わります。分かった時点で追加報告するのが規程です。"
+      },
+      {
+        "key": "b",
+        "text": "初報と食い違うので、追加の報告はせず記録だけそっと直す",
+        "why": "黙って直すと報告の履歴が残らず、受けた側が古い範囲で判断し続けます。訂正は履歴として残します。"
+      },
+      {
+        "key": "c",
+        "text": "分かった時点で、広がった範囲を追加報告し、初報の訂正として記録に残す",
+        "why": "範囲が広がったことが分かった時点で同じ報告先へ追加報告します。訂正の履歴を残すことで判断の過程も確かめ直せます。"
+      },
+      {
+        "key": "d",
+        "text": "影響が広がったのは別の事案として、報告先とは別に記録だけ残す",
+        "why": "同じ事案の広がりは初報の追加報告です。別に記録だけでは報告を受けた側に届きません。"
+      }
+    ]
+  }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "当たまるものをすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "資料: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

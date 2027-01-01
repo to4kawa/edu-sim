@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>レプリケーションの遅延計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#79b8ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b0f16;border:1px solid var(--line);border-radius:5px;color:var(--text);padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>レプリケーションの遅延計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 主データベース（主側）の書き込みを待機側（レプリカ側）が順番に適用する複製で、書き込み速度と適用速度、遅延量（未適用件数）から、遅延量のたまり方と減り方、追いつく時間、遅延時間（何分分遅れているか）を計算できるようになります。</p>
+      <p><strong>前提知識:</strong> 前提教材 ap-txn-lock（トランザクションとロック。更新が主側に反映されること）と cloud-region-failover（リージョン切替と復旧時間。複製遅延の考え方）を確認してください。複製の仕組みは架空の条件で示します。主側の書き込み速度と待機側の適用速度は、各問題文で示されるときは一定とし、1件は1回の行更新とします。遅延量はまだ適用されていない件数です。遅延時間は「主側の現在の書き込み位置から見て何分遅れているか」で、遅延量÷書き込み速度と定義します（実際の製品の遅延表示とは測り方が異なることがあるので、各問題文の定義どおりに計算してください）。書き込みが続く間は適用速度ではなく「適用速度−書き込み速度」が1分に減る量で、書き込みが止まれば適用速度そのものが減る量になります。適用速度が書き込み速度以下では、追いつかず遅延量は増え続けます。件数・時間・速度はすべて架空で、実在の製品の値ではありません。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白はすべて無視します。全角の英数字と記号は半角にそろえます。単位（件・分・件/分など）、カンマ（桁区切り）、% は書かないでください（数値だけ）。同じ値は同じ扱いです（例: 1200と1200.0は同じ値として判定します）。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。ただし4問目と7問目は、条件が途中で変わる段階分けの総合問題です。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">遅延量の増加（適用が止まっている間）= 書き込み速度 × 停止時間</p>
+      <p class="mono">1分に減る遅延量 = 適用速度 − 書き込み速度（負なら、そのぶん増える）</p>
+      <p class="mono">残りの遅延量 = 初期の遅延量 − 1分に減る量 × 経過時間</p>
+      <p class="mono">追いつく時間（書き込み継続）= 遅延量 ÷（適用速度 − 書き込み速度）</p>
+      <p class="mono">追いつく時間（書き込み停止）= 遅延量 ÷ 適用速度</p>
+      <p class="mono">遅延時間 = 遅延量 ÷ 書き込み速度</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"stopped-backlog-growth", format:"decimal",
+    prompt:"架空のデータベース複製で、主データベース（主側）の書き込みは毎分80件の一定速度で発生する。最初は主側と待機側（レプリカ側）の内容がそろっていて、未適用の件数は0件である。そのあと待機側が15分間停止して適用が0件/分になり、その間も主側の書き込みは毎分80件で続いた。停止中に発生してまだ適用されていない件数（遅延量）を求める（単位は件）",
+    hint:"待機側が止まっている間は、書き込みがそのまま未適用分としてたまります。1分にたまる件数に、停止した分数を掛けます。",
+    wrong:"毎分80件だけや、停止した15分だけになっていませんか。遅延量は80件/分×15分で、たまった合計です。",
+    explanation:"停止中は適用が0件/分なので、15分の間に80×15=1200件がたまります。これが遅延量（未適用件数）です。",
+    accept:["1200"], reject:["80","15"] },
+  { id:"backlog-after-partial-catchup", format:"decimal",
+    prompt:"架空の環境で、未適用のまま残っている件数（遅延量）が3000件ある。主側の書き込みは毎分200件で続き（一定）、待機側は毎分600件の一定速度で過去分を適用できる。書き込みを続けながら適用を始めてから3分たった時点で、残っている遅延量を求める（単位は件）",
+    hint:"適用は毎分600件ですが、その間に新しい書き込みが毎分200件増えます。差し引きできるのはその差で、3分で減る量は差×3です。初期の3000件から引きます。",
+    wrong:"初期の3000件そのものや、減った分だけの1200件になっていませんか。残っている遅延量は、初期の3000件から3分で減った分を引いた値です。",
+    explanation:"1分で減る量は600−200=400件です。3分で400×3=1200件減るので、残りは3000−1200=1800件です。",
+    accept:["1800"], reject:["3000","1200"] },
+  { id:"catchup-time-with-writes", format:"decimal",
+    prompt:"架空の環境で、遅延量が2400件ある。主側の書き込みは毎分400件で続く（一定）し、待機側は毎分600件の一定速度で適用できる。書き込みを止めずに適用を続けたとき、遅延量が0件になって主側に追いつくまでの時間を求める（単位は分）",
+    hint:"追いつく速さは適用速度600件/分から、新しく発生する書き込み400件/分を引いた差です。遅延量2400件をその差で割ります。適用速度だけで割ると、書き込みが増える分を見落とします。",
+    wrong:"遅延量を適用速度だけで割った4分や、書き込み速度だけで割った6分になっていませんか。追いつく速さは600−400=200件/分で、2400件÷200件/分です。",
+    explanation:"1分で減る量は600−400=200件です。追いつく時間は2400÷200=12分です。書き込みが続く間は、適用速度そのものではなく差が効きます。",
+    accept:["12"], reject:["4","6"] },
+  { id:"catchup-time-after-writes-stop", format:"decimal",
+    prompt:"架空の環境で、遅延量が2700件ある。主側の書き込みは毎分200件で続き（一定）、待機側は毎分500件の一定速度で適用する。まず書き込みを続けたまま4分間適用し、そのあと主側の書き込みを止めて（0件/分）、同じ毎分500件の適用だけを続ける。最初から遅延量が0件になるまでの合計時間を求める（単位は分）",
+    hint:"2段階に分けます。第1段階は1分あたり適用−書き込みの差で減り、第2段階は書き込みがないので適用速度そのままで減ります。各段階の分数を足します。",
+    wrong:"書き込みが続くままで計算した9分や、第2段階だけの3分になっていませんか。最初の4分は差で減り、その残りを適用速度だけで減らす時間と足します。",
+    explanation:"第1段階は1分に500−200=300件ずつ減り、4分で1200件減って残り1500件です。第2段階は書き込みがないので1500÷500=3分です。合計は4+3=7分です。",
+    accept:["7"], reject:["9","3"] },
+  { id:"lag-time-from-backlog", format:"decimal",
+    prompt:"架空の環境で、遅延量（未適用件数）は4500件である。主側の書き込みは毎分500件の一定速度で続いている。この教材では、遅延時間は「主側の現在の書き込み位置から見て、待機側が何分分の書き込みだけ遅れているか」と定義する。遅延時間を求める（単位は分）",
+    hint:"遅延時間は、未適用件数を1分に発生する書き込み件数で割ったものです。4500件という件数そのものではなく、書き込み何分分にあたるかを求めます。",
+    wrong:"遅延量の4500件や、毎分の500件そのものになっていませんか。遅延時間は4500÷500で、何分分遅れているかです。",
+    explanation:"遅延時間は4500÷500=9分です。待機側は主側の現在の書き込みから9分前で止まっている、という見方になります。",
+    accept:["9"], reject:["4500","500"] },
+  { id:"slower-apply-backlog-grows", format:"decimal",
+    prompt:"架空の環境で、遅延量は500件から始まる。主側の書き込みは毎分350件で続き（一定）、待機側の適用は毎分200件の一定速度である（適用のほうが遅い）。6分たった時点の遅延量を求める（単位は件）",
+    hint:"適用が書き込みより遅い間は、遅延量は減らずに増えます。1分に増える量は書き込み−適用の差です。増えた分に初期の500件を足します。",
+    wrong:"初期の500件そのものや、増えた分だけの900件になっていませんか。6分後の遅延量は、初期の500件に増えた分を足した合計です。",
+    explanation:"1分に増える量は350−200=150件です。6分で150×6=900件増えるので、遅延量は500+900=1400件です。適用速度が書き込み速度を上回らない限り、追いつきません。",
+    accept:["1400"], reject:["500","900"] },
+  { id:"apply-speed-upgrade-catchup-time", format:"decimal",
+    prompt:"架空の環境で、遅延量は4200件である。主側の書き込みは毎分200件で続く（一定）。待機側の適用は最初は毎分500件で、8分間適用したあと、毎分800件に高速化する（書き込み速度は変えない）。最初から遅延量が0件になるまでの合計時間を求める（単位は分）",
+    hint:"2段階に分けます。第1段階は適用500件/分と書き込み200件/分で差を求め、8分で減る量を初期から引きます。第2段階は高速化後の差で残りを割ります。",
+    wrong:"高速化する前の速さのままで計算した14分や、最初から高速化したと仮定した7分になっていませんか。第1段階の8分が終わった時点の残りから計算し直します。",
+    explanation:"第1段階は1分に500−200=300件ずつ減り、8分で2400件減って残り1800件です。第2段階は1分に800−200=600件ずつ減るので1800÷600=3分です。合計は8+3=11分です。",
+    accept:["11"], reject:["14","7"] },
+  { id:"lag-time-after-partial-catchup", format:"decimal",
+    prompt:"架空の環境で、遅延量は4800件、主側の書き込みは毎分400件の一定速度で続いている。待機側は毎分1000件の一定速度で適用する。遅延時間は「主側の現在の書き込み位置から見て何分遅れているか」と定義する（遅延量÷書き込み速度）。適用を始めてから4分たった時点の遅延時間を求める（単位は分）",
+    hint:"まず4分で減る遅延量を求めて残りを出し、最後にその残りを書き込み速度で割って遅延時間に直します。求めるのは残りの件数そのものではありません。",
+    wrong:"開始時点の遅延時間12分や、残りの遅延量2400件になっていませんか。残りの2400件を書き込み速度400件/分で割って、何分遅れているかに直します。",
+    explanation:"1分に減る量は1000−400=600件で、4分で2400件減ります。残りは4800−2400=2400件で、遅延時間は2400÷400=6分です。開始時点の12分から半分になりました。",
+    accept:["6"], reject:["12","2400"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 1200、12）。単位・カンマ・% は不要です";
+const PLACEHOLDER = "例: 1200";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(80 * 15 === 1200, "stopped backlog growth");
+console.assert(3000 - (600 - 200) * 3 === 1800, "backlog after partial catch-up");
+console.assert(2400 / (600 - 400) === 12, "catch-up time with ongoing writes");
+console.assert(4 + (2700 - (500 - 200) * 4) / 500 === 7, "catch-up after writes stop");
+console.assert(4500 / 500 === 9, "lag time from backlog");
+console.assert(500 + (350 - 200) * 6 === 1400, "backlog grows when apply is slower");
+console.assert(8 + (4200 - (500 - 200) * 8) / (800 - 200) === 11, "catch-up after apply speedup");
+console.assert((4800 - (1000 - 400) * 4) / 400 === 6, "lag time after partial catch-up");
+for (const t of TASKS) {
+  for (const a of t.accept) console.assert(!t.reject.includes(a), t.id + " accept not in reject: " + a);
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return;
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

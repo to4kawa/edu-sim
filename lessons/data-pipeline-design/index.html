@@ -1,0 +1,695 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>パイプラインの設計</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim);font-size:12px}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:var(--accent);background:#12233d;box-shadow:inset 0 0 0 1px var(--accent)}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:var(--accent);font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:var(--accent);width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>パイプラインの設計 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 処理の流れの案（読み取り → 変換 → 集計 → 公開）を見て、集計より前に置くべき重複除去、出来事の時刻で日を決めること、失敗時の再実行を安全にする完了位置と冪等な追加、公開前の完全性確認、スキーマ検証と隔離、まとめて差し替える公開、訂正のための再処理の範囲、店舗内・日付順で窓を計算すること、といった順序と失敗時の扱いの不足を、実行する前に選べます。</p>
+      <p><strong>前提知識:</strong> 前提教材 data-time-series（時系列データの集計）と py-pandas-window（pandas の累積と前回比）の確認が前提です。前者は resample による日別集計の計算、後者は店舗内での累積・前日値の計算であり、この教材はその計算を動かす流れを設計する時点で点検します。</p>
+      <p><strong>データ異常時の調査との区別:</strong> data-incident-analysis は、異常が起きた後に同じ定義・同じ範囲で比べ直して出所を特定する事後の調査です。この教材は、まだ実行していない流れの案から、順序と失敗時の扱いの不足を設計時に選ぶもので、出所の特定（重複・定義変更・範囲拡大などの切り分け）とは対象が別です。</p>
+      <p><strong>進め方:</strong> 各問では、流れの案の手順と、例の時刻・件数・金額・保持期間が示されます。選択肢は「不足である」文と「その案にある／事実である」文が混ざっています。不足をすべて選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ文ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。教材に出てくる店・サービス・名前・数値はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>問題（8問。不足をすべて選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>設計時に見る順序と失敗処理の早見表</summary>
+      <p><strong>集計より前の段取り:</strong> 重複除去や検証は集計より前に置きます。集計した後に明細だけ直しても、合計だけの表は戻らないため、除去・検証後に作り直す手順が必要です</p>
+      <p><strong>時刻の区切り:</strong> 日付は受け取り時刻ではなく出来事の時刻で決めます。締めを過ぎて届く行を元の日に戻す範囲を、設計時に決めておきます</p>
+      <p><strong>再実行を安全にする:</strong> 完了位置を保存し、ファイル名とidなどで重複を判定して、同じ入力を再実行しても同じ結果になる冪等な追加にします</p>
+      <p><strong>公開前の確認と隔離:</strong> 店舗ファイルなどが揃ったかを確認し、速報と確定を分けます。列名や型が合わないファイルは読み込み前に検証し、隔離（DLQ）して知らせます</p>
+      <p><strong>まとめて差し替える公開:</strong> 複数の出力ファイルは、書き終わった順ではなく揃ったことを示す表示（manifest）と一緒にまとめて公開し、失敗時は前日版を残すか公開を止めます</p>
+      <p><strong>訂正のための再処理:</strong> 生データを訂正に必要な期間残し、対象期間を指定して作り直し、結果で置き換えられるようにします</p>
+      <p><strong>窓の区切りと順序:</strong> 累積や前日値（shift）は、店舗などの区切りごとに閉じ、出来事の日付順に並べ直してから計算します。到着順や全体への計算では、境界をまたいで混ざります</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "dedup-before-aggregate-order",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c",
+      "e"
+    ],
+    "reject": [
+      "a,c",
+      "a,c,b"
+    ],
+    "prompt": "処理の流れの案にある不足（順序と失敗時の扱い）をすべて選ぶ",
+    "material": [
+      "架空の書店の日次売上パイプライン案です。流れは「POSのCSVを読む → 日別に売上を合計する → 明細の重複行を除く → 日別集計表を公開する」です。",
+      "公開する日別集計表には注文idは含まれず、日付と合計金額だけがあります。明細の重複除去後に集計表を作り直す手順はありません。",
+      "例の1日分には、注文idが異なる3件（10,000円・20,000円・30,000円）と、20,000円の注文と同じid・同じ金額の行がもう1行あります。生データには注文idが残っています。"
+    ],
+    "hint": "重複した20,000円が、合計の段階でどこに入るかを見ます。明細を後から直しても、合計だけの表が戻るかどうかも確認します。",
+    "explanation": "正解は a・c・e です。重複行（20,000円）を含めた合計は80,000円で、正しい60,000円（10,000+20,000+30,000円）は重複を除いてから合計したときの値です。案の流れは集計後に明細の重複を除くだけで、集計表を作り直す手順がなく、集計表には注文idもないため公開後の修正が戻せません。順序としては、重複除去を集計より前に置くか、除去後に再集計する手順が必要です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "重複行の20,000円まで含めて日別合計が80,000円になり、正しい60,000円にならない",
+        "why": "合計後の除去では合計に入った20,000円は戻らず、80,000円のままです。"
+      },
+      {
+        "key": "b",
+        "text": "正しい日別合計は10,000+20,000+30,000=60,000円である",
+        "why": "注文idが異なる3件の合計は60,000円であり、事実です。不足ではありません。"
+      },
+      {
+        "key": "c",
+        "text": "明細の重複を除いた後に集計表を作り直す手順がない",
+        "why": "流れに再集計がなく、明細を直しても公開する合計は80,000円のままです。"
+      },
+      {
+        "key": "d",
+        "text": "重複する2行は同じ注文id・同じ金額で、区別は明細の段階ではつく",
+        "why": "同じ注文id・同じ金額の2行であり、明細の段階で区別できることは事実です。不足ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "集計表には注文idがないため、公開後に明細だけ直しても合計の誤りを戻せない",
+        "why": "合計だけの表には注文idがなく、後から明細を直しても合計は直りません。"
+      },
+      {
+        "key": "f",
+        "text": "生データには注文idが残っている",
+        "why": "生データに注文idが残っていることは事実です。不足ではありません。"
+      }
+    ]
+  },
+  {
+    "id": "event-time-day-boundary",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c",
+      "e"
+    ],
+    "reject": [
+      "a,c",
+      "a,c,b"
+    ],
+    "prompt": "処理の流れの案にある不足（順序と失敗時の扱い）をすべて選ぶ",
+    "material": [
+      "架空の店の日次売上パイプライン案です。流れは「店舗端末から売上の行を受け取る → 受け取った時刻で日付を決める → 日別に合計する」です。出来事の時刻は行に記録されていますが、日付の決定には使われません。",
+      "例: 7月1日22:50の注文（3,000円）が、端末の同期で7月2日00:10に受け取られました。7月1日の他の注文は10,000円で、7月2日の日付で合計される行はこの3,000円だけです。",
+      "店舗は23:00に閉店し、日次の締めは23:59です。遅れて届いた行を元の日に戻す手順は案にありません。"
+    ],
+    "hint": "3,000円の注文について、注文のあった時刻と受け取った時刻のどちらで日が決まるかを見ます。7月1日の合計がどう変わるかも計算します。",
+    "explanation": "正解は a・c・e です。出来事の時刻で区切れば7月1日の合計は10,000+3,000=13,000円ですが、案は受け取った時刻で日を決めるため、22:50の3,000円は7月2日に入り、7月1日は10,000円止まりになります。合計した後に日付を直す手順も、締めを過ぎて届く行を元の日に戻す扱いもないため、誤った日付のまま公開されます。日付は出来事の時刻で決め、遅れて届く分の戻し方を設計時に決める必要があります。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "22:50の3,000円が7月2日に入り、7月1日の合計が10,000円止まりになる",
+        "why": "受け取り時刻で日を決めるため、7月1日は10,000円で、3,000円は7月2日に入ります。"
+      },
+      {
+        "key": "b",
+        "text": "7月1日のイベント時刻での合計は10,000+3,000=13,000円である",
+        "why": "出来事の時刻で区切れば7月1日は13,000円であり、事実です。不足ではありません。"
+      },
+      {
+        "key": "c",
+        "text": "日別に合計した後に日付を直しても、7月2日の合計に入った3,000円を7月1日へ移す手順がない",
+        "why": "合計後に移す再計算がなく、誤った日付のまま公開されます。"
+      },
+      {
+        "key": "d",
+        "text": "その3,000円の注文自体は7月1日22:50のものである",
+        "why": "注文のあった時刻は7月1日22:50であり、事実です。不足ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "締め時刻を過ぎて届く行の扱い（元の日へ戻す範囲）が決まっていない",
+        "why": "23:59の締め後に届く行を戻す手順がなく、日付が受け取り時刻で固定されます。"
+      },
+      {
+        "key": "f",
+        "text": "行には出来事の時刻が記録されている",
+        "why": "出来事の時刻が記録されていることは事実です。不足ではありません。"
+      }
+    ]
+  },
+  {
+    "id": "retry-idempotent-checkpoint",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c",
+      "e"
+    ],
+    "reject": [
+      "a,c",
+      "a,c,b"
+    ],
+    "prompt": "処理の流れの案にある不足（順序と失敗時の扱い）をすべて選ぶ",
+    "material": [
+      "架空のサービスのイベント取り込みパイプライン案です。流れは「ファイルを取り込む → 変換して出力へ追加（append）する → 完了を記録する」です。",
+      "例: ファイルA（10件・100,000円）は取り込みに成功しました。その後ファイルB（10件・90,000円）の変換で失敗し、ジョブ全体を最初から再実行することになっています。完了位置を保存する仕組みはありません。",
+      "入力ファイルにはファイル名とイベントidがありますが、出力への追加時に重複を判定する手順はありません。Bの変換失敗はログに出力されます。"
+    ],
+    "hint": "再実行したときに、成功済みのファイルAがどう扱われるかを見ます。どこから再開できるかを示す記録があるかも確認します。",
+    "explanation": "正解は a・c・e です。再実行でAとBを追加し直すと、行は30件・金額は100,000+190,000=290,000円になり、成功済みのA（10件・100,000円）が二重に入ります。正しい合計は190,000円・20件です。完了位置がなく失敗したBから再開できず、ファイル名とイベントidで重複を判定する冪等な追加の手順もありません。ログは失敗を知らせるだけで、再実行を安全にはしません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "再実行で成功済みのAまで追加し直すため、Aの100,000円が二重に入り合計290,000円になる",
+        "why": "AとBを再追加すると100,000+190,000=290,000円で、Aが二重になります。"
+      },
+      {
+        "key": "b",
+        "text": "正しい合計はA100,000円+B90,000円=190,000円・20件である",
+        "why": "AとBを1回ずつ取り込んだ合計は190,000円・20件であり、事実です。不足ではありません。"
+      },
+      {
+        "key": "c",
+        "text": "完了位置（どこまで取り込んだか）を保存しないため、失敗したBから再開できない",
+        "why": "完了位置がなく再実行は最初からになり、成功済み分までやり直します。"
+      },
+      {
+        "key": "d",
+        "text": "ファイル名とイベントidは入力ファイルにある",
+        "why": "ファイル名とイベントidが入力にあることは事実です。不足ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "ファイル名とイベントidで重複を判定し、再実行しても同じ結果になる冪等な追加の手順がない",
+        "why": "冪等キーがなく、リトライするたびに同じ行が増えます。"
+      },
+      {
+        "key": "f",
+        "text": "Bの変換失敗はログに出力される",
+        "why": "失敗がログに出ることは事実です。不足ではありません。"
+      }
+    ]
+  },
+  {
+    "id": "completeness-before-publish",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c",
+      "e"
+    ],
+    "reject": [
+      "a,c",
+      "a,c,b"
+    ],
+    "prompt": "処理の流れの案にある不足（順序と失敗時の扱い）をすべて選ぶ",
+    "material": [
+      "架空の3店舗の日次売上パイプライン案です。流れは「各店舗のファイルを集める → 日別に合計する → 00:30に日次表を公開する」です。公開する表は「確定版」と表示されます。",
+      "例の日は、店舗A（50,000円）とB（40,000円）のファイルが00:30までに届き、C（50,000円）のファイルは02:00に届きました。揃ったかを確認する手順と、速報と確定を分ける表示はありません。",
+      "遅れて届いたファイルを取り込む再計算・再公開の手順は案にありません。"
+    ],
+    "hint": "00:30の時点で届いている2店舗だけで出した合計と、3店舗揃った合計を比べます。「確定版」と表示してよいかも確認します。",
+    "explanation": "正解は a・c・e です。00:30の時点で届いているのは2店舗分（50,000+40,000=90,000円）だけであり、3店舗が揃った合計140,000円との差は不足しているCの50,000円です。揃ったかを確認せず、速報と確定の区別もなく「確定版」と表示するため、不足分を売上減として読まれます。02:00に届いたCを入れる再計算と再公開の手順もありません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "3店舗のうち2店舗分（90,000円）だけで「確定版」を公開してしまう",
+        "why": "50,000+40,000=90,000円しか届いていないのに、確定版として公開します。"
+      },
+      {
+        "key": "b",
+        "text": "届いている2店舗分は50,000+40,000=90,000円である",
+        "why": "届いている2店舗分の合計は90,000円であり、事実です。不足ではありません。"
+      },
+      {
+        "key": "c",
+        "text": "不足している50,000円を売上減として読まれるのに、速報と確定の区別がない",
+        "why": "揃っていない合計を確定版と表示し、速報との区別がないため、未達を売上減と読みます。"
+      },
+      {
+        "key": "d",
+        "text": "3店舗が揃えば合計は140,000円になる",
+        "why": "50,000+40,000+50,000=140,000円であり、事実です。不足ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "02:00に届いたCのファイルを入れる再計算と再公開の手順がない",
+        "why": "遅れて届いた分を入れる手順がなく、不足したままの合計が残ります。"
+      },
+      {
+        "key": "f",
+        "text": "Cのファイルは02:00に届いた",
+        "why": "Cのファイルが02:00に届いたことは事実です。不足ではありません。"
+      }
+    ]
+  },
+  {
+    "id": "schema-validation-quarantine",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c",
+      "e"
+    ],
+    "reject": [
+      "a,c",
+      "a,c,b"
+    ],
+    "prompt": "処理の流れの案にある不足（順序と失敗時の扱い）をすべて選ぶ",
+    "material": [
+      "架空の倉庫入荷パイプライン案です。流れは「供給元CSVを読む → 金額などの型を変換する → 日別に合計する」です。変換できない行は空欄にして集計を続けることになっています。",
+      "必須の列は注文id・日付・店舗・金額です。例の日は正常な2ファイル（30,000円と50,000円）と、金額の列名だけが「売上額」に変わった1ファイル（その列の金額相当は40,000円）があります。生ファイルは原本が残ります。",
+      "読み込み前に列と型を検証する手順と、合わないファイルを行単位で隔離して知らせる手順はありません。"
+    ],
+    "hint": "列名が変わったファイルで、金額がどう扱われるかを見ます。正常な2ファイルだけの合計と、3ファイル分の合計も比べます。",
+    "explanation": "正解は a・c・e です。正常な2ファイルの合計は30,000+50,000=80,000円ですが、列名が「売上額」に変わったファイルは金額という列がなく、その40,000円が空欄・0として集計から抜け、正しい合計120,000円にはなりません。変換できない行を空欄にして続けるため不足に気づかず、読み込み前の検証と、合わないファイルの隔離（DLQ）と告知の手順もありません。生ファイルが残っていても、処理の流れの中で検出されなければ公開は止まりません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "列名の変更を読み込み前に検証しないため、そのファイルの40,000円が空欄・0として集計から抜ける",
+        "why": "金額という列がないため40,000円は変換できず、空欄・0として抜けます。"
+      },
+      {
+        "key": "b",
+        "text": "正常な2ファイルの合計は30,000+50,000=80,000円である",
+        "why": "正常な2ファイルの合計は80,000円であり、事実です。不足ではありません。"
+      },
+      {
+        "key": "c",
+        "text": "変換できない行を空欄にして続けるため、不足した40,000円に気づかず80,000円を公開してしまう",
+        "why": "空欄で続けるため、正しい120,000円ではなく80,000円を公開します。"
+      },
+      {
+        "key": "d",
+        "text": "列名が変わったのは1ファイルだけで、他の2ファイルは正常である",
+        "why": "列名が変わったのは1ファイルだけで他の2つは正常であり、事実です。不足ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "合わないファイルを隔離（DLQ）して担当者に知らせる手順がない",
+        "why": "合わない行を隔離して知らせる手順がなく、不足したまま公開されます。"
+      },
+      {
+        "key": "f",
+        "text": "生ファイルの原本は残っている",
+        "why": "生ファイルの原本が残っていることは事実です。不足ではありません。"
+      }
+    ]
+  },
+  {
+    "id": "atomic-publish-partial-failure",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c",
+      "e"
+    ],
+    "reject": [
+      "a,c",
+      "a,c,b"
+    ],
+    "prompt": "処理の流れの案にある不足（順序と失敗時の扱い）をすべて選ぶ",
+    "material": [
+      "架空のチェーンの日次パイプライン案です。流れは「日別集計を作る → 店舗別ファイル、商品別ファイルの順に出力先へ書く → ダッシュボードが読む」です。書き終わった順に出力先のファイルが差し替わります。",
+      "例: 当日の店舗別ファイル（合計140,000円）は書き終わりましたが、商品別ファイルの書き込みで失敗し、商品別ファイルは前日版（合計130,000円）のまま残りました。",
+      "全ファイルが揃ったことを示す公開完了の表示（manifestなど）はなく、失敗時に新しい店舗別ファイルを前日版へ戻す手順もありません。"
+    ],
+    "hint": "店舗別と商品別の2つのファイルで、当日のものと前日のものが混ざったときに、読み手が何を見るかを見ます。完了したかを判定する表示があるかも確認します。",
+    "explanation": "正解は a・c・e です。当日の店舗別ファイル（140,000円）と前日の商品別ファイル（130,000円）が同じ公開場所に混ざり、差10,000円のまま読まれます。書き終わった順に差し替えるため、途中で失敗しても途中までの公開が残ります。全ファイルが揃ったことを示すmanifestがなく、失敗時に前日版へ戻すか公開を止める手順もないため、下流は完了したかどうかも判定できません。完了後にまとめて差し替える原子的な公開が必要です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "当日の店舗別（140,000円）と前日の商品別（130,000円）が同じ公開場所に混ざって読まれる",
+        "why": "書き終わった店舗別だけが新しく、商品別は前日版のまま混ざって読まれます。"
+      },
+      {
+        "key": "b",
+        "text": "店舗別ファイルの当日の合計は140,000円である",
+        "why": "店舗別ファイルの当日の合計は140,000円であり、事実です。不足ではありません。"
+      },
+      {
+        "key": "c",
+        "text": "公開完了を示すmanifest等がないため、下流が全ファイル揃ったか判定できない",
+        "why": "完了の印がなく、下流は揃ったかどうかを判定できません。"
+      },
+      {
+        "key": "d",
+        "text": "失敗したのは商品別ファイルの書き込みである",
+        "why": "失敗したのが商品別ファイルの書き込みであることは事実です。不足ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "失敗時に新しい店舗別ファイルを前日版へ戻すか、公開を止める手順がない",
+        "why": "失敗しても新しい店舗別ファイルだけが公開されたまま残ります。"
+      },
+      {
+        "key": "f",
+        "text": "前日の合計は130,000円であった",
+        "why": "前日の合計が130,000円であったことは事実です。不足ではありません。"
+      }
+    ]
+  },
+  {
+    "id": "backfill-raw-retention",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c",
+      "e"
+    ],
+    "reject": [
+      "a,c",
+      "a,c,b"
+    ],
+    "prompt": "処理の流れの案にある不足（順序と失敗時の扱い）をすべて選ぶ",
+    "material": [
+      "架空の店の日次売上パイプライン案です。流れは「生データを読む → 返品を除いて日別合計を作る → 生データは直近3日分だけ残して削除する」です。実行は当日分だけを対象にします。",
+      "例: 7月8日に変換の誤りに気づきました。返品は7月2日の-3,000円と7月5日の-2,000円で、誤った集計（返品を除いたもの）は105,000円、正しく差し引いた7月1日〜7月7日の合計は100,000円です。",
+      "過去の期間を指定して再計算する手順と、訂正結果で集計表を置き換える手順はありません。残っている生データは7月6日〜8日分です。"
+    ],
+    "hint": "訂正に必要な7月2日と5日の返品行が残っているかを見ます。当日分だけの実行で過去7日分が直るかも確認します。",
+    "explanation": "正解は a・c・e です。誤った集計105,000円と正しい100,000円の差は返品-3,000円と-2,000円の合計5,000円であり、訂正には7月2日と7月5日の行が必要です。しかし生データは直近3日分（7月6日〜8日）だけ残し、実行は当日分だけを対象にするため、過去分を再計算できません。再処理の対象期間を指定する手順も、訂正結果で集計表を置き換える手順もなく、足すだけでは二重になります。訂正には、生データの保持と期間を指定した再処理（バックフィル）が必要です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "生データを3日で消すため、7月2日（-3,000円）と7月5日（-2,000円）の返品を再計算できない",
+        "why": "必要な2日分の生データが残っておらず、返品を差し引いて作り直せません。"
+      },
+      {
+        "key": "b",
+        "text": "正しく返品を差し引いた7月1日〜7月7日の合計は100,000円である",
+        "why": "返品を差し引いた7日間の合計は100,000円であり、事実です。不足ではありません。"
+      },
+      {
+        "key": "c",
+        "text": "再処理の対象期間を指定する手順がないため、当日分の実行では過去分を訂正できない",
+        "why": "実行は当日分だけを対象とし、過去期間を指定できないため訂正できません。"
+      },
+      {
+        "key": "d",
+        "text": "誤った集計の105,000円と正しい100,000円の差は返品5,000円分である",
+        "why": "105,000-100,000=5,000円で、返品-3,000円と-2,000円の合計と一致し、事実です。不足ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "訂正結果を集計表と置き換える手順がないため、訂正分を足すと二重になる",
+        "why": "置き換えがなく追加だけでは、訂正前の集計と二重に数えます。"
+      },
+      {
+        "key": "f",
+        "text": "7月6日〜8日分の生データは残っている",
+        "why": "7月6日〜8日分の生データが残っていることは事実です。不足ではありません。"
+      }
+    ]
+  },
+  {
+    "id": "window-partition-sort-order",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c",
+      "e"
+    ],
+    "reject": [
+      "a,c",
+      "a,c,b"
+    ],
+    "prompt": "処理の流れの案にある不足（順序と失敗時の扱い）をすべて選ぶ",
+    "material": [
+      "架空の2店舗（A店・B店）の日次記録で、店舗別の累積売上と前日までの売上を作るパイプライン案です。流れは「受け取った順に全行を並べる → 全体に累積（cumsum）と1行ずらすshift(1)を行う → 店舗名と一緒に出力する」です。",
+      "例の4行: A店7/1が10,000円、A店7/2が12,000円、B店7/1が20,000円、B店7/2が18,000円。受け取った順はA店7/1 → B店7/1 → A店7/2 → B店7/2でした。各行に店舗と日付があります。",
+      "店舗ごとに分けてから計算する手順や、計算前に日付順へ並べ直す手順は案にありません。"
+    ],
+    "hint": "全体の累積では、B店7/1の行に何円が入るかを見ます。店舗ごとの累積（A店は22,000円、B店は38,000円で終わる）と比べます。shift(1)でも店舗の境界を見ます。",
+    "explanation": "正解は a・c・e です。到着順の全体累積は10,000・30,000・42,000・60,000円となり、B店7/1は30,000円（店舗内では20,000円）、A店7/2は42,000円（店舗内では22,000円）になります。shift(1)を全体に行うと、B店7/1の前日値としてA店7/1の10,000円が入り、B店の初日は比べる前日がないためNaNのはずです。計算前に店舗ごとに分け、日付順へ並べ直す手順がないため、到着順と店舗の境界が結果に混ざります。最終行の60,000円だけが店舗合計と一致しても、途中と前日値は誤りです。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "店舗で分けず全体を累積するため、B店7/1が30,000円、A店7/2が42,000円になり、店舗ごとの累積と違う",
+        "why": "全体の累積ではB店7/1が30,000円、A店7/2が42,000円で、店舗内の累積（20,000円・22,000円）と違います。"
+      },
+      {
+        "key": "b",
+        "text": "店舗別の累積はA店が22,000円、B店が38,000円で終わる",
+        "why": "A店は10,000+12,000=22,000円、B店は20,000+18,000=38,000円で終わり、事実です。不足ではありません。"
+      },
+      {
+        "key": "c",
+        "text": "shift(1)を全体に行うため、B店7/1の前日値の代わりにA店7/1の10,000円が入る",
+        "why": "B店の初日に比べる前日はなくNaNのはずですが、全体のshiftではA店7/1の10,000円が入ります。"
+      },
+      {
+        "key": "d",
+        "text": "全体の累積の最終行は60,000円で、両店の合計と一致する",
+        "why": "最終行60,000円は両店の合計と一致しますが、それは事実であり、不足ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "計算前に店舗ごとに分け、日付順へ並べ直す手順がないため、到着順と店舗の境界が結果に混ざる",
+        "why": "店舗内・日付順に並べ直す手順がなく、到着順と店舗の境界が累積と前日値に混ざります。"
+      },
+      {
+        "key": "f",
+        "text": "各行に店舗名と日付が記録されている",
+        "why": "各行に店舗名と日付があることは事実です。不足ではありません。"
+      }
+    ]
+  }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection, every reject is wrong,
+// and (for multiple-choice) no other subset of the choices is accepted.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const subsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    const mine = (task.multiple ? subset : subset.slice(-1));
+    if (subset.length === (task.multiple ? subset.length : 1) && sameKeys(mine, task.accept)) subsets.push(subset.join(","));
+  }
+  console.assert(subsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "処理の流れの案にある不足（順序と失敗時の扱い）をすべて選ぶ" : "適切な扱いを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "資料: "), task.material.join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

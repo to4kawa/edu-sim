@@ -1,0 +1,230 @@
+schema: sim-spec/v1
+id: db-index-tuning
+version: "1.0.0"
+case_sensitive: false
+title: 索引の使い方の見直し（実行計画の読み方）
+tool: SQL（教材内の簡易 SQL 実行環境、EXPLAIN QUERY PLAN 相当の計画表示）
+audience: データベース／データ基盤を学ぶ人（基本情報の索引計算の次に、実務の実行計画の読み方を学ぶ人）
+language: ja
+summary: >
+  顧客・注文・商品の表と索引（複合索引を含む）に対して SQL を書いて実行し、
+  実行計画（SEARCH / SCAN / USING INDEX / COVERING INDEX / TEMP B-TREE）と
+  結果行の両方を確認して、索引を使う・使わないを判定する 1 枚 HTML の教材。
+  fe-index-calc で扱った B+木の段数・容量の計算とは区別し、ここでは
+  「この問合せで索引が使われるか」を実行計画の表示から読むことに集中する。全9問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - 実行計画の SEARCH（索引で探す）と SCAN（全行を読む）の違いを、計画行から読み分けられる
+  - 等値条件・範囲条件が単一索引で使われること、複合索引では左の列から条件がそろう必要があることを計画で確かめられる
+  - 選択する列が索引に含まれるときの USING COVERING INDEX（表本体を読まない）を区別できる
+  - 関数で包んだ列（LOWER(region) など）や先頭が % の LIKE では索引条件にならず SCAN になることを区別できる
+  - ORDER BY の列が索引の順序と合うときは TEMP B-TREE なしで済み、合わないときは USE TEMP B-TREE FOR ORDER BY が出ることを読み分けられる
+  - 結果が同じ問合せでも実行計画が違うこと（同じ3行でも SEARCH と SCAN がある）を確認できる
+
+prerequisites:
+  - fe-index-calc: 索引が B+木でキー順に並ぶ仕組み（段数・容量の計算そのものはここでは扱わない）
+  - fe-sql-setops（fe-sql）: SELECT / WHERE（AND）/ ORDER BY の基本形
+  - EXPLAIN QUERY PLAN という文で実行計画を表示できること（未習でもガイドの計画の読み方で足りる）
+
+dataset:
+  tables:
+    customers:
+      columns: [id, name, region, status]
+      rows:
+        - [101, "田中", "KANTO", "active"]
+        - [102, "田村", "KANTO", "active"]
+        - [103, "鈴木", "KANSAI", "active"]
+        - [104, "高橋", "KANSAI", "inactive"]
+        - [105, "伊藤", "CHUBU", "active"]
+        - [106, "渡辺", "KANTO", "inactive"]
+        - [107, "山田", "CHUBU", "active"]
+        - [108, "中村", "KYUSHU", "active"]
+    orders:
+      columns: [id, customer_id, item, amount, order_date, status]
+      rows:
+        - [201, 101, "ノートPC", 120000, "2026-01-05", "done"]
+        - [202, 101, "マウス", 3000, "2026-01-20", "done"]
+        - [203, 102, "ノートPC", 115000, "2026-02-02", "done"]
+        - [204, 103, "キーボード", 8000, "2026-02-10", "cancel"]
+        - [205, 103, "モニタ", 45000, "2026-03-01", "done"]
+        - [206, 106, "マウス", 3000, "2026-03-15", "done"]
+        - [207, 102, "モニタ", 48000, "2026-03-20", "done"]
+        - [208, 105, "ケーブル", 1500, "2026-04-01", "cancel"]
+        - [209, 101, "モニタ", 46000, "2026-04-10", "done"]
+        - [210, 107, "ノートPC", 118000, "2026-04-12", "done"]
+    products:
+      columns: [id, name, category, price]
+      rows:
+        - [301, "PC-A", "electronics", 120000]
+        - [302, "PC-B", "electronics", 98000]
+        - [303, "Mouse", "electronics", 3000]
+        - [304, "Monitor", "electronics", 45000]
+        - [305, "Keyboard", "electronics", 8000]
+        - [306, "Desk", "furniture", 25000]
+        - [307, "Chair", "furniture", 12000]
+        - [308, "Lamp", "furniture", 6000]
+        - [309, "Shelf", "furniture", 10000]
+        - [310, "Sofa", "furniture", 50000]
+        - [311, "Notebook", "stationery", 500]
+        - [312, "Pen", "stationery", 200]
+  indexes:
+    - "customers: idx_customers_name (name)"
+    - "customers: idx_customers_region (region)"
+    - "orders: idx_orders_customer_date (customer_id, order_date)（複合索引）"
+    - "products: idx_products_name (name)"
+    - "products: idx_products_category (category)"
+    - "products: idx_products_price (price)"
+    - "各表の id（主キー）は索引の代わりに探せるが、計画行には索引名としては出ない"
+  notes:
+    - "customer_id=101 の注文は 201・202・209 の3件（amount を選ぶと表本体を読む通常の SEARCH USING INDEX、customer_id と order_date だけ選ぶと COVERING INDEX）"
+    - "order_date だけの条件は複合索引の2列目なので SCAN。customer_id の等値と order_date の範囲をそろえると複合索引の2列まで使われる"
+    - "price が 10000以上50000未満の商品は Shelf(10000)・Chair(12000)・Desk(25000)・Monitor(45000) の4件（境界の10000と50000で >= / < / <= の違いが区別できる）"
+    - "LOWER(region)='kanto' と region='KANTO' は同じ3人（田中・田村・渡辺）だが計画は前者が SCAN、後者が SEARCH になる"
+
+sql_subset:
+  - "SELECT <列>[, <列>...] | * FROM <表> [WHERE <条件> [AND <条件> ...]] [ORDER BY <列> [ASC|DESC][, ...]] [LIMIT <0以上の整数>]（単一表のみ。EXPLAIN QUERY PLAN を文頭に付けても付けなくてもよい）"
+  - "WHERE の条件: <列> <比較演算子> <値>（=, !=, <>, >, >=, <, <=）、<列> LIKE <文字列>、<列> IN (<値>, ...)、LOWER(<列>) / UPPER(<列>) への比較。文字列は '...' で囲む"
+  - "本教材では実行のたびに実行計画と結果行の両方を表示する（本物の SQLite では EXPLAIN QUERY PLAN を付けたときだけ計画が出て結果行は出ない）"
+  - "複数文、JOIN、GROUP BY、集約関数、UNION、OR、副問合せは未対応（エラーになる）"
+planner_rules:
+  - "等値（=、IN）または範囲（>, >=, <, <=）の条件が索引の左の列からそろうと SEARCH ... USING INDEX になる。複合索引では途中の列を飛ばせない（左端の列から順に条件がそろう範囲まで）。範囲条件の列で探索は止まり、その次の列は条件の表示に入らない"
+  - "探すのに使う列と表示する列がすべてその索引に入っていれば USING COVERING INDEX（表本体を読まない）、本体の列（amount など）が混ざれば USING INDEX（見つけた行を表から読み直す）"
+  - "LOWER()/UPPER() で包んだ列は索引条件にならない。LIKE はこの簡易計画器では索引条件にしない（特に先頭が % のパターンは一般にも使えない）"
+  - "WHERE が索引条件にならなくても、ORDER BY の列が索引の先頭から順に並んでいれば SCAN ... USING INDEX（索引順に読む）になり、並んでいなければ SCAN に USE TEMP B-TREE FOR ORDER BY が付く"
+  - "本物の DB は行数や統計でコストを比べるため、小さい表では SCAN を選ぶこともある。この教材の計画は上記の規則で決まる簡易版であり、タスクの正解クエリの計画は SQLite 3.46 の EXPLAIN QUERY PLAN でも同じ表示になることを確かめてある"
+  - "エラー表示: 未知の表・列、構文の誤り、未対応の文法は赤いエラー行に出し、クラッシュしない"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た結果行（列数と各行の値の組）と実行計画（計画行の文字列）が
+    タスクの期待結果と一致したときに達成する。計画だけ・結果だけでは達成にならない
+    （例: LOWER(region) の SCAN と region='KANTO' の SEARCH は結果が同じ3人でも別物）。
+    ORDER BY のあるタスクだけは行の順序も含めて比較する（amount 同値の行は表の順を保つ）。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    ORDER BY のないタスクは行の順序を判定に使わない（行の集合で照合する）。
+
+input_rules:
+  - "SQL は入力欄に書く（1 回の実行は 1 文。末尾の ; はあってもなくてもよい）"
+  - "キーワード・テーブル名・索引名・列名の大文字小文字は区別しない（case_sensitive: false）。文字列の値の比較は区別する（ただし LIKE と LOWER()/UPPER() の中身は大文字小文字を区別しない）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、区切りの空白は残す"
+  - "空欄は判定しない。実行ボタンで判定する。入力欄では Ctrl+Enter（Mac は Cmd+Enter）でも実行できるが、通常の Enter は改行になる"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ 表と索引の一覧 / SQL 入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 実行計画の表示 / 結果の表
+    right: task checklist（data-task、ヒント・解答は最初は閉じた状態）
+  style: dark palette, monospace plan/SQL, no external assets
+  feedback: >
+    実行ボタンまたは Ctrl+Enter（変換確定の Enter は除く）で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: eq-customer-search
+    type: command
+    prompt: "orders から customer_id=101 の注文の id, customer_id, amount を表示する。計画が SEARCH orders USING INDEX idx_orders_customer_date (customer_id=?) になることを確かめる"
+    hint: "customer_id への等値条件を WHERE に書く。customer_id は複合索引 idx_orders_customer_date の左（1列目）なので、先頭の条件として使える。amount は索引に入っていない列だが、表示列に含めてよい。"
+    accept:
+      - "SELECT id, customer_id, amount FROM orders WHERE customer_id = 101"
+    reject:
+      - "SELECT id, customer_id, amount FROM orders WHERE customer_id = 102"
+      - "SELECT id, amount, order_date FROM orders WHERE order_date >= '2026-03-01'"
+    reference_query: "SELECT id, customer_id, amount FROM orders WHERE customer_id = 101"
+    explanation: "201・202・209 の3件。計画は SEARCH orders USING INDEX idx_orders_customer_date (customer_id=?)。customer_id=102 では2件になって別物。order_date だけの条件は複合索引の2列目を飛ばす形になるため SCAN になり、結果も別です。索引が使われるかどうかは、列に索引があるかだけでなく複合索引の左から条件がそろうかで決まります。"
+  - id: price-range-search
+    type: command
+    prompt: "products から価格（price）が 10000 以上 50000 未満の商品の id, name, price を表示する。計画が SEARCH products USING INDEX idx_products_price になることを確かめる"
+    hint: "price への範囲条件を2つ AND でつなぐ。下限は 10000 を含む以上（>=）、上限は 50000 を含まない未満（<）にする。price には idx_products_price がある。"
+    accept:
+      - "SELECT id, name, price FROM products WHERE price >= 10000 AND price < 50000"
+    reject:
+      - "SELECT id, name, price FROM products WHERE price > 10000 AND price < 50000"
+      - "SELECT id, name, price FROM products WHERE price >= 10000 AND price <= 50000"
+    reference_query: "SELECT id, name, price FROM products WHERE price >= 10000 AND price < 50000"
+    explanation: "Shelf(10000)・Chair(12000)・Desk(25000)・Monitor(45000) の4件。計画は SEARCH products USING INDEX idx_products_price (price>? AND price<?)（下限・上限の範囲条件）。> 10000 だとちょうど10000の Shelf が落ち、<= 50000 だとちょうど50000の Sofa が入ってしまいます。範囲の境界を含むか含まないかを計画と結果の両方で区別します。"
+  - id: date-alone-scan
+    type: command
+    prompt: "orders から order_date が 2026-03-01 以上の注文の id, amount, order_date を表示する。計画が SCAN orders（索引なし）になることを確かめる"
+    hint: "order_date だけに範囲条件を付ける。order_date は複合索引 idx_orders_customer_date の2列目で、左の customer_id の条件がない。このとき索引は先頭から使えない。"
+    accept:
+      - "SELECT id, amount, order_date FROM orders WHERE order_date >= '2026-03-01'"
+    reject:
+      - "SELECT id, amount, order_date FROM orders WHERE order_date > '2026-03-01'"
+      - "SELECT id, amount, order_date FROM orders WHERE customer_id = 103 AND order_date >= '2026-03-01'"
+    reference_query: "SELECT id, amount, order_date FROM orders WHERE order_date >= '2026-03-01'"
+    explanation: "2026-03-01 のモニタ(205)から 2026-04-12 の210までの6件。計画は SCAN orders。複合索引の2列目だけでは先頭から探せず、索引なしで全行を読むことになります。> '2026-03-01' だと 03-01 の205が落ち、customer_id を付けると SEARCH になって結果も1件に変わります。"
+  - id: composite-eq-range-search
+    type: command
+    prompt: "orders から customer_id=103 かつ order_date が 2026-02-01 以上の注文の id, amount を表示する。計画が複合索引の2列まで使われる SEARCH になることを確かめる"
+    hint: "左の列 customer_id に等値（= 103）、次の列 order_date に範囲条件（>= '2026-02-01'）を AND でそろえる。等値の次に範囲が来たところまでが索引の探索に使われる。"
+    accept:
+      - "SELECT id, amount FROM orders WHERE customer_id = 103 AND order_date >= '2026-02-01'"
+    reject:
+      - "SELECT id, amount FROM orders WHERE customer_id = 103"
+      - "SELECT id, amount FROM orders WHERE order_date >= '2026-02-01'"
+    reference_query: "SELECT id, amount FROM orders WHERE customer_id = 103 AND order_date >= '2026-02-01'"
+    explanation: "204（8000）と205（45000）の2件。計画は SEARCH orders USING INDEX idx_orders_customer_date (customer_id=? AND order_date>?) で、複合索引の両方の列が条件になっています。customer_id=103 だけでも結果は同じ2件ですが、計画は (customer_id=?) までしか使われていません。この教材では結果が同じでも計画が違うと達成になりません。"
+  - id: covering-index-search
+    type: command
+    prompt: "orders から customer_id=101 の注文のうち、customer_id と order_date だけを表示する。計画が SEARCH ... USING COVERING INDEX になり、表本体を読まないことを確かめる"
+    hint: "表示する列を customer_id と order_date だけにする。どちらも複合索引 idx_orders_customer_date の列なので、索引だけで答えられます。amount など索引外の列を入れると表を読み直す形になります。"
+    accept:
+      - "SELECT customer_id, order_date FROM orders WHERE customer_id = 101"
+    reject:
+      - "SELECT customer_id, order_date, amount FROM orders WHERE customer_id = 101"
+      - "SELECT customer_id FROM orders WHERE customer_id = 101"
+    reference_query: "SELECT customer_id, order_date FROM orders WHERE customer_id = 101"
+    explanation: "101 の注文3件分（2026-01-05・01-20・04-10）の customer_id と order_date だけの2列。計画は SEARCH orders USING COVERING INDEX idx_orders_customer_date (customer_id=?)。COVERING は「索引だけで足りて表本体を読まない」という意味です。amount を表示列に入れると USING INDEX（表から読み直す）になり、customer_id だけでは日付が出ません。"
+  - id: lower-region-scan
+    type: command
+    prompt: "customers から LOWER(region) = 'kanto' に当てはまる顧客の id, name, status を表示する。計画が SCAN customers（region の索引が使われない）になることを確かめる"
+    hint: "region を LOWER(...) で包んで 'kanto' と比べる。region には idx_customers_region があるが、関数で包んだ列への条件は索引条件にならない。結果は region='KANTO' のときと同じ3人になる。"
+    accept:
+      - "SELECT id, name, status FROM customers WHERE LOWER(region) = 'kanto'"
+    reject:
+      - "SELECT id, name, status FROM customers WHERE region = 'KANTO'"
+      - "SELECT id, name, status FROM customers WHERE LOWER(region) = 'kansai'"
+    reference_query: "SELECT id, name, status FROM customers WHERE LOWER(region) = 'kanto'"
+    explanation: "田中(101)・田村(102)・渡辺(106) の3人。計画は SCAN customers。LOWER(region) は「変換した値」への条件になり、region そのものへの条件としては索引で探せません。region='KANTO' と書くと結果は同じ3人でも SEARCH ... USING INDEX idx_customers_region になります。この教材では結果が同じでも計画で判定します。"
+  - id: order-by-amount-temp
+    type: command
+    prompt: "orders の全注文を id, customer_id, amount の順に、amount の高い順（降順）で表示する。計画に SCAN orders と USE TEMP B-TREE FOR ORDER BY が出ることを確かめる"
+    hint: "WHERE なしで ORDER BY amount DESC にする。amount には索引がなく、索引の順序とも合わないため、読みながら並べ直す作業（USE TEMP B-TREE FOR ORDER BY）が必要になる。"
+    accept:
+      - "SELECT id, customer_id, amount FROM orders ORDER BY amount DESC"
+    reject:
+      - "SELECT id, customer_id, amount FROM orders ORDER BY amount ASC"
+      - "SELECT id, customer_id, amount FROM orders"
+    reference_query: "SELECT id, customer_id, amount FROM orders ORDER BY amount DESC"
+    explanation: "120000(201)・118000(210)・115000(203)・48000(207)・46000(209)・45000(205)・8000(204)・3000(202)・3000(206)・1500(208) の順に10件。計画は SCAN orders の次に USE TEMP B-TREE FOR ORDER BY。ASC は昇順で逆順になり、ORDER BY なしでは計画の2行目も出ず、表の順のままです。"
+  - id: like-leading-wildcard-scan
+    type: command
+    prompt: "products から商品名（name）に o を含む商品の id, name, price を表示する（LIKE '%o%'）。計画が SCAN products（索引なし）になることを確かめる"
+    hint: "name LIKE '%o%' と書く。先頭が % のパターンは、name に索引があっても「先頭から探す」形にできず、索引条件になりません。o を含む商品名を全行から拾う形になります。"
+    accept:
+      - "SELECT id, name, price FROM products WHERE name LIKE '%o%'"
+    reject:
+      - "SELECT id, name, price FROM products WHERE name LIKE 'M%'"
+      - "SELECT id, name, price FROM products WHERE category = 'electronics' AND name LIKE '%o%'"
+    reference_query: "SELECT id, name, price FROM products WHERE name LIKE '%o%'"
+    explanation: "Mouse・Monitor・Keyboard・Sofa・Notebook の5件。計画は SCAN products。先頭の % は「何文字あってもよい」という意味なので、索引のキー順に並んだ中から前方一致で探すことができません。'M%' は前方一致で結果が別物になり、category 条件を足すと SEARCH になって結果も変わります。"
+  - id: order-by-index-scan
+    type: command
+    prompt: "orders の全注文を id, customer_id, amount, order_date の順に、customer_id の昇順・次に order_date の昇順で表示する。計画が SCAN orders USING INDEX idx_orders_customer_date になり、TEMP B-TREE が付かないことを確かめる"
+    hint: "ORDER BY に customer_id, order_date の順で書く。この順は複合索引 idx_orders_customer_date の列の順そのものなので、索引順に読むだけで並べ終わります。SEARCH ではなく SCAN USING INDEX です。"
+    accept:
+      - "SELECT id, customer_id, amount, order_date FROM orders ORDER BY customer_id, order_date"
+    reject:
+      - "SELECT id, customer_id, amount, order_date FROM orders ORDER BY order_date"
+      - "SELECT id, customer_id, amount, order_date FROM orders ORDER BY customer_id, amount"
+    reference_query: "SELECT id, customer_id, amount, order_date FROM orders ORDER BY customer_id, order_date"
+    explanation: "customer_id=101 の3件（01-05・01-20・04-10）から始まり、102・103・105・106・107 の順に全10件。計画は SCAN orders USING INDEX idx_orders_customer_date（TEMP B-TREE なし）。WHERE の条件がなくても ORDER BY が索引順なら索引が使われます。ORDER BY order_date だけでは索引の2列目から並べることになり TEMP B-TREE が付き、並び順も日付順に変わります。"

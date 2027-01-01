@@ -1,0 +1,511 @@
+schema: sim-spec/v1
+id: sw-cicd-pipeline
+version: "1.0.0"
+case_sensitive: true
+title: CI/CD パイプラインの構築
+tool: npm の部分集合と教材内の簡易CIランナー ci（架空リポジトリ shop-api）
+audience: ソフトウェアの設計・開発や出荷手順を学ぶ中級の学習者（pro-ops-automation と cloud-cli-sandbox を終えた人）
+language: ja
+summary: >
+  架空リポジトリ shop-api（version 1.4.2、commit 9f3c1a7）に対して、npm ci・
+  npm run lint・npm test・npm run build・sha256sum・npm run package と、
+  教材内の簡易CIランナー ci（deploy / smoke / promote / rollback / status）を
+  複数行の手順として書いて実行し、出力・成果物（dist と artifacts）と検査結果・
+  環境（staging / production）の状態で確認する 1 枚 HTML の教材。全9問（command 型）。
+  pro-ops-automation（運用中のサーバに対する定常自動化）とは区別し、こちらは
+  製品を出荷する CI/CD 手順（検査 → 成果物 → ステージング → 本番昇格）を扱う。
+  コマンド・パス・オプション名は大文字小文字を区別する。外部通信はしない。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - npm ci で package-lock.json から依存を再現可能にインストールし、npm install との違いを説明できる
+  - npm run lint と npm test を検査ゲートとして実行し、結果（エラー0 / pass 12・fail 0）で確認できる
+  - npm run build で dist/app.js と dist/manifest.json を作り、manifest の checksum が dist/app.js の SHA-256 と一致することを sha256sum で確認できる
+  - npm run package で dist の2ファイルだけをまとめた artifacts/shop-api-1.4.2.tar.gz を作れる
+  - 成果物をステージングへ deploy し、smoke（/health が 200）で確認してから、作り直さずに本番へ promote（昇格）できる
+  - 本番を前版 1.4.1 へ rollback（切り戻し）できることを、昇格と対の手順として説明できる
+
+prerequisites:
+  - pro-ops-automation: 運用作業の自動化。失敗したら止める・前提を確認する考え方を、製品の出荷手順（CI/CD）とは区別して使う
+  - cloud-cli-sandbox: コマンドを実行して出力と状態の変化で確認する進め方
+  - npm の基本形: package.json の scripts（npm run <名前>、npm test）と package-lock.json の役割（この教材の早見表でも確認できる）
+  - コマンド・パス・オプション名は大文字小文字を区別する（case_sensitive: true）
+
+dataset:
+  repo: shop-api
+  cwd: /repo/shop-api
+  name: shop-api
+  version: "1.4.2"
+  commit: "9f3c1a7"
+  previous_version: "1.4.1"
+  previous_commit: "8e2b6f0"
+  previous_artifact: artifacts/shop-api-1.4.1.tar.gz
+  dependencies:
+    - { name: "express", version: "4.19.2" }
+    - { name: "pg", version: "8.12.0" }
+    - { name: "uuid", version: "10.0.0" }
+  lint_files: [src/app.js, src/server.js, test/app.test.js]
+  test_names:
+    - health returns ok true
+    - health returns version 1.4.2
+    - VERSION equals 1.4.2
+    - health result has ok and version keys
+    - VERSION is a string
+    - health ok is true
+    - health version matches VERSION
+    - health returns an object
+    - health does not throw
+    - VERSION is not empty
+    - health is a function
+    - VERSION has three numeric parts
+  files:
+    - path: /repo/shop-api/package.json
+      content: |
+        {
+          "name": "shop-api",
+          "version": "1.4.2",
+          "private": true,
+          "scripts": {
+            "lint": "eslint src test",
+            "test": "node --test test/",
+            "build": "node scripts/build.mjs",
+            "package": "node scripts/package.mjs"
+          },
+          "dependencies": {
+            "express": "4.19.2",
+            "pg": "8.12.0",
+            "uuid": "10.0.0"
+          },
+          "engines": {
+            "node": "20.x"
+          }
+        }
+    - path: /repo/shop-api/package-lock.json
+      content: |
+        {
+          "name": "shop-api",
+          "version": "1.4.2",
+          "lockfileVersion": 3,
+          "packages": {
+            "": {
+              "name": "shop-api",
+              "version": "1.4.2",
+              "dependencies": {
+                "express": "4.19.2",
+                "pg": "8.12.0",
+                "uuid": "10.0.0"
+              }
+            },
+            "node_modules/express": { "version": "4.19.2" },
+            "node_modules/pg": { "version": "8.12.0" },
+            "node_modules/uuid": { "version": "10.0.0" }
+          }
+        }
+    - path: /repo/shop-api/src/app.js
+      content: |
+        export const VERSION = "1.4.2";
+
+        export function health() {
+          return { ok: true, version: VERSION };
+        }
+    - path: /repo/shop-api/src/server.js
+      content: |
+        import express from "express";
+        import { health } from "./app.js";
+
+        const app = express();
+        app.get("/health", (req, res) => res.json(health()));
+        app.listen(3000);
+    - path: /repo/shop-api/test/app.test.js
+      content: |
+        import { test } from "node:test";
+        import assert from "node:assert/strict";
+        import { VERSION, health } from "../src/app.js";
+
+        test("health returns ok true", () => assert.equal(health().ok, true));
+        test("health returns version 1.4.2", () => assert.equal(health().version, "1.4.2"));
+        test("VERSION equals 1.4.2", () => assert.equal(VERSION, "1.4.2"));
+        test("health result has ok and version keys", () => assert.deepEqual(Object.keys(health()).sort(), ["ok", "version"]));
+        test("VERSION is a string", () => assert.equal(typeof VERSION, "string"));
+        test("health ok is true", () => assert.strictEqual(health().ok, true));
+        test("health version matches VERSION", () => assert.equal(health().version, VERSION));
+        test("health returns an object", () => assert.equal(typeof health(), "object"));
+        test("health does not throw", () => assert.doesNotThrow(() => health()));
+        test("VERSION is not empty", () => assert.equal(VERSION.length > 0, true));
+        test("health is a function", () => assert.equal(typeof health, "function"));
+        test("VERSION has three numeric parts", () => assert.equal(VERSION.split(".").length, 3));
+    - path: /repo/shop-api/scripts/build.mjs
+      content: |
+        import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+        import { readFileSync, createHash } from "node:crypto";
+
+        mkdirSync("dist", { recursive: true });
+        copyFileSync("src/app.js", "dist/app.js");
+        const app = readFileSync("dist/app.js", "utf8");
+        const checksum = createHash("sha256").update(app).digest("hex");
+        writeFileSync("dist/manifest.json", JSON.stringify(manifest, null, 2) + "\n");
+    - path: /repo/shop-api/scripts/package.mjs
+      content: |
+        import { readFileSync, writeFileSync } from "node:fs";
+
+        // fictional: pack dist/app.js and dist/manifest.json into one artifact file
+        const app = readFileSync("dist/app.js", "utf8");
+        const manifest = readFileSync("dist/manifest.json", "utf8");
+        writeFileSync("artifacts/shop-api-1.4.2.tar.gz", app + manifest);
+  generated:
+    dist/app.js:
+      content: |
+        export const VERSION = "1.4.2";
+
+        export function health() {
+          return { ok: true, version: VERSION };
+        }
+      size_bytes: 103
+      sha256: "cf7cb5bb58e3dd36326649450e230ee2759ed995cb0e10615ce5cf301eaffa78"
+    dist/manifest.json:
+      content: |
+        {
+          "name": "shop-api",
+          "version": "1.4.2",
+          "commit": "9f3c1a7",
+          "entry": "dist/app.js",
+          "checksum": "cf7cb5bb58e3dd36326649450e230ee2759ed995cb0e10615ce5cf301eaffa78"
+        }
+      size_bytes: 178
+      sha256: "52daa266b6eaf6c11be290f40d084e1b26c3d7c6d4c94b4d680b182ca621b4e2"
+    artifacts/shop-api-1.4.2.tar.gz:
+      contents:
+        - { path: "dist/app.js", size_bytes: 103 }
+        - { path: "dist/manifest.json", size_bytes: 178 }
+      payload_bytes: 281
+      sha256: "5d2ab5e3449eebf0cf1c5c0a10055851907d99b7089fe0fc6144258720e0b1d3"
+  environments:
+    staging: { version: null, artifact: null, smoke: "not deployed" }
+    production: { version: "1.4.1", artifact: "shop-api-1.4.1.tar.gz", checksum: "a34287b51bb07dcba1714f790275752fe329dc4258040b56ecf5761a7dd616ce" }
+  notes:
+    - "SHA-256 の値は上のファイル内容（末尾の改行を含む）から node:crypto と sha256sum で検算した。成果物の sha256 は dist/app.js と dist/manifest.json の内容をつないだものに対するハッシュとして教材内で定義し、前版の checksum も前版の app.js（VERSION 1.4.1）と前版 manifest（commit 8e2b6f0）から同じ作り方で検算した"
+    - "package-lock.json の packages はルートを除いて3件（express / pg / uuid）。npm ci の出力 added 3 packages / audited 4 packages はこの件数に合わせる"
+    - "test/app.test.js の test(...) は12行で、npm test の出力の ok 1〜12 と名前が一致する"
+    - "scripts/build.mjs と scripts/package.mjs の中身自体は書かず、この教材では npm run build / npm run package の実行結果（生成ファイルと出力）を再現する"
+    - "前の段階の通過状態（installed / lintPassed / testPassed、built、artifact、環境）は実行をまたいで残る。前の段階が無い状態での実行はエラーで止まり、前の行は適用済みになる（ガイドに明記する）"
+
+command_subset:
+  - "npm ci（引数なし。package-lock.json から3パッケージを入れ、node_modules/.package-lock.json を作る）"
+  - "npm install（引数なし。依存は入るが lockfile を書き換える可能性を示す警告を出し、npm ci とは区別する）"
+  - "npm run lint（依存が入っていないとエラー。src/app.js・src/server.js・test/app.test.js の3ファイルで 0 errors, 0 warnings）"
+  - "npm test / npm run test（依存が入っていないとエラー。TAP 形式で ok が12件、# pass 12 / # fail 0）"
+  - "npm run build（依存に加えて lint と test の通過が前提。dist/app.js と dist/manifest.json を作る。manifest の checksum は dist/app.js の SHA-256）"
+  - "npm run package（build 済みが前提。artifacts/shop-api-1.4.2.tar.gz を作る。中身は dist/app.js と dist/manifest.json の2ファイル）"
+  - "sha256sum <ファイル>（対応ファイルは dist/app.js、src/app.js、dist/manifest.json、artifacts/shop-api-1.4.2.tar.gz。出力は「ハッシュ  ファイル名」）"
+  - "cat <ファイル>…、ls [フォルダ]（フォルダは直下の名前を名前順に表示する）"
+  - "ci deploy --env staging --artifact artifacts/shop-api-1.4.2.tar.gz（--env と --artifact の順序は自由。本番への直接 deploy はエラー。成果物が package 済みでないとエラー）"
+  - "ci smoke --env staging|production（staging は deploy 済みが前提。/health が 200 と version を返す形で表示する）"
+  - "ci promote --env production（staging へ deploy 済みで smoke が通過し、成果物が同一であることが前提。作り直さず昇格する）"
+  - "ci rollback --env production（本番が 1.4.2 のときだけ使え、前版 1.4.1 の成果物へ戻す）"
+  - "ci status（両環境の version・成果物・smoke 状態を表示する）"
+  - "対応しないコマンド・スクリプト・操作・オプションはエラーで出し、クラッシュしない。複数行の実行は途中のエラーで止まり、前の行は適用済み"
+  - "入力は複数行テキスト。全角の英数字と記号は NFKC で半角にそろえる。前後の空白は無視する"
+
+judging:
+  type: command
+  semantics: >
+    1回の実行（複数行の手順全体）を上から順に実行し、各行で得たマーカー（実行した段階）と
+    実行後の状態（ファイル・成果物・環境）を全タスクと照らす。タスク文で指定された段階を
+    その実行で実行していること（required_markers）も含めて判定する（cloud-cli-sandbox の
+    --filters / --query の判定と同じ考え方）。deploy-staging-smoke の deploy は、その実行で
+    deploy したか、実行開始時点で staging へ deploy 済みだったかのどちらかで満たす。
+    条件を満たしたタスクに「○ 達成」を付け、タスクごとの「✕ 不正解」は出さない。
+    新しい達成がなければ実行欄の近くに1回だけその旨を出す。一度付いた ○ はリセットまで
+    消えない。解答を見てから達成した場合は達成数とタスク一覧で区別する。途中でエラーに
+    なっても、それ以前の行で満たしたタスクは達成として残る。
+  ordering_note: >
+    パイプラインには順序がある（ci → lint / test → build → package → deploy → smoke →
+    promote → rollback）。各タスクの accept は新規のワールドから前提段階を含めて書くため、
+    どのタスクから解いてもそのタスク自体は達成できる。ただし build 以後の段階は、前の
+    段階の通過状態がワールドに残っていることが前提であり、ガイドに順不同ではないことを
+    明記する。promote のタスクを解いても rollback のタスクは自動では解けず（rollback の
+    マーカーが必要）、rollback しても promote の達成は消えない。
+
+input_rules:
+  - "手順は複数行のテキスト欄に書く。「実行」ボタン、または Ctrl+Enter（Cmd+Enter）で実行する（Enter は改行。日本語入力の変換確定の Enter では実行しない）"
+  - "コマンド・パス・オプション名は大文字小文字を区別する（case_sensitive: true）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す。空行と # で始まる行は読み飛ばす"
+  - "空欄は判定しない。進捗は保存しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ 現在のリポジトリのファイル一覧（パス・行数・中身。成果物は一覧表示）/ 環境表（staging / production の version・成果物・smoke）/ 手順の入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 各行の出力と状態の要約
+    right: task checklist（data-task 容器、ヒント・解答は最初は閉じた状態）+ コマンドの早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets, 幅375pxで横にはみ出さない
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    エラーは実行欄の近く（赤いエラー行）に出し、前の行までの出力は出力欄に残す。
+    リセットで入力・判定・ヒントと解答の開閉と、ワールド（ファイル・成果物・環境）をすべて初期状態に戻す。
+
+tasks:
+  - id: install-ci
+    type: command
+    prompt: "npm ci で package-lock.json から依存を再現可能にインストールする（node_modules が作られること）"
+    hint: "npm install ではなく npm ci を使います。CI では lockfile（package-lock.json）のとおりに決定的に入れるため、実行のたびに同じ依存になります。依存は3つ（express / pg / uuid）で、出力は added 3 packages です。"
+    required_markers: ["npm_ci"]
+    accept:
+      - "npm ci"
+    reject:
+      - "npm install"
+      - |-
+        npm install
+        npm run lint
+    reference_command: "npm ci"
+    explanation: "added 3 packages, and audited 4 packages と出て、node_modules/.package-lock.json が作られます。npm ci は package-lock.json をそのまま使い、lockfile を書き換えません。npm install は lockfile が更新される可能性があり、CI の再現性が落ちます（この教材では区別して判定します）。"
+  - id: lint-gate
+    type: command
+    prompt: "依存を入れたあと npm run lint で静的検査を通す（src/app.js・src/server.js・test/app.test.js の3ファイル、エラー0）"
+    hint: "先に npm ci で依存を入れ、そのあと npm run lint です。依存が無い状態で lint を実行するとエラーで止まります（前の行は適用済みです）。"
+    required_markers: ["lint"]
+    accept:
+      - |-
+        npm ci
+        npm run lint
+    reject:
+      - "npm run lint"
+      - |-
+        npm ci
+        npm test
+    reference_command: |-
+      npm ci
+      npm run lint
+    explanation: "3ファイルで 0 errors, 0 warnings と出ます。lint は実行前にコードの書き方の誤りを早い段階で見つける検査ゲートで、失敗すれば後続のステージへ進めません。この教材では lint が通過するまで build できません。"
+  - id: test-gate
+    type: command
+    prompt: "npm test でテスト12件をすべて通過させる（pass 12 / fail 0）"
+    hint: "依存を入れてから npm test です。出力の TAP 形式で ok が12件、# pass 12、# fail 0 になることを確認します。"
+    required_markers: ["test"]
+    accept:
+      - |-
+        npm ci
+        npm test
+      - |-
+        npm ci
+        npm run test
+    reject:
+      - "npm test"
+      - "npm ci"
+    reference_command: |-
+      npm ci
+      npm test
+    explanation: "12件すべて ok で、# pass 12 / # fail 0 になります（health のテストや VERSION のテストなど）。テストが失敗すれば build へ進めません（検査ゲート）。lint と test のどちらか一方では足りず、両方の通過が build の前提です。"
+  - id: build-dist
+    type: command
+    prompt: "lint と test を通過したあと npm run build で成果物を作る。dist/app.js と dist/manifest.json（version 1.4.2、commit 9f3c1a7）ができ、manifest の checksum が dist/app.js の SHA-256 と一致する"
+    hint: "順番は npm ci → npm run lint → npm test → npm run build です。test が通過していないと build はエラーで止まります。作られたファイルは cat dist/manifest.json で確認できます。"
+    required_markers: ["build"]
+    accept:
+      - |-
+        npm ci
+        npm run lint
+        npm test
+        npm run build
+    reject:
+      - |-
+        npm ci
+        npm run build
+      - |-
+        npm ci
+        npm run lint
+        npm run build
+    reference_command: |-
+      npm ci
+      npm run lint
+      npm test
+      npm run build
+    explanation: "dist/app.js（103 bytes）と dist/manifest.json（178 bytes）が作られます。manifest の checksum は cf7cb5bb58e3dd36326649450e230ee2759ed995cb0e10615ce5cf301eaffa78 で、dist/app.js の SHA-256 です。ビルドはコミット 9f3c1a7 のソースから決定的に作られ、再実行しても同じ checksum になります。"
+  - id: verify-checksum
+    type: command
+    prompt: "sha256sum dist/app.js を実行し、出力のハッシュが dist/manifest.json の checksum と一致することを確認する"
+    hint: "build のあとに sha256sum dist/app.js です。出力の左端の64桁が manifest の checksum と同じはずです。src/app.js ではなく dist/app.js（配布物）を対象にします。"
+    required_markers: ["sha256sum_ok"]
+    accept:
+      - |-
+        npm ci
+        npm run lint
+        npm test
+        npm run build
+        sha256sum dist/app.js
+    reject:
+      - |-
+        npm ci
+        npm run lint
+        npm test
+        npm run build
+        sha256sum dist/manifest.json
+      - |-
+        npm ci
+        npm run lint
+        npm test
+        npm run build
+        sha256sum src/app.js
+    reference_command: |-
+      npm ci
+      npm run lint
+      npm test
+      npm run build
+      sha256sum dist/app.js
+    explanation: "出力は cf7cb5bb58e3dd36326649450e230ee2759ed995cb0e10615ce5cf301eaffa78  dist/app.js で、manifest の checksum と一致します。成果物が途中で書き換わっていないこと（完全性）を、名前ではなく内容のハッシュで確認します。dist/manifest.json 自体のハッシュ（52daa266b6eaf6c11be290f40d084e1b26c3d7c6d4c94b4d680b182ca621b4e2）とは別物です（取り違えに注意してください）。"
+  - id: package-artifact
+    type: command
+    prompt: "build のあと npm run package で artifacts/shop-api-1.4.2.tar.gz を作る。中身は dist/app.js と dist/manifest.json の2ファイルだけにする"
+    hint: "package は build 済みの dist をまとめるだけです。build していないとエラーになります。中身とサイズは出力と ls artifacts で確認できます。"
+    required_markers: ["package"]
+    accept:
+      - |-
+        npm ci
+        npm run lint
+        npm test
+        npm run build
+        npm run package
+    reject:
+      - |-
+        npm ci
+        npm run lint
+        npm test
+        npm run package
+      - "npm run package"
+    reference_command: |-
+      npm ci
+      npm run lint
+      npm test
+      npm run build
+      npm run package
+    explanation: "artifacts/shop-api-1.4.2.tar.gz が作られ、中身は dist/app.js（103 bytes）と dist/manifest.json（178 bytes）の2ファイルです。ソースや node_modules は入れません。出荷する成果物はこの tar.gz 1つに固定されます。"
+  - id: deploy-staging-smoke
+    type: command
+    prompt: "package で作った成果物をステージングへデプロイし、続けて smoke 確認を通す（ci deploy --env staging --artifact artifacts/shop-api-1.4.2.tar.gz のあと ci smoke --env staging、/health が 200 で version 1.4.2）"
+    hint: "順番は deploy → smoke です。smoke はデプロイ済みでないとエラーになります。本番（production）へ直接 deploy するコマンドはこの教材では使えません。"
+    required_markers: ["deploy_staging", "smoke_staging"]
+    accept:
+      - |-
+        npm ci
+        npm run lint
+        npm test
+        npm run build
+        npm run package
+        ci deploy --env staging --artifact artifacts/shop-api-1.4.2.tar.gz
+        ci smoke --env staging
+      - |-
+        npm ci
+        npm run lint
+        npm test
+        npm run build
+        npm run package
+        ci deploy --artifact artifacts/shop-api-1.4.2.tar.gz --env staging
+        ci smoke --env staging
+    reject:
+      - |-
+        npm ci
+        npm run lint
+        npm test
+        npm run build
+        npm run package
+        ci deploy --env staging --artifact artifacts/shop-api-1.4.2.tar.gz
+      - |-
+        npm ci
+        npm run lint
+        npm test
+        npm run build
+        npm run package
+        ci deploy --env production --artifact artifacts/shop-api-1.4.2.tar.gz
+    reference_command: |-
+      npm ci
+      npm run lint
+      npm test
+      npm run build
+      npm run package
+      ci deploy --env staging --artifact artifacts/shop-api-1.4.2.tar.gz
+      ci smoke --env staging
+    explanation: "staging に version 1.4.2 がデプロイされ、GET /health が 200 {\"ok\":true,\"version\":\"1.4.2\"} を返して smoke が通過します。本番にいきなり出さず、まずステージングで確認するのが CD の安全な進め方です。deploy だけでは smoke の確認まで終わりません。"
+  - id: promote-production
+    type: command
+    prompt: "ステージングで smoke が通過したあと、同じ成果物を本番へ昇格する（ci promote --env production）。作り直しはしない"
+    hint: "promote はステージングで smoke が通過していないとエラーになります。--env production への deploy を直接使うのではなく、ステージングの成果物をそのまま昇格させます。"
+    required_markers: ["promote_production"]
+    accept:
+      - |-
+        npm ci
+        npm run lint
+        npm test
+        npm run build
+        npm run package
+        ci deploy --env staging --artifact artifacts/shop-api-1.4.2.tar.gz
+        ci smoke --env staging
+        ci promote --env production
+    reject:
+      - |-
+        npm ci
+        npm run lint
+        npm test
+        npm run build
+        npm run package
+        ci deploy --env staging --artifact artifacts/shop-api-1.4.2.tar.gz
+        ci promote --env production
+      - |-
+        npm ci
+        npm run lint
+        npm test
+        npm run build
+        npm run package
+        ci promote --env production
+    reference_command: |-
+      npm ci
+      npm run lint
+      npm test
+      npm run build
+      npm run package
+      ci deploy --env staging --artifact artifacts/shop-api-1.4.2.tar.gz
+      ci smoke --env staging
+      ci promote --env production
+    explanation: "production が artifacts/shop-api-1.4.2.tar.gz（version 1.4.2、checksum 5d2ab5e3449eebf0cf1c5c0a10055851907d99b7089fe0fc6144258720e0b1d3）になります。再ビルドしていないため、ステージングで確認したものと同一の成果物が出荷されます（同一性）。checksum はこの成果物のハッシュです。"
+  - id: rollback-production
+    type: command
+    prompt: "本番を昇格したあと、ci rollback --env production で前版 1.4.1（artifacts/shop-api-1.4.1.tar.gz）へ戻す"
+    hint: "rollback は本番が 1.4.2 のときだけ使えます。戻し先は前版の成果物で、再ビルドはしません。"
+    required_markers: ["rollback_production"]
+    accept:
+      - |-
+        npm ci
+        npm run lint
+        npm test
+        npm run build
+        npm run package
+        ci deploy --env staging --artifact artifacts/shop-api-1.4.2.tar.gz
+        ci smoke --env staging
+        ci promote --env production
+        ci rollback --env production
+    reject:
+      - |-
+        npm ci
+        npm run lint
+        npm test
+        npm run build
+        npm run package
+        ci deploy --env staging --artifact artifacts/shop-api-1.4.2.tar.gz
+        ci smoke --env staging
+        ci promote --env production
+      - "ci rollback --env production"
+    reference_command: |-
+      npm ci
+      npm run lint
+      npm test
+      npm run build
+      npm run package
+      ci deploy --env staging --artifact artifacts/shop-api-1.4.2.tar.gz
+      ci smoke --env staging
+      ci promote --env production
+      ci rollback --env production
+    explanation: "production が version 1.4.1、artifacts/shop-api-1.4.1.tar.gz に戻ります。出荷手順には「進める」だけでなく「前版へ戻せる」ことまで含めます。rollback 後にもう一度進めたい場合は、ステージングに残っている 1.4.2 の成果物を promote し直します。"

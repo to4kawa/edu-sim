@@ -470,3 +470,13 @@
 | `ses_cisa-emergency-directive` | `lessons/cisa-emergency-directive/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_cisa-jcdc` | `lessons/cisa-jcdc/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cisa-jcdc` |
 | `ses_cisa-known-exploited-flow` | `lessons/cisa-known-exploited-flow/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-c-danger` | `lessons/ipa-secure-c-danger/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-c-integer` | `lessons/ipa-secure-c-integer/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-web-top10` | `lessons/ipa-secure-web-top10/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-jvn-notice` | `lessons/ipa-jvn-notice/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-ssh-safe-config` | `lessons/ipa-ssh-safe-config/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-android-secure` | `lessons/ipa-android-secure/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-cloud-risk-read` | `lessons/ipa-cloud-risk-read/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-vulnerability-report` | `lessons/ipa-vulnerability-report/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-internet-watch` | `lessons/ipa-internet-watch/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-security-10hints` | `lessons/ipa-security-10hints/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |

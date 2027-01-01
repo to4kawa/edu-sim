@@ -350,20 +350,20 @@
 | `ses_gov-identity-assurance` | `lessons/gov-identity-assurance/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_gov-service-design` | `lessons/gov-service-design/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_net-wifi-internet` | `lessons/net-wifi-internet/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
-| `ses_net-address-name` | `lessons/net-address-name/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
-| `ses_net-cant-connect` | `lessons/net-cant-connect/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
+| `ses_net-address-name` | `lessons/net-address-name/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_net-cant-connect` | `lessons/net-cant-connect/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | `ses_fix-net-cant-connect` |
 | `ses_sec-password-intro` | `lessons/sec-password-intro/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
-| `ses_sec-scam-message` | `lessons/sec-scam-message/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
-| `ses_sec-lost-phone` | `lessons/sec-lost-phone/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
-| `ses_sec-update-backup` | `lessons/sec-update-backup/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
-| `ses_sec-share-setting` | `lessons/sec-share-setting/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
-| `ses_cloud-what-is` | `lessons/cloud-what-is/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
-| `ses_cloud-who-protects` | `lessons/cloud-who-protects/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
-| `ses_cloud-pay-per-use` | `lessons/cloud-pay-per-use/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
-| `ses_ml-what-is` | `lessons/ml-what-is/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
-| `ses_ml-nearest-example` | `lessons/ml-nearest-example/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
-| `ses_ml-count-mistakes` | `lessons/ml-count-mistakes/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
-| `ses_data-table-read` | `lessons/data-table-read/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
-| `ses_data-percent-trap` | `lessons/data-percent-trap/` | 2027-01-01 | v1.0.0（2027-01-01） | - | - |
+| `ses_sec-scam-message` | `lessons/sec-scam-message/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_sec-lost-phone` | `lessons/sec-lost-phone/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_sec-update-backup` | `lessons/sec-update-backup/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | `ses_fix-sec-update-backup` |
+| `ses_sec-share-setting` | `lessons/sec-share-setting/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cloud-what-is` | `lessons/cloud-what-is/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cloud-who-protects` | `lessons/cloud-who-protects/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cloud-pay-per-use` | `lessons/cloud-pay-per-use/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ml-what-is` | `lessons/ml-what-is/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ml-nearest-example` | `lessons/ml-nearest-example/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | `ses_fix-ml-nearest-example` |
+| `ses_ml-count-mistakes` | `lessons/ml-count-mistakes/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_data-table-read` | `lessons/data-table-read/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_data-percent-trap` | `lessons/data-percent-trap/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 
 <!-- lessons:end -->

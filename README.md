@@ -126,7 +126,7 @@ npm run verify:all                             # 同じ検査を全教材に行�
 ```sh
 # マージ済み教材の行を next.tsv から消し、コース未登録なら courses.json へ登録して verify まで実行する
 node scripts/finish-merge.mjs <教材id>... [--course <コースid>] [--after <教材id>]
-# master を取り込んで catalog.jsonl に競合が残ったとき、両側の行を id で和集合にする（同じ id で中身が違う行は自動では決めず、エラーにします）
+# master を取り込んで catalog.jsonl に競合が残ったとき、両側の行を id で和集合にする（同じ id は version が大きいほうを残し、同じ version で中身が違う行はエラーにします）。競合マーカーが無く重複行だけのときも同じです
 node scripts/finish-merge.mjs --resolve-catalog
 ```
 

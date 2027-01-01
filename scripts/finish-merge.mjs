@@ -9,8 +9,8 @@
 //
 //   node scripts/finish-merge.mjs --resolve-catalog [--verify]
 //     master を取り込んで catalog.jsonl に競合マーカーが残っているとき、両側の行を id で和集合にします。
-//     同じ id で中身が違う行があるときは自動では決められないので、ファイルを変更せずエラーにします。
-//     競合が無くても、同じ id の重複行（identical なもの）だけを取り除きます。
+//     同じ id の行は version が大きいほうを残します。version が同じで中身が違うときは自動では決められないので、
+//     ファイルを変更せずエラーにします。競合マーカーが無くても（merge=union の重複行）同じように解消します。
 import { readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
@@ -29,9 +29,17 @@ function usage() {
   process.exit(1);
 }
 
+// 作業コピーは CRLF のことがあるので、LF にして扱い、書くときに元の改行コードへ戻します。
+function readText(path) {
+  const raw = readFileSync(path, 'utf8');
+  return { text: raw.replace(/\r\n/g, '\n'), eol: raw.includes('\r\n') ? '\r\n' : '\n' };
+}
+
+const writeText = (path, text, eol) => writeFileSync(path, text.replace(/\n/g, eol));
+
 function runVerify() {
-  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-  const r = spawnSync(npm, ['run', 'verify'], { stdio: 'inherit' });
+  // Windows の npm は .cmd なので、シェル経由でないと起動できません。
+  const r = spawnSync('npm run verify', { stdio: 'inherit', shell: true });
   if (r.status !== 0) fail(`npm run verify が失敗しました（終了コード ${r.status ?? 1}）`);
 }
 
@@ -52,11 +60,11 @@ function catalogIds() {
 // ---------- --resolve-catalog ----------
 
 function resolveCatalog(dryRun) {
-  const raw = readFileSync(CATALOG, 'utf8');
+  const { text: raw, eol } = readText(CATALOG);
   const lines = raw.split('\n');
   const out = [];              // 採用する行（文字列）の順序
-  const seen = new Map();      // id -> 行文字列
-  const conflicts = [];        // 同じ id で中身が違うもの
+  const seen = new Map();      // id -> { at: out の位置, version }
+  const conflicts = [];        // 同じ id・同じ version で中身が違うもの
   let state = 'out';           // out | ours | theirs
   let sawMarker = false;
   let removed = 0;
@@ -66,12 +74,16 @@ function resolveCatalog(dryRun) {
     let obj;
     try { obj = JSON.parse(line); } catch { fail(`${CATALOG} の行が JSON ではありません: ${line.slice(0, 80)}`); }
     if (!obj.id) fail(`${CATALOG} の行に id がありません: ${line.slice(0, 80)}`);
-    if (seen.has(obj.id)) {
-      if (seen.get(obj.id) === line) { removed++; return; }
-      conflicts.push(obj.id);
+    const version = String(obj.version);
+    const prev = seen.get(obj.id);
+    if (prev) {
+      const newer = version.localeCompare(prev.version, undefined, { numeric: true });
+      if (newer === 0 && out[prev.at] !== line) { conflicts.push(obj.id); return; }
+      if (newer > 0) { out[prev.at] = line; prev.version = version; }
+      removed++;
       return;
     }
-    seen.set(obj.id, line);
+    seen.set(obj.id, { at: out.length, version });
     out.push(line);
   };
 
@@ -87,7 +99,7 @@ function resolveCatalog(dryRun) {
   }
   if (state !== 'out') fail(`${CATALOG} の競合マーカーが閉じられていません`);
   if (conflicts.length) {
-    fail(`同じ id で中身が違う行があるため自動では解消できません。どちらを正にするか確認してください: ${[...new Set(conflicts)].join(', ')}`);
+    fail(`同じ id・同じ version で中身が違う行があるため自動では解消できません。どちらを正にするか確認してください: ${[...new Set(conflicts)].join(', ')}`);
   }
 
   if (!sawMarker && removed === 0) {
@@ -99,7 +111,7 @@ function resolveCatalog(dryRun) {
     console.log(`${CATALOG}: ${sawMarker ? '競合を解消して' : '重複を取り除いて'} ${out.length} 行にします（--dry-run のため書きません）`);
     return;
   }
-  writeFileSync(CATALOG, text);
+  writeText(CATALOG, text, eol);
   console.log(`${CATALOG}: ${sawMarker ? '競合を解消' : '重複行を除去'}しました（${out.length} 行${removed ? `、重複 ${removed} 行を除去` : ''}）`);
   console.log('次に git add catalog.jsonl を実行してください。courses.json や next.tsv にも競合があればそちらも解消してください。');
 }
@@ -173,7 +185,7 @@ function finishMerge(ids, courseId, afterId, dryRun, noVerify) {
   const unknown = ids.filter((id) => !known.has(id));
   if (unknown.length) fail(`catalog.jsonl に無い教材 id です: ${unknown.join(', ')}`);
 
-  const coursesRaw = readFileSync(COURSES, 'utf8');
+  const { text: coursesRaw, eol: coursesEol } = readText(COURSES);
   let parsed;
   try { parsed = JSON.parse(coursesRaw); } catch { fail(`${COURSES} が JSON ではありません`); }
   if (!Array.isArray(parsed.courses)) fail(`${COURSES} に courses の配列がありません`);
@@ -190,7 +202,7 @@ function finishMerge(ids, courseId, afterId, dryRun, noVerify) {
   }
 
   // next.tsv から対象行を取り除きます（コメント行と表の見出しはそのまま残します）。
-  const nextRaw = readFileSync(NEXT_TSV, 'utf8');
+  const { text: nextRaw, eol: nextEol } = readText(NEXT_TSV);
   const trailingNewline = nextRaw.endsWith('\n');
   const nextLines = nextRaw.split('\n');
   const kept = [];
@@ -234,8 +246,8 @@ function finishMerge(ids, courseId, afterId, dryRun, noVerify) {
     console.log('--dry-run のため書きません。');
     return;
   }
-  if (nextText !== nextRaw) writeFileSync(NEXT_TSV, nextText);
-  if (coursesText !== coursesRaw) writeFileSync(COURSES, coursesText);
+  if (nextText !== nextRaw) writeText(NEXT_TSV, nextText, nextEol);
+  if (coursesText !== coursesRaw) writeText(COURSES, coursesText, coursesEol);
   if (!noVerify) runVerify();
   else console.log('verify は実行していません（--no-verify）。必要なら npm run verify を実行してください。');
 }

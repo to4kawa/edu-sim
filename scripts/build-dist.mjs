@@ -1,10 +1,10 @@
 // Build dist/ containing only the files that may be published:
-//   index.html, catalog.jsonl, tracks.json, courses.json, 404.html,
+//   index.html, catalog.jsonl, tracks.json, courses.json, 404.html, favicon.ico,
 //   common-spec.yaml, per catalog entry <path><file> + <path>spec.yaml,
 //   the generated course pages courses/<id>/index.html, and the generated
 //   downloads downloads/edu-sim-all.zip + downloads/<track>.zip.
 // Sources: lesson files come from lessons/<path>..., the top site's
-// index.html / tracks.json / courses.json / 404.html come from site/,
+// index.html / tracks.json / courses.json / 404.html / favicon.ico come from site/,
 // and catalog.jsonl / common-spec.yaml stay at the repository root.
 // Destination paths in dist/ are unchanged by this layout.
 // The publish set is decided by catalog.jsonl, not by scanning folders:
@@ -33,7 +33,7 @@ const distDir = join(rootDir, 'dist');
 const LESSONS_DIR = 'lessons';
 const SITE_DIR = 'site';
 // Destination names in dist/; sources differ (see sourceRelFor below).
-const SITE_FILES = ['index.html', 'tracks.json', 'courses.json', '404.html'];
+const SITE_FILES = ['index.html', 'tracks.json', 'courses.json', '404.html', 'favicon.ico'];
 const ROOT_FILES = ['catalog.jsonl', 'common-spec.yaml'];
 const COPY_ROOT_FILES = [...SITE_FILES, ...ROOT_FILES].filter(file => file !== 'index.html');
 
@@ -383,7 +383,7 @@ for (const item of catalog) {
 for (const file of generated) writeInto(file.rel, file.content);
 
 // Safety net: fail the build if anything outside the allowlist slips in.
-const ALLOWED = /^(index\.html|catalog\.jsonl|tracks\.json|courses\.json|404\.html|common-spec\.yaml|courses\/[^/]+\/index\.html|downloads\/[^/]+\.zip|(?:[^/]+\/)+(?:index\.html|spec\.yaml))$/;
+const ALLOWED = /^(index\.html|catalog\.jsonl|tracks\.json|courses\.json|404\.html|favicon\.ico|common-spec\.yaml|courses\/[^/]+\/index\.html|downloads\/[^/]+\.zip|(?:[^/]+\/)+(?:index\.html|spec\.yaml))$/;
 const ALLOWED_SET = new Set([
   ...COPY_ROOT_FILES,
   ...catalog.flatMap(item => [item.path + item.file, item.path + 'spec.yaml']),

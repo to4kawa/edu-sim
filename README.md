@@ -28,7 +28,7 @@
 .
 ├── lessons/<id>/        教材のソース（index.html と spec.yaml）。1 教材 = 1 フォルダ
 ├── shared/              教材へ書き写す共通部品（choice.js）。scripts/sync-shared.mjs で同期する
-├── site/                トップサイトのソース（index.html / 404.html / tracks.json / courses.json）
+├── site/                トップサイトのソース（index.html / 404.html / tracks.json / courses.json / favicon.ico）
 ├── catalog.jsonl        教材の一覧（1 行 = 1 教材）。公開 URL の <id>/index.html はここで決まる
 ├── common-spec.yaml     教材が従う共通の決まり（作り方の正）
 ├── scripts/             検査・ビルドのスクリプト（check-catalog / check-version-bump / build-dist / run-batch）
@@ -117,7 +117,7 @@ npm run verify:all                             # 同じ検査を全教材に行�
 
 - ブラウザテストは、教材を作った時・直した時に 1 回だけ行います。教材は 1 本ずつ独立した HTML で、変えなければ結果も変わらないためです。`npm run verify` は `origin/master` から変えた教材だけを対象にします（`scripts/build-dist.mjs` を変えたときは全教材）。
 - pre-push：`npm install` で `.githooks/pre-push` が有効になり、push の前にカタログ検査・版上げ検査・ビルドだけが自動で動きます（`npm run check:push`、数秒）。
-- デプロイ：push されると GitHub Actions が `npm run check` → 版上げ検査 → `npm run build` の順に実行し、通ったら Cloudflare Pages へデプロイします。実行中のデプロイは中止せず、後から来た push は最新の 1 件だけが待ちます。公開対象はトップページ・`catalog.jsonl`・`tracks.json`・`courses.json`・`404.html`・`common-spec.yaml`・カタログにある各教材の `index.html` と `spec.yaml`・生成したコースページとダウンロード用 zip のみです（`.assetsignore` は Pages デプロイでは効かないため、許可リスト方式にしています）。
+- デプロイ：push されると GitHub Actions が `npm run check` → 版上げ検査 → `npm run build` の順に実行し、通ったら Cloudflare Pages へデプロイします。実行中のデプロイは中止せず、後から来た push は最新の 1 件だけが待ちます。公開対象はトップページ・`catalog.jsonl`・`tracks.json`・`courses.json`・`404.html`・`favicon.ico`・`common-spec.yaml`・カタログにある各教材の `index.html` と `spec.yaml`・生成したコースページとダウンロード用 zip のみです（`.assetsignore` は Pages デプロイでは効かないため、許可リスト方式にしています）。
 
 ### 教材のPRをマージした後の整理
 

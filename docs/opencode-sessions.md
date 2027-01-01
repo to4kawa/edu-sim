@@ -22,7 +22,7 @@
 
 <!-- lessons:start -->
 
-教材 364 本（日付は UTC）
+教材 384 本（日付は UTC）
 
 | 作成セッション | 担当 | 作成日 | 現在の版（更新日） | 解き直し | 修正セッション |
 | --- | --- | --- | --- | --- | --- |
@@ -390,5 +390,25 @@
 | `ses_fe-service-management` | `lessons/fe-service-management/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_fe-law-contract` | `lessons/fe-law-contract/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_sec-crypto-deadline` | `lessons/sec-crypto-deadline/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-sec-crypto-deadline` |
+| PR（opencode 以外） | `lessons/debug-error-message/` | - | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/debug-stack-trace/` | - | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/debug-reproduce/` | - | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/debug-log-narrow/` | - | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/debug-fix-verify/` | - | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/regex-basic/` | - | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/regex-repeat/` | - | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/regex-escape/` | - | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/regex-group/` | - | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/regex-log-extract/` | - | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/http-status/` | - | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/http-request-parts/` | - | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/http-json-read/` | - | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/http-auth-errors/` | - | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/http-retry/` | - | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/container-basic/` | - | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/container-port-volume/` | - | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/container-dockerfile/` | - | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/container-logs/` | - | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/container-compose/` | - | v1.0.0（2027-01-01） | 済 | - |
 
 <!-- lessons:end -->

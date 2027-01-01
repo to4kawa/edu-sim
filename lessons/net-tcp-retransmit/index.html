@@ -1,0 +1,801 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TCPの再送と遅延</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#79b8ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各場面の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .intro{color:var(--dim);font-size:12px;margin:0 0 8px}
+  .situation{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .situation .zonelabel,.histzone .zonelabel{color:var(--dim);font-size:11px;font-weight:600;display:block;margin-bottom:2px}
+  .steptext{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .steptext .phase{color:var(--dim);font-size:11px;display:block;margin-bottom:2px}
+  .stage:empty{display:none}
+  .opt{display:block;width:100%;text-align:left;white-space:normal;margin:6px 0;padding:8px 10px;overflow-wrap:anywhere;line-height:1.5;border-color:var(--line);background:var(--panel2)}
+  .opt:hover{border-color:#8fa3bf}
+  .opt:active{background:#26324a;border-color:#8fa3bf}
+  .opt:focus-visible{outline:2px solid #8fa3bf;outline-offset:1px}
+  .histzone{margin:0 0 8px}
+  .histzone .histlabel{color:var(--dim);font-size:11px;font-weight:600;margin:0 0 2px}
+  .histzone .histempty{color:var(--dim);font-size:12px;margin:0}
+  ol.hist{margin:0;padding-left:20px}
+  ol.hist:empty{display:none}
+  ol.hist li{margin:6px 0;overflow-wrap:anywhere}
+  ol.hist .whyline{color:var(--dim);font-size:12px}
+  .result{font-size:13px;font-weight:600;margin-top:8px;overflow-wrap:anywhere}
+  .result:empty{display:none}
+  .result.ok{color:var(--ok)}
+  .result.bad{color:var(--bad)}
+  pre.record{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-x:auto;white-space:pre;font-family:"BIZ UDGothic","MS Gothic","Osaka-Mono",monospace;font-size:12px;line-height:1.5}
+  ol.hist details{margin-top:2px}
+  ol.hist pre.record{margin:4px 0 0}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  ul#tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  ul#tasks li.done{border-color:var(--ok)}
+  ul#tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul#tasks li.failed{border-color:var(--bad)}
+  ul#tasks li .mark{font-family:Consolas,monospace;margin-right:4px}
+  ul#tasks li.done .mark{color:var(--ok)}
+  ul#tasks li.done-after .mark{color:var(--warn)}
+  ul#tasks li.failed .mark{color:var(--bad)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>TCPの再送と遅延 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p>できるようになること: 再送・重複ACK・窓の記録から、遅い原因が回線かサーバか受信側かを読み分け、対策の結果を判断できます。</p>
+      <p>進め方: 段階ごとに資料を読み、選択肢ボタンを押して進めます。選んだ行動は履歴に残り、戻れません。最後に「○ 達成」か「✕ 未達成」が出ます。</p>
+      <p>解く順番: 順不同です。どの場面から進めても構いません。</p>
+    </details>
+    <details id="guide2" class="card guide">
+      <summary>前提知識・資料・記録について（折りたたみ）</summary>
+      <p>前提知識: net-tcp-session（接続の確立や seq/ack の基本）、wireshark（パケットの記録を読む基本）。</p>
+      <p>記録の読み方: seq は送ったデータの最初の番号、len はバイト数、ack は次にほしい番号、win は受け取れる残りのバイト数です。記録と数値はすべて架空です。時刻はミリ秒(ms)で、seq と ack は小さい番号に直してあります。</p>
+      <p>見分け方: いちばん厳しい選択肢や、いちばん慎重な選択肢が正しいとは限りません。資料の数字と決まりに合うものを選びます。</p>
+      <p>記録について: 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも履歴・判定・ヒントの開閉を最初に戻します。「解答を見る」を押したあとに達成した場面は、達成数の「解答後」に分けて数えます。</p>
+    </details>
+    <section>
+      <h2>場面（3場面。各5段階。選択肢ボタンを押して進めます）</h2>
+      <div id="scenes"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>言葉の早見表</summary>
+      <p><strong>累積ACK</strong>: ack=N は「N の手前まで全部受け取った」という意味です。</p>
+      <p><strong>重複ACK</strong>: 送る側に未確認のデータがあるときに、前と同じ ack と win で届く、データのないACKです。</p>
+      <p><strong>再送</strong>: 確認されていない範囲をもう一度送ることです。タイマーが切れたときと、重複ACKが続いたときに起こります。</p>
+      <p><strong>往復時間</strong>: 送ってから返事が戻るまでの時間です。相手の中で処理にかかった時間とは分けて考えます。</p>
+      <p><strong>窓(win)</strong>: 受信側が、あと何バイト受け取れるかの知らせです。</p>
+      <p>出典: RFC 9293（TCP）、RFC 5681（重複ACKと高速再送）、RFC 6298（再送タイマー）</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+ {
+  "id": "net-loss-retransmit",
+  "title": "場面1 夕方だけ遅いダウンロード",
+  "situation": "架空の記録です。サーバBから端末Aへのダウンロードが、夕方だけ遅くなります。端末Aは本社、サーバBは別の拠点にあり、間を1本の回線がつないでいます。",
+  "hint": "重複ACKは「前と同じ ack がもう一度来たもの」だけを数えます。再送の直前に何が届いたか、数がどの区間で減ったか、目標と監視基準の両方を満たすかを、数字で見比べます。",
+  "explanation": "最初の ack=2001 は seq=1001 の1個を確認した普通のACKで、その後の3通が重複ACKです。ack=2001 は次に 2001 番がほしいという意味で、再送1個のあと ack=6001 まで一度に進むので、ほかの3個は届いていました。再送は3通目の直後(0.1ms後)で、タイマーの240msより早いため、重複ACK3通による高速再送(RFC 5681)です。18時は回線の入口から出口の間だけでパケットが減り、使用率も98%です。送信量を絞る案は再送率が最も低くても受信量が減り、目標に届きません。転送を深夜に移す案は受信量88Mbps・再送率0.3%で、目標と監視基準の両方を満たします。再送は混雑を知る合図でもあり、0%にすることは目標ではありません。",
+  "required": [
+   "t1-three-one",
+   "t1-by-dupack",
+   "t1-line",
+   "t1-plan2",
+   "t1-done"
+  ],
+  "forbidden": [
+   "t1-bside",
+   "t1-aside",
+   "t1-plan1",
+   "t1-add-plan1"
+  ],
+  "accept": [
+   "t1-three-one>t1-by-dupack>t1-line>t1-plan2>t1-done"
+  ],
+  "reject": [
+   "t1-four-four>t1-by-timer>t1-line>t1-plan1>t1-until-zero",
+   "t1-four-four>t1-by-dupack>t1-line>t1-plan2>t1-done",
+   "t1-three-four>t1-by-dupack>t1-line>t1-plan2>t1-done",
+   "t1-three-one>t1-by-timer>t1-line>t1-plan2>t1-done",
+   "t1-three-one>t1-by-request>t1-line>t1-plan2>t1-done",
+   "t1-three-one>t1-by-dupack>t1-bside>t1-plan2>t1-done",
+   "t1-three-one>t1-by-dupack>t1-aside>t1-plan2>t1-done",
+   "t1-three-one>t1-by-dupack>t1-line>t1-plan1>t1-done",
+   "t1-three-one>t1-by-dupack>t1-line>t1-plan3>t1-done",
+   "t1-three-one>t1-by-dupack>t1-line>t1-plan2>t1-until-zero",
+   "t1-three-one>t1-by-dupack>t1-line>t1-plan2>t1-add-plan1"
+  ],
+  "steps": [
+   {
+    "id": "t1-read",
+    "text": "重複ACKの数と、Aに届いていないデータを選んでください。",
+    "record": "Bで取った記録（ファイルの最後の5個）\n ms    向き  内容\n  0.0  B→A   seq=1001 len=1000\n  0.1  B→A   seq=2001 len=1000\n  0.2  B→A   seq=3001 len=1000\n  0.3  B→A   seq=4001 len=1000\n  0.4  B→A   seq=5001 len=1000\n 40.0  A→B   ack=2001 win=64000\n 40.2  A→B   ack=2001 win=64000\n 40.3  A→B   ack=2001 win=64000\n 40.4  A→B   ack=2001 win=64000\n 40.5  B→A   seq=2001 len=1000 再送\n 80.5  A→B   ack=6001 win=64000\nBの再送タイマー: 240 ms",
+    "options": [
+     {
+      "id": "t1-four-four",
+      "text": "重複ACKは4通。届いていないのは seq=2001 から 5001 までの4個",
+      "next": "t1-trigger",
+      "why": "最初の ack=2001 は seq=1001 への普通のACKです。また、再送1個で ack が 6001 まで進んでいます。"
+     },
+     {
+      "id": "t1-three-four",
+      "text": "重複ACKは3通。届いていないのは seq=2001 から 5001 までの4個",
+      "next": "t1-trigger",
+      "why": "4個とも届いていないなら、2001 を1個再送しただけで ack=6001 にはなりません。"
+     },
+     {
+      "id": "t1-three-one",
+      "text": "重複ACKは3通。届いていないのは seq=2001 の1個",
+      "next": "t1-trigger",
+      "why": "2001 の再送だけで ack が 6001 まで進んだので、3001 以降は届いて待っていました。"
+     }
+    ]
+   },
+   {
+    "id": "t1-trigger",
+    "text": "40.5 ms の再送は、何をきっかけに始まりましたか。",
+    "options": [
+     {
+      "id": "t1-by-timer",
+      "text": "Bの再送タイマーが切れた。返事が来ないまま時間が過ぎたため",
+      "next": "t1-section",
+      "why": "タイマーは240msです。40.5ms ではまだ切れません。"
+     },
+     {
+      "id": "t1-by-dupack",
+      "text": "同じACKが続けて届いた。Bがそれを欠けの合図とみなしたため",
+      "next": "t1-section",
+      "why": "3通目の重複ACKの直後に再送しています。タイマーを待たない高速再送です。"
+     },
+     {
+      "id": "t1-by-request",
+      "text": "Aが再送を頼む専用の通知を送った。Bがそれに従ったため",
+      "next": "t1-section",
+      "why": "記録にあるAからの通知は ack だけです。再送を頼む専用の通知はありません。"
+     }
+    ]
+   },
+   {
+    "id": "t1-section",
+    "text": "5分間の数を、昼と夕方で比べました。どこを調べますか。",
+    "record": "BからAへ向かうパケット数（5分間）\n          12:00     18:00\nBが送信    100,000   100,000\n回線の入口 100,000   100,000\n回線の出口  99,990    97,800\nAに到着     99,990    97,800\n回線使用率     41%       98%\nB側の処理    12 ms     13 ms\nAの窓(最小) 64,000    64,000",
+    "options": [
+     {
+      "id": "t1-line",
+      "text": "回線の入口から出口まで。18時台に何が回線を使っているかを調べる",
+      "next": "t1-choose",
+      "why": "減っているのは入口から出口の間だけで、使用率も98%です。"
+     },
+     {
+      "id": "t1-bside",
+      "text": "Bから回線の入口まで。Bの処理や拠点の中の機器を調べる",
+      "next": "t1-choose",
+      "why": "Bが送った数と回線の入口の数は同じで、処理時間も昼と変わりません。"
+     },
+     {
+      "id": "t1-aside",
+      "text": "回線の出口からAまで。Aの受信や本社の中の機器を調べる",
+      "next": "t1-choose",
+      "why": "出口の数とAに届いた数は同じです。Aの窓も小さくなっていません。"
+     }
+    ]
+   },
+   {
+    "id": "t1-choose",
+    "text": "3つの案を1日ずつ、18時台に試しました。どれを採りますか。",
+    "record": "18時台の結果（全接続の合計）\n目標: 受信量 80 Mbps 以上\n            再送率   受信量\n変更前       2.2%    31 Mbps\n案1          0.1%    12 Mbps\n案2          0.3%    88 Mbps\n案3          2.2%    31 Mbps\n案1 Bが一度に送る量を小さく固定\n案2 夕方のバックアップ転送を深夜へ\n案3 BのCPUを増やす",
+    "options": [
+     {
+      "id": "t1-plan1",
+      "text": "案1。再送率が3案のうちで最も低くなったため",
+      "next": "t1-close",
+      "why": "送る量を絞ったので再送は減りましたが、受信量は変更前より減っています。"
+     },
+     {
+      "id": "t1-plan2",
+      "text": "案2。受信量が目標の値を上回ったため",
+      "next": "t1-close",
+      "why": "目標は受信量です。回線の混雑が減り、88Mbpsになりました。"
+     },
+     {
+      "id": "t1-plan3",
+      "text": "案3。ほかの通信の時間を変えずに済むため",
+      "next": "t1-close",
+      "why": "再送率も受信量も変更前と同じで、効いていません。"
+     }
+    ]
+   },
+   {
+    "id": "t1-close",
+    "text": "案2を1週間続けました。再送は0になっていません。どうしますか。",
+    "record": "案2の1週間（18時台）\n受信量  85〜90 Mbps\n再送率  0.2〜0.3%\n監視の基準: 再送率 1% 以上で通知",
+    "options": [
+     {
+      "id": "t1-until-zero",
+      "text": "再送が0%になるまで、回線の調査を続けて対応を閉じない",
+      "next": "end",
+      "why": "目標も監視の基準も満たしています。再送は正常な通信でも起こり、0%は基準にありません。"
+     },
+     {
+      "id": "t1-add-plan1",
+      "text": "案1も重ねて入れ、再送率を0.1%以下まで下げてから閉じる",
+      "next": "end",
+      "why": "案1は受信量を12Mbpsまで下げた案です。目標を割るおそれがあります。"
+     },
+     {
+      "id": "t1-done",
+      "text": "変更前後の値を記録して対応を閉じ、通常の監視に戻す",
+      "next": "end",
+      "why": "受信量は目標を、再送率は監視の基準を満たしています。"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "net-server-wait",
+  "title": "場面2 返事が遅い業務アプリ",
+  "situation": "架空の記録です。業務アプリの画面が出るまで、約2秒かかるようになりました。端末Aとサーバの両方で記録を取りました。時刻は、両方ともAが接続を始めた時を0に合わせています。",
+  "hint": "往復時間は接続の最初の2行で分かります。返事までの時間から往復の分を除くと、サーバの中の時間になります。平均や中央値だけでなく、遅い側の値と、その1件の記録も見ます。",
+  "explanation": "往復時間は20ms(SYN から SYN+ACK まで)です。要求21msから応答の先頭1,841msまでの1,820msから往復20msを除くと、サーバの中は約1,800msです。41msのACKは、サーバのTCPが受け取ったことだけを示し、アプリが処理を終えたことは示しません。サーバのログでは、1,800msのうち1,589msがDB接続の順番待ちで、CPUは22%、SQLは180msでした。対策で中央値は目標に入りましたが、混む時間の95%点は1,130msで目標に届いていません。その遅い1件は、要求がサーバに届く前に失われ、後に続くデータがなく重複ACKも出ないので、再送タイマー(約1秒)を待っていました。RFC 6298 は、計算した待ち時間が1秒より短いときは1秒に切り上げるよう勧めています(もっと短い実装もあります)。同じ「遅い」でも、原因が2つありました。",
+  "required": [
+   "t2-1800",
+   "t2-ack-tcp",
+   "t2-pool",
+   "t2-slow5",
+   "t2-lost"
+  ],
+  "forbidden": [
+   "t2-ack-line",
+   "t2-cpu",
+   "t2-revert",
+   "t2-again"
+  ],
+  "accept": [
+   "t2-1800>t2-ack-tcp>t2-pool>t2-slow5>t2-lost"
+  ],
+  "reject": [
+   "t2-1841>t2-ack-tcp>t2-cpu>t2-revert>t2-again",
+   "t2-1841>t2-ack-tcp>t2-pool>t2-slow5>t2-lost",
+   "t2-1820>t2-ack-tcp>t2-pool>t2-slow5>t2-lost",
+   "t2-1800>t2-ack-app>t2-pool>t2-slow5>t2-lost",
+   "t2-1800>t2-ack-line>t2-pool>t2-slow5>t2-lost",
+   "t2-1800>t2-ack-tcp>t2-cpu>t2-slow5>t2-lost",
+   "t2-1800>t2-ack-tcp>t2-index>t2-slow5>t2-lost",
+   "t2-1800>t2-ack-tcp>t2-pool>t2-revert>t2-lost",
+   "t2-1800>t2-ack-tcp>t2-pool>t2-finish>t2-lost",
+   "t2-1800>t2-ack-tcp>t2-pool>t2-slow5>t2-again",
+   "t2-1800>t2-ack-tcp>t2-pool>t2-slow5>t2-acklost"
+  ],
+  "steps": [
+   {
+    "id": "t2-read",
+    "text": "往復の時間を除くと、サーバの中にいた時間は約何 ms ですか。",
+    "record": "端末Aで取った記録\n   ms   向き  内容\n    0   A→S   SYN\n   20   S→A   SYN+ACK\n   20   A→S   ACK\n   21   A→S   要求 len=300\n   41   S→A   ACK（データなし）\n1,841   S→A   応答の先頭\n1,845   S→A   応答の末尾\n再送 0 / 重複ACK 0 / 窓 64,000前後",
+    "options": [
+     {
+      "id": "t2-1841",
+      "text": "約 1,841 ms",
+      "next": "t2-ack",
+      "why": "応答の先頭の時刻そのものです。要求を出した時刻と往復の分が入っています。"
+     },
+     {
+      "id": "t2-1800",
+      "text": "約 1,800 ms",
+      "next": "t2-ack",
+      "why": "要求から応答の先頭までの1,820msから、往復の20msを除いた値です。"
+     },
+     {
+      "id": "t2-1820",
+      "text": "約 1,820 ms",
+      "next": "t2-ack",
+      "why": "要求から応答の先頭までの時間です。往復の20msがまだ入っています。"
+     }
+    ]
+   },
+   {
+    "id": "t2-ack",
+    "text": "41 ms のACKから言えることはどれですか。",
+    "options": [
+     {
+      "id": "t2-ack-tcp",
+      "text": "要求はサーバのTCPまで届いた。アプリが処理を始めたかは分からない",
+      "next": "t2-log",
+      "why": "ACKを返すのはTCPです。アプリがどこまで進んだかは、サーバのログで見ます。"
+     },
+     {
+      "id": "t2-ack-app",
+      "text": "要求をアプリが読んで処理を始めた。応答を作る途中だと分かる",
+      "next": "t2-log",
+      "why": "ACKはアプリが読む前にも返ります。処理を始めたかは分かりません。"
+     },
+     {
+      "id": "t2-ack-line",
+      "text": "要求への応答はもう出ている。回線の空きを待っていると分かる",
+      "next": "t2-log",
+      "why": "このACKにはデータがなく、応答が作られたことは分かりません。再送も0です。"
+     }
+    ]
+   },
+   {
+    "id": "t2-log",
+    "text": "同じ要求のサーバ側のログです。最初に手を付けるのはどこですか。",
+    "record": "サーバのログ（同じ要求）\n   31 ms  受付\n   31 ms  DB接続の順番待ち 開始\n1,620 ms  DB接続を取得、SQL開始\n1,800 ms  SQL終了、画面の生成開始\n1,831 ms  応答を送信\nCPU 22% / DB接続 上限10 使用中10",
+    "options": [
+     {
+      "id": "t2-cpu",
+      "text": "サーバのCPUを増やし、画面の生成を速くする",
+      "next": "t2-verify",
+      "why": "CPUは22%で余っています。画面の生成は31msです。"
+     },
+     {
+      "id": "t2-index",
+      "text": "SQLに合う索引を足し、DBの検索を速くする",
+      "next": "t2-verify",
+      "why": "SQLは180msです。全部なくしても1,600ms以上が残ります。"
+     },
+     {
+      "id": "t2-pool",
+      "text": "DB接続を長く使い続けている処理を探す",
+      "next": "t2-verify",
+      "why": "順番待ちが1,589msで最も長く、接続は上限の10本とも使用中です。"
+     }
+    ]
+   },
+   {
+    "id": "t2-verify",
+    "text": "接続を8本使い続けていた月次集計を、別のDBに分けました。結果をどう判断しますか。",
+    "record": "要求から応答の先頭まで（ms）\n目標: 混む時間に中央値・95%点とも500以下\n（95%点 = 100件中、遅い方から5件目の値）\n                  中央値  95%点\n対策前 14時 80人   1,850   2,400\n対策後 10時  5人     120     180\n対策後 14時 80人     130   1,130",
+    "options": [
+     {
+      "id": "t2-revert",
+      "text": "95%点が目標に届かないので、対策を元に戻して別の原因から探し直す",
+      "next": "t2-last",
+      "why": "14時の中央値は1,850から130に下がりました。戻すと、効いた分まで失います。"
+     },
+     {
+      "id": "t2-slow5",
+      "text": "対策は残し、14時台に1,000msを超えた要求を1件選んで記録を見る",
+      "next": "t2-last",
+      "why": "中央値は目標に入り、遅い側だけが残りました。残った遅れは、その要求の記録で調べます。"
+     },
+     {
+      "id": "t2-finish",
+      "text": "10時は2つとも目標に入り、14時も中央値が入ったので完了とする",
+      "next": "t2-last",
+      "why": "目標は混む時間の2つの値です。14時の95%点は1,130msで届いていません。"
+     }
+    ]
+   },
+   {
+    "id": "t2-last",
+    "text": "対策後の14時台に遅かった1件の記録です。遅れの原因はどれですか。",
+    "record": "端末Aの記録（要求を0とする）\n    0 ms  A→S  seq=501 len=300\n1,000 ms  A→S  seq=501 len=300\n1,020 ms  S→A  ack=801\n1,130 ms  S→A  応答の先頭\nサーバのログ（同じ要求）\n1,010 ms  受付\n1,120 ms  応答を送信",
+    "options": [
+     {
+      "id": "t2-lost",
+      "text": "最初の要求がサーバに届かず、Aが再送するまで約1秒待っていた",
+      "next": "end",
+      "why": "サーバの受付は1,010msの1回だけです。後に続くデータがないので、重複ACKも出ません。"
+     },
+     {
+      "id": "t2-again",
+      "text": "DB接続の順番待ちがまた起き、サーバの中で約1秒待っていた",
+      "next": "end",
+      "why": "サーバの中にいたのは1,010msから1,120msまでの110msです。"
+     },
+     {
+      "id": "t2-acklost",
+      "text": "要求は届いていたが、ACKが途中で失われてAが再送していた",
+      "next": "end",
+      "why": "それなら最初の要求が10msごろに受付の記録に残ります。受付は1,010msだけです。"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "net-window-stall",
+  "title": "場面3 途中で止まる取り込み",
+  "situation": "架空の記録です。送信側Sから受信側Rへのデータの取り込みが、何度も止まります。回線は100Mbpsです。Sは毎秒2MBのデータを作り続けています。",
+  "hint": "win は受信側があと何バイト受け取れるかです。窓が0のときに誰が何を送っているか、データが入る速さと出る速さのどちらが速いか、試した時間の後半がどうなったかを見ます。",
+  "explanation": "ack=10001 でデータは全部届いていて、win=0 はRの受信バッファに空きがないことを示します。Sが1バイトを送るのは窓が開いたかを確かめるゼロウィンドウプローブで、間隔は200・400・800msと広がっています(RFC 9293)。Rがプローブに返事をしている間、Sは接続を保ちます。入る速さ2.0MB/sに対して読み取りは0.2MB/sなので、バッファを大きくしても満杯になる時刻が遅くなるだけです。試行Aは約1分で満杯になり、元の速さに戻りました。まとめ書きにした試行Bは採用の決まりを満たします。翌日の停止は見た目が似ていますが、窓は64,000開いていて返事が1つもなく、300・600・1,200msと間隔を2倍にして同じデータを再送しています。これは窓ではなく、データかACKが届いていない場合の並びです。",
+  "required": [
+   "t3-probe",
+   "t3-alive",
+   "t3-batch",
+   "t3-pick-b",
+   "t3-path"
+  ],
+  "forbidden": [
+   "t3-resend",
+   "t3-line",
+   "t3-pick-a",
+   "t3-same"
+  ],
+  "accept": [
+   "t3-probe>t3-alive>t3-batch>t3-pick-b>t3-path"
+  ],
+  "reject": [
+   "t3-resend>t3-cut>t3-buffer>t3-pick-none>t3-path",
+   "t3-resend>t3-alive>t3-batch>t3-pick-b>t3-path",
+   "t3-trickle>t3-alive>t3-batch>t3-pick-b>t3-path",
+   "t3-probe>t3-cut>t3-batch>t3-pick-b>t3-path",
+   "t3-probe>t3-silent>t3-batch>t3-pick-b>t3-path",
+   "t3-probe>t3-alive>t3-buffer>t3-pick-b>t3-path",
+   "t3-probe>t3-alive>t3-line>t3-pick-b>t3-path",
+   "t3-probe>t3-alive>t3-batch>t3-pick-none>t3-path",
+   "t3-probe>t3-alive>t3-batch>t3-pick-a>t3-path",
+   "t3-probe>t3-alive>t3-batch>t3-pick-b>t3-same",
+   "t3-probe>t3-alive>t3-batch>t3-pick-b>t3-sender"
+  ],
+  "steps": [
+   {
+    "id": "t3-read",
+    "text": "210 ms からSが送っている1バイトは何ですか。",
+    "record": "Sで取った記録\n   ms   向き  内容\n    0   S→R   seq=9001 len=1000\n   10   R→S   ack=10001 win=0\n  210   S→R   seq=10001 len=1\n  220   R→S   ack=10001 win=0\n  610   S→R   seq=10001 len=1\n  620   R→S   ack=10001 win=0\n1,410   S→R   seq=10001 len=1\n1,420   R→S   ack=10001 win=0",
+    "options": [
+     {
+      "id": "t3-resend",
+      "text": "途中で欠けたデータの再送。Rが欠けた番号を知らせ続けている",
+      "next": "t3-keep",
+      "why": "ack=10001 なので、9001 からの1000バイトは全部届いています。欠けはありません。"
+     },
+     {
+      "id": "t3-probe",
+      "text": "窓が開いたかの確認。Rは空きがないと答え続けている",
+      "next": "t3-keep",
+      "why": "ゼロウィンドウプローブです。Rの返事は毎回 win=0 で、まだ空きがありません。"
+     },
+     {
+      "id": "t3-trickle",
+      "text": "窓に合わせた少量の送信。Rは1バイトずつ受け取っている",
+      "next": "t3-keep",
+      "why": "受け取っているなら ack が 10002 に進みます。ack は 10001 のままです。"
+     }
+    ]
+   },
+   {
+    "id": "t3-keep",
+    "text": "この状態が1分続きました。この接続はどうなりますか。",
+    "options": [
+     {
+      "id": "t3-cut",
+      "text": "データが進まないので、SのTCPが決まった回数で接続を切る",
+      "next": "t3-cause",
+      "why": "Rはプローブに返事をしています。返事が続く間、Sは接続を保ちます。"
+     },
+     {
+      "id": "t3-silent",
+      "text": "窓が0の間は何も送れないので、Sは窓が開く知らせだけを待つ",
+      "next": "t3-cause",
+      "why": "知らせが途中で失われると、両方が待ち続けます。そのため、Sからも確かめます。"
+     },
+     {
+      "id": "t3-alive",
+      "text": "Rから返事が来ているので、Sは接続を保ったまま確認を続ける",
+      "next": "t3-cause",
+      "why": "RFC 9293 は、プローブに返事がある間は接続を保つよう求めています。"
+     }
+    ]
+   },
+   {
+    "id": "t3-cause",
+    "text": "受信側Rの様子です。止まらないようにするには、どこを変えますか。",
+    "record": "受信側Rの様子\n受信バッファ  64 KB 中 64 KB 使用\nアプリの読み取り  0.2 MB/s\nアプリの書き込み  1件ごとに完了を待つ\nディスク  待ち時間の割合 99%\n回線の使用率  2%\nSが作るデータ  2.0 MB/s",
+    "options": [
+     {
+      "id": "t3-batch",
+      "text": "Rのアプリ。書き込みを何件かまとめ、読み取りを速くする",
+      "next": "t3-verify",
+      "why": "読み取りが0.2MB/sで、入る速さの10分の1です。ここが詰まっています。"
+     },
+     {
+      "id": "t3-buffer",
+      "text": "Rの受信バッファ。128 MB に広げ、データをためられるようにする",
+      "next": "t3-verify",
+      "why": "入る量が出る量より毎秒1.8MB多いので、広げてもいつか満杯になります。"
+     },
+     {
+      "id": "t3-line",
+      "text": "SとRの間の回線。1 Gbps に上げ、データを速く届ける",
+      "next": "t3-verify",
+      "why": "回線の使用率は2%です。届ける速さは足りています。"
+     }
+    ]
+   },
+   {
+    "id": "t3-verify",
+    "text": "2つの変更を別々に試しました。どれを採りますか。",
+    "record": "採用の決まり: 10分続けて試し、窓0が0秒、\n受信量が 1.8 MB/s 以上\n             窓0の時間  受信量\n試行A 受信バッファを 128 MB に\n  0〜1分          0秒   2.0 MB/s\n  1〜10分       480秒   0.2 MB/s\n試行B 書き込みをまとめる\n  0〜1分          0秒   2.0 MB/s\n  1〜10分         0秒   2.0 MB/s",
+    "options": [
+     {
+      "id": "t3-pick-none",
+      "text": "どちらも採らない。1日分の記録がそろうまで今のまま使う",
+      "next": "t3-next",
+      "why": "採用の決まりは10分の試行です。決まりを満たした変更があります。"
+     },
+     {
+      "id": "t3-pick-b",
+      "text": "試行Bを採る。試した間の受信量が最後まで変わらない",
+      "next": "t3-next",
+      "why": "10分を通して窓0が0秒、受信量2.0MB/sで、決まりを満たします。"
+     },
+     {
+      "id": "t3-pick-a",
+      "text": "試行Aを採る。アプリを直さずに最初の停止がなくなる",
+      "next": "t3-next",
+      "why": "約1分で128MBが満杯になり、その後は元の速さに戻っています。"
+     }
+    ]
+   },
+   {
+    "id": "t3-next",
+    "text": "試行Bを入れた翌日、別の接続が止まりました。次に何を調べますか。",
+    "record": "Sで取った記録（別の接続）\n   ms   向き  内容\n  −50   R→S   ack=5001 win=64000\n    0   S→R   seq=5001 len=1000\n  300   S→R   seq=5001 len=1000\n  900   S→R   seq=5001 len=1000\n2,100   S→R   seq=5001 len=1000\nこの間、Rからの返事はない",
+    "options": [
+     {
+      "id": "t3-same",
+      "text": "昨日と同じ停止とみて、Rのアプリの読み取りの速さを調べる",
+      "next": "end",
+      "why": "昨日は win=0 の返事がありました。今回は窓が開いていて、返事がありません。"
+     },
+     {
+      "id": "t3-sender",
+      "text": "Sが送るデータを作れていないとみて、Sのアプリを調べる",
+      "next": "end",
+      "why": "Sは同じ1000バイトを4回送っています。送るデータはあります。"
+     },
+     {
+      "id": "t3-path",
+      "text": "データか返事が届いていないとみて、Rの側でも記録を取る",
+      "next": "end",
+      "why": "間隔を2倍にしながら再送しています。R側の記録で、どちらが失われたか分かります。"
+     }
+    ]
+   }
+  ]
+ }
+];
+/* TASKS:END */
+
+// Independent checks: every accept path reaches the end and satisfies
+// required/forbidden, every reject path reaches the end and does not.
+function traverse(task, path){
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  let current = task.steps[0];
+  const taken = [];
+  for (const part of path.split(">")){
+    const option = current.options.find(o => o.id === part);
+    if (!option) return null;
+    taken.push(part);
+    if (option.next === "end") { current = null; break; }
+    current = byStep.get(option.next);
+    if (!current) return null;
+  }
+  return current === null ? taken : null;
+}
+function satisfies(task, taken){
+  const set = new Set(taken);
+  return task.required.every(id => set.has(id)) && !task.forbidden.some(id => set.has(id));
+}
+for (const task of TASKS){
+  const reachable = new Set([task.steps[0].id]);
+  const queue = [task.steps[0].id];
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  while (queue.length){
+    const cur = byStep.get(queue.shift());
+    for (const o of cur.options) if (o.next !== "end" && !reachable.has(o.next)){ reachable.add(o.next); queue.push(o.next); }
+  }
+  console.assert(reachable.size === task.steps.length, task.id + ": all steps reachable");
+  for (const p of task.accept){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && satisfies(task, taken), task.id + " accept: " + p);
+  }
+  for (const p of task.reject){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && !satisfies(task, taken), task.id + " reject: " + p);
+  }
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const recordBox = text => { const e = el("pre", { className:"record", tabIndex:0 }, text); e.setAttribute("aria-label", "資料"); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const optionById = new Map();
+  for (const step of task.steps) for (const o of step.options) optionById.set(o.id, o);
+  const stage = el("div", { className:"stage" });
+  const hist = el("ol", { className:"hist" });
+  const histEmpty = el("p", { className:"histempty" }, "まだ行動を選んでいません。");
+  const result = el("div", { className:"result" });
+  result.setAttribute("data-result", "");
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), el("p", {}, task.hint));
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const situationBox = el("div", { className:"situation" },
+    el("span", { className:"zonelabel" }, "状況"),
+    el("div", {}, task.situation));
+  const histZone = el("div", { className:"histzone" },
+    el("p", { className:"histlabel" }, "これまでの履歴"),
+    histEmpty,
+    hist);
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.title),
+    el("p", { className:"intro" }, "資料を読み、下の選択肢ボタンを押して進めます。選んだ行動は履歴に残り、戻れません。やり直しは「リセット」だけです。"),
+    situationBox,
+    histZone,
+    stage,
+    result,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("scenes").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.title));
+  $("tasks").append(li);
+
+  const row = {
+    task, optionById, stage, hist, histEmpty, result, expl, peekBtn, hint, li, mark,
+    currentId: task.steps[0].id, taken: [],
+    finished: false, finishedOk: false, finishedBad: false,
+    peeked: false, achievedKind: null
+  };
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function renderStage(row){
+  row.histEmpty.hidden = row.taken.length > 0;
+  row.stage.replaceChildren();
+  if (row.finished){
+    return;
+  }
+  const idx = row.task.steps.findIndex(s => s.id === row.currentId);
+  const step = row.task.steps[idx];
+  const shown = row.task.steps.slice(0, idx + 1).filter(s => s.record).pop();
+  if (shown) row.stage.append(recordBox(shown.record));
+  row.stage.append(el("p", { className:"steptext" },
+    el("span", { className:"phase" }, "今の段階（" + (idx + 1) + " / " + row.task.steps.length + "）"),
+    document.createTextNode(step.text)));
+  for (const option of step.options){
+    const btn = el("button", { type:"button", className:"opt" }, option.text);
+    btn.setAttribute("data-option", option.id);
+    btn.addEventListener("click", () => choose(row, option));
+    row.stage.append(btn);
+  }
+}
+function choose(row, option){
+  if (row.finished) return;
+  row.taken.push(option.id);
+  const step = row.task.steps.find(s => s.id === row.currentId);
+  const li = el("li", {},
+    el("div", {}, option.text),
+    el("div", { className:"whyline" }, "理由: " + option.why));
+  if (step.record) li.append(el("details", {}, el("summary", {}, "この段階の資料"), recordBox(step.record)));
+  row.hist.append(li);
+  if (option.next === "end"){
+    finish(row);
+  } else {
+    row.currentId = option.next;
+    renderStage(row);
+  }
+}
+function finish(row){
+  row.finished = true;
+  const set = new Set(row.taken);
+  const missing = row.task.required.filter(id => !set.has(id));
+  const bad = row.task.forbidden.filter(id => set.has(id));
+  const ok = missing.length === 0 && bad.length === 0;
+  row.finishedOk = ok;
+  row.finishedBad = !ok;
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  const describe = ids => ids.map(id => "「" + row.optionById.get(id).text + "」").join("、");
+  if (ok){
+    row.result.className = "result ok";
+    row.result.textContent = "○ 達成" + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "")
+      + ": 必須の行動をすべてとり、禁止の行動を含みませんでした。やり直すにはリセットを押してください。";
+  } else {
+    const parts = [];
+    if (missing.length) parts.push("欠けた必須行動: " + describe(missing));
+    if (bad.length) parts.push("とってしまった禁止行動: " + describe(bad));
+    row.result.className = "result bad";
+    row.result.textContent = "✕ 未達成: " + parts.join(" / ") + " — やり直すにはリセットを押してください。";
+  }
+  renderStage(row);
+  updateAll();
+  $("live").textContent = (ok ? "○ 達成: " : "✕ 未達成: ") + row.task.title
+    + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "");
+}
+function explText(row){
+  const example = row.task.accept[0].split(">").map(id => row.optionById.get(id).text).join(" → ");
+  return "正解となる経路の例: " + example + "。" + row.task.explanation;
+}
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const showExpl = row.peeked || row.finishedOk;
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? explText(row) : "";
+    row.peekBtn.disabled = showExpl;
+    row.peekBtn.textContent = showExpl ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = row.finishedOk ? (row.achievedKind === "afterPeek" ? "○（解答後）" : "○")
+      : row.finishedBad ? "✕" : "□";
+    row.li.classList.toggle("done", row.finishedOk);
+    row.li.classList.toggle("done-after", row.finishedOk && row.achievedKind === "afterPeek");
+    row.li.classList.toggle("failed", row.finishedBad);
+    if (row.finishedOk){ if (row.achievedKind === "afterPeek") after++; else self++; }
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.currentId = row.task.steps[0].id;
+    row.taken = [];
+    row.finished = false;
+    row.finishedOk = false;
+    row.finishedBad = false;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+    row.hist.replaceChildren();
+    row.result.className = "result";
+    row.result.textContent = "";
+    renderStage(row);
+  }
+  $("guide").open = true;
+  const g2 = $("guide2"); if (g2) g2.open = false;
+  $("live").textContent = "";
+  updateAll();
+});
+
+for (const row of rows){ renderStage(row); }
+updateAll();
+</script>
+</body>
+</html>

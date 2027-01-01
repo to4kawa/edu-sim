@@ -195,6 +195,9 @@ function prereqLinks(item) {
 }
 
 function coursePage(course) {
+  const nextLinks = (course.next || []).map(id =>
+    `<a href="../${escapeHtml(id)}/index.html">${escapeHtml(courses.find(c => c.id === id).title)}</a>`).join('、');
+  const next = nextLinks ? `  <p class="next">次に進むコース: ${nextLinks}</p>\n` : '';
   const items = course.lessons.map((lessonId, index) => {
     const item = byId.get(lessonId);
     const track = trackById.get(item.track);
@@ -240,6 +243,8 @@ function coursePage(course) {
   .desc{margin:0 0 8px;color:var(--dim);font-size:13px;line-height:1.55}
   .prereq{margin:0;font-size:12px;color:var(--dim);line-height:1.6}
   .prereq a{color:var(--accent)}
+  .next{margin-top:24px;line-height:1.8}
+  .next a{color:var(--accent)}
   footer{margin-top:32px;color:var(--dim);font-size:12px;line-height:1.6}
   a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style>
@@ -252,7 +257,7 @@ ${description}  <p class="total">${total}</p>
   <ol class="lessons">
 ${items}
   </ol>
-  <footer>各教材は単一 HTML です。タイトルから開いて、オフラインで使えます。</footer>
+${next}  <footer>各教材は単一 HTML です。タイトルから開いて、オフラインで使えます。</footer>
 </div>
 <script id="embedded-data" type="application/json">${jsonForScript({ ...embeddedData, course })}</script>
 </body>

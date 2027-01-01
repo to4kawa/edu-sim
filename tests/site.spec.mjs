@@ -166,6 +166,10 @@ test.describe('(top) file://', () => {
     const courseHrefs = await page.locator('#course-links a').evaluateAll(els => els.map(el => el.getAttribute('href')));
     expect(courseHrefs).toEqual(courses.map(course => `courses/${course.id}/`));
 
+    const startHrefs = await page.locator('#start-box a').evaluateAll(els => els.map(el => el.getAttribute('href')));
+    expect(startHrefs.length).toBeGreaterThan(0);
+    for (const href of startHrefs) expect(courseHrefs, '「ここから」の行き先').toContain(href);
+
     const downloadHrefs = await page.locator('#download-box a').evaluateAll(els => els.map(el => el.getAttribute('href')));
     expect(downloadHrefs).toContain('downloads/edu-sim-all.zip');
     for (const track of tracks) expect(downloadHrefs).toContain(`downloads/${track.id}.zip`);

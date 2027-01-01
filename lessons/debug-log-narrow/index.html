@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ログの原因と結果を分ける</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-wrap}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>ログの原因と結果を分ける <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 時刻つきのアプリのログから、正常な動きから最初に外れた所（原因）と、その後に続いて出た結果のエラーを分けられます。</p>
+      <p><strong>前提知識:</strong> 前提教材 debug-stack-trace（スタックトレースの読み方）の確認が前提です。ログの各行は、時刻・重要度（INFO・WARN・ERROR・FATAL）・内容で書かれています。すべて架空のアプリのログです。</p>
+      <p><strong>判定の決め方:</strong> 行の並びではなく時刻で並べ直します。最初の ERROR が最初の破綻とは限らず、原因は WARN や INFO の行にあることがあります。結果は原因より後に出ますが、後に出た行がすべて結果とは限らないので、内容のつながりも見ます。重要度の高い行（FATAL など）が必ずしも原因ではありません。</p>
+      <p><strong>進め方:</strong> 各問では質問と時刻つきのログが示されます。選択肢から1つ選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢の理由が1行表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。ログ・サービス名・数値はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>問題（8問。時刻つきのログから、最初に壊れた所か結果のエラーを1つ選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>ログの見方の早見表</summary>
+      <p><strong>時刻で並べる:</strong> 行が書かれた順と時刻の順が違うことがあります。必ず時刻で並べ直します。</p>
+      <p><strong>最初の ERROR は原因とは限らない:</strong> 最初に目に入るエラーは、その前の小さな失敗の結果かもしれません。</p>
+      <p><strong>WARN や INFO も原因になる:</strong> 設定の読み違い・権限・設定変更のように、重要度の低い行が後の失敗の出発点になることがあります。</p>
+      <p><strong>結果は後に出る:</strong> 結果は原因より後の時刻に出ます。ただし無関係な行も混ざるので、番号や項目などのつながりを確かめます。</p>
+      <p><strong>最も重い記録は最後のことが多い:</strong> FATAL や終了の記録は、たいてい最後の結果です。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"config-default-port", multiple:false, accept:["b"], reject:["a","c","d"],
+    prompt:"DB 接続失敗のログで、最初に壊れた所を選ぶ",
+    material:[
+    "質問: この環境の DB は 5433 番で待ち受けています。次のログで、最初に壊れた所はどれですか。",
+    "10:00:00.120 INFO  app start version=2.3.1",
+    "10:00:00.450 INFO  config loaded file=/etc/app/app.yaml",
+    "10:00:00.812 WARN  config key db.port not found, using default 5432",
+    "10:00:01.003 ERROR db connect failed: connection refused 127.0.0.1:5432",
+    "10:00:01.010 ERROR GET /api/orders failed: DatabaseUnavailable"],
+    hint:"接続に失敗した番号と、DB が実際に待ち受けている番号を比べます。その番号がどこで決まったかを探します。",
+    explanation:"正解は b です。10:00:00.812 で設定 db.port が見つからず、実際の 5433 ではなく既定値の 5432 を使いました。接続の失敗と /api/orders の失敗は、その結果です。10:00:01.003 は最初の ERROR ですが、番号はその前に決まっています。既定値が正しい環境なら、同じ WARN でも問題になりません。",
+    choices:[
+      { key:"a", text:"10:00:01.010 ERROR GET /api/orders が失敗", why:"DB に届かなかったことを受けて出た、利用者に見える結果です。" },
+      { key:"b", text:"10:00:00.812 WARN db.port がなく 5432 を使った", why:"ここで実際と違う番号が選ばれ、後の接続失敗はその結果です。" },
+      { key:"c", text:"10:00:01.003 ERROR DB への接続が拒否された（5432 番）", why:"最初の ERROR ですが、違う番号につなごうとした結果です。" },
+      { key:"d", text:"10:00:00.120 INFO app start", why:"起動の記録で、異常ではありません。" } ] },
+  { id:"backup-disk-full", multiple:false, accept:["d"], reject:["a","b","c"],
+    prompt:"バックアップ書き出しのログで、最初に壊れた所を選ぶ",
+    material:[
+    "質問: 次のログで、最初に壊れた所はどれですか。",
+    "09:12:40.001 INFO  job nightly-export start",
+    "09:12:40.220 INFO  fetched 1200 rows",
+    "09:12:41.375 ERROR write /mnt/backup/export.csv: No space left on device",
+    "09:12:41.380 ERROR job nightly-export aborted (exit 1)",
+    "09:13:11.402 ERROR notify: send mail failed: timeout"],
+    hint:"ジョブが止まった行より前に、書き込みで何が起きたかを見ます。",
+    explanation:"正解は d です。09:12:41.375 で書き込み先の空き容量が足りなくなり、その結果としてジョブが中止されました。09:13:11.402 のメール送信の時間切れは、空き容量とは別の失敗です。後に出た行がすべて結果とは限らないので、内容のつながりも見ます。",
+    choices:[
+      { key:"a", text:"09:13:11.402 ERROR 通知メールの送信が時間切れ", why:"中止のあとに起きた別の失敗で、書き出しが止まった原因ではありません。" },
+      { key:"b", text:"09:12:41.380 ERROR ジョブが中止（exit 1）", why:"書き込み失敗を受けて止まったもので、最初に壊れた所ではありません。" },
+      { key:"c", text:"09:12:40.220 INFO 1200 行を取得", why:"取得は正常に終わっています。" },
+      { key:"d", text:"09:12:41.375 ERROR 書き込み先の空き容量不足", why:"最初に正常から外れたのがここで、ジョブの中止はこれを受けて出ています。" } ] },
+  { id:"cache-before-error", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"行の順番がばらばらのログで、時刻順に最初に壊れた所を選ぶ",
+    material:[
+    "質問: 次のログは行の並びが時刻順ではありません。ItemService は、キャッシュから値を読んで返す処理です。時刻で並べたとき、最初に壊れた所はどれですか。",
+    "14:05:10.300 ERROR GET /api/items 500 NullReferenceException at ItemService.Load",
+    "14:05:09.870 WARN  cache refresh skipped: redis unreachable (timeout 700ms)",
+    "14:05:09.100 INFO  cache refresh start"],
+    hint:"行が書かれた順ではなく、時刻の順に並べ直してから見ます。",
+    explanation:"正解は a です。時刻順では 14:05:09.100 の更新開始、09.870 の redis に届かない警告、10.300 の 500 エラーの順です。キャッシュ更新ができず値が空のままになり、500 エラーになりました。行の並びで最初に目に入る 500 エラーは、時刻では後の結果です。",
+    choices:[
+      { key:"a", text:"14:05:09.870 WARN redis に届かず更新をスキップ", why:"時刻順で最初に正常から外れたのがここで、500 エラーはこの結果です。" },
+      { key:"b", text:"14:05:10.300 ERROR NullReferenceException（ItemService.Load）", why:"行の並びで最初に見えるエラーですが、時刻では後で、前の失敗の結果です。" },
+      { key:"c", text:"14:05:09.100 INFO キャッシュ更新の開始", why:"更新の開始は正常な記録です。" } ] },
+  { id:"sync-token-unreadable", multiple:false, accept:["c"], reject:["a","b","d"],
+    prompt:"同期ジョブの認証エラーのログで、最初に壊れた所を選ぶ",
+    material:[
+    "質問: 次のログで、最初に壊れた所はどれですか。",
+    "08:30:00.000 INFO  batch sync start",
+    "08:30:00.210 WARN  token file /var/lib/sync/token.json not readable: permission denied",
+    "08:30:00.950 ERROR GET https://api.example.com/items 401 Unauthorized",
+    "08:30:01.000 ERROR sync aborted: 0 items synced"],
+    hint:"401 は、認証できないときに API が返す番号です。認証に使うものがそろっていたかを、前の行で確かめます。",
+    explanation:"正解は c です。08:30:00.210 でトークンファイルが読めず、認証情報がないまま API を呼びました。08:30:00.950 の 401 と 08:30:01.000 の同期中止は、その結果です。",
+    choices:[
+      { key:"a", text:"08:30:01.000 ERROR 同期が中止され、取り込みは 0 件で終わった", why:"同期が止まったのは認証の失敗の結果です。" },
+      { key:"b", text:"08:30:00.950 ERROR 401 Unauthorized", why:"API が最初に拒否したエラーですが、その前にトークンを読めなかった失敗があります。" },
+      { key:"c", text:"08:30:00.210 WARN トークンファイルを読めない", why:"最初に正常から外れたのがここで、後の 401 と中止はこのファイルが読めないことの結果です。" },
+      { key:"d", text:"08:30:00.000 INFO 同期開始", why:"開始の記録で、異常ではありません。" } ] },
+  { id:"migration-lock-timeout", multiple:false, accept:["b"], reject:["a","c","d"],
+    prompt:"マイグレーションのログで、最初に壊れた所を選ぶ",
+    material:[
+    "質問: 次のログは、DB の表の列名を変える作業（マイグレーション）の記録です。最初に壊れた所はどれですか。",
+    "11:00:02.100 INFO  migration 0042 (rename users.mail to users.email) start",
+    "11:00:02.340 ERROR migration 0042 failed: lock wait timeout on table users",
+    "11:00:02.345 INFO  migration stopped, schema version stays 41",
+    "11:00:05.010 ERROR GET /login 500: column email does not exist"],
+    hint:"列がないという行は、移行が終わらなかったことの結果かどうかを確かめます。",
+    explanation:"正解は b です。11:00:02.340 で表 users のロック待ちが時間切れになり、移行 0042 が失敗しました。列名が変わらないまま残り、11:00:05.010 の /login の 500 エラーが出ました。11:00:02.345 の停止の記録も、失敗を受けた状態の報告です。",
+    choices:[
+      { key:"a", text:"11:00:05.010 ERROR GET /login の 500", why:"列がないことを受けて出た、利用者に見える結果です。" },
+      { key:"b", text:"11:00:02.340 ERROR 表 users のロック待ちで移行 0042 が失敗", why:"最初に正常から外れたのがここで、列がないのは移行が完了しなかったことの結果です。" },
+      { key:"c", text:"11:00:02.100 INFO 移行 0042 の開始", why:"開始の記録で、異常ではありません。" },
+      { key:"d", text:"11:00:02.345 INFO 移行停止、スキーマ版は 41 のまま", why:"停止の記録は、失敗を受けて出た状態の報告です。" } ] },
+  { id:"payment-timeout-config", multiple:false, accept:["d"], reject:["a","b","c"],
+    prompt:"決済 API を呼べなくなったログで、最初に壊れた所を選ぶ",
+    material:[
+    "質問: 次のログで、最初に壊れた所はどれですか。",
+    "10:00:00.000 INFO  service start payment-gateway",
+    "10:20:00.000 INFO  config reload: upstream.timeout_ms 3000 -> 30",
+    "10:20:05.000 ERROR upstream request timed out after 30 ms (3 times)",
+    "10:20:05.100 ERROR circuit breaker open for payment-api"],
+    hint:"重要度だけで決めず、ERROR の行に出ている数値がいつ決まったかをたどります。",
+    explanation:"正解は d です。10:20:00.000 の設定の再読み込みで、応答を待つ時間が 3000 ms から 30 ms になりました。INFO の行ですが、ここで壊れています。その後の時間切れ（10:20:05.000）と、失敗が続いたときに呼び出しを止める仕組み（circuit breaker）の作動（10:20:05.100）は、この結果です。",
+    choices:[
+      { key:"a", text:"10:20:05.100 ERROR 呼び出しを止める仕組み（circuit breaker）が作動", why:"連続した失敗を受けて出た結果です。" },
+      { key:"b", text:"10:20:05.000 ERROR 決済 API への要求が 30 ms で時間切れ（3 回）", why:"最初の ERROR ですが、その前に待つ時間が短く変わった結果です。" },
+      { key:"c", text:"10:00:00.000 INFO サービスの起動", why:"起動は正常で、ここでは壊れていません。" },
+      { key:"d", text:"10:20:00.000 INFO 待つ時間が 3000 から 30 ms に変わった", why:"ERROR ではありませんが、短すぎる値に変わったのがここで、後のエラーはこの結果です。" } ] },
+  { id:"invoice-missing-qty", multiple:false, accept:["a"], reject:["b","c","d"],
+    prompt:"取り込みのログで、結果として出たエラーを選ぶ",
+    material:[
+    "質問: 次のログで、最初に壊れた所の結果として出たエラーはどれですか。",
+    "13:15:00.000 INFO  batch load start file=orders_0315.csv",
+    "13:15:00.400 WARN  row 88: quantity 3,5 is not a number, row skipped",
+    "13:15:01.700 ERROR label printer LP-2 offline",
+    "13:15:02.100 ERROR invoice 2026-0315-0088 not created: missing quantity"],
+    hint:"最初に壊れた所を見つけ、後の行のうち、同じ番号や項目が出てくるものを探します。",
+    explanation:"正解は a です。行 88 の quantity が数値でないため、13:15:00.400 でその行を読み飛ばしました。請求書 0088 が作られなかったエラーは、番号と項目がつながる結果です。13:15:01.700 の印刷機のエラーは後に出ていますが、行 88 とのつながりはありません。",
+    choices:[
+      { key:"a", text:"13:15:02.100 ERROR 請求書 0088 が作られない", why:"行 88 を読み飛ばしたことの結果として出たエラーです。" },
+      { key:"b", text:"13:15:00.400 WARN 行 88 の quantity が数値でない", why:"これが最初に壊れた所で、結果ではありません。" },
+      { key:"c", text:"13:15:00.000 INFO 取り込み開始", why:"開始の記録で、結果ではありません。" },
+      { key:"d", text:"13:15:01.700 ERROR ラベル印刷機 LP-2 が応答しない", why:"後に出たエラーですが、別の機器の失敗で、行 88 の quantity とはつながりません。" } ] },
+  { id:"tls-cert-expired", multiple:false, accept:["c"], reject:["a","b","d"],
+    prompt:"価格同期ジョブの終了ログで、最初に壊れた所を選ぶ",
+    material:[
+    "質問: 次のログで、ジョブ price-sync の失敗につながった、最初に壊れた所はどれですか。",
+    "07:00:00.005 WARN  option --color is deprecated, use --theme",
+    "07:00:00.010 ERROR TLS handshake with api.example.com failed: certificate has expired",
+    "07:00:00.020 ERROR fetch prices failed: upstream TLS error",
+    "07:00:00.030 ERROR job price-sync failed: no data",
+    "07:00:00.040 FATAL process exit 1 (price-sync)"],
+    hint:"失敗した行から「何が無かったから失敗したか」をさかのぼります。つながりのない行は外します。",
+    explanation:"正解は c です。07:00:00.010 で api.example.com の証明書が期限切れのため、TLS の接続が失敗しました。その後の価格取得の失敗、ジョブの失敗、プロセスの終了は、これを受けて出ています。その前の WARN は、オプションの書き方が古いという注意で、失敗とはつながりません。",
+    choices:[
+      { key:"a", text:"07:00:00.040 FATAL プロセスが終了（exit 1）", why:"最も重い記録ですが、ここは最後の結果です。" },
+      { key:"b", text:"07:00:00.020 ERROR 価格の取得に失敗（TLS エラー）", why:"TLS の失敗を受けて出た結果です。" },
+      { key:"c", text:"07:00:00.010 ERROR 証明書の期限切れで TLS 接続に失敗", why:"ジョブの失敗につながる行をさかのぼると、ここが最初です。" },
+      { key:"d", text:"07:00:00.005 WARN オプション --color は古い書き方という注意", why:"時刻は最初ですが、表示のオプションの注意で、証明書の期限切れとはつながりません。" } ] }
+];
+/* TASKS:END */
+
+const UI = { material:"ログ: ", single:"最初に壊れた所、または結果のエラーを1つ選ぶ", multi:"選ぶ" };
+
+/* shared:choice begin */
+// choice 型の共通部品。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。
+// 教材側で TASKS と UI = { material, single, multi } を先に定義する。
+function sameKeys(a, b){
+  return [...a].sort().join(",") === [...b].sort().join(",");
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? UI.multi : UI.single);
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, UI.material), [].concat(task.material).join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+/* shared:end */
+</script>
+</body>
+</html>

@@ -1,0 +1,247 @@
+schema: sim-spec/v1
+id: container-compose
+version: "1.0.0"
+case_sensitive: false
+title: 複数コンテナの組み合わせ
+tool: Docker Compose の compose.yaml（架空の web と db の構成）
+audience: container-port-volume を終えた学習者
+language: ja
+summary: >
+  Docker Compose で複数のコンテナを組み合わせる choice 型の教材。全8問（すべて単一選択）。
+  サービス名で呼ぶこと、depends_on による起動の順と準備完了の違い、.env と環境変数による設定の渡し方、
+  ホストへの公開を止める書き方、ボリュームを残した片付けを扱う。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - 同じ Compose の中で、ほかのコンテナをサービス名で呼べる
+  - depends_on は既定では起動の順を決めるだけで、準備完了は healthcheck で確かめると区別できる
+  - 秘密は Git に入れないファイルに分け、compose.yaml には変数名だけを書ける
+  - ports を書くかどうかでホストへの公開の範囲が変わることを説明できる
+  - down と down -v の違いで、名前付きボリュームのデータが残るかを判断できる
+
+prerequisites:
+  - container-port-volume（ポートとボリュームの基本）
+
+input_rules:
+  - "choice 型。単一選択（multiple: false）で、選択肢を 1 つ選んで「回答」ボタンを押す"
+  - "accept は正解の key を 1 つだけ書き、reject は残りの key を書く"
+  - "教材に出てくる構成・サービス名・値はすべて架空の例である"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    below_header: role=status の読み上げ領域を 1 か所だけ置き、直近の判定結果を書く
+    left: guidance（折りたたみ可・初回は開いた状態）/ 問題8問
+    right: task checklist（達成状況の反映）+ 用語の見方（折りたたみ）
+  style: dark palette, no external assets
+  feedback: >
+    choice 型。各問の容器に data-task、選べる要素に data-choice（単一選択はラジオ）、
+    判定結果の要素に data-result を付け、「回答」ボタンで判定し「○ 正解」/「✕ 不正解」を文字でも出す。
+    不正解のときは選んだ選択肢ごとに choices[].why を 1 行ずつ出す。
+    正解と解説は、正解したあとか「解答を見る」を押したときに出す。解答を見てから達成した問題は「解答後」として区別する。
+    リセットで選択・判定・ヒントの開閉を最初に戻す。進捗は保存しない。
+
+verification:
+  notes:
+    - "正解の key の分布（node）: {\"b\":3,\"a\":3,\"c\":2}。a・b・c が偏らないようにしてある"
+
+tasks:
+  - id: service-name-host
+    type: choice
+    multiple: false
+    prompt: "web コンテナから同じ Compose の db（PostgreSQL）へ接続するときの接続先を選ぶ"
+    material:
+      - "状況: compose.yaml に web と db の 2 つのサービスがあり、1 つの compose.yaml で一緒に起動します。"
+      - "web の設定から db に接続します。db は 5432 番で待ち受けています。"
+      - "コンテナを作り直しても、そのまま使える接続先の書き方を選んでください。"
+    hint: "同じ compose.yaml の中で、コンテナはサービス名で互いを呼べます。コンテナの中の localhost が何を指すかも考えます。"
+    explanation: "正解は b です。同じ Compose の中では、サービス名 db がホスト名になり、db:5432 で接続できます。a はコンテナを作り直すと変わることがある IP アドレスを書くため壊れやすく、c の localhost は web コンテナ自身を指します。"
+    choices:
+      - key: "a"
+        text: "db の IP アドレス（例: 172.18.0.3）を書く"
+        why: "IP アドレスはコンテナを作り直すと変わることがあるため、接続先はサービス名で書きます。"
+      - key: "b"
+        text: "サービス名 db を使って db:5432 と書く"
+        why: "同じ Compose の中では、サービス名がそのままホスト名として使えます。"
+      - key: "c"
+        text: "localhost:5432 と書く"
+        why: "コンテナの中の localhost は、接続しようとしている web コンテナ自身を指します。"
+    accept:
+      - "b"
+    reject:
+      - "a"
+      - "c"
+  - id: depends-on-order
+    type: choice
+    multiple: false
+    prompt: "depends_on で db を指定したときに、起動について保証される範囲を選ぶ"
+    material:
+      - "状況: web の設定に depends_on: の db を書き、docker compose up -d で起動します。"
+      - "depends_on が何を決めるかを選んでください。"
+    hint: "コンテナが起動したことと、中のソフトが使えるようになったことを分けて考えます。"
+    explanation: "正解は a です。depends_on は既定では、db のコンテナを web より先に起動させる順番だけを決めます。中のソフトが接続を受け付けるまで待つわけではありません。"
+    choices:
+      - key: "a"
+        text: "db のコンテナが先に起動してから、web のコンテナを起動する"
+        why: "depends_on の既定の役割は、起動の順番を決めることです。"
+      - key: "b"
+        text: "db の中の DB サーバーが接続を受け付けるまで、web は待つ"
+        why: "既定の depends_on は、コンテナの起動順だけを決め、中のソフトの準備完了は待ちません。"
+      - key: "c"
+        text: "web が止まると、db も必ず止まる"
+        why: "web だけが止まっても、依存先の db は止まりません。depends_on は依存先まで道連れに止める設定ではありません。"
+    accept:
+      - "a"
+    reject:
+      - "b"
+      - "c"
+  - id: wait-until-ready
+    type: choice
+    multiple: false
+    prompt: "db の準備が整うまで web を待たせる方法を選ぶ"
+    material:
+      - "状況: db は起動してから接続を受け付けるまで数十秒かかります。web は、db が使えることを確かめてから起動させたいです。"
+      - "適切な書き方を選んでください。"
+    hint: "準備が整ったかを確かめる仕組みと、その結果を待ち条件にする設定の組み合わせを考えます。"
+    explanation: "正解は c です。db に healthcheck を書いて準備完了を確かめ、web の depends_on で condition: service_healthy を指定すると、準備完了まで web の起動を待たせられます。sleep は時間で待つだけなので、遅い環境では足りないことがあります。"
+    choices:
+      - key: "a"
+        text: "web の depends_on に db とだけ書き、db が先に起動するようにする"
+        why: "既定の depends_on は起動の順を決めるだけで、準備完了までは待ちません。"
+      - key: "b"
+        text: "web の command の先頭に sleep 60 を足し、db の準備が終わるころまで待たせる"
+        why: "時間で待つと、遅い環境では足りず、準備が整っているかも確かめられません。"
+      - key: "c"
+        text: "db に healthcheck を書き、depends_on に condition: service_healthy を付ける"
+        why: "healthcheck で準備完了を確かめ、その結果を web の待ち条件にできます。"
+    accept:
+      - "c"
+    reject:
+      - "a"
+      - "b"
+  - id: secret-env-file
+    type: choice
+    multiple: false
+    prompt: "データベースのパスワードを compose.yaml に直接書かずに web へ渡す方法を選ぶ"
+    material:
+      - "状況: パスワードを含む設定を Git のリポジトリで共有したくありません。web の環境変数として渡す必要があります。"
+      - "安全な渡し方を選んでください。"
+    hint: "値そのものと、値の置き場所を分けて考えます。Git に入れるファイルと入れないファイルも区別します。"
+    explanation: "正解は b です。パスワードは Git に入れない .env に書き、compose.yaml には変数名だけを書きます。a はリポジトリを見た人に漏れ、c はイメージの中に焼き込まれてイメージを渡した人に渡ってしまいます。"
+    choices:
+      - key: "a"
+        text: "compose.yaml の environment に値を書き、リポジトリを非公開にしてから、そのファイルをコミットして共有する"
+        why: "非公開でも、リポジトリを見られる人全員に値が渡り、あとで消しても履歴に残ります。"
+      - key: "b"
+        text: "Git に入れない .env に DB_PASSWORD=... と書き、compose.yaml では ${DB_PASSWORD} と参照する"
+        why: "値は Git に入れない .env に分け、compose.yaml には変数名だけを書きます。"
+      - key: "c"
+        text: "Dockerfile の ENV に値を書き、イメージに入れて web の起動時に使わせる"
+        why: "イメージに焼き込まれ、そのイメージを受け取った人にも値が渡ってしまいます。"
+    accept:
+      - "b"
+    reject:
+      - "a"
+      - "c"
+  - id: config-file-readonly
+    type: choice
+    multiple: false
+    prompt: "ホストの設定ファイル ./nginx.conf を、読み取り専用で web コンテナに渡す書き方を選ぶ"
+    material:
+      - "状況: ./nginx.conf を、コンテナ内の /etc/nginx/conf.d/default.conf として使いたいです。コンテナの中からは書き換えさせません。"
+      - "正しい書き方を選んでください。"
+    hint: "ファイルをコンテナの中の場所に結び付ける設定を考えます。読み取り専用にする印も考えます。"
+    explanation: "正解は a です。volumes に「ホスト側のパス:コンテナ側のパス:ro」と書くと、ファイルを読み取り専用で渡せます。ports はホストへ公開するポートの設定で、ファイルは渡せません。"
+    choices:
+      - key: "a"
+        text: "volumes に ./nginx.conf:/etc/nginx/conf.d/default.conf:ro と書く"
+        why: "ホストのファイルを、読み取り専用（ro）でコンテナの場所に結び付けます。"
+      - key: "b"
+        text: "ports に ./nginx.conf:/etc/nginx/conf.d/default.conf:ro と書く"
+        why: "ports はホストとコンテナのポートを対応させる設定で、ファイルは渡せません。"
+      - key: "c"
+        text: "environment に nginx.conf の中身をすべて貼る"
+        why: "環境変数は 1 つ 1 つの値を渡すためのもので、ファイルの中身をまとめて渡すには向きません。"
+    accept:
+      - "a"
+    reject:
+      - "b"
+      - "c"
+  - id: db-not-published
+    type: choice
+    multiple: false
+    prompt: "db を web から使えるようにし、ホストのポートには公開しない書き方を選ぶ"
+    material:
+      - "状況: db は web からだけ使います。ホストの 5432 番を通して、ほかのアプリやほかのパソコンから使えるようにはしたくありません。"
+      - "適切な書き方を選んでください。"
+    hint: "同じ Compose の中の通信に、ホストへの公開が必要かどうかを考えます。"
+    explanation: "正解は c です。db に ports を書かなければホストへは公開されず、同じ Compose の中からは web がサービス名 db で接続できます。a はホストへ公開し、b はホストとの分離をなくします。"
+    choices:
+      - key: "a"
+        text: "db の ports に 5432:5432 と書き、web からサービス名で接続する"
+        why: "ホストの 5432 番に公開されるため、web 以外からも届くようになります。"
+      - key: "b"
+        text: "db に network_mode: host を書く"
+        why: "ホストのネットワークを直接使うため、コンテナとホストの分離がなくなります。"
+      - key: "c"
+        text: "db の ports は書かず、web からサービス名で接続する"
+        why: "ports を書かなければホストへは公開されず、同じ Compose の中からは名前で届きます。"
+    accept:
+      - "c"
+    reject:
+      - "a"
+      - "b"
+  - id: up-one-service
+    type: choice
+    multiple: false
+    prompt: "docker compose up web と実行したときに起動する範囲を選ぶ"
+    material:
+      - "状況: compose.yaml では、web が depends_on で db に依存しています。db は今は起動していません。"
+      - "docker compose up web を実行したときの起動の範囲を選んでください。"
+    hint: "コマンドで指定したサービスと、そのサービスが必要とするサービスの両方を考えます。"
+    explanation: "正解は b です。docker compose up web は、指定した web と、depends_on で必要になる db を起動します。compose.yaml のほかのサービスまで全部は起動しません。"
+    choices:
+      - key: "a"
+        text: "web だけが起動し、db は起動しない"
+        why: "depends_on で依存している db も、既定では一緒に起動します。"
+      - key: "b"
+        text: "web と、その依存先の db が起動する"
+        why: "指定したサービスと、depends_on で必要なサービスが起動します。"
+      - key: "c"
+        text: "compose.yaml に書いた全サービスが起動する"
+        why: "サービス名を指定した場合は、指定したものと依存先だけが対象になります。"
+    accept:
+      - "b"
+    reject:
+      - "a"
+      - "c"
+  - id: down-keep-volume
+    type: choice
+    multiple: false
+    prompt: "名前付きボリュームのデータを残したまま、コンテナとネットワークを片付けるコマンドを選ぶ"
+    material:
+      - "状況: db に開発用のデータがあります。コンテナは止めて片付けたいですが、データは残したいです。"
+      - "使うコマンドを選んでください。"
+    hint: "片付けるものと、残すものを分けて考えます。ボリュームを消すかどうかを決めるオプションにも注意します。"
+    explanation: "正解は a です。docker compose down はコンテナとネットワークを片付けます。名前付きボリュームは、-v を付けない限り残ります。b は -v によりデータも消えます。"
+    choices:
+      - key: "a"
+        text: "docker compose down"
+        why: "コンテナとネットワークを片付けます。名前付きボリュームは既定では残ります。"
+      - key: "b"
+        text: "docker compose down -v"
+        why: "-v を付けると名前付きボリュームも削除され、データが消えます。"
+      - key: "c"
+        text: "docker system prune -a"
+        why: "動いているコンテナは片付きません。使われていないイメージなど、ほかのプロジェクトのものまで消えることがあります。"
+    accept:
+      - "a"
+    reject:
+      - "b"
+      - "c"

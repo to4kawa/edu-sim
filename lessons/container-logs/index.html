@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>起動直後に止まる・つながらないコンテナの原因選び</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>起動直後に止まる・つながらないコンテナの原因選び <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> コンテナの状態（Exited・Up・Created など）と起動ログを読み、止まった理由や、つながらない理由として一番近いものを選べるようになります。終了コードの意味、必要な環境変数の不足、コマンド名の見つからない失敗、公開ポートと待受ポートの食い違い、コンテナの中の localhost の指す先、名前が解決できない原因、ホストのポートの取り合いを扱います。</p>
+      <p><strong>前提知識:</strong> 前提教材 container-port-volume（ポートの公開とボリュームの設定）を学んでいること。終了コードは、プログラムが終わったときに返す数字で、0 は正常終了、0 以外は失敗を表します。「ホスト側:コンテナ側」の形で公開するポートの左はこのパソコン側、右はコンテナの中の番号です。コンテナどうしは、利用者が作った同じネットワーク（ユーザー定義のネットワーク）に入れると、コンテナの名前で呼び合えます。</p>
+      <p><strong>判定の決め方:</strong> 状態とログに書かれていることだけで原因を選びます。ログに出ていない別の不具合は、その問題の根拠にしません。</p>
+      <p><strong>進め方:</strong> 各問では、架空のコンテナの状態とログが示されます。「回答」ボタンの前に、選択肢の3つから1つ選んでください。選択肢の並ぶ順は問ごとに違うため、位置ではなく意味で選んでください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢の理由が1行表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。コンテナ名・ポート番号・ログは、説明のために作った例です。</p>
+    </details>
+    <section>
+      <h2>問題（8問。状態とログを読み、原因の選択肢を1つ選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>状態とログの見方の早見表</summary>
+      <p><strong>Exited (0):</strong> 正常に終わった。止まったこと自体は異常とは限りません。</p>
+      <p><strong>Exited (1) など 0 以外:</strong> 何らかの失敗で終わった。ログの最後のエラーの文を読みます。</p>
+      <p><strong>Exited (127):</strong> 実行しようとしたコマンドが見つからない。名前の綴りと指定を確かめます。</p>
+      <p><strong>Exited (137):</strong> 外から強制終了された（128＋9）。メモリの上限などが関係することがあります。</p>
+      <p><strong>Created:</strong> 作られたが、起動できていない。起動時のエラー（ポートの取り合いなど）を読みます。</p>
+      <p><strong>公開設定:</strong> 「ホスト側:コンテナ側」。右の番号がアプリの待受ポートと一致するかを確かめます。</p>
+      <p><strong>localhost:</strong> コンテナの中では、そのコンテナ自身を指します。別のコンテナには名前で接続します。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {"id":"container-exit-normal","multiple":false,"accept":["b"],"reject":["a","c"],"prompt":"状態が Exited (0) のコンテナが止まった理由として、一番近いものを選ぶ","material":["状態: Exited (0) 3 seconds ago","ログ: starting batch job","ログ: processed 3 files","ログ: done. exiting.","質問: 架空のコンテナ batch-report が止まりました。理由として一番近いものはどれですか。"],"hint":"状態の括弧の中の数字と、ログの最後の行を見ます。","explanation":"正解は b です。Exited (0) は終了コード 0 で、エラーなく終わったことを示します。ログの最後も done. exiting. です。止まること自体が異常とは限らず、常に動かすサービスでなければ正常な終わり方です。","choices":[{"key":"a","text":"ポート番号が他のプログラムと衝突して、起動できなかった","why":"衝突していれば、ログにポートの割り当てに関するエラーが出ます。このログにはエラーがありません。"},{"key":"b","text":"予定した処理が終わり、正常に終了した","why":"ログの最後が done. exiting. で、終了コード 0 は正常終了を示します。"},{"key":"c","text":"メモリ不足で強制的に止められた","why":"強制終了されると終了コード 137 などになります。このログは正常な終了を示しています。"}]},
+  {"id":"container-missing-env","multiple":false,"accept":["a"],"reject":["b","c"],"prompt":"起動直後に Exited (1) になったコンテナの原因として、一番近いものを選ぶ","material":["状態: Exited (1) 1 second ago","ログ: Error: DATABASE_URL is not set","質問: 架空のコンテナ shop-api が起動直後に止まりました。原因として一番近いものはどれですか。"],"hint":"ログに出ている変数の名前を、起動時に渡している設定と照らします。","explanation":"正解は a です。ログに DATABASE_URL is not set とあり、起動に必要な環境変数が渡されていないことが分かります。ログの文面が原因をそのまま示しています。","choices":[{"key":"a","text":"必要な環境変数 DATABASE_URL が渡されていない","why":"ログは、その環境変数が未設定だと言っています。起動時の設定（環境変数）を確かめます。"},{"key":"b","text":"ホストのディスクがいっぱいで、ログを書き込めなかった","why":"ディスク不足なら、書き込みに失敗したという文がログに出ます。このログにはありません。"},{"key":"c","text":"別のコンテナへの接続が、相手側に拒否された","why":"接続拒否なら、接続先への接続が失敗したという文が出ます。このログは起動時の設定の不足を示しています。"}]},
+  {"id":"container-command-not-found","multiple":false,"accept":["c"],"reject":["a","b"],"prompt":"終了コード 127 で止まったコンテナの原因として、一番近いものを選ぶ","material":["状態: Exited (127) 0 seconds ago","ログ: /bin/sh: 1: srvstart: not found","質問: 架空のコンテナ media-worker が起動直後に止まりました。原因として一番近いものはどれですか。"],"hint":"終了コードの数字の意味と、ログに出ている名前を見ます。","explanation":"正解は c です。終了コード 127 は、実行しようとしたコマンドが見つからないことを表します。ログの srvstart: not found が、起動しようとした名前を示しています。綴りや、コンテナの中に入っていないプログラムの指定を確かめます。","choices":[{"key":"a","text":"メモリが足りなくなり、強制的に止められた","why":"メモリ不足による強制終了は、終了コード 137 などで表れます。127 とは別のものです。"},{"key":"b","text":"アプリがポート番号を開けなかった","why":"ポートを開けなかった場合は、ポートに関するエラーがログに出ます。このログにはありません。"},{"key":"c","text":"起動コマンドの名前が見つからない（綴りの誤りなど）","why":"srvstart: not found は、その名前のプログラムが見つからないことを示します。"}]},
+  {"id":"container-port-mismatch","multiple":false,"accept":["c"],"reject":["a","b"],"prompt":"ホストから接続できないが、状態は Up のコンテナの原因として、一番近いものを選ぶ","material":["状態: Up 2 minutes","公開設定: 8080（ホスト側） -> 80（コンテナ側）","ログ: server listening on 0.0.0.0:3000","質問: 架空のコンテナ web-frontend に、ホストの http://localhost:8080 で接続できません。原因として一番近いものはどれですか。"],"hint":"公開設定の右の番号を、ログに出ているアプリの待受ポートと比べます。","explanation":"正解は c です。公開設定の 8080:80 は、ホストの 8080 番をコンテナの 80 番へ送る設定です。アプリは 3000 番で待っているため、届きません。公開設定の右の番号を 3000 に合わせます（例: 8080:3000）。","choices":[{"key":"a","text":"ホストの 8080 番が別のプログラムに使われている","why":"使われていれば、起動時にポートの割り当てに失敗する表示が出ます。コンテナは Up で動いています。"},{"key":"b","text":"アプリが 127.0.0.1 の中だけで待っている","why":"ログの 0.0.0.0 は、すべてのアドレスで待っていることを示します。待つアドレスではなく、番号を比べます。"},{"key":"c","text":"公開先のポート 80 と、アプリの待受 3000 番が違う","why":"公開はコンテナの 80 番へ送っていますが、アプリは 3000 番で待っているため、接続が届きません。"}]},
+  {"id":"container-killed-137","multiple":false,"accept":["a"],"reject":["b","c"],"prompt":"状態が Exited (137) で、ログが途中で途切れているコンテナの原因として、一番近いものを選ぶ","material":["状態: Exited (137) 5 minutes ago","ログ: processing item 4812","ログ: （ここで途切れている。終わりを示す文はない）","質問: 架空のコンテナ image-resizer が処理の途中で止まりました。原因として一番近いものはどれですか。"],"hint":"終了コードの数字の意味と、ログが途切れている位置を見ます。","explanation":"正解は a です。終了コード 137 は 128＋9 で、強制終了（SIGKILL）を表します。メモリの上限を超えて止められた場合や、docker kill などで止めた場合に見られます。ログに終わりの文がなく、途中で途切れている点とも合います。","choices":[{"key":"a","text":"外から強制終了された","why":"137 は強制終了を表し、メモリの上限などで止められたときに見られます。途中で途切れている点とも合います。"},{"key":"b","text":"アプリが処理を終えて、正常に終了した","why":"正常に終了したなら、状態は Exited (0) になります。ここは 137 です。"},{"key":"c","text":"設定ファイルの書き方が誤っていて、起動時に読めなかった","why":"書き方の誤りなら、起動直後に誤りを示す文が出ます。ログは処理の途中で途切れています。"}]},
+  {"id":"container-localhost-in-container","multiple":false,"accept":["b"],"reject":["a","c"],"prompt":"別のコンテナのデータベースに接続できないときの原因として、一番近いものを選ぶ","material":["状態: Up 1 minute（動いている）","設定: DB_HOST=localhost","ログ: could not connect to localhost:5432 (connection refused)","別のコンテナ db-server は、同じネットワークで 5432 番を待っています。","質問: 架空のコンテナ app-api が db-server に接続できません。原因として一番近いものはどれですか。"],"hint":"接続先の名前が、どのコンテナを指しているかを確かめます。","explanation":"正解は b です。コンテナの中の localhost は、そのコンテナ自身を指します。データベースは別のコンテナにあるため、DB_HOST には同じネットワーク上の名前（例: db-server）を書きます。","choices":[{"key":"a","text":"データベースのパスワードが、設定と違っている","why":"パスワードが違うと、認証に失敗したという文が出ます。このログは接続そのものが拒否されています。"},{"key":"b","text":"DB_HOST が localhost のままになっている","why":"app-api の中の localhost は app-api 自身です。別のコンテナの名前（db-server）を指定します。"},{"key":"c","text":"ホストのディスクの空きがなくなった","why":"ディスクが足りないときは、このような接続拒否の文は通常出ません。"}]},
+  {"id":"container-name-not-resolved","multiple":false,"accept":["b"],"reject":["a","c"],"prompt":"コンテナ名で相手を呼べず、名前を見つけられないときの原因として、一番近いものを選ぶ","material":["状態: Up 30 seconds","ログ: could not resolve host: db-server（db-server は別のコンテナの名前で、動いている）","質問: 架空のコンテナ app-api が、名前 db-server を見つけられません。原因として一番近いものはどれですか。"],"hint":"名前で呼ぶには、どのネットワークに入っているかを確かめます。","explanation":"正解は b です。could not resolve host は、名前から接続先を見つけられなかったことを示します。コンテナどうしを名前で呼ぶには、同じユーザー定義のネットワークに入れます。ポートの問題なら、名前は見つかったうえで接続が拒否されます。","choices":[{"key":"a","text":"ホスト側で 5432 番のポートが閉じていて、届かない","why":"ポートが閉じていると、名前は見つかったうえで接続が拒否されます。ここは名前が解決できていません。"},{"key":"b","text":"同じユーザー定義のネットワークに入っていない","why":"名前で呼べるのは、同じネットワーク上のコンテナどうしです。ネットワークが違うと名前が見つかりません。"},{"key":"c","text":"起動コマンドの引数の書き方に誤りがある","why":"app-api は Up で動いています。起動コマンドの誤りなら、起動の段階でエラーが出ます。"}]},
+  {"id":"container-port-already-allocated","multiple":false,"accept":["a"],"reject":["b","c"],"prompt":"起動できず、状態が Created のままのコンテナの原因として、一番近いものを選ぶ","material":["状態: Created（起動できていない）","起動時の表示: Bind for 0.0.0.0:8080 failed: port is already allocated","質問: 架空のコンテナ web-new を起動しようとすると、この表示で止まりました。原因として一番近いものはどれですか。"],"hint":"表示に出ている番号が、ホスト側とコンテナ側のどちらのものかを考えます。","explanation":"正解は a です。port is already allocated は、ホストの 8080 番がほかのコンテナなどに割り当て済みだという意味です。同じアドレスの同じ番号は、同時に 1 つしか使えません。すでに使っているプログラムやコンテナを止めるか、新しいコンテナの公開ポートを 8081 などに変えます。","choices":[{"key":"a","text":"ホストの 8080 番が、すでに使われている","why":"port is already allocated は、そのポートがすでに使われていることを示します。"},{"key":"b","text":"アプリのコードに不具合があり、起動後に誤って止まる","why":"アプリの不具合なら、起動した後にアプリ側のエラーが出ます。ここは起動する前の段階で止まっています。"},{"key":"c","text":"イメージが古く、起動できない版を使っている","why":"版の問題なら、版に関するエラーが出ます。ポートを取り合う文とは違います。"}]}
+];
+/* TASKS:END */
+
+const UI = { material:"状態とログ: ", single:"原因を1つ選ぶ", multi:"原因を選ぶ" };
+
+/* shared:choice begin */
+// choice 型の共通部品。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。
+// 教材側で TASKS と UI = { material, single, multi } を先に定義する。
+function sameKeys(a, b){
+  return [...a].sort().join(",") === [...b].sort().join(",");
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? UI.multi : UI.single);
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, UI.material), [].concat(task.material).join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+/* shared:end */
+</script>
+</body>
+</html>

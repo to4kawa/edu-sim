@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>失敗を再試行してよいか判断する</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>失敗を再試行してよいか判断する <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> HTTP の応答（429・503・400・401・500）と、送った要求の種類（GET か POST か）を見て、同じ要求を再試行してよいかを判断できます。さらに、注文や支払いのような作成の要求を二重に処理しないための、冪等性キーの考え方を説明できます。</p>
+      <p><strong>前提知識:</strong> 前提教材「HTTP ステータスコードの直し先」（401・429・500 などの意味と、4xx・5xx の区別）の内容を前提にします。GET は取得、POST は作成などに使う、という大まかな違いも分かっているとよいです。</p>
+      <p><strong>判断の決め方:</strong> 応答が「要求の中身の誤り」を示すなら、中身を直さずに再送しても同じ応答になります。「混み合い・一時的な停止」を示すなら、間隔を空けて上限付きで再試行します。「認証が通らない」なら、認証情報を確かめ直してから送ります。POST の失敗は、処理が途中まで進んだ可能性を考え、二重に処理されない仕組みがあるかを確かめてから再送します。</p>
+      <p><strong>進め方:</strong> 各問では状況と判断の対象が示されます。3つの選択肢から1つ選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢の理由が1行表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。教材に出てくる API・サービス名・数値はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>問題（8問。状況を読み、再試行の判断を1つ選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>再試行の判断の早見表</summary>
+      <p><strong>429:</strong> 送る量が上限を超えた応答です。Retry-After に従って時間を空けてから送り直します。</p>
+      <p><strong>503:</strong> 一時的に応じられない状態のことが多い応答です。間隔を空けて、上限を決めて再試行します。</p>
+      <p><strong>400・401・404 など:</strong> 要求の中身、または認証を直さない限り、同じ内容の再送は同じ結果になります。</p>
+      <p><strong>GET:</strong> 読むだけの要求で、通常はサーバーの状態を変えません。送り直しても副作用が増えにくいです。</p>
+      <p><strong>POST:</strong> 作成の要求です。応答が来なかったり 500 が返ったりした場合、処理済みかもしれません。冪等性キーなど二重処理を防ぐ仕組みがあるかを確かめてから再送します。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"http-429-retry", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"429 Too Many Requests の応答を受けた。再試行の判断として正しいものを選ぶ",
+    material:["状況: 外部の在庫 API に問い合わせたところ、429 Too Many Requests が返った。","応答ヘッダ: Retry-After: 30","判断: 次に取る対応を選ぶ。"],
+    hint:"429 は、送る量が相手の決めた上限を超えたことを示す応答です。何が問題かを確かめてから、時間を空けるかを考えます。",
+    explanation:"正解は b です。429 は、短い時間に送った量が上限を超えたことを示す応答で、Retry-After が示す時間を待ってから送り直すのが基本です。すぐに連続で送ると、さらに制限に引っかかりやすくなります。",
+    choices:[
+      { key:"a", text:"次の枠を逃さないよう、すぐに同じ要求を続けて送り直す", why:"制限を超えている最中に連続で送ると、さらに 429 を受けやすくなります。" },
+      { key:"b", text:"Retry-After が示す秒数を待ってから送り直す", why:"429 は一時的な送信量の超過を示すため、示された時間を空けて再試行するのが基本です。" },
+      { key:"c", text:"リクエストの中身が誤りなので、中身を直すまで送らない", why:"429 は中身の誤りではなく送信量の超過を示します。中身は正しいままでも、時間を空ければ通ることがあります。" } ] },
+  { id:"http-503-retry", multiple:false, accept:["c"], reject:["a","b"],
+    prompt:"503 Service Unavailable の応答を受けた。再試行の判断として正しいものを選ぶ",
+    material:["状況: 決済の照会 API が 503 Service Unavailable を返した。本文には「メンテナンス中です」とだけあり、再開時刻は書かれていない。","判断: 次に取る対応を選ぶ。"],
+    hint:"本文の「メンテナンス中です」から、この状態がずっと続くものかどうかを考えます。",
+    explanation:"正解は c です。503 は一時的な過負荷や保守中など、時間が経てば戻る状態を表すことが多いため、間隔を空けて数回まで再試行するのが向いています。上限を決め、だめなら利用者に知らせます。",
+    choices:[
+      { key:"a", text:"恒久的な故障とみなし、再試行しない", why:"503 は一時的に応じられない状態を表すことが多く、すぐ諦める理由にはなりません。" },
+      { key:"b", text:"認証情報を作り直し、すぐに同じ要求を送って確かめる", why:"認証の問題は通常 401 や 403 で示されます。503 は認証の誤りを示すものではありません。" },
+      { key:"c", text:"間隔を空けて数回まで再試行し、だめなら知らせる", why:"503 は時間が経つと戻ることが多いため、上限を決めた間隔のある再試行が向いています。" } ] },
+  { id:"http-400-no-retry", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"400 Bad Request の応答を受けた。再試行してよいかを判断する",
+    material:["状況: 住所の登録 API に送った要求が 400 Bad Request で返った。応答には「郵便番号の形式が正しくありません」とある。","判断: 次に取る対応を選ぶ。"],
+    hint:"同じ内容をもう一度送ったとき、サーバーの判断が変わるかを考えます。",
+    explanation:"正解は a です。400 は要求の内容が形式として受け付けられなかったことを示します。同じ内容のまま再送しても同じ応答になるため、郵便番号を直してから送り直します。",
+    choices:[
+      { key:"a", text:"郵便番号の形式を直してから送り直す", why:"400 は要求の中身の誤りを示します。中身を直さずに再送しても、同じ応答になります。" },
+      { key:"b", text:"一時的な障害とみなし、同じ内容を時間を置いて送る", why:"400 は一時的な障害ではなく、要求の形式の誤りを示すことが多いです。" },
+      { key:"c", text:"通信経路の問題とみなし、別の回線から同じ内容を送る", why:"400 は経路ではなく、要求の内容が受け付けられなかったことを示します。" } ] },
+  { id:"http-get-retry", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"GET で一覧を取得する要求が、応答を受け取る前に接続が切れた。送り直してよいかを判断する",
+    material:["状況: 商品一覧を取得する GET 要求が、応答の前に接続が切れた。","判断: 送り直してよいかを選ぶ。"],
+    hint:"GET は何かを作る要求でしょうか。それとも読むだけの要求でしょうか。",
+    explanation:"正解は b です。GET は通常、サーバーの状態を変えない要求です。同じ要求を繰り返しても副作用が増えにくいので、送り直してよいと判断できます。POST など、作成や更新をする要求とは分けて考えます。",
+    choices:[
+      { key:"a", text:"送り直してはいけない。一度目が処理され、二重になるかもしれない", why:"GET は通常、サーバーの状態を変えない要求です。処理済みでも一覧が読めるだけで、二重の処理は起きません。" },
+      { key:"b", text:"送り直してよい。GET は通常、サーバーの状態を変えない", why:"読むだけの要求なので、一度目が処理されていても、送り直しで二重の影響は残りません。" },
+      { key:"c", text:"送り直すと別の商品が作られるので、送らない", why:"GET は一覧を取得するだけの要求で、商品を作る操作ではありません。" } ] },
+  { id:"http-post-timeout-key", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"注文を作る POST 要求が、応答を待つ途中でタイムアウトした。注文は作られたかもしれない。再送の方法として正しいものを選ぶ",
+    material:["状況: 注文 API に POST を送ったが、応答が来ずタイムアウトした。サーバーでは注文が作られた可能性が残っている。","補足: この API は冪等性キー（要求を見分けるために送る側が付ける識別子）に対応している。一度目の要求にもキーを付けていた。","判断: 再送の方法を選ぶ。"],
+    hint:"サーバーは識別子を見て、前に受けた要求かどうかを見分けます。再送を、サーバーにどう受け取ってほしいかを考えます。",
+    explanation:"正解は a です。一度目と同じ冪等性キー（Idempotency-Key ヘッダで渡す方式がある）を付けて再送すると、サーバーは前に受けた要求だと見分けられ、二重に注文を作らずに済みます。サーバーがこの仕組みに対応していない場合は使えません。",
+    choices:[
+      { key:"a", text:"一度目と同じ冪等性キーを付けて再送する", why:"同じキーの要求は同じものとして扱われ、既に処理済みでも注文は二重に作られません。" },
+      { key:"b", text:"内容は同じでも、新しい冪等性キーを付けて再送する", why:"キーが変わると別の要求と見なされ、注文が二重に作られるおそれがあります。" },
+      { key:"c", text:"注文はなかったものとみなし、キーを付けずに送り直す", why:"作られた可能性を無視し、キーもないため、二重の注文になるおそれがあります。" } ] },
+  { id:"http-backoff-jitter", multiple:false, accept:["c"], reject:["a","b"],
+    prompt:"一時的な失敗を再試行するときの待ち時間の決め方として、適切なものを選ぶ",
+    material:["状況: 外部サービスが一時的に応答しない。多くの利用者が同時に再試行すると、相手の負荷がさらに増えるおそれがある。","判断: 待ち時間の決め方を選ぶ。"],
+    hint:"再試行が一斉に同じ時刻に集まると、相手が回復しにくくなります。間隔をどう変えるかを考えます。",
+    explanation:"正解は c です。失敗のたびに待ち時間を倍々に延ばす方法を指数バックオフといい、少しのランダムなずれ（ジッタ）を入れると、再試行が一斉に集中しにくくなります。回数の上限と組み合わせて使います。",
+    choices:[
+      { key:"a", text:"1 回目の失敗で、以降の再試行をやめる", why:"一時的な障害でも取りこぼすうえ、利用者の操作がすぐ失敗で終わります。" },
+      { key:"b", text:"失敗のたびに同じ間隔で、回数を決めず送り続ける", why:"同じ間隔で無制限に送ると、相手の負荷を増やし、終わりも決まりません。" },
+      { key:"c", text:"失敗のたびに待ち時間を倍々に延ばし、少しずらす", why:"待ち時間を延ばして少しずらすと、複数の利用者の再試行が一斉に集中せず、相手が回復しやすくなります。" } ] },
+  { id:"http-401-fix-first", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"401 Unauthorized の応答を受けた。再試行の判断として正しいものを選ぶ",
+    material:["状況: 在庫 API に送った要求が 401 Unauthorized で返った。","判断: 次に取る対応を選ぶ。"],
+    hint:"401 は、誰として送ったかの確認が通らなかったことを示す応答です。時間を置いても、同じ確認が通るかを考えます。",
+    explanation:"正解は b です。401 は認証が通らなかったことを示します。同じ認証情報で送り直しても通りにくいため、API キーなどの認証情報が有効かを確かめ、必要なら更新してから送り直します。",
+    choices:[
+      { key:"a", text:"時間を置いて、同じ API キーのまま何度か送り直す", why:"同じキーで送る限り、時間を置いても認証は通りにくいままです。" },
+      { key:"b", text:"API キーが有効か確かめ、必要なら更新してから送り直す", why:"401 は認証が通らなかったことを示すので、認証情報を確かめ直すのが先です。" },
+      { key:"c", text:"401 は一時的な障害なので、認証を変えずに間隔を空けて送る", why:"401 は一時的な過負荷ではなく、認証が通らなかったことを示します。" } ] },
+  { id:"http-500-post-no-auto", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"支払いを記録する POST が 500 Internal Server Error で返った。自動で再試行してよいかを判断する",
+    material:["状況: 支払い記録の POST が 500 Internal Server Error で返った。サーバーが処理を途中まで行った可能性は否定できない。","補足: この API は冪等性キーに対応していない。","判断: 自動で再試行するかを選ぶ。"],
+    hint:"500 が返ったとき、サーバーがどこまで処理したかは、応答だけでは分かりません。二重に記録されないかを考えます。",
+    explanation:"正解は a です。500 は処理のどこで失敗したかを示さないため、処理の途中まで進んでいた可能性があります。冪等性キーがない POST を自動で再送すると二重に記録されるおそれがあるので、二重の記録がないか確かめてから判断します。",
+    choices:[
+      { key:"a", text:"自動では再試行せず、二重記録がないか確かめてから判断する", why:"処理の途中で失敗したなら、再送で二重に記録されるおそれがあります。確かめてから判断します。" },
+      { key:"b", text:"500 は処理に入る前の失敗なので、自動ですぐ再送してよい", why:"500 は処理前の失敗とは限らないため、すぐ再送すると二重に記録されるおそれがあります。" },
+      { key:"c", text:"500 は処理が終わった合図なので、再送せず成功として扱う", why:"500 は処理が終わったことを示す応答ではありません。成功として扱うと、記録されていない支払いを見落とします。" } ] }
+];
+/* TASKS:END */
+
+const UI = { material:"", single:"再試行の判断を1つ選ぶ", multi:"再試行の判断を選ぶ" };
+
+/* shared:choice begin */
+// choice 型の共通部品。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。
+// 教材側で TASKS と UI = { material, single, multi } を先に定義する。
+function sameKeys(a, b){
+  return [...a].sort().join(",") === [...b].sort().join(",");
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? UI.multi : UI.single);
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, UI.material), [].concat(task.material).join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+/* shared:end */
+</script>
+</body>
+</html>

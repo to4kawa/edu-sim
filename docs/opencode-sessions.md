@@ -440,3 +440,13 @@
 | `ses_nist-hash-signature-pqc` | `lessons/nist-hash-signature-pqc/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-hash-signature-pqc` |
 | `ses_nist-800-207-terms` | `lessons/nist-800-207-terms/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_nist-maturity-cmmi` | `lessons/nist-maturity-cmmi/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cvss-v4-vector` | `lessons/cvss-v4-vector/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cvss-v4-severity` | `lessons/cvss-v4-severity/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cvss-v4-metrics-map` | `lessons/cvss-v4-metrics-map/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cvss-v4-metrics-map` |
+| `ses_cvss-v3-vs-v4` | `lessons/cvss-v3-vs-v4/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cvss-v3-vs-v4` |
+| `ses_cvss-qualitative-terms` | `lessons/cvss-qualitative-terms/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cvss-qualitative-terms` |
+| `ses_cvss-threat-metrics` | `lessons/cvss-threat-metrics/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cvss-threat-metrics` |
+| `ses_cvss-environmental` | `lessons/cvss-environmental/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cvss-v2-legacy` | `lessons/cvss-v2-legacy/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cvss-v2-legacy` |
+| `ses_cvss-calculation-flow` | `lessons/cvss-calculation-flow/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cvss-calculation-flow` |
+| `ses_cvss-misuse-pitfalls` | `lessons/cvss-misuse-pitfalls/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |

@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>レガシーな CVSS v2 の読み取り</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#58a6ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:var(--accent);background:#12233d;box-shadow:inset 0 0 0 1px var(--accent)}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:var(--accent);font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:var(--accent);width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>レガシーな CVSS v2 の読み取り <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>はじめに（できるようになること・進め方）</summary>
+      <p><strong>できるようになること:</strong> レガシーな CVSS v2 のベクトルを読み、Authentication 指標と Impact の効き方を含めて Base Score を解釈できます。</p>
+      <p><strong>進め方:</strong> 各問で選択肢を1つ、またはすべて選び「回答」を押します。不正解のときは選んだ選択肢ごとの理由を確認してください。</p>
+      <p><strong>解く順番:</strong> 順不同です。進捗は保存されず再読み込みで戻ります。リセットでも最初に戻ります。</p>
+    </details>
+    <details id="guide2" class="card guide">
+      <summary>前提知識と記録について</summary>
+      <p><strong>前提知識:</strong> 前提は「脆弱性スキャン結果の優先付け」（sec-vuln-priority）です。その教材の算定式は教材で決めた簡易式であり、CVSS のスコアそのものではありません。この教材では、CVSS v2 の式と係数を右の早見表で示し、その式で読みます。環境要因（Environmental）のスコアは計算しません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。解答を見てから達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>範囲:</strong> 教材に出てくるサーバ名はすべて架空です。内容は特定の製品や組織の手順ではなく、CVSS v2 の指標の読み方を示すものです。</p>
+    </details>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>CVSS v2 の早見表</summary>
+      <p><strong>Base Score:</strong> <span class="mono">round1((0.6×Impact + 0.4×Exploitability - 1.5) × f(Impact))</span></p>
+      <p><strong>Impact:</strong> <span class="mono">10.41×(1-(1-C)(1-I)(1-A))</span>／<strong>Exploitability:</strong> <span class="mono">20×AV×AC×Au</span></p>
+      <p><strong>f(Impact):</strong> Impact=0 のとき 0、それ以外は 1.176</p>
+      <p><strong>AV:</strong> N=1.0 / A=0.646 / L=0.395　<strong>AC:</strong> L=0.71 / M=0.61 / H=0.35</p>
+      <p><strong>Au:</strong> N=0.704 / S=0.56 / M=0.45（悪用前に必要な認証の回数）</p>
+      <p><strong>C / I / A:</strong> C=0.660 / P=0.275 / N=0</p>
+      <p><strong>深刻度の帯:</strong> None 0.0、Low 0.1〜3.9、Medium 4.0〜6.9、High 7.0〜10.0</p>
+      <p><strong>Temporal Score:</strong> <span class="mono">round1(Base Score × E × RL × RC)</span></p>
+      <p><strong>E:</strong> U=0.85 / POC=0.90 / F=0.95 / H=1.0 / ND=1.0　<strong>RL:</strong> OF=0.87 / TF=0.90 / WO=0.95 / UA=1.0 / ND=1.0　<strong>RC:</strong> UC=0.90 / UR=0.95 / C=1.0 / ND=1.0</p>
+      <p><strong>Impact Bias（教材での呼び方）:</strong> 式では 0.6×Impact が入り、Impact が 0 でない限り 1.176 が掛かります。Impact=0 のときは f(Impact)=0 で 0.0 になります。そのため、Exploitability が同じでも Impact の大きさがスコアを大きく左右します。</p>
+      <p><strong>v2 にない区分:</strong> v2 の基本指標には、利用者操作や影響範囲に当たる区分はありません。ベクトル文字列を別版へ機械的に置き換えず、移行時は不足する区分を実際の条件から評価し直します。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"v2-info-disclosure-reading", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"CVSS v2 ベクトル AV:N/AC:L/Au:N/C:P/I:N/A:N の読みとして適切なものを1つ選ぶ",
+    material:"架空の旧Webサーバ old-web01 の不具合です。ネットワーク経由・低複雑さ・認証なしで到達でき、影響は機密情報の一部が漏れることだけです（C:P、I:N、A:N）。式と係数は右の早見表にあります。",
+    hint:"Au:N は認証なし、C:P は機密性への部分的影響です。スコアは早見表の式で求め、7.0以上が High という帯に当てはめます。",
+    explanation:"正解は a です。AV:N はネットワーク経由、AC:L は低複雑さ、Au:N は認証なし、C:P/I:N/A:N は機密性の一部だけへの影響です。Impact=2.86275、Exploitability=9.9968 から Base Score は 5.0 となり、Medium（4.0〜6.9）です。b は到達しやすさだけで High としています。c は Au:N と C:P の意味を取り違えています。d は前教材の簡易式と CVSS v2 の式を取り違えています。",
+    choices:[
+      { key:"a", text:"ネットワークから認証なしで到達でき、機密性の一部が漏れる。Base Score は 5.0 で Medium（4.0〜6.9）である", why:"AV:N・AC:L・Au:N と C:P の読みと、式で得た 5.0 の帯が一致します。" },
+      { key:"b", text:"認証なしで到達できるため、影響が機密性の一部でも Base Score は 7.0 以上で High になる", why:"到達しやすさだけでは決まりません。Impact が小さいため式の結果は 5.0 で Medium です。" },
+      { key:"c", text:"Au:N は「利用者の操作が必要」という意味で、C:P は影響なしを表す", why:"v2 の Au:N は認証なしであり、C:P は機密性への部分的影響です。利用者操作の区分は v2 の Au にはありません。" },
+      { key:"d", text:"前教材の簡易優先度スコアと同じ式で計算した値として扱う", why:"前教材の式は教材用の簡易式で、CVSS v2 の式ではありません。" } ] },
+  { id:"v2-authentication-meanings", multiple:true, accept:["a","c","e"], reject:["a,c","a,c,e,f"],
+    prompt:"CVSS v2 の Authentication（Au）の説明として正しいものをすべて選ぶ",
+    material:"架空の旧システムの診断書に Au:N、Au:S、Au:M の3種類が混在しています。早見表では Au の係数は N=0.704、S=0.56、M=0.45 です。ここでは、悪用前に必要な認証の「回数」として読みます。",
+    hint:"Au は特権の強さではなく、認証が何回必要かで分けます。N・S・M の文字と単語（None / Single / Multiple）を対応させてください。",
+    explanation:"正解は a、c、e です。Au:N は認証不要、Au:S は単一の認証、Au:M は複数の認証を必要な v2 の区分で、係数は N=0.704、S=0.56、M=0.45 です。b は v2 の Au:S を v3 の特権区分と同一視しています。d は Au を利用者操作の区分と取り違えています。f は Au だけで帯が決まるとしており、Impact の寄与を見落としています。",
+    choices:[
+      { key:"a", text:"Au:N は悪用前に認証が不要である", why:"None は認証なしを表します。" },
+      { key:"b", text:"Au:S は管理者権限が1つ必要なことを表し、v3 の PR:Low と同じである", why:"v2 の Au:S は単一の認証が必要という意味で、v3 の特権区分とは別物です。" },
+      { key:"c", text:"Au:M は悪用前に複数の認証（多段のログインなど）を必要とする", why:"Multiple は認証を複数回必要とする意味です。" },
+      { key:"d", text:"Au:M は複数の利用者が同時に操作すること（利用者操作）を表す", why:"v2 の Au は利用者操作の区分ではなく、必要な認証の回数です。" },
+      { key:"e", text:"係数は Au:N=0.704、Au:S=0.56、Au:M=0.45 で、認証が増えるほど Exploitability への寄与は小さくなる", why:"係数の順序どおり、認証が増えるほど Exploitability は低くなります。" },
+      { key:"f", text:"Au の値が高いほど Base Score が必ず High になる", why:"Au は Exploitability の一部であり、Impact の大きさでも結果は変わります。必ず High とは限りません。" } ] },
+  { id:"v2-zero-impact-zero-score", multiple:false, accept:["c"], reject:["a","b"],
+    prompt:"C:N/I:N/A:N の不具合で Base Score が 0.0 になる理由として適切なものを1つ選ぶ",
+    material:"架空の旧サーバ old-app01 で AV:N/AC:L/Au:N/C:N/I:N/A:N と記録されています。ネットワークから認証なしで到達できるのに Base Score は 0.0（None）です。早見表の式では Impact=10.41×(1-(1-C)(1-I)(1-A)) で、f(Impact) は Impact=0 のとき 0、それ以外は 1.176 です。",
+    hint:"Exploitability が大きくても、最後に掛ける f(Impact) が 0 になると結果はどうなるかを見てください。",
+    explanation:"正解は c です。C:N/I:N/A:N では Impact=0 となり、f(Impact)=0 が式全体に掛かるため Base Score は 0.0 になります。Exploitability が大きくてもこの乗数が 0 です。a は到達しやすさと 0 の理由を取り違えています。b の Au:N 係数 0.704 は 0 ではありません。d の N は影響なしであり、未定を表しません。",
+    choices:[
+      { key:"a", text:"AV:N で到達しやすいため、式では自動的に 0.0 になる", why:"到達しやすさは Exploitability を上げます。0 になるのは Impact が 0 のときの f(Impact) のためです。" },
+      { key:"b", text:"Au:N の係数 0.704 が 0 に丸められるためである", why:"Au:N の係数は 0.704 で、丸めで 0 にはなりません。" },
+      { key:"c", text:"Impact が 0 なので f(Impact)=0 となり、Exploitability が大きくても Base Score は 0.0 になる", why:"Impact が 0 のときの乗数 0 が、式全体を 0.0 にします。" },
+      { key:"d", text:"C:N/I:N/A:N は「影響を測っていない」という意味で、スコアは未定である", why:"N は影響なしを表し、式で 0.0 が得られます。未定ではありません。" } ] },
+  { id:"v2-impact-bias-same-exploitability", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"同じ AV/AC/Au で Base Score が大きく違う理由として適切なものを1つ選ぶ",
+    material:"架空の2件はどちらも AV:N/AC:L/Au:N で Exploitability は同じです。件Pは C:C/I:C/A:C で Base Score 10.0、件Qは C:P/I:N/A:N で Base Score 5.0 です。早見表の式は Base Score = round1((0.6×Impact + 0.4×Exploitability - 1.5) × f(Impact)) です。",
+    hint:"変わっていない Exploitability と、変わっている Impact を分けます。式で Impact 側の重みと f(Impact) を見てください。",
+    explanation:"正解は b です。2件とも AV:N/AC:L/Au:N で Exploitability は同じ 9.9968 です。違いは Impact で、件Pは 10.000845、件Qは 2.86275 です。式には 0.6×Impact が入るうえ、Impact が 0 でない限り f(Impact)=1.176 が掛かるため、Impact の大きさがスコアを大きく左右します。本教材ではこの式上の偏りを Impact Bias と呼びます。a の Au は両方とも N です。c は到達しやすさだけで決まるとしています。d の C:P は部分的影響（0.275）で、C:C（0.660）とは違います。",
+    choices:[
+      { key:"a", text:"Au:N が両方にあるため、認証の違いで差が出た", why:"2件とも Au:N で、認証の違いはありません。" },
+      { key:"b", text:"Exploitability が同じでも、Impact が大きい件Pの方が 0.6×Impact と f(Impact) の寄与で高くなり、v2 では Impact の大きさがスコアを左右する", why:"変わっているのは Impact で、式上の重みと乗数により差が大きくなります。" },
+      { key:"c", text:"件Qは認証なしで到達できるため、Impact が小さくても 10.0 になるはずである", why:"到達しやすさは Exploitability の一部です。Impact が小さい件Qは 5.0 になります。" },
+      { key:"d", text:"C:P は C:C と同じ完全な影響を表すため、差は丸めだけである", why:"C:P は部分的影響（0.275）で、C:C（0.660）とは違います。" } ] },
+  { id:"v2-authentication-numeric-effect", multiple:false, accept:["d"], reject:["a","b"],
+    prompt:"Au だけを N→S→M に変えたときの Base Score の組み合わせとして正しいものを1つ選ぶ",
+    material:"架空の旧サーバで AV:N/AC:L と C:C/I:C/A:C は固定し、Au だけを変えます。早見表の係数は Au:N=0.704、Au:S=0.56、Au:M=0.45 です。Base Score は早見表の式で求め、小数第1位に丸めます。",
+    hint:"Impact は3件とも同じです。変わるのは Exploitability（20×AV×AC×Au）だけです。3件とも 7.0 以上かどうかも見てください。",
+    explanation:"正解は d です。Impact は3件とも 10.000845 で同じです。Au が N→S→M と変わると Exploitability が 9.9968→7.952→6.39 と下がり、Base Score は 10.0→9.0→8.3 になります。ただし 8.3 も High（7.0〜10.0）です。a は順序が逆です。b は Au が無関係としています。c は数値は合っていますが、8.3 を Medium とする点が誤りです。",
+    choices:[
+      { key:"a", text:"Au:N=8.3、Au:S=9.0、Au:M=10.0 で、認証が多いほど高くなる", why:"認証が増えるほど Exploitability は低くなり、順序は逆です。" },
+      { key:"b", text:"Au:N=10.0、Au:S=10.0、Au:M=10.0 で、Impact が完全なら Au は無関係である", why:"Au は Exploitability を変えるため、Base Score も変わります。" },
+      { key:"c", text:"Au:N=10.0、Au:S=9.0、Au:M=8.3 で、Au:M は Medium になる", why:"数値は合っていますが、8.3 は Medium ではなく High（7.0〜10.0）です。" },
+      { key:"d", text:"Au:N=10.0、Au:S=9.0、Au:M=8.3 で、3件とも High（7.0〜10.0）である", why:"係数の順に Exploitability が下がり、スコアも下がりますが、3件とも High の範囲です。" } ] },
+  { id:"v2-temporal-reading", multiple:true, accept:["a","b","c","d"], reject:["a,b,c","a,b,c,d,e"],
+    prompt:"Temporal 指標の読みとして正しいものをすべて選ぶ",
+    material:"架空の旧Webサーバ old-web02 は AV:N/AC:L/Au:N/C:N/I:N/A:C で Base Score 7.8 です。Temporal は E:F（機能する悪用コードあり、0.95）、RL:OF（公式修正あり、0.87）、RC:C（確認済み、1.0）です。Temporal Score は round1(Base Score × E × RL × RC) で求めます。",
+    hint:"E は悪用コードの成熟度、RL は修正レベル、RC は報告の確からしさです。係数がスコアに掛かるかどうかを見てください。",
+    explanation:"正解は a、b、c、d です。E:F は機能する悪用コード（0.95）、RL:OF は公式修正（0.87）、RC:C は確認済み報告（1.0）です。Temporal Score は 7.8×0.95×0.87×1.0=6.4467 を丸めて 6.4 です。e は 0.87 が Base Score 自体に掛けられ Temporal Score には掛からないとしていますが、式では RL は Temporal Score 算出の側で Base Score に掛けられ、Base Score の式には含まれません。f は Temporal 指標が記録だけで Temporal Score は Base Score と同じままだとしていますが、Temporal 係数は Temporal Score 算出に掛けられ、記録だけではありません。",
+    choices:[
+      { key:"a", text:"E:F は機能する悪用コードがあることを表し、係数は 0.95 である", why:"E は悪用コードの成熟度で、F は Functional（機能する）を表します。" },
+      { key:"b", text:"RL:OF は公式修正があることを表し、係数は 0.87 である", why:"RL は修正レベルで、OF は Official Fix（公式修正）を表します。" },
+      { key:"c", text:"RC:C は報告が確認済みであることを表し、係数は 1.0 である", why:"RC は報告の確からしさで、C は Confirmed（確認済み）を表します。" },
+      { key:"d", text:"Temporal Score は 7.8×0.95×0.87×1.0 を小数第1位に丸めた 6.4 である", why:"早見表の式に当てはめると 6.4467 となり、丸めると 6.4 です。" },
+      { key:"e", text:"RL:OF の 0.87 は Base Score 自体に掛けられ、Temporal Score には掛からない", why:"0.87 は Base Score 自体に掛かるのではなく、Temporal Score の式で Base Score に掛けられます。Temporal Score には掛かります。" },
+      { key:"f", text:"Temporal Score は Base Score と同じ 7.8 のままで、Temporal 指標は記録だけである", why:"Temporal 指標は Base Score に掛けて Temporal Score を求めます。記録だけではありません。" } ] },
+  { id:"v2-legacy-system-handling", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"v2 のみを出力する旧スキャナの結果を扱う方法として適切なものを1つ選ぶ",
+    material:"架空の旧スキャナは CVSS v2 のベクトル AV:N/AC:L/Au:S/C:P/I:P/A:P と Base Score 6.5（Medium）だけを出力します。v2 の基本指標には、利用者操作や影響範囲に当たる区分がありません。旧スキャナしかない期間も、この旧システムの対応を決める必要があります。",
+    hint:"ベクトル文字列を別版の形式に読み替えないでください。v2 の範囲内ではスコアの意味と帯で扱い、移行時は不足する区分を実際の条件から評価し直します。",
+    explanation:"正解は b です。旧スキャナの出力は CVSS v2 のベクトルと Base Score として記録し、v2 の範囲内（6.5 は Medium）で優先付けに使います。v2 には利用者操作や影響範囲の区分がないため、Au:S を別版の特権区分へ決め打ちしたり、ベクトル文字列を書き換えて同じ数値を別版のスコアとすることはできません。別版へ移すときは、不足する区分を実際の条件から評価し直します。a は機械的な置き換えです。c は v2 の情報を捨てています。d は v2 にない範囲の決め打ちです。",
+    choices:[
+      { key:"a", text:"Au:S を v3 の PR:Low と決め打ちし、ベクトル文字列だけを v3 形式に書き換えて同じ 6.5 を v3 スコアとして使う", why:"Au:S だけから特権区分は決め打ちできず、v2 の数値を v3 スコアとして使うことはできません。" },
+      { key:"b", text:"v2 のベクトルと 6.5（Medium）を v2 として記録し、v2 の中で優先付けに使う。別版へ移すときは特権・利用者操作・影響範囲などを実際の条件から評価し直す", why:"v2 の範囲内では v2 として扱い、別版への移行時は不足する区分を評価し直します。" },
+      { key:"c", text:"v2 は古いため、6.5 は無視して Medium の指摘をすべて未評価として扱う", why:"v2 のスコアは v2 として記録できます。無視すると優先付けの材料が失われます。" },
+      { key:"d", text:"C:P/I:P/A:P を、影響を受ける別コンポーネントまで含む影響と決め打ちする", why:"v2 の基本指標には影響範囲の区分がないため、別コンポーネントまで含むかどうかは決め打ちできません。" } ] },
+  { id:"v2-report-audit", multiple:true, accept:["a","b","d"], reject:["a,b","a,b,c,d"],
+    prompt:"架空の v2 報告書の行で、正しい読みをすべて選ぶ",
+    material:"行1: AV:L/AC:H/Au:M/C:N/I:N/A:N（Base Score 0.0）\n行2: AV:A/AC:M/Au:S/C:P/I:N/A:N（Base Score 2.3）\n行3: AV:N/AC:L/Au:S/C:P/I:P/A:P（Base Score 6.5）\n行4: AV:N/AC:L/Au:N/C:N/I:N/A:C（Base Score 7.8）\n次の選択肢は各行への説明です。正しい説明をすべて選んでください。",
+    hint:"早見表の式と帯（None 0.0、Low 0.1〜3.9、Medium 4.0〜6.9、High 7.0〜10.0）で比べます。行3への説明は v2 と別版の取り違えにも注意してください。",
+    explanation:"正解は a、b、d です。行1は Impact=0 のため 0.0、行2は AV:A/AC:M/Au:S/C:P/I:N/A:N で 2.3 の Low、行4は可用性だけが完全な影響で 7.8 の High です。c は Au:S を認証なしと読み替え、v2 スコアを v3 スコアとしています。e は Low の範囲を取り違えています（Low は 0.1〜3.9 です）。f は Impact が 0 のときの f(Impact)=0 を見落としています。",
+    choices:[
+      { key:"a", text:"行1は Impact が 0 のため Base Score 0.0 である", why:"C:N/I:N/A:N では Impact=0 となり、f(Impact)=0 のため 0.0 になります。" },
+      { key:"b", text:"行2は AV:A（隣接ネットワーク）・AC:M・Au:S・C:P で Base Score 2.3、Low（0.1〜3.9）である", why:"行2のベクトルを式に入れると 2.3 となり、Low の範囲です。" },
+      { key:"c", text:"行3は Au:S を「認証なし」と読み、Base Score 6.5 は v3 のスコアである", why:"Au:S は単一の認証を表し、6.5 は CVSS v2 の Base Score です。" },
+      { key:"d", text:"行4は可用性だけが完全な影響で Base Score 7.8、High（7.0〜10.0）である", why:"C:N/I:N/A:C を式に入れると 7.8 となり、High の範囲です。" },
+      { key:"e", text:"行2の 2.3 は Medium であり、Low は 0.1〜1.9 である", why:"Low は 0.1〜3.9 で、2.3 は Low です。" },
+      { key:"f", text:"行1は AV:L のため、Impact がなくても Exploitability だけで正のスコアになる", why:"Impact が 0 のときは f(Impact)=0 のため、Exploitability があっても 0.0 です。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection, every reject is wrong,
+// and (for multiple-choice) no other subset of the choices is accepted.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const subsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    const mine = (task.multiple ? subset : subset.slice(-1));
+    if (subset.length === (task.multiple ? subset.length : 1) && sameKeys(mine, task.accept)) subsets.push(subset.join(","));
+  }
+  console.assert(subsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "あてはまるものをすべて選ぶ" : "1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "場面: "), task.material),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("guide2").open = false;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

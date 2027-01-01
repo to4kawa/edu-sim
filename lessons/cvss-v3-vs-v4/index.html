@@ -1,0 +1,740 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CVSS v3.1 と v4.0 の読み取り</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p,details.guide li{margin:8px 0 0;color:var(--dim)}
+  details.guide ul{margin:0;padding-left:18px}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .cases{overflow-x:auto}
+  .cases p{margin:5px 0;min-width:0}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>CVSS v3.1 と v4.0 の読み取り <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <ul>
+        <li><strong>できるようになること:</strong> CVSS v3.1 と v4.0 のベクトルの違いを、架空の注意喚起8件から読み取れます。</li>
+        <li><strong>進め方:</strong> 各問で当てはまるものをすべて選んで「回答」を押します。選択を変えると判定は消えます。</li>
+        <li><strong>解く順番:</strong> 順不同です。再読み込みで最初に戻ります。</li>
+      </ul>
+    </details>
+    <details id="guide2" class="card guide">
+      <summary>前提知識・記録について</summary>
+      <p><strong>前提知識:</strong> 前提教材 sec-vuln-priority（脆弱性スキャン結果の深刻度を一覧から読み優先付けする教材）を確認しておくと読み進めやすくなります。本教材は深刻度そのものの計算ではなく、ベクトル表記の読み取りに限ります。根拠は各問の資料と§1〜§4の定義だけにし、一般知識で補わないでください。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>数値について:</strong> スコアの数値計算はしません。製品名・組織名はすべて架空で、ベクトルは教材で示した抜粋です。実際の製品のスコアやベンダーの実装、統計は扱いません。</p>
+    </details>
+    <section>
+      <h2>ベクトルの見方（v3.1 と v4.0 の違い）</h2>
+      <div class="docsec">
+        <h3>§1 ベクトルの形の違い</h3>
+        <p><strong>v3.1 の Base:</strong> AV・AC・PR・UI・S（Scope）・C・I・A。UI は N（不要）／R（必要）の2値です。</p>
+        <p><strong>v4.0 の Base:</strong> AV・AC・AT・PR・UI・VC・VI・VA・SC・SI・SA。Scope はなく、AT（Attack Requirements）が加わります。</p>
+        <p><strong>AT:</strong> 攻撃者が制御できない前提条件があるか（Absent / Present）。AC は攻撃者側の手順の難しさ、PR は必要な権限、UI は利用者の操作で、AT とは別です。</p>
+        <p><strong>UI:</strong> v4.0 では N（None）・P（Passive: 閲覧などの通常利用だけ）・A（Active: 開く・入力する・許可するなどの能動操作が必要）に分かれます。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 影響の読み方（Scope の分割と副チャネル）</h3>
+        <p><strong>v3.1 の Scope:</strong> S:U は脆弱システム内にとどまる影響、S:C はその先に広がる影響を1つで表します。</p>
+        <p><strong>v4.0 の影響の分割:</strong> VC・VI・VA は脆弱システム自身への機密性・完全性・可用性への影響で、SC・SI・SA はその先のシステム（後続システム）への影響です。</p>
+        <p><strong>機密性の High / Low / None:</strong> High はすべての情報を読み取れる場合に加え、一部だけでも管理者パスワードや秘密鍵など直接的で深刻な情報が漏れる場合です。Low は漏れる量が限られ、直接的で深刻な損失がない場合です。None は分からない場合です。直接データを読み取らなくても、応答時間の差などの副チャネル（side channel）から直接的で深刻な損失に当たらない一部が推測できる場合は Low に含まれるものとして扱います。F6 は一部推測で直接的で深刻な損失には当たらないため Low です。</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 Threat と Supplemental</h3>
+        <p><strong>v3.1 の Temporal:</strong> E・RL（Remediation Level）・RC（Report Confidence）の3つがありました。</p>
+        <p><strong>v4.0 の Threat:</strong> E（Exploit Maturity: Attacked／POC／Unreported／Not Defined）だけがあり、RL と RC は残りません。</p>
+        <p><strong>Supplemental:</strong> Safety・Automatable・Recovery・Value Density・Response Effort・Provider Urgency は文脈情報であり、Base Score の計算には使いません。</p>
+        <p><strong>Automatable:</strong> kill chain の4手順（偵察・武器化・配信・悪用）すべてを複数対象に対して信頼して自動化できるか（Yes / No / Not Defined）を示します。一手順（例: 配信）だけ自動化できることは Yes の根拠にはなりません。</p>
+        <p><strong>Recovery:</strong> 影響を受けた状態からどう戻れるかを示します。Automatic（自動で戻る）・User（利用者・管理者の操作で戻せる）・Irrecoverable（戻せない）・Not Defined（注記がない）で書きます。注記がないものを決めつけてはいけません。</p>
+        <p><strong>Safety:</strong> 人間の安全への影響を示します。Present は IEC 61508 の marginal／critical／catastrophic のいずれかに該当し、人が受傷しうる場合です。N は Negligible（無視できる程度）で Not Present ではなく、X は Not Defined です。機器の可用性への影響がありうるだけでは Present としません。</p>
+      </div>
+      <div class="docsec">
+        <h3>§4 深刻度の区分と数値について</h3>
+        <p>深刻度の区分の境目（None 0.0、Low 0.1〜3.9、Medium 4.0〜6.9、High 7.0〜8.9、Critical 9.0〜10.0）は v3.1 と v4.0 で同じです。ただしメトリクスの構成が変わるため、同じ脆弱性でもスコアの数値が同じとは限りません。本教材では数値計算はしません。</p>
+      </div>
+    </section>
+    <section>
+      <h2>架空の注意喚起8件（ベクトル抜粋と注記）</h2>
+      <div class="docsec cases">
+        <p><strong>F1 公開注文Webアプリの遠隔実行:</strong> v3.1 <span class="mono">CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H</span>／v4.0 <span class="mono">CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N</span><br>認証なしで直接実行でき、利用者の操作は不要。前提条件はない。偵察（公開アプリの発見）・武器化（悪用ペイロードの生成）・配信（複数対象への自動送信）・悪用（自動スキャンによる実行）の4手順すべてを複数対象に対して自動化できるため Automatable:Yes と注記される。復旧は管理者がバックアップから手動で行う。先のシステムへの影響の注記はない</p>
+        <p><strong>F2 仮想化基盤からの逃避:</strong> v3.1 <span class="mono">CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H</span>／v4.0 <span class="mono">CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H</span><br>ゲスト環境で低い権限（PR:L）を持った攻撃者が基盤から他のゲスト環境にも影響できる。破壊されたゲストのデータは自動でも手動でも元に戻せないと注記されている</p>
+        <p><strong>F3 レース条件つきの認証回避:</strong> v3.1 <span class="mono">CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:L/A:N</span>／v4.0 <span class="mono">CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N</span><br>悪用の手順自体は簡単だが、競合する処理のタイミングを当てなければならない。タイミングは攻撃者が制御できない。対象ごとの調整が必要で自動化はしにくい。復旧の注記はない</p>
+        <p><strong>F4 閲覧だけで発動する埋め込みスクリプト:</strong> v3.1 <span class="mono">CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N</span>／v4.0 <span class="mono">CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N</span><br>被害者がページを閲覧しただけで発動する（追加の操作は不要）。脆弱システムはブラウザとし、先のシステムへの影響の注記はない。標的サイトの探索（偵察）・スクリプトの生成（武器化）・複数対象への自動配信（配信）・閲覧時の自動発動（悪用）の4手順すべてを複数対象に対して自動化できるため Automatable:Yes と注記される。閉じる・再読み込みなどの利用者の操作で戻せる</p>
+        <p><strong>F5 開いて有効化する添付ファイル:</strong> v3.1 <span class="mono">CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:N</span>／v4.0 <span class="mono">CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N</span><br>被害者がファイルを開いて機能を有効化する能動的な操作が必要である。被害者ごとに開いてもらう必要があり自動化はしにくい。復旧は利用者・管理者の操作による</p>
+        <p><strong>F6 時間差から秘密の一部が推測できる認証ライブラリ:</strong> v3.1 <span class="mono">CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N</span>／v4.0 <span class="mono">CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N</span><br>直接ファイルは読めないが、応答時間の差（副チャネル）から秘密の一部が推測できる。この一部推測は直接的で深刻な損失（管理者パスワードや秘密鍵の漏えいなど）には当たらず、量も限られるため、機密性への影響は Low として扱う。測定と解析は攻撃者が選ぶ手順であり、前提条件はそろえられる。慎重な測定が必要で自動化はしにくい。復旧の注記はない</p>
+        <p><strong>F7 遠隔からの停止で現場機器に影響する制御機器:</strong> v3.1 <span class="mono">CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:N/I:L/A:H</span>／v4.0 <span class="mono">CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:H/SC:N/SI:N/SA:H</span><br>制御機器の探索（偵察）・停止要求の生成（武器化）・複数機器への自動送信（配信）・自動停止の実行（悪用）の4手順すべてを複数対象に対して自動化できるため Automatable:Yes と注記される。機器は自動再起動で通常状態に戻り、データの損失はない。ただし停止中に現場の作業者が受傷しうる影響があり、その影響は IEC 61508 の marginal 以上に該当するため Safety:Present と注記されている（機器の可用性への影響だけでは Present とはしない）</p>
+        <p><strong>F8 設定が有効な環境でのみ発現するバックアップサーバの不具合:</strong> v3.1 <span class="mono">CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:N/I:H/A:H</span>／v4.0 <span class="mono">CVSS:4.0/AV:N/AC:L/AT:P/PR:L/UI:N/VC:N/VI:H/VA:H/SC:N/SI:N/SA:N</span><br>対象サーバで当該機能が有効化された環境でのみ発現し、攻撃者は設定を変更できないため前提条件がそろえられない。破壊されたデータは自動でも手動でも元に戻せないと注記されている</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>ベクトルの見方の早見表</summary>
+      <p><strong>Scope の分割:</strong> v3.1 の S:U/C は v4.0 では消え、VC・VI・VA（脆弱システム）と SC・SI・SA（後続システム）に分かれます。</p>
+      <p><strong>AT:</strong> 攻撃者が制御できない前提条件の有無です。AC（手順の難しさ）・PR（権限）・UI（利用者の操作）とは別です。</p>
+      <p><strong>UI の P/A:</strong> Passive は閲覧だけ、Active は開く・入力するなどの能動操作です。v3.1 ではどちらも UI:R でした。</p>
+      <p><strong>副チャネル:</strong> 直接読めなくても時間差などで直接的で深刻な損失に当たらない一部が推測できれば、機密性への影響は Low として読みます。全部読める場合や、一部でも管理者パスワードや秘密鍵など直接的で深刻な情報が漏れる場合は High です。</p>
+      <p><strong>Threat:</strong> v3.1 の Temporal は E・RL・RC の3つ、v4.0 の Threat は E だけです。</p>
+      <p><strong>Automatable / Recovery / Safety:</strong> Supplemental でありスコア計算には使いません。Automatable は kill chain の4手順すべてを複数対象に自動化できるか（Yes / No / Not Defined）、Recovery は自動で戻るか・利用者が戻すか・戻せないか、Safety は IEC 61508 の marginal 以上に該当し人が受傷しうるか（Present。N は Negligible、X は Not Defined）を示します。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "subsequent-system-split",
+    "multiple": true,
+    "accept": [
+      "b",
+      "d"
+    ],
+    "reject": [
+      "b",
+      "a,b,d"
+    ],
+    "prompt": "v4.0 のベクトルで、脆弱なシステムの先にあるシステムへの影響（SC・SI・SA のいずれか）が None でないものをすべて選ぶ",
+    "material": [
+      "v3.1 では Scope（S:U/C）で、影響が脆弱システムにとどまるか（U）、その先に広がるか（C）を表しました。",
+      "v4.0 では Scope はなく、脆弱システムへの影響（VC・VI・VA）と、その先のシステムへの影響（SC・SI・SA）を分けて書きます。SC・SI・SA のいずれかが None でないものが対象です。"
+    ],
+    "hint": "ベクトルの末尾の SC・SI・SA を見ます。VC・VI・VA は脆弱システム自身への影響です。基盤から他のゲストへ影響できる場合と、現場機器の可用性に影響する場合が対象になります。",
+    "explanation": "正解は b・d です。b は SC・SI・SA がすべて High、d は SA:High です。a・c・e・f は SC・SI・SA がすべて None で、脆弱システム内部の影響だけです。v3.1 の S:C はこの「広がり」を1つで表していましたが、v4.0 では後続システム側を SC・SI・SA で分けて書きます。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "F1 公開注文Webアプリの遠隔実行（v4.0: VC:H/VI:H/VA:H/SC:N/SI:N/SA:N／先のシステムへの影響の注記なし）",
+        "why": "SC・SI・SA はすべて None です。脆弱システム自身への影響だけなので対象外です。"
+      },
+      {
+        "key": "b",
+        "text": "F2 仮想化基盤からの逃避（v4.0: VC:H/VI:H/VA:H/SC:H/SI:H/SA:H／他のゲスト環境へ影響できる）",
+        "why": "後続のゲスト環境への影響が SC・SI・SA に書かれています。対象です。"
+      },
+      {
+        "key": "c",
+        "text": "F3 レース条件つきの認証回避（v4.0: VC:H/VI:L/VA:N/SC:N/SI:N/SA:N）",
+        "why": "SC・SI・SA はすべて None です。対象外です。"
+      },
+      {
+        "key": "d",
+        "text": "F7 制御機器の遠隔停止（v4.0: VC:N/VI:L/VA:H/SC:N/SI:N/SA:H／現場機器の可用性に影響）",
+        "why": "SA:H があるため、後続システムへの影響があります。対象です。"
+      },
+      {
+        "key": "e",
+        "text": "F4 閲覧だけで発動する埋め込みスクリプト（v4.0: VC:L/VI:L/VA:N/SC:N/SI:N/SA:N）",
+        "why": "SC・SI・SA はすべて None です。対象外です。"
+      },
+      {
+        "key": "f",
+        "text": "F8 バックアップサーバの不具合（v4.0: VC:N/VI:H/VA:H/SC:N/SI:N/SA:N）",
+        "why": "SC・SI・SA はすべて None です。対象外です。"
+      }
+    ]
+  },
+  {
+    "id": "attack-requirements-present",
+    "multiple": true,
+    "accept": [
+      "a",
+      "e"
+    ],
+    "reject": [
+      "a",
+      "a,c,e"
+    ],
+    "prompt": "v4.0 で AT:P（Attack Requirements: Present）として読み取れるものをすべて選ぶ",
+    "material": [
+      "AT は、攻撃者が制御できない前提条件があるかどうかです。AC は攻撃者側の手順の難しさ、PR は必要な権限、UI は利用者の操作で、AT とは別です。",
+      "対象は、タイミングの競合を当てなければならないものや、対象側の設定が特定の状態でなければならないなど、攻撃者が前提をそろえられないものです。"
+    ],
+    "hint": "「攻撃者がそろえられない前提」が AT です。権限（PR）、利用者の操作（UI）、手順の難しさ（AC）と取り違えないでください。",
+    "explanation": "正解は a・e です。a は競合のタイミングを攻撃者が制御できず、e は対象側の設定の有効化が前提で攻撃者は設定を変えられません。b は前提条件なし（AT:N）です。c は利用者の能動操作（UI:A）であり AT:P ではありません。d は必要な権限（PR:L）であり AT:N です。f は測定手順を攻撃者が選べるため AT:N です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "F3 レース条件つきの認証回避（v4.0: AC:L/AT:P／競合のタイミングは攻撃者が制御できない）",
+        "why": "競合のタイミングは攻撃者が制御できません。AT:P です。"
+      },
+      {
+        "key": "b",
+        "text": "F1 公開注文Webアプリの遠隔実行（v4.0: AC:L/AT:N／前提条件はない）",
+        "why": "前提条件はありません。AT:N です。"
+      },
+      {
+        "key": "c",
+        "text": "F5 添付ファイル（v4.0: UI:A／被害者が開いて有効化する能動操作が必要）",
+        "why": "これは UI:A であり、AT:P ではありません。利用者の操作と攻撃者の前提条件は別の軸です。"
+      },
+      {
+        "key": "d",
+        "text": "F2 仮想化基盤からの逃避（v4.0: PR:L/AT:N／ゲスト環境での低い権限が必要）",
+        "why": "必要な権限は PR:L であり、AT ではありません。AT:N です。"
+      },
+      {
+        "key": "e",
+        "text": "F8 バックアップサーバの不具合（v4.0: AC:L/AT:P／機能の有効化が前提で、攻撃者は設定を変えられない）",
+        "why": "対象側の設定が前提で、攻撃者はそろえられません。AT:P です。"
+      },
+      {
+        "key": "f",
+        "text": "F6 認証ライブラリの時間差（v4.0: AC:L/AT:N／測定手順は攻撃者が選べる）",
+        "why": "測定手順は攻撃者が選べて、前提条件はそろえられます。AT:N です。"
+      }
+    ]
+  },
+  {
+    "id": "user-interaction-passive-active",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c"
+    ],
+    "reject": [
+      "a",
+      "a,b,c"
+    ],
+    "prompt": "v3.1 では UI:R（Required）だったものが、v4.0 で UI の Passive / Active に分かれるものをすべて選ぶ",
+    "material": [
+      "v3.1 の UI は N（不要）と R（必要）の2値だけでした。",
+      "v4.0 の UI は N（None）、P（Passive: 閲覧などの通常利用だけで攻撃が成立する）、A（Active: 利用者が開く・入力する・許可するなどの能動的な操作が必要）に分かれます。"
+    ],
+    "hint": "利用者の操作が要るかどうかと、その操作が「閲覧だけ」か「開く・入力するなどの能動操作」かを見ます。操作不要のものは両版とも UI:N です。",
+    "explanation": "正解は a・c です。a は閲覧だけで発動するため UI:P、c は開いて有効化する能動操作が必要なため UI:A です。どちらも v3.1 では UI:R としか書けませんでした。b・d・e・f は利用者の操作が不要で、どちらの版でも UI:N です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "F4 埋め込みスクリプト（v3.1: UI:R／v4.0: UI:P／ページを閲覧しただけで発動する）",
+        "why": "閲覧だけで発動するため UI:P です。v3.1 では UI:R としか書けませんでした。"
+      },
+      {
+        "key": "b",
+        "text": "F1 公開注文Webアプリの遠隔実行（v3.1: UI:N／v4.0: UI:N／利用者の操作は不要）",
+        "why": "どちらの版でも UI:N です。分かれません。"
+      },
+      {
+        "key": "c",
+        "text": "F5 添付ファイル（v3.1: UI:R／v4.0: UI:A／開いて機能を有効化する能動操作が必要）",
+        "why": "能動的な操作が必要なため UI:A です。v3.1 では UI:R でした。"
+      },
+      {
+        "key": "d",
+        "text": "F2 仮想化基盤からの逃避（v3.1: UI:N／v4.0: UI:N／利用者の操作は不要）",
+        "why": "どちらの版でも UI:N です。分かれません。"
+      },
+      {
+        "key": "e",
+        "text": "F6 認証ライブラリの時間差（v3.1: UI:N／v4.0: UI:N／攻撃者が測定するだけ）",
+        "why": "利用者の操作は不要です。どちらの版でも UI:N です。"
+      },
+      {
+        "key": "f",
+        "text": "F3 レース条件つきの認証回避（v3.1: UI:N／v4.0: UI:N／利用者の操作は不要）",
+        "why": "どちらの版でも UI:N です。分かれません。"
+      }
+    ]
+  },
+  {
+    "id": "side-channel-confidentiality-low",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c",
+      "e"
+    ],
+    "reject": [
+      "a,c",
+      "a,b,c,e"
+    ],
+    "prompt": "副チャネル（side channel）による情報漏えいを、v4.0 の機密性への影響として正しく読んでいるものをすべて選ぶ",
+    "material": [
+      "機密性への影響は、High（脆弱システムの情報をすべて読み取れる場合に加え、一部だけでも管理者パスワードや秘密鍵など直接的で深刻な情報が漏れる場合）、Low（漏れる量が限られ、直接的で深刻な損失がない場合）、None（分からない）に分けます。",
+      "この教材の読み取りでは、直接データを読み取らなくても、応答時間の差などの副チャネルから直接的で深刻な損失に当たらない一部が推測できる場合は Low に含まれるものとして扱います。全部読める場合や、一部でも直接的で深刻な情報が漏れる場合とは区別します。F6 は一部推測で、直接的で深刻な損失には当たらないため Low です。"
+    ],
+    "hint": "「全部読めるか、または一部でも直接的で深刻な情報が漏れるか」「量が限られ直接的で深刻な損失がない一部だけか」「分からないか」で見ます。直接読めないことと、まったく分からないことは別のことです。",
+    "explanation": "正解は a・c・e です。a は副チャネルで直接的で深刻な損失に当たらない一部だけが推測できるため VC:L です。c は全部直接読める場合の VC:H と区別できます。e のとおり、Low には直接的で深刻な損失がない直接の一部読み取りと副チャネルによる一部推測の両方が含まれます。b は一部推測できるのに None としています。d は F6 のような直接的で深刻な損失に当たらない一部推測を High としています（一部でも管理者パスワードや秘密鍵など直接的で深刻な情報が漏れる場合は High ですが、F6 はそれに当たりません）。f は情報漏えいを完全性の影響として読んでいます。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "F6（時間差の副チャネルで直接的で深刻な損失に当たらない秘密の一部が推測でき、直接ファイルは読めない）は VC:L として読む",
+        "why": "直接読み取りではなく一部推測で、直接的で深刻な損失には当たらないため Low で、None ではありません。"
+      },
+      {
+        "key": "b",
+        "text": "F6 は直接読めないので VC:N として読む",
+        "why": "一部が推測できるため None ではありません。直接的で深刻な損失に当たらない一部推測として Low と読みます。"
+      },
+      {
+        "key": "c",
+        "text": "F1 のように情報をすべて直接読み取れる場合は VC:H で、F6 のように直接的で深刻な損失に当たらない副チャネルによる一部推測の場合とは区別される",
+        "why": "全部読める場合は High で、直接的で深刻な損失がない一部推測の場合は Low と区別されます。"
+      },
+      {
+        "key": "d",
+        "text": "F6 のように直接的で深刻な損失に当たらない一部推測の場合も、全部読める場合と同じ VC:H として読む",
+        "why": "F6 は一部推測で直接的で深刻な損失には当たらないため Low です。High とは区別します。なお、一部でも管理者パスワードや秘密鍵など直接的で深刻な情報が漏れる場合は High になります。"
+      },
+      {
+        "key": "e",
+        "text": "VC:L には、直接的で深刻な損失がない直接の一部だけが読める場合と、副チャネルで直接的で深刻な損失がない一部が推測できる場合の両方が含まれうる",
+        "why": "定義どおり、直接的で深刻な損失がない一部読み取りと副チャネルによる一部推測はどちらも Low に含まれます。"
+      },
+      {
+        "key": "f",
+        "text": "F6 は秘密が推測できるので、機密性ではなく VI:L（完全性）として読む",
+        "why": "推測できるのは情報漏えいであり機密性への影響です。完全性への影響ではありません。"
+      }
+    ]
+  },
+  {
+    "id": "temporal-to-threat",
+    "multiple": true,
+    "accept": [
+      "a",
+      "b",
+      "e"
+    ],
+    "reject": [
+      "a,b",
+      "a,b,c,e"
+    ],
+    "prompt": "v3.1 の Temporal（時間的メトリクス）から v4.0 の Threat（脅威メトリクス）への移り変わりについて正しいものをすべて選ぶ",
+    "material": [
+      "v3.1 の Temporal には Exploit Code Maturity（E）、Remediation Level（RL）、Report Confidence（RC）の3つがありました。",
+      "v4.0 の Threat には E（Exploit Maturity）だけがあり、RL と RC は Threat には残りません。E の値は Attacked、POC、Unreported、Not Defined です。"
+    ],
+    "hint": "Temporal と Threat の中のメトリクスの数を比べます。修正の有無や報告の確からしさが v4.0 の Threat に残るかどうかを見ます。",
+    "explanation": "正解は a・b・e です。v3.1 の Temporal は E・RL・RC の3つで、v4.0 の Threat は E だけです。E の値は Attacked・POC・Unreported・Not Defined です。c・d は残らない RL を残るとしています。f は v3.1 の E の値をそのまま使っています。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "v3.1 の Temporal は E・RL・RC の3つだった",
+        "why": "Temporal には E・RL・RC がありました。"
+      },
+      {
+        "key": "b",
+        "text": "v4.0 の Threat でスコアを変えるのは E だけである",
+        "why": "Threat は E のみで、RL と RC は残りません。"
+      },
+      {
+        "key": "c",
+        "text": "v4.0 の Threat にも RL と RC がそのまま残る",
+        "why": "RL と RC は v4.0 の Threat には残りません。"
+      },
+      {
+        "key": "d",
+        "text": "v4.0 では修正版が出ているかどうか（RL）が Threat スコアに直接入る",
+        "why": "RL は v4.0 の Threat にはありません。修正の有無はここではスコアに直接入れません。"
+      },
+      {
+        "key": "e",
+        "text": "v4.0 の E には Attacked（実際に攻撃されている）・POC（概念実証）・Unreported（未報告）・Not Defined がある",
+        "why": "この教材の定義どおり、E の値はこの4つです。"
+      },
+      {
+        "key": "f",
+        "text": "v3.1 の E の値（Unproven・POC・Functional・High・Not Defined）が v4.0 でもそのまま使われる",
+        "why": "v4.0 では E の値は Attacked・POC・Unreported・Not Defined です。そのままではありません。"
+      }
+    ]
+  },
+  {
+    "id": "automatable-supplemental",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c",
+      "e"
+    ],
+    "reject": [
+      "a,c",
+      "a,b,c,e"
+    ],
+    "prompt": "Supplemental の Automatable:Yes と注記され、kill chain の4手順すべてを複数対象に対して信頼して自動化できる性質が読み取れるものをすべて選ぶ",
+    "material": [
+      "Automatable は、kill chain の4手順（偵察・武器化・配信・悪用）すべてを複数対象に対して信頼して自動化できるかどうかを示す Supplemental メトリクスで、Yes / No / Not Defined（X）で書きます。一手順（例: 配信）だけ自動化できることは Yes の根拠にはなりません。Supplemental はスコア計算には使いません。",
+      "各注意喚起の注記に、偵察・武器化・配信・悪用の4手順すべてを複数対象に自動化できる根拠がある場合にのみ Yes と読みます。対象ごとに調整や手作業が要る場合は No です。"
+    ],
+    "hint": "注記の「偵察・武器化・配信・悪用の4手順すべてを複数対象に自動化できる」という記述の有無を見ます。一つの手順（例: 配信）だけ自動化できる記述や、対象ごとに調整・手作業が要る記述は Yes ではありません。",
+    "explanation": "正解は a・c・e です。a・c・e はいずれも注記に偵察・武器化・配信・悪用の4手順すべてを複数対象に対して自動化できる根拠があり、Automatable:Yes と注記されています。配信だけを自動化できるだけでは Yes にはなりません。b は競合の調整、d は被害者が1件ずつ開くこと、f は慎重な測定が必要で、いずれも No と注記されています。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "F1 公開注文Webアプリの遠隔実行（Automatable:Yes／偵察・武器化・配信・悪用の4手順すべてを複数対象に自動化できる）",
+        "why": "4手順すべてを複数対象に自動化できるため、Automatable:Yes です。"
+      },
+      {
+        "key": "b",
+        "text": "F3 レース条件つきの認証回避（Automatable:No／対象ごとに競合の調整が必要）",
+        "why": "対象ごとの調整が必要で4手順を信頼して自動化できないため、注記は Automatable:No です。"
+      },
+      {
+        "key": "c",
+        "text": "F4 埋め込みスクリプト（Automatable:Yes／偵察・武器化・配信・悪用の4手順すべてを複数対象に自動化できる。配信だけでなく悪用まで自動化される）",
+        "why": "配信だけでなく、4手順すべてを複数対象に自動化できるため、Automatable:Yes です。"
+      },
+      {
+        "key": "d",
+        "text": "F5 添付ファイル（Automatable:No／被害者が1件ずつ開く必要がある）",
+        "why": "被害者ごとに手作業が要り4手順を信頼して自動化できないため、注記は Automatable:No です。"
+      },
+      {
+        "key": "e",
+        "text": "F7 制御機器の遠隔停止（Automatable:Yes／偵察・武器化・配信・悪用の4手順すべてを複数対象に自動化できる）",
+        "why": "4手順すべてを複数対象に自動化できるため、Automatable:Yes です。"
+      },
+      {
+        "key": "f",
+        "text": "F6 認証ライブラリの時間差（Automatable:No／慎重な測定と解析が必要）",
+        "why": "測定と解析を慎重に行う必要があり4手順を信頼して自動化できないため、注記は Automatable:No です。"
+      }
+    ]
+  },
+  {
+    "id": "recovery-finer-reading",
+    "multiple": true,
+    "accept": [
+      "a",
+      "b",
+      "c"
+    ],
+    "reject": [
+      "a,b",
+      "a,b,c,d"
+    ],
+    "prompt": "注記から Recovery（回復可能性）を Automatic / User / Irrecoverable に正しく対応付けているものをすべて選ぶ",
+    "material": [
+      "Recovery は、影響を受けた状態からどう戻れるかを示す Supplemental メトリクスです。Automatic は自動で戻る、User は利用者・管理者の操作で戻せる、Irrecoverable は戻せない、Not Defined は注記がない場合です。",
+      "この教材では、注意喚起の注記に書かれた復旧の様子に従って対応付けます。注記がないものを決めつけて書いてはいけません。"
+    ],
+    "hint": "注記の「自動再起動で戻る」「バックアップから手動で復旧する」「元に戻せない」「注記はない」の4つの形を見ます。",
+    "explanation": "正解は a・b・c です。a は自動再起動で戻るため Automatic、b は管理者がバックアップから手動で復旧するため User、c は元に戻せないと注記されているため Irrecoverable です。d は自動で戻るものを戻せないとしています。e は手動復旧を自動としています。f は注記のないものを User と決めつけています。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "F7（自動再起動で通常状態に戻り、データ損失はない）→ Recovery:Automatic",
+        "why": "自動で戻るため Automatic です。"
+      },
+      {
+        "key": "b",
+        "text": "F1（管理者がバックアップから手動で復旧する）→ Recovery:User",
+        "why": "管理者の操作で戻せるため User です。"
+      },
+      {
+        "key": "c",
+        "text": "F8（破壊されたデータは自動でも手動でも元に戻せないと注記されている）→ Recovery:Irrecoverable",
+        "why": "戻せないため Irrecoverable です。"
+      },
+      {
+        "key": "d",
+        "text": "F7（自動再起動で通常状態に戻る）→ Recovery:Irrecoverable",
+        "why": "自動再起動で戻るため、Irrecoverable ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "F1（管理者がバックアップから手動で復旧する）→ Recovery:Automatic",
+        "why": "手動復旧が必要です。User であり Automatic ではありません。"
+      },
+      {
+        "key": "f",
+        "text": "F6（復旧の注記はない）→ Recovery:User と決める",
+        "why": "注記がなければ Not Defined とし、User と決めつけてはいけません。"
+      }
+    ]
+  },
+  {
+    "id": "supplemental-not-in-score",
+    "multiple": true,
+    "accept": [
+      "a",
+      "b",
+      "c"
+    ],
+    "reject": [
+      "a,b",
+      "a,b,c,d"
+    ],
+    "prompt": "v4.0 の Supplemental メトリクスとスコアの扱いについて正しいものをすべて選ぶ",
+    "material": [
+      "Safety、Automatable、Recovery、Value Density、Response Effort、Provider Urgency は Supplemental メトリクスで、文脈を伝えるための情報です。Base Score の計算には使いません。",
+      "Safety は人間の安全への影響を示し、Present は IEC 61508 の marginal／critical／catastrophic のいずれかに該当し人が受傷しうる場合です。N は Negligible（無視できる程度）で Not Present ではなく、X は Not Defined です。機器の可用性への影響がありうるだけでは Present としません。",
+      "深刻度の区分（None 0.0、Low 0.1〜3.9、Medium 4.0〜6.9、High 7.0〜8.9、Critical 9.0〜10.0）は v3.1 と v4.0 で同じ境目です。ただしメトリクスの構成が変わるため、同じ脆弱性でもスコアの数値が同じとは限りません。"
+    ],
+    "hint": "「スコア計算に使うかどうか」と「深刻度の境目が同じかどうか」を分けて見ます。Automatable や Recovery がスコアを上げるかどうか、Safety:Present が人の受傷の可能性と IEC 61508 のカテゴリーを満たすかどうかも確認します。",
+    "explanation": "正解は a・b・c です。Supplemental は文脈情報であり Base Score の計算には使いません。F7 は停止中に現場の人が受傷しうる影響があり IEC 61508 の marginal 以上に該当するため Safety:Present と注記できます。機器の可用性への影響だけでは Present としません。深刻度の区分の境目は両版で同じです。d・e は Supplemental をスコアに使うとしています。f は構成が変わっても数値が必ず一致するとしていますが、一致するとは限りません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "Supplemental は Base Score の計算には使われず、文脈情報として示される",
+        "why": "Supplemental はスコア計算には使いません。文脈情報です。"
+      },
+      {
+        "key": "b",
+        "text": "F7 のように、停止中に現場の人が受傷しうる影響があり IEC 61508 の marginal 以上に該当する場合は Safety:Present と注記できる",
+        "why": "Safety:Present は IEC 61508 の marginal／critical／catastrophic に該当し人が受傷しうる場合です（S:N は Negligible で Not Present ではありません。X は Not Defined です）。F7 は注記どおり Present です。"
+      },
+      {
+        "key": "c",
+        "text": "深刻度の区分の境目は v3.1 と v4.0 で同じである",
+        "why": "境目はこの教材の定義どおり両版で同じです。ただしスコアの数値が同じとは限りません。"
+      },
+      {
+        "key": "d",
+        "text": "Automatable:Yes は Base Score を上げるメトリクスである",
+        "why": "Automatable は Supplemental であり、Base Score の計算には使いません。"
+      },
+      {
+        "key": "e",
+        "text": "Recovery:Irrecoverable は Base Score を最大にするメトリクスである",
+        "why": "Recovery も Supplemental であり、Base Score を最大にしません。"
+      },
+      {
+        "key": "f",
+        "text": "同じ脆弱性なら、メトリクスの構成が変わってもスコアの数値は必ず v3.1 と v4.0 で一致する",
+        "why": "構成と計算が変わるため、数値が一致するとは限りません。"
+      }
+    ]
+  }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "当てはまるものをすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "資料: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("guide2").open = false;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

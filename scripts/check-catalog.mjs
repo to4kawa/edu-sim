@@ -186,6 +186,18 @@ try {
   warn("common-spec.yaml", "既存教材の一覧を読み込めないため、既定の一覧 (" + fallbackLegacy.join(", ") + ") を使います: " + e.message);
 }
 
+// 大分類の一覧 (common-spec.yaml の catalog_tag.majors)。一覧にない tag は警告にする。
+let tagMajors = null;
+try {
+  const majors = readYaml("common-spec.yaml").catalog_tag?.majors;
+  if (!Array.isArray(majors) || !majors.length || !majors.every(isText)) {
+    throw new Error("catalog_tag.majors は文字列の配列にしてください");
+  }
+  tagMajors = new Set(majors);
+} catch (e) {
+  warn("common-spec.yaml", "tag の大分類の一覧を読み込めません: " + e.message);
+}
+
 // tracks.json / courses.json (top page sections, filters and course pages).
 const FALLBACK_TRACK_IDS = ["intro", "fe", "network", "security", "cloud", "data", "ml", "llm"];
 
@@ -777,6 +789,13 @@ catalog.split(/\r?\n/).forEach((raw, index) => {
     ids.add(item.id);
     if (/[\\/:*?"<>|\u0000-\u001f]/.test(item.id) || item.id === "." || item.id === "..") {
       error(where, "id はダウンロードファイル名として使えません: " + item.id);
+    }
+  }
+  if (isText(item.tag)) {
+    if (/\u3000|\s{2}|^\s|\s$|\s・|・\s/.test(item.tag)) {
+      warn(where, "tag の空白をそろえてください (半角スペース 1 つ。「・」の前後には置かない): " + show(item.tag));
+    } else if (tagMajors && !tagMajors.has(item.tag.split(" ")[0])) {
+      warn(where, "tag の大分類が common-spec.yaml の catalog_tag.majors にありません: " + show(item.tag));
     }
   }
   if (typeof item.color === "string" && item.color && !/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(item.color)) {

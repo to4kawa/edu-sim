@@ -3,7 +3,7 @@ class PyErr extends Error{constructor(type,ln,msg){super(msg);this.type=type;thi
 class Ret{constructor(v){this.vl=v;}}
 class Brk{}
 class Cont{}
-const JPM={NameError:'定義なし',TypeError:'型が違う',ValueError:'値が違う',IndexError:'範囲外',KeyError:'キーなし',ZeroDivisionError:'0で割れません',OverflowError:'大きすぎる',AttributeError:'属性がありません',SyntaxError:'書き方違い',TabError:'タブと空白が混在',IndentationError:'字下げ違い',RuntimeError:'実行停止',EOFError:'入力不足',RecursionError:'深すぎます'};
+const JPM={NameError:'定義なし',TypeError:'型が違う',ValueError:'値が違う',IndexError:'範囲外',KeyError:'キーなし',ZeroDivisionError:'0で割れません',OverflowError:'大きすぎる',AttributeError:'属性がありません',SyntaxError:'書き方違い',TabError:'タブと空白が混在',IndentationError:'字下げ違い',RuntimeError:'実行停止',EOFError:'入力不足',RecursionError:'深すぎます',AssertionError:'assert条件が偽です',ImportError:'読み込めません',ModuleNotFoundError:'モジュールがありません',ArithmeticError:'計算のエラーです',LookupError:'範囲の外です'};
 function fail(type,ln,msg){throw new PyErr(type,ln,msg||JPM[type]||'実行できませんでした');}
 function tE(l,m){fail('TypeError',l,m);}
 function vE(l,m){fail('ValueError',l,m);}
@@ -23,6 +23,8 @@ function tru(v){
  if(typeof v==='number')return v!==0;if(typeof v==='string')return v.length>0;
  if(Array.isArray(v))return v.length>0;if(v instanceof Dict)return v.size>0;
  if(v&&v.t===1)return v.v!==0;return true;}
+const EXPAR={KeyError:'LookupError',IndexError:'LookupError',LookupError:'Exception',ZeroDivisionError:'ArithmeticError',OverflowError:'ArithmeticError',ArithmeticError:'Exception',RecursionError:'RuntimeError',RuntimeError:'Exception',AssertionError:'Exception',ImportError:'Exception',ModuleNotFoundError:'ImportError',Exception:'BaseException'};
+function exMatch(hn,ty){let t=ty;while(t){if(t===hn)return true;t=EXPAR[t]||(t==='BaseException'?null:'Exception');}return false;}
 function encK(v,l){
  if(v===null)return'N';
  const ty=typeof v;
@@ -103,6 +105,7 @@ function pRep(v){
   return out+q;}
  if(v.t===1)return fRep(v.v);
  if(v.t===9)return"<class '"+v.nm+"'>";
+ if(v.t===10)return"<module '"+v.nm+"' (built-in)>";
  if(Array.isArray(v)){
   if(v.tup)return v.length===0?'()':v.length===1?'('+pRep(v[0])+',)':'('+v.map(x=>pRep(x)).join(', ')+')';
   return'['+v.map(x=>pRep(x)).join(', ')+']';}
@@ -340,7 +343,9 @@ function mp(tk){
    if(t.v==='for')return pFor();
    if(t.v==='def')return pDef();
    if(t.v==='try')return pTry();
-   if('import from class with global nonlocal assert del raise async await'.split(' ').indexOf(t.v)>=0)uS(t.ln,t.v);}
+    if(t.v==='import')return pImport();
+    if(t.v==='from')return pFromImport();
+   if('class with global nonlocal del raise async await'.split(' ').indexOf(t.v)>=0)uS(t.ln,t.v);}
   return pSimp();}
  function pSu(){
   if(aNL()){
@@ -399,6 +404,33 @@ function mp(tk){
   if(aNm('else')||aNm('finally'))uS(cu().ln);
   if(!hnd.length)sE(st.ln);
   return{t:'try',bo:bo,hnd:hnd,ln:st.ln,sm:false};}
+ function pImpNm(){const t=cu();if(t.t!=='NAME'||HKW.has(t.v))sE(t.ln);nx();return t.v;}
+ function pImpMod(){const ps=[pImpNm()];while(aOp('.')){nx();ps.push(pImpNm());}return ps;}
+ function pImport(){
+  const st=nx(),mds=[];
+  for(;;){
+   const ps=pImpMod();let al=null;
+   if(aNm('as')){nx();al=pImpNm();}
+   mds.push({parts:ps,alias:al});
+   if(aOp(',')){nx();continue;}
+   break;}
+  return{t:'import',mods:mds,ln:st.ln,sm:true};}
+ function pFromImport(){
+  const st=nx();
+  if(aOp('.'))uS(st.ln,'相対import');
+  const ps=pImpMod();
+  if(!aNm('import'))sE(cu().ln);
+  nx();const ns=[];let par=false;
+  if(aOp('(')){nx();par=true;}
+  for(;;){
+   if(aOp('*')){nx();ns.push({star:true});break;}
+   const nm=pImpNm();let al=null;
+   if(aNm('as')){nx();al=pImpNm();}
+   ns.push({nm:nm,alias:al});
+   if(aOp(',')){nx();if(par&&aOp(')'))break;continue;}
+   break;}
+  if(par)expO(')');
+  return{t:'fromimport',mod:ps,names:ns,ln:st.ln,sm:true};}
  function pSimp(){
   const st=cu();
   if(st.t==='NAME'){
@@ -411,6 +443,7 @@ function mp(tk){
     nx();if(ld===0)sE(st.ln);
     return{t:st.v,ln:st.ln,sm:true};}
    if(st.v==='pass'){nx();return{t:'pass',ln:st.ln,sm:true};}
+    if(st.v==='assert'){nx();if(aNL()||aOp(';')||aEOF()||aDED())sE(st.ln);const ex=pE();let ms=null;if(aOp(',')){nx();ms=pE();}return{t:'assert',ex:ex,ms:ms,ln:st.ln,sm:true};}
    if('elif else except finally'.split(' ').indexOf(st.v)>=0)sE(st.ln);}
   const f1=pEL();
   if(aOp('=')){
@@ -730,7 +763,7 @@ function callF(fn,ar,kw,c,l){
 function rB(bo,en,c){for(const s of bo)rS(s,en,c);}
 function rS(s,en,c){
  c.ln=s.ln;c.st++;if(c.st>c.mS)fail('RuntimeError',s.ln,'回数が多すぎます。無限ループかもしれません');
- const tr=s.t==='expr'||s.t==='assign'||s.t==='aug'||s.t==='return'||s.t==='break'||s.t==='continue'||s.t==='pass'||s.t==='def';
+ const tr=s.t==='expr'||s.t==='assign'||s.t==='aug'||s.t==='return'||s.t==='break'||s.t==='continue'||s.t==='pass'||s.t==='def'||s.t==='assert'||s.t==='import'||s.t==='fromimport';
  try{rSI(s,en,c);}
  catch(e){if(tr)emT(c,en,s.ln);throw e;}
  if(tr)emT(c,en,s.ln);}
@@ -743,6 +776,9 @@ function rSI(s,en,c){
  switch(s.t){
  case'expr':rx(s.vl,en,c);return;
  case'pass':return;
+  case'assert':{if(!tru(rx(s.ex,en,c))){let m='';if(s.ms){const mv=rx(s.ms,en,c);m=typeof mv==='string'?mv:pRep(mv);}fail('AssertionError',s.ln,m);}return;}
+  case'import':{for(const md of s.mods){if(md.parts.length===1&&md.parts[0]==='math')en.vs.set(md.alias||'math',MATHMOD);else fail('ModuleNotFoundError',s.ln,"No module named '"+md.parts.join('.')+"'");}return;}
+  case'fromimport':{if(s.mod.length!==1||s.mod[0]!=='math')fail('ModuleNotFoundError',s.ln,"No module named '"+s.mod.join('.')+"'");for(const it of s.names){if(it.star){for(const kv of MATHMOD.at)if(kv[0][0]!=='_')en.vs.set(kv[0],kv[1]);}else{if(!MATHMOD.at.has(it.nm))fail('ImportError',s.ln,"cannot import name '"+it.nm+"' from 'math'");en.vs.set(it.alias||it.nm,MATHMOD.at.get(it.nm));}}return;}
  case'break':throw new Brk();
  case'continue':throw new Cont();
  case'return':throw new Ret(s.vl?rx(s.vl,en,c):null);
@@ -798,11 +834,14 @@ function rSI(s,en,c){
   runLp(()=>{const nxt=it.fn();if(nxt===DONE)return false;bindT(s.tg,nxt,en,c,s.ln);return true;},s.bo,en,c);
   return;}
  case'try':{
+  const cd=c.cd;
   try{rB(s.bo,en,c);}
   catch(e){
+   c.cd=cd;
+   if(e instanceof RangeError)e=new PyErr('RecursionError',s.ln,JPM.RecursionError);
    if(!(e instanceof PyErr))throw e;
    let hd=null;
-   for(const h of s.hnd)if(h.tn===null||h.tn.nm===e.type||h.tn.nm==='Exception'||h.tn.nm==='BaseException'){hd=h;break;}
+   for(const h of s.hnd)if(h.tn===null||exMatch(h.tn.nm,e.type)){hd=h;break;}
    if(!hd)throw e;
    rB(hd.bo,en,c);}
   return;}
@@ -883,7 +922,8 @@ function rx(nd,en,c){
   if(isNL(ob)){
    if('real imag numerator denominator bit_length to_bytes as_integer_ratio is_integer conjugate'.split(' ').indexOf(nm)>=0)uS(l,'.'+nm);
    fail('AttributeError',l);}
-  if(ob&&typeof ob==='object'&&ob.t!==undefined&&nm.slice(0,2)==='__')uS(l,'.'+nm);
+  if(ob&&ob.t===10){if(ob.at.has(nm))return ob.at.get(nm);fail('AttributeError',l);}
+   if(ob&&typeof ob==='object'&&ob.t!==undefined&&nm.slice(0,2)==='__')uS(l,'.'+nm);
   fail('AttributeError',l);}
  case'subscript':{
   const ob=rx(nd.ob,en,c),ev=dmV(nd,en,c);
@@ -1038,6 +1078,26 @@ function dictM(d,n,ar,kw,l){
 const BINS=new Map();
 
 function defB(nm,fn){BINS.set(nm,{t:3,nm:nm,fn:fn});}
+const MATHMOD={t:10,nm:'math',at:new Map()};
+function defM(nm,v){MATHMOD.at.set(nm,v);}
+function mathF(nm,fn){MATHMOD.at.set(nm,{t:3,nm:'math.'+nm,fn:fn});}
+function numA(v,l){if(!isNL(v))tE(l);return rv(v);}
+defM('pi',mF(Math.PI));defM('e',mF(Math.E));defM('tau',mF(Math.PI*2));
+mathF('sqrt',(c,ar,kw,l)=>{const x=numA(bindS(ar,kw,['x'],{},l)[0],l);if(x<0)vE(l,'負の数の平方根は定義されていません');return mF(Math.sqrt(x));});
+mathF('floor',(c,ar,kw,l)=>mInt(Math.floor(numA(bindS(ar,kw,['x'],{},l)[0],l)),l));
+mathF('ceil',(c,ar,kw,l)=>mInt(Math.ceil(numA(bindS(ar,kw,['x'],{},l)[0],l)),l));
+mathF('fabs',(c,ar,kw,l)=>mF(Math.abs(numA(bindS(ar,kw,['x'],{},l)[0],l))));
+mathF('pow',(c,ar,kw,l)=>{const v=bindS(ar,kw,['x','y'],{},l),r=Math.pow(numA(v[0],l),numA(v[1],l));if(Number.isNaN(r)||(v[0]!==null&&numA(v[0],l)===0&&numA(v[1],l)<0))vE(l);if(!Number.isFinite(r))fail('OverflowError',l);return mF(r);});
+mathF('sin',(c,ar,kw,l)=>mF(Math.sin(numA(bindS(ar,kw,['x'],{},l)[0],l))));
+mathF('cos',(c,ar,kw,l)=>mF(Math.cos(numA(bindS(ar,kw,['x'],{},l)[0],l))));
+mathF('tan',(c,ar,kw,l)=>mF(Math.tan(numA(bindS(ar,kw,['x'],{},l)[0],l))));
+mathF('log',(c,ar,kw,l)=>{const v=bindS(ar,kw,['x','base'],{1:NOARG},l),x=numA(v[0],l);if(x<=0)vE(l,'0以下の数の対数は定義されていません');let r;if(v[1]===NOARG)r=Math.log(x);else{const b=numA(v[1],l);if(b<=0||b===1)vE(l);r=Math.log(x)/Math.log(b);}return mF(r);});
+mathF('exp',(c,ar,kw,l)=>{const r=Math.exp(numA(bindS(ar,kw,['x'],{},l)[0],l));if(!Number.isFinite(r))fail('OverflowError',l);return mF(r);});
+mathF('radians',(c,ar,kw,l)=>mF(numA(bindS(ar,kw,['x'],{},l)[0],l)*(Math.PI/180)));
+mathF('degrees',(c,ar,kw,l)=>mF(numA(bindS(ar,kw,['x'],{},l)[0],l)*(180/Math.PI)));
+mathF('gcd',(c,ar,kw,l)=>{const v=bindS(ar,kw,['a','b'],{},l);let a=Math.abs(intOf(v[0],l)),b=Math.abs(intOf(v[1],l));while(b){const t=a%b;a=b;b=t;}return mInt(a,l);});
+mathF('isfinite',(c,ar,kw,l)=>Number.isFinite(numA(bindS(ar,kw,['x'],{},l)[0],l)));
+mathF('isnan',(c,ar,kw,l)=>Number.isNaN(numA(bindS(ar,kw,['x'],{},l)[0],l)));
 defB('print',(c,ar,kw,l)=>{
  const km=kwM(kw,l);let sep=' ',end='\n';
  for(const en of km){

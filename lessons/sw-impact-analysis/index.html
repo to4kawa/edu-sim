@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>呼び出しの影響範囲の確認</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>呼び出しの影響範囲の確認 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p><strong>できるようになること:</strong> 架空のシステムの呼び出しの表を読み、ある関数や部品を直したとき、直接または間接に影響を受ける場所を選べるようになります。</p>
+      <p><strong>進め方:</strong> 質問と呼び出しの表を読み、選択肢を1つ選んで「回答」ボタンを押します。「○ 正解」か「✕ 不正解」がその問題の下に出ます。詰まったら「ヒント」、それでも分からなければ「解答を見る」で解説を見てから選び直してください。</p>
+      <p><strong>解く順番:</strong> 順不同です。</p>
+      <details class="card ref"><summary>前提知識・表の読み方・記録について</summary>
+        <p><strong>前提知識:</strong> 特にありません。呼び出しとは、ある関数が別の関数を実行させることです。呼ぶ側を呼び出し元、呼ばれる側を呼び出し先と呼びます。</p>
+        <p><strong>表の読み方:</strong> A → B（結果を使う）は、A が B の戻り値を受け取って使う呼び出しです。（結果を使わない）は、受け取らずに呼ぶだけです。表にない呼び出しはないものとします。</p>
+        <p><strong>影響の決め方:</strong> 直した関数の戻り値を使って呼ぶ関数が直接影響を受けます。影響を受けた関数の戻り値を使う関数は、間接に影響を受けます。結果を使わない呼び出しでは、影響はそこで止まります。</p>
+        <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。架空のシステム・関数名・部品名はすべて例で、実在のソフトウェアではありません。</p>
+      </details>
+    </details>
+    <section>
+      <h2>問題（8問。表を読み、質問に合うものを1つ選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>影響の見方の早見表</summary>
+      <p><strong>直接:</strong> 直した関数の戻り値を使って、その関数を呼んでいる関数です。</p>
+      <p><strong>間接:</strong> 直接影響を受けた関数の戻り値を使って呼んでいる関数です。2段目以降も同じように続きます。</p>
+      <p><strong>結果を使わない呼び出し:</strong> 戻り値を受け取らずに呼んでいるだけです。そこで影響は止まります。</p>
+      <p><strong>名前や引数を変えるとき:</strong> 問題文の決まりに従います。名前は結果を使うかどうかに関係なく書き換えが必要です。省略できない引数を増やすときは、直接の呼び出し元だけが対象です。</p>
+      <p><strong>部品:</strong> [ ] の中の名前で、関数をまとめた単位です。影響を受ける関数が1つでもある部品は、影響を受けます。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+ {
+  "id": "member-table-direct-caller",
+  "type": "choice",
+  "multiple": false,
+  "prompt": "「会員表を読む」の戻り値の形を変えたときに直接影響を受ける関数を選ぶ",
+  "material": [
+   "質問: 架空の会員管理で「会員表を読む」の戻り値の形を変えます。直接影響を受ける関数はどれですか。",
+   "表の読み方: A → B（結果を使う）は、A が B の戻り値を受け取って使う呼び出しです。（結果を使わない）は、受け取らずに呼ぶだけの呼び出しです。表にない呼び出しはありません。",
+   "会員画面 → 会員の情報を取る（結果を使う）",
+   "会員の情報を取る → 会員表を読む（結果を使う）",
+   "請求の画面 → 会員の情報を取る（結果を使う）",
+   "ログの書き出し → 会員表を読む（結果を使わない）",
+   "会員表を読む → 接続を開く（結果を使う）"
+  ],
+  "hint": "直した関数を呼んでいて、その戻り値を使っている関数を探します。2段目以降の関数は、直接の影響には数えません。",
+  "explanation": "正解は b（「会員の情報を取る」）です。「会員の情報を取る」は「会員表を読む」の戻り値を使って呼んでいるので、直接影響を受けます。会員画面と請求の画面は、「会員の情報を取る」を経由する間接の影響です。ログの書き出しは結果を使わないため影響を受けません。",
+  "choices": [
+   {
+    "key": "a",
+    "text": "会員画面",
+    "why": "会員画面は「会員の情報を取る」を呼んでいて、「会員表を読む」を直接には呼んでいません。これは間接の影響です。"
+   },
+   {
+    "key": "b",
+    "text": "会員の情報を取る",
+    "why": "「会員表を読む」の戻り値を使って呼んでいるため、直接影響を受けます。"
+   },
+   {
+    "key": "c",
+    "text": "ログの書き出し",
+    "why": "「会員表を読む」を呼んでいますが、結果を使わずに呼んでいるので、戻り値の形が変わっても影響は伝わりません。"
+   },
+   {
+    "key": "d",
+    "text": "接続を開く",
+    "why": "「会員表を読む」が呼んでいる側で、直した関数を呼んでいるのではありません。影響は呼び出し元へ向かいます。"
+   }
+  ],
+  "accept": [
+   "b"
+  ],
+  "reject": [
+   "a",
+   "c",
+   "d"
+  ]
+ },
+ {
+  "id": "tax-two-level-indirect",
+  "type": "choice",
+  "multiple": false,
+  "prompt": "「税率を取得する」の戻り値を変えたときに間接だけ影響を受ける関数を選ぶ",
+  "material": [
+   "質問: 架空の注文システムで「税率を取得する」の戻り値の形を変えます。直接は影響を受けず、間接にだけ影響を受ける関数はどれですか。",
+   "表の読み方: A → B（結果を使う）は、A が B の戻り値を受け取って使う呼び出しです。（結果を使わない）は、受け取らずに呼ぶだけの呼び出しです。表にない呼び出しはありません。",
+   "注文画面 → 注文を確定する（結果を使わない）",
+   "注文を確定する → 金額を計算する（結果を使う）",
+   "注文を確定する → 在庫を確かめる（結果を使う）",
+   "金額を計算する → 税率を取得する（結果を使う）",
+   "在庫を確かめる → 在庫表を読む（結果を使う）"
+  ],
+  "hint": "「税率を取得する」を直接呼んでいる関数と、その戻り値を使う関数を順に追います。途中で結果を使わない呼び出しがあれば、そこで止まります。",
+  "explanation": "正解は c（「注文を確定する」）です。「税率を取得する」を直接呼ぶのは「金額を計算する」だけで、「金額を計算する」の戻り値を「注文を確定する」が使うので、「注文を確定する」は間接に影響を受けます。注文画面は「注文を確定する」の結果を使わないため影響は届きません。「在庫を確かめる」は税率の経路に入りません。",
+  "choices": [
+   {
+    "key": "a",
+    "text": "在庫を確かめる",
+    "why": "「在庫を確かめる」は「税率を取得する」を呼んでおらず、「在庫表を読む」の結果を使うだけです。税率の変更は届きません。"
+   },
+   {
+    "key": "b",
+    "text": "金額を計算する",
+    "why": "「税率を取得する」を直接呼んでいて、その戻り値を使うので、間接ではなく直接の影響です。"
+   },
+   {
+    "key": "c",
+    "text": "注文を確定する",
+    "why": "「金額を計算する」の戻り値を使っていて、「金額を計算する」は税率の戻り値を使っています。2段目なので間接の影響です。"
+   },
+   {
+    "key": "d",
+    "text": "注文画面",
+    "why": "「注文を確定する」の結果を使わずに呼んでいるので、影響は注文画面まで届きません。"
+   }
+  ],
+  "accept": [
+   "c"
+  ],
+  "reject": [
+   "a",
+   "b",
+   "d"
+  ]
+ },
+ {
+  "id": "detail-read-count",
+  "type": "choice",
+  "multiple": false,
+  "prompt": "「明細表を読む」の戻り値の形を変えたときに影響を受ける関数の総数を選ぶ",
+  "material": [
+   "質問: 架空の売上システムで「明細表を読む」の戻り値の形を変えます。直接と間接を合わせて影響を受ける関数は、全部でいくつですか。直した「明細表を読む」は数えません。",
+   "表の読み方: A → B（結果を使う）は、A が B の戻り値を受け取って使う呼び出しです。（結果を使わない）は、受け取らずに呼ぶだけの呼び出しです。表にない呼び出しはありません。",
+   "画面A → 集計する（結果を使う）",
+   "画面B → 集計する（結果を使う）",
+   "集計する → 明細を取る（結果を使う）",
+   "明細を取る → 明細表を読む（結果を使う）",
+   "集計を書き出す → 明細を取る（結果を使わない）",
+   "画面A → 日付を整える（結果を使う）"
+  ],
+  "hint": "直接影響を受けるものから順に、結果を使う呼び出しをたどって数えます。同じ関数は1回だけ数えます。",
+  "explanation": "正解は c（4つ）です。直接影響を受けるのは「明細を取る」で、その結果を使う「集計する」が間接に影響を受けます。さらに「集計する」の結果を使う画面Aと画面Bも間接に影響を受けます。「集計を書き出す」は「明細を取る」を結果を使わずに呼んでいるので含みません。",
+  "choices": [
+   {
+    "key": "a",
+    "text": "2つ",
+    "why": "「明細を取る」と「集計する」だけを数えた数です。画面Aと画面Bも「集計する」の結果を使うので影響を受けます。"
+   },
+   {
+    "key": "b",
+    "text": "3つ",
+    "why": "画面Aと画面Bのどちらか一方を数え落とした数です。画面Aも画面Bも、「集計する」の結果を使っています。"
+   },
+   {
+    "key": "c",
+    "text": "4つ",
+    "why": "「明細を取る」、「集計する」、画面A、画面Bの4つです。「集計を書き出す」は結果を使わないので含みません。"
+   },
+   {
+    "key": "d",
+    "text": "5つ",
+    "why": "「集計を書き出す」を数えた数です。「明細を取る」を呼んでいますが、結果を使わないので影響は受けません。"
+   }
+  ],
+  "accept": [
+   "c"
+  ],
+  "reject": [
+   "a",
+   "b",
+   "d"
+  ]
+ },
+ {
+  "id": "amount-arg-add",
+  "type": "choice",
+  "multiple": false,
+  "prompt": "「金額を計算する」に引数を1つ増やすとき、呼び出しを書き換える関数を選ぶ",
+  "material": [
+   "質問: 架空の注文システムで「金額を計算する」に引数を1つ増やします。増やす引数は省略できず、渡す値は呼ぶ側の関数の中で用意できます。呼び出し方の書き換えが必要な関数はどれですか。",
+   "表の読み方: A → B（引数を渡す）は、A が B を呼ぶときに引数を渡していることを表します。表にない呼び出しはありません。",
+   "注文を確定する → 金額を計算する（引数を渡す）",
+   "注文画面 → 注文を確定する（引数を渡す）",
+   "問い合わせ画面 → 注文を確認する（引数を渡す）",
+   "注文を確認する → 注文の一覧を取る（引数を渡す）"
+  ],
+  "hint": "「金額を計算する」を呼ぶときに、引数を並べて書いている関数はどれかを、表の右側の名前から探します。",
+  "explanation": "正解は a（「注文を確定する」）です。引数を増やすと、「金額を計算する」を直接呼ぶ関数で呼び出し方を書き換える必要があり、表ではそれが「注文を確定する」です。注文画面は「注文を確定する」の呼び出し方を変えないので、書き換えは不要です。問い合わせ画面と「注文を確認する」は「金額を計算する」を呼んでいません。",
+  "choices": [
+   {
+    "key": "a",
+    "text": "注文を確定する",
+    "why": "「金額を計算する」を直接呼んでいて、そこで引数を渡しているので、呼び出しを書き足す必要があります。"
+   },
+   {
+    "key": "b",
+    "text": "注文画面",
+    "why": "注文画面は「注文を確定する」を呼んでいるだけで、「金額を計算する」を直接呼んでいません。"
+   },
+   {
+    "key": "c",
+    "text": "問い合わせ画面",
+    "why": "問い合わせ画面は「注文を確認する」を呼んでおり、「金額を計算する」を直接呼んでいません。"
+   },
+   {
+    "key": "d",
+    "text": "注文を確認する",
+    "why": "「金額を計算する」は呼んでいません。「注文の一覧を取る」を呼んでいるだけです。"
+   }
+  ],
+  "accept": [
+   "a"
+  ],
+  "reject": [
+   "b",
+   "c",
+   "d"
+  ]
+ },
+ {
+  "id": "tax-path-to-order-screen",
+  "type": "choice",
+  "multiple": false,
+  "prompt": "「税率を取得する」の戻り値の変更が注文画面まで届く経路を選ぶ",
+  "material": [
+   "質問: 架空の注文システムで「税率を取得する」の戻り値の形を変えます。その影響が注文画面まで届く経路として正しいものはどれですか。",
+   "表の読み方: A → B（結果を使う）は、A が B の戻り値を受け取って使う呼び出しです。（結果を使わない）は、受け取らずに呼ぶだけの呼び出しです。表にない呼び出しはありません。",
+   "注文画面 → 注文を確定する（結果を使う）",
+   "注文を確定する → 金額を計算する（結果を使う）",
+   "注文を確定する → 在庫を確かめる（結果を使う）",
+   "金額を計算する → 税率を取得する（結果を使う）",
+   "在庫を確かめる → 税率を取得する（結果を使わない）"
+  ],
+  "hint": "戻り値の変更は、呼ばれた側から呼ぶ側へ向かって届きます。1段ずつ、その呼び出しが結果を使っているかを確かめます。",
+  "explanation": "正解は d（税率を取得する → 金額を計算する → 注文を確定する → 注文画面）です。「税率を取得する」の結果を「金額を計算する」が使い、「金額を計算する」の結果を「注文を確定する」が使い、「注文を確定する」の結果を注文画面が使うので、影響は順に届きます。「在庫を確かめる」は「税率を取得する」の結果を使わないため、その経路では影響は伝わりません。",
+  "choices": [
+   {
+    "key": "a",
+    "text": "税率を取得する → 在庫を確かめる → 注文を確定する → 注文画面",
+    "why": "「在庫を確かめる」は「税率を取得する」の結果を使わずに呼んでいるので、影響はそこで途切れます。"
+   },
+   {
+    "key": "b",
+    "text": "税率を取得する → 金額を計算する → 注文画面",
+    "why": "注文画面は「金額を計算する」を直接呼んでいません。「注文を確定する」を経由する必要があります。"
+   },
+   {
+    "key": "c",
+    "text": "税率を取得する → 注文を確定する → 注文画面",
+    "why": "「注文を確定する」は「税率を取得する」を直接呼んでいません。「金額を計算する」の結果を経由します。"
+   },
+   {
+    "key": "d",
+    "text": "税率を取得する → 金額を計算する → 注文を確定する → 注文画面",
+    "why": "どの段階も、前の段階の戻り値を結果として使っているので、影響はこの順に届きます。"
+   }
+  ],
+  "accept": [
+   "d"
+  ],
+  "reject": [
+   "a",
+   "b",
+   "c"
+  ]
+ },
+ {
+  "id": "shipping-direct-not-affected",
+  "type": "choice",
+  "multiple": false,
+  "prompt": "「税率を取得する」を直接呼んでいる関数のうち、影響を受けないものを選ぶ",
+  "material": [
+   "質問: 架空の注文システムで「税率を取得する」の戻り値の形を変えます。「税率を取得する」を直接呼んでいる関数のうち、影響を受けないものはどれですか。",
+   "表の読み方: A → B（結果を使う）は、A が B の戻り値を受け取って使う呼び出しです。（結果を使わない）は、受け取らずに呼ぶだけの呼び出しです。表にない呼び出しはありません。",
+   "金額を計算する → 税率を取得する（結果を使う）",
+   "送料を計算する → 税率を取得する（結果を使わない）",
+   "注文を確定する → 金額を計算する（結果を使う）",
+   "注文を確定する → 送料を計算する（結果を使う）",
+   "在庫を確かめる → 在庫表を読む（結果を使う）"
+  ],
+  "hint": "「税率を取得する」を直接呼んでいる行を2つ探します。それぞれの行で、戻り値を受け取って使っているかを見ます。",
+  "explanation": "正解は b（「送料を計算する」）です。「送料を計算する」は「税率を取得する」を直接呼んでいますが、その結果を使わずに呼んでいるので、戻り値の形が変わっても影響は受けません。「金額を計算する」は結果を使うので直接影響を受けます。「注文を確定する」は税率を直接呼んでいないので、この問いの対象外です。",
+  "choices": [
+   {
+    "key": "a",
+    "text": "金額を計算する",
+    "why": "「税率を取得する」の戻り値を使って呼んでいるので、直接影響を受けます。"
+   },
+   {
+    "key": "b",
+    "text": "送料を計算する",
+    "why": "「税率を取得する」を呼んでいますが、その結果を使っていないので、戻り値の形が変わっても影響は伝わりません。"
+   },
+   {
+    "key": "c",
+    "text": "注文を確定する",
+    "why": "「税率を取得する」を直接には呼んでいません。影響は「金額を計算する」を経由して届く間接のものです。"
+   },
+   {
+    "key": "d",
+    "text": "在庫を確かめる",
+    "why": "「税率を取得する」を呼んでいません。「在庫表を読む」を呼ぶだけで、税率とは関係ありません。"
+   }
+  ],
+  "accept": [
+   "b"
+  ],
+  "reject": [
+   "a",
+   "c",
+   "d"
+  ]
+ },
+ {
+  "id": "calc-rename-caller-count",
+  "type": "choice",
+  "multiple": false,
+  "prompt": "「金額を計算する」の名前を変えたとき、呼び出しを書き換える場所の数を選ぶ",
+  "material": [
+   "質問: 架空の注文システムで「金額を計算する」の名前を変えます。その名前で直接呼んでいる関数は、いくつ書き換えが必要ですか。",
+   "名前を変える場合の決まり: 名前で呼んでいる場所はすべて書き換えが必要です。戻り値を使うかどうかは関係ありません。",
+   "表の読み方: A → B（結果を使う）は、A が B の戻り値を受け取って使う呼び出しです。（結果を使わない）は、受け取らずに呼ぶだけの呼び出しです。表にない呼び出しはありません。",
+   "注文を確定する → 金額を計算する（結果を使う）",
+   "ログの書き出し → 金額を計算する（結果を使わない）",
+   "集計の画面 → 金額を計算する（結果を使う）",
+   "注文画面 → 注文を確定する（結果を使う）"
+  ],
+  "hint": "名前で「金額を計算する」を呼んでいる行を、結果を使うかどうかに関係なくすべて数えます。",
+  "explanation": "正解は a（3つ）です。「金額を計算する」を名前で直接呼んでいるのは、「注文を確定する」、ログの書き出し、集計の画面の3つです。注文画面は「注文を確定する」を呼んでいるだけなので、名前を書き換える必要はありません。",
+  "choices": [
+   {
+    "key": "a",
+    "text": "3つ",
+    "why": "「注文を確定する」、ログの書き出し、集計の画面の3つは、名前で直接呼んでいるので書き換えが必要です。"
+   },
+   {
+    "key": "b",
+    "text": "2つ",
+    "why": "結果を使わずに呼んでいるログの書き出しも、名前で呼んでいるので書き換えが必要です。"
+   },
+   {
+    "key": "c",
+    "text": "4つ",
+    "why": "注文画面は「注文を確定する」を呼んでいるだけで、「金額を計算する」の名前を直接呼んでいません。"
+   },
+   {
+    "key": "d",
+    "text": "1つ",
+    "why": "直接呼んでいる場所は、「注文を確定する」だけではありません。集計の画面とログの書き出しも直接呼んでいます。"
+   }
+  ],
+  "accept": [
+   "a"
+  ],
+  "reject": [
+   "b",
+   "c",
+   "d"
+  ]
+ },
+ {
+  "id": "module-parts-affected",
+  "type": "choice",
+  "multiple": false,
+  "prompt": "料金部品の「税率を取得する」の戻り値を変えたとき、影響を受ける部品を選ぶ",
+  "material": [
+   "質問: 架空の注文システムで、料金部品の「税率を取得する」の戻り値の形を変えます。影響を受ける部品はどれですか。",
+   "[ ] の中は、その関数が入っている部品の名前です。部品は関数をまとめた単位です。",
+   "表の読み方: A → B（結果を使う）は、A が B の戻り値を受け取って使う呼び出しです。（結果を使わない）は、受け取らずに呼ぶだけの呼び出しです。表にない呼び出しはありません。",
+   "[注文部品] 注文を確定する → [料金部品] 金額を計算する（結果を使う）",
+   "[料金部品] 金額を計算する → [料金部品] 税率を取得する（結果を使う）",
+   "[画面部品] 注文画面 → [注文部品] 注文を確定する（結果を使う）",
+   "[画面部品] 問い合わせ画面 → [料金部品] 金額を計算する（結果を使う）",
+   "[料金部品] 送料を計算する → [料金部品] 税率を取得する（結果を使わない）"
+  ],
+  "hint": "部品の中に、影響を受ける関数が1つでもあるかを部品ごとに確かめます。",
+  "explanation": "正解は d（3つの部品すべて）です。料金部品では「金額を計算する」が「税率を取得する」の結果を使い、注文部品では「注文を確定する」が「金額を計算する」の結果を使い、画面部品では注文画面と問い合わせ画面が、それぞれ「注文を確定する」か「金額を計算する」の結果を使っています。「送料を計算する」は結果を使わないため、影響の範囲には入りません。",
+  "choices": [
+   {
+    "key": "a",
+    "text": "料金部品だけ",
+    "why": "注文部品の「注文を確定する」は「金額を計算する」の結果を使うので、注文部品も影響を受けます。"
+   },
+   {
+    "key": "b",
+    "text": "料金部品と注文部品",
+    "why": "画面部品の注文画面と問い合わせ画面も、結果を使う呼び出しで影響を受けます。"
+   },
+   {
+    "key": "c",
+    "text": "注文部品と画面部品",
+    "why": "料金部品の「金額を計算する」は「税率を取得する」の結果を使うので、料金部品も影響を受けます。"
+   },
+   {
+    "key": "d",
+    "text": "3つの部品すべて",
+    "why": "料金部品、注文部品、画面部品のどれにも、影響を受ける関数があります。"
+   }
+  ],
+  "accept": [
+   "d"
+  ],
+  "reject": [
+   "a",
+   "b",
+   "c"
+  ]
+ }
+];
+/* TASKS:END */
+
+const UI = { material:"問題: ", single:"質問に合うものを1つ選ぶ", multi:"質問に合うものを選ぶ" };
+
+/* shared:choice begin */
+// choice 型の共通部品。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。
+// 教材側で TASKS と UI = { material, single, multi } を先に定義する。
+function sameKeys(a, b){
+  return [...a].sort().join(",") === [...b].sort().join(",");
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? UI.multi : UI.single);
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, UI.material), [].concat(task.material).join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+/* shared:end */
+</script>
+</body>
+</html>

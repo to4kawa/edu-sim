@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>あいまいな要求を見つける</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>あいまいな要求を見つける <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（できるようになること・進め方）</summary>
+      <p><strong>できるようになること:</strong> 「早く」「適切に」のような確かめられない言葉を見つけ、合否を測れる文に直す。AI に作業を頼む文が、終わりを確かめられる形になっているかも見る。<br><strong>進め方:</strong> 各問の要求文を読み、3つの選択肢から1つを選んで「回答」ボタンを押す。その問題の下に「○ 正解」か「✕ 不正解」が出る。<br><strong>解く順番:</strong> 順不同です。</p>
+      <details class="card" style="margin-top:8px">
+        <summary>前提知識・記録について</summary>
+        <p><strong>前提知識:</strong> 前提となる教材はありません。用語は、問題文に出てくる言葉だけで解けるように作っています。</p>
+        <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。要求文はすべて架空の例です。</p>
+      </details>
+    </details>
+    <section>
+      <h2>問題（8問。要求文を読み、選択肢を1つ選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>あいまいな言葉を見つける目安</summary>
+      <p><strong>数字がない:</strong> 「早く」「多く」「すぐ」は、何秒・何件・何回までかを書きます。数字があっても、合格の基準ではなく条件だけのことがあります。</p>
+      <p><strong>人によって判断が変わる:</strong> 「適切に」「使いやすく」は、何がどうなれば合格かを書きます。</p>
+      <p><strong>範囲が決まらない:</strong> 「全員」「ユーザー」「など」は、指す人や物の範囲を書きます。</p>
+      <p><strong>AI に頼むとき:</strong> 対象の画面、出来上がりの基準、変えてはいけない範囲を書くと、終わったかを確かめられます。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+ {
+  "id": "vague-speed-measurable",
+  "type": "choice",
+  "multiple": false,
+  "prompt": "「早く」を、合否を測れる文に直したものを選ぶ",
+  "material": [
+   "もとの文: 「検索は早く結果を出すこと。」"
+  ],
+  "hint": "別々の人が測っても、同じ合否になる文かどうかを考えます。",
+  "explanation": "正解は c です。件数（1,000件）、測り始め（検索ボタンを押したとき）、基準（2秒以内）がそろい、測って合否を決められます。「十分に短い」「すぐ」「できるだけ速い」は、どこまでで合格かが決まりません。",
+  "choices": [
+   {
+    "key": "a",
+    "text": "検索は、結果が出るまでの時間が、どの利用者にとっても十分に短い状態を保つこと。",
+    "why": "「十分に短い」の基準が書かれていません。誰が、何と比べて判断するのかが決まりません。"
+   },
+   {
+    "key": "b",
+    "text": "検索は、使う人がすぐに結果を得られるように、その時点でできるだけ速い仕組みで出すこと。",
+    "why": "「すぐ」「できるだけ」は、どこまで速ければ合格かが決まりません。"
+   },
+   {
+    "key": "c",
+    "text": "検索は、メモが1,000件あるとき、検索ボタンを押してから2秒以内に結果を出すこと。",
+    "why": "件数・測り始め・基準の秒数がそろっていて、測って合否を決められます。"
+   }
+  ],
+  "accept": [
+   "c"
+  ],
+  "reject": [
+   "a",
+   "b"
+  ]
+ },
+ {
+  "id": "vague-save-measurable",
+  "type": "choice",
+  "multiple": false,
+  "prompt": "「適切に」を、合否を測れる文に直したものを選ぶ",
+  "material": [
+   "もとの文: 「入力されたメモは、適切に保存すること。」"
+  ],
+  "hint": "別の言葉に言い換えただけの文と、試して確かめられる文を見分けます。",
+  "explanation": "正解は a です。一覧に出るまでの時間と、アプリを開き直した後も残ることが書かれていて、試して合否を決められます。「安心」「分かりやすく」「問題ない」「きちんと」は、人によって判断が変わります。",
+  "choices": [
+   {
+    "key": "a",
+    "text": "入力されたメモは、保存ボタンを押してから3秒以内に一覧へ出て、アプリを開き直しても残っていること。",
+    "why": "一覧に出るまでの時間と、開き直した後も残ることが書かれ、試して確かめられます。"
+   },
+   {
+    "key": "b",
+    "text": "入力されたメモは、使う人がいつでも安心して使い続けられるように、分かりやすく丁寧な形で保存すること。",
+    "why": "「安心」「分かりやすく」は人の感じ方で、合格の基準がありません。"
+   },
+   {
+    "key": "c",
+    "text": "入力されたメモは、管理者が見て問題ないと判断できる形で、抜けや漏れがないようにきちんと保存すること。",
+    "why": "「問題ない」「きちんと」の基準が書かれていません。判断する人によって結果が変わります。"
+   }
+  ],
+  "accept": [
+   "a"
+  ],
+  "reject": [
+   "b",
+   "c"
+  ]
+ },
+ {
+  "id": "ai-request-testable",
+  "type": "choice",
+  "multiple": false,
+  "prompt": "AI に渡す依頼文のうち、終わったかどうかを確かめられるものを選ぶ",
+  "material": [
+   "選択肢は、どれも AI に作業を頼むときの文の候補です。"
+  ],
+  "hint": "出来上がったものを見て、頼んだ人と別の人が同じ答え（終わった・終わっていない）を出せるかを考えます。",
+  "explanation": "正解は b です。対象（検索結果の一覧）、出来上がりの基準（20件で区切る）、変えてはいけない範囲（検索欄）が書かれ、終わったかどうかを確かめられます。「いい感じに」「使いやすく」は、AI が推測するしかなく、終わりが決まりません。c は数字がありますが、「使いにくい」の基準がないので、直ったかどうかが決まりません。",
+  "choices": [
+   {
+    "key": "a",
+    "text": "ログイン画面の見た目を、今の雰囲気を残したまま、いい感じにまとめ直しておいて。",
+    "why": "画面は分かりますが、「いい感じ」の基準がなく、どうなれば終わりか決まりません。"
+   },
+   {
+    "key": "b",
+    "text": "検索結果の一覧を20件ずつに区切り、21件目からは次のページに出して。検索欄は変えないで。",
+    "why": "対象、基準、変えてはいけない範囲が書かれ、終わったかどうかを確かめられます。"
+   },
+   {
+    "key": "c",
+    "text": "すべての画面を見て、使いにくいところを3つ以上選び、もっと使いやすくなるように直しておいて。",
+    "why": "「3つ以上」は数えられますが、「使いにくい」「使いやすい」の基準がなく、直ったかどうかが決まりません。"
+   }
+  ],
+  "accept": [
+   "b"
+  ],
+  "reject": [
+   "a",
+   "c"
+  ]
+ },
+ {
+  "id": "find-untestable-sentence",
+  "type": "choice",
+  "multiple": false,
+  "prompt": "メモアプリの要求文のうち、合否を確かめられない文を選ぶ",
+  "material": [
+   "選択肢は、どれも架空のメモアプリの要求文です。",
+   "3つのうち1つだけ、このままでは合否を確かめられません。"
+  ],
+  "hint": "数字があるかどうかだけでなく、その数字が何を決めているかを見ます。",
+  "explanation": "正解は b です。1,000件という数字はありますが、これは試すときの条件です。「待たされた感じがしない」が何秒までかは書かれていないので、合否が決まりません。a と c は、試した結果を見れば合否が決まります。",
+  "choices": [
+   {
+    "key": "a",
+    "text": "メモの題名は40文字まで入力でき、41文字目からは入力できないこと。",
+    "why": "40文字と41文字を入力してみれば、合否を確かめられます。"
+   },
+   {
+    "key": "b",
+    "text": "メモが1,000件を超えても、一覧は待たされた感じがしないように開くこと。",
+    "why": "件数は書かれていますが、何秒までなら「待たされた感じがしない」のかが決まりません。"
+   },
+   {
+    "key": "c",
+    "text": "削除したメモは30日間ごみ箱に残り、その間は元に戻せること。",
+    "why": "残る日数と、できることが決まっているので、試して合否を確かめられます。"
+   }
+  ],
+  "accept": [
+   "b"
+  ],
+  "reject": [
+   "a",
+   "c"
+  ]
+ },
+ {
+  "id": "term-user-scope",
+  "type": "choice",
+  "multiple": false,
+  "prompt": "打ち合わせで言葉の受け取り方が分かれた。最初に行うことを選ぶ",
+  "material": [
+   "要求: 「ユーザーは、共有メモを編集できること。」",
+   "ある人は「ユーザーは、編集を許された人だけ」と言い、別の人は「読むことだけを許された人も含む」と言った。"
+  ],
+  "hint": "2人の話が食い違ったまま作ると、誰に編集の操作を出すかがどうなるかを考えます。",
+  "explanation": "正解は c です。「ユーザー」に誰を含むかを決めると、誰が編集でき、誰が編集できないかを試して確かめられます。別の言葉に言い換えるだけでは、受け取り方の違いは残ります。",
+  "choices": [
+   {
+    "key": "a",
+    "text": "「ユーザー」を「利用者」に言い換え、要求書の全体で同じ言葉にそろえる。",
+    "why": "言葉はそろいますが、「利用者」に誰を含むかは決まらず、受け取り方の違いが残ります。"
+   },
+   {
+    "key": "b",
+    "text": "賛成の多い受け取り方で先に作り始め、困る人が出たらその時に直す。",
+    "why": "何を含むかを決めて書かないまま進めると、出来上がりの合否を確かめられません。"
+   },
+   {
+    "key": "c",
+    "text": "「ユーザー」に誰を含み、誰を含まないかを決めて、要求に書き足す。",
+    "why": "含む人が決まると、誰が編集できるかを試して確かめられます。"
+   }
+  ],
+  "accept": [
+   "c"
+  ],
+  "reject": [
+   "a",
+   "b"
+  ]
+ },
+ {
+  "id": "list-scope-question",
+  "type": "choice",
+  "multiple": false,
+  "prompt": "誰が書いたメモを一覧に出すかが、読む人によって違っていた。それを決める問いを選ぶ",
+  "material": [
+   "要求: 「一覧画面は、全員のメモを表示する。」",
+   "ある人は自分のチームの分だけが出ると思い、別の人は会社全体の分が出ると思っていた。"
+  ],
+  "hint": "要求の中で「誰の」を表している言葉を探し、問いがその言葉を決めるかを見ます。",
+  "explanation": "正解は a です。「全員」がチームの人までか、会社の社員すべてかが決まると、一覧に誰のメモが出れば合格かが決まります。b と c も要求を詳しくする問いですが、誰のメモを出すかは決まりません。",
+  "choices": [
+   {
+    "key": "a",
+    "text": "「全員」は、見る人と同じチームの人までか、会社の社員すべてか。",
+    "why": "書いた人の範囲が決まり、誰のメモが出れば合格かが決まります。"
+   },
+   {
+    "key": "b",
+    "text": "「メモ」は、保存が済んだものだけか、書きかけの下書きも含むか。",
+    "why": "メモの種類を決める問いです。誰のメモを出すかは決まりません。"
+   },
+   {
+    "key": "c",
+    "text": "「表示する」は、新しい順に並べるのか、題名の順に並べるのか。",
+    "why": "並べ方を決める問いです。誰のメモを出すかは決まりません。"
+   }
+  ],
+  "accept": [
+   "a"
+  ],
+  "reject": [
+   "b",
+   "c"
+  ]
+ },
+ {
+  "id": "ai-draft-check-first",
+  "type": "choice",
+  "multiple": false,
+  "prompt": "AI が書いた要求文を、合否を確かめられる形にするために行うことを選ぶ",
+  "material": [
+   "AI が出した要求文: 「検索は適切に速く、ユーザーが使いやすいこと。」"
+  ],
+  "hint": "文の見た目ではなく、合格の基準を誰が決めるのかを考えます。",
+  "explanation": "正解は c です。あいまいな言葉ごとに、何を測り、どこまでを合格とするかを人が決めて書くと、合否を確かめられます。AI が具体的な数字を出しても、それが依頼者の望む基準かどうかは、人が確かめるまで分かりません。",
+  "choices": [
+   {
+    "key": "a",
+    "text": "AI に「もっと具体的に」と頼み直し、返ってきた文の数字をそのまま仕様書に使う。",
+    "why": "数字が入っても、依頼者の望む基準とは限りません。人が確かめて決める必要があります。"
+   },
+   {
+    "key": "b",
+    "text": "例や補足の説明を書き足して文章を長くし、読む人に詳しく伝わるようにする。",
+    "why": "説明が増えても、どこまでで合格かを決めなければ合否は確かめられません。"
+   },
+   {
+    "key": "c",
+    "text": "「適切に」「速く」「使いやすい」のそれぞれで、何がどうなれば合格かを人が決める。",
+    "why": "言葉ごとに合格の基準が決まり、合否を確かめられる要求になります。"
+   }
+  ],
+  "accept": [
+   "c"
+  ],
+  "reject": [
+   "a",
+   "b"
+  ]
+ },
+ {
+  "id": "ai-vague-word-request",
+  "type": "choice",
+  "multiple": false,
+  "prompt": "依頼文に「適切に」を残したまま AI に作業を頼むと、起こりうることを選ぶ",
+  "material": [
+   "依頼文: 「ログイン画面を適切に直して。」"
+  ],
+  "hint": "書かれていない基準を、誰がどうやって埋めることになるかを考えます。",
+  "explanation": "正解は a です。基準が書かれていないと、AI が推測で補って進めることがあります。依頼文に基準がないので、出来上がりを見ても合格かどうかを決められません。AI が問い返すこともありますが、必ずそうなるとは限りません。",
+  "choices": [
+   {
+    "key": "a",
+    "text": "AI が基準を推測で補って進め、出来上がりが合格かどうかを依頼文から決められない。",
+    "why": "基準が書かれていないので、推測で作られたものが望みどおりかを照らし合わせられません。"
+   },
+   {
+    "key": "b",
+    "text": "AI はあいまいな言葉を見つけると必ず問い返すので、基準を書き忘れても困らない。",
+    "why": "問い返すこともありますが、必ずとは限りません。問い返さずに進むことがあります。"
+   },
+   {
+    "key": "c",
+    "text": "AI は一般に良い形を知っているので、依頼した人の望みと同じ出来上がりになる。",
+    "why": "一般に良い形と、依頼した人の望みが同じとは限りません。望みは書かないと伝わりません。"
+   }
+  ],
+  "accept": [
+   "a"
+  ],
+  "reject": [
+   "b",
+   "c"
+  ]
+ }
+];
+/* TASKS:END */
+
+const UI = {"material": "材料: ", "single": "1つ選ぶ", "multi": "すべて選ぶ"};
+
+/* shared:choice begin */
+// choice 型の共通部品。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。
+// 教材側で TASKS と UI = { material, single, multi } を先に定義する。
+function sameKeys(a, b){
+  return [...a].sort().join(",") === [...b].sort().join(",");
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? UI.multi : UI.single);
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, UI.material), [].concat(task.material).join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+/* shared:end */
+</script>
+</body>
+</html>

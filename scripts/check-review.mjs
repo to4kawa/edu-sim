@@ -5,7 +5,9 @@
 //     どのコースにもない / spec.yaml の review 欄が書かれていない / value 型で前の問の答えが後の問の正解になる
 //   --guess を付けた時だけ出す警告(すべての対象教材。エラーにしない。Issue #42):
 //     choice の単一選択で、正解だけが長い・短い / 正解だけが具体的(数字・条件語が多い) /
-//     正解だけが問題文・資料の語と一致する。common-spec.yaml の choice_distractors の目安
+//     正解だけが問題文・資料の語と一致する・だけが資料の語を持つ /
+//     正解と内容語を共有する誤答肢がない / 誤答肢の2つが失敗の言い回しを共有する。
+//     common-spec.yaml の choice_distractors の目安(機械で拾える型だけを警告に出す)
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { load } from 'js-yaml';
@@ -64,10 +66,38 @@ function choiceWarnings(task) {
   if (cs >= 2 && cs - mo >= 2) out.push(`正解だけが具体的(数字・条件語 ${cs} 個、ほかは最大 ${mo} 個)`);
 
   // 3. 資料・問題文の語の一致: 正解だけが資料の語と重なる
-  const base = grams([task.prompt, ...(Array.isArray(task.material) ? task.material : [task.material ?? ''])].join(' '));
+  const baseText = [task.prompt, ...(Array.isArray(task.material) ? task.material : [task.material ?? ''])].join(' ');
+  const base = grams(baseText);
   const ov = text => { let n = 0; for (const g of grams(text)) if (base.has(g)) n++; return n; };
   const co = ov(correct.text), oo = Math.max(...others.map(c => ov(c.text)));
   if (co > oo && co >= oo * 2.5 && co - oo >= 5) out.push(`正解だけが問題文・資料の語と一致する(一致 ${co}、ほかは最大 ${oo})`);
+
+  // 4. 正解にだけある資料の語: 3 の検査では拾えない「体育館が正解だけ」の型。
+  //    正解の重なり合計が最大の誤答肢以下でも、正解にだけある語の重なりが2個以上あれば警告する
+  const baseStr = strip(baseText);
+  const uniq = [...grams(correct.text)].filter(g => baseStr.includes(g) && others.every(o => !strip(o.text).includes(g)));
+  if (uniq.length >= 2 && co <= oo) out.push(`正解だけが問題文・資料の語を持つ(正解にだけある重なり ${uniq.length} 個: 例 ${uniq.slice(0, 3).join('・')})`);
+
+  // 5. 部分正解の誤答肢がない: 文のような選択肢で、正解と2文字の内容語を1つも共有する誤答肢がない。
+  //    用語や名詞だけの選択肢は対象外(例: ACID の用語、装置名)
+  const corrG = grams(correct.text);
+  const maxShared = Math.max(...others.map(o => [...corrG].filter(g => grams(o.text).has(g)).length));
+  if ([...strip(correct.text)].length >= 10 && maxShared === 0) out.push(`正解と内容語を共有する誤答肢がない(重なり0個、部分的に正しい誤答肢がない可能性があります)`);
+
+  // 6. 欠陥の重複: 2つの誤答肢が、正解にはない同じ言い回し(5字以上)を共有する。
+  //    選択肢どうしの似通い(Jaccard)が低い組に限る(残高の組み合わせのような定型の並べ替えは除く)
+  const commonStr = (a, b) => {
+    const A = [...strip(a)], B = [...strip(b)]; let best = ''; const dp = new Array(B.length + 1).fill(0);
+    for (let i = 1; i <= A.length; i++) { let prev = 0; for (let j = 1; j <= B.length; j++) { const t = dp[j]; if (A[i - 1] === B[j - 1]) { dp[j] = prev + 1; if (dp[j] > best.length) best = A.slice(i - dp[j], i).join(''); } else dp[j] = 0; prev = t; } }
+    return best;
+  };
+  const jac = (A, B) => { const n = [...A].filter(g => B.has(g)).length; const u = A.size + B.size - n; return u ? n / u : 0; };
+  let dup = '';
+  dupCheck: for (let i = 0; i < others.length; i++) for (let j = i + 1; j < others.length; j++) {
+    const s = commonStr(others[i].text, others[j].text);
+    if (s.length >= 5 && !strip(correct.text).includes(s) && jac(grams(others[i].text), grams(others[j].text)) <= 0.35) { dup = s; break dupCheck; }
+  }
+  if (dup) out.push(`誤答肢の2つが同じ言い回し「${dup}」を共有する(失敗の型が同じでないか確認してください)`);
   return out;
 }
 

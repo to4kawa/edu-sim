@@ -22,7 +22,7 @@
 
 <!-- lessons:start -->
 
-教材 384 本（日付は UTC）
+教材 394 本（日付は UTC）
 
 | 作成セッション | 担当 | 作成日 | 現在の版（更新日） | 解き直し | 修正セッション |
 | --- | --- | --- | --- | --- | --- |
@@ -410,5 +410,15 @@
 | PR（opencode 以外） | `lessons/container-dockerfile/` | - | v1.0.0（2027-01-01） | 済 | - |
 | PR（opencode 以外） | `lessons/container-logs/` | - | v1.0.0（2027-01-01） | 済 | - |
 | PR（opencode 以外） | `lessons/container-compose/` | - | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-csf-functions` | `lessons/nist-csf-functions/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-csf-functions` |
+| `ses_nist-csf-tier` | `lessons/nist-csf-tier/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-rmf-steps` | `lessons/nist-rmf-steps/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-security-categorization` | `lessons/nist-security-categorization/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-security-categorization` |
+| `ses_nist-800-53-family` | `lessons/nist-800-53-family/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-800-53-family` |
+| `ses_nist-ssdf-practice` | `lessons/nist-ssdf-practice/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-ai-rmf` | `lessons/nist-ai-rmf/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-800-88-disposal` | `lessons/nist-800-88-disposal/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-fips-140-level` | `lessons/nist-fips-140-level/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-800-61-phase` | `lessons/nist-800-61-phase/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-800-61-phase` |
 
 <!-- lessons:end -->

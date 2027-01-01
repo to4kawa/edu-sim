@@ -490,3 +490,13 @@
 | `ses_ipa-e-learning-methods` | `lessons/ipa-e-learning-methods/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_ipa-sqip` | `lessons/ipa-sqip/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_ipa-untrusted-source` | `lessons/ipa-untrusted-source/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-nist-adaptation` | `lessons/gov-nist-adaptation/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-ipa-guide-cloud` | `lessons/gov-ipa-guide-cloud/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-vuln-triage-policy` | `lessons/gov-vuln-triage-policy/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-cvss-report` | `lessons/gov-cvss-report/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-password-policy` | `lessons/gov-password-policy/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-incident-scale` | `lessons/gov-incident-scale/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-backup-321` | `lessons/gov-backup-321/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-supplier-cvss` | `lessons/gov-supplier-cvss/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-log-retention` | `lessons/gov-log-retention/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-mfa-rollout` | `lessons/gov-mfa-rollout/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |

@@ -119,6 +119,19 @@ npm run verify:all                             # 同じ検査を全教材に行�
 - pre-push：`npm install` で `.githooks/pre-push` が有効になり、push の前にカタログ検査・版上げ検査・ビルドだけが自動で動きます（`npm run check:push`、数秒）。
 - デプロイ：push されると GitHub Actions が `npm run check` → 版上げ検査 → `npm run build` の順に実行し、通ったら Cloudflare Pages へデプロイします。実行中のデプロイは中止せず、後から来た push は最新の 1 件だけが待ちます。公開対象はトップページ・`catalog.jsonl`・`tracks.json`・`courses.json`・`404.html`・`common-spec.yaml`・カタログにある各教材の `index.html` と `spec.yaml`・生成したコースページとダウンロード用 zip のみです（`.assetsignore` は Pages デプロイでは効かないため、許可リスト方式にしています）。
 
+### 教材のPRをマージした後の整理
+
+マージ担当の定型作業は `scripts/finish-merge.mjs` で行います。
+
+```sh
+# マージ済み教材の行を next.tsv から消し、コース未登録なら courses.json へ登録して verify まで実行する
+node scripts/finish-merge.mjs <教材id>... [--course <コースid>] [--after <教材id>]
+# master を取り込んで catalog.jsonl に競合が残ったとき、両側の行を id で和集合にする（同じ id は version が大きいほうを残し、同じ version で中身が違う行はエラーにします）。競合マーカーが無く重複行だけのときも同じです
+node scripts/finish-merge.mjs --resolve-catalog
+```
+
+書かずに内容だけ確認するときは `--dry-run`、verify を省くときは `--no-verify` を付けます。
+
 トップページをローカルで確認するには `npm run build` の後に `dist/index.html` を開いてください（`file://` でも埋め込みデータで一覧が出ます）。配信して cross-check する場合は `dist/` を HTTP サーバーで配信してください（例: `python -m http.server 8000 --directory dist`）。
 
 注意: 削除したファイルが Pages の保持コピーとして最大7日間カスタムドメインで残ることがあります（ゾーンキャッシュのpurgeでは消えません）。急ぐ場合はWAFカスタムルールで該当パスをBlockしてください。また、GitHub Actionsデプロイとの二重化を避けるため、PagesのGit連携のAutomatic deploymentsは切った状態を維持してください。

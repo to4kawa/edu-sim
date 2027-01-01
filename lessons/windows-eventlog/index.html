@@ -87,7 +87,7 @@
 <body>
 <header>
   <a class="home" href="../">← 一覧</a>
-  <h1>Windows イベントログと AD 基礎シミュレータ <span data-version="1.1.0" style="font-size:11px;font-weight:400;opacity:.7">v1.1.0</span></h1>
+  <h1>Windows イベントログと AD 基礎シミュレータ <span data-version="1.1.1" style="font-size:11px;font-weight:400;opacity:.7">v1.1.1</span></h1>
   <span id="shown" class="dim"></span>
   <button class="btn" id="reset">リセット</button>
 </header>
@@ -180,7 +180,7 @@
     ["10:16:22","Security",4771,"DC01","TargetUserName=suzuki;IpAddress=203.0.113.77;Status=0x18;ServiceName=krbtgt"],
     ["10:17:10","Security",4625,"DC01","TargetUserName=yamada;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC000006A"],
     ["10:17:28","Security",4625,"DC01","TargetUserName=admin.ops;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC000006A"],
-    ["10:18:05","Security",4740,"DC01","TargetUserName=yamada;CallerComputerName=203.0.113.77;SubjectUserName=DC01$"],
+    ["10:18:05","Security",4740,"DC01","TargetUserName=yamada;CallerComputerName=WIN-K3F9;SubjectUserName=DC01$"],
     ["10:18:06","Security",4625,"DC01","TargetUserName=yamada;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC0000234"],
     ["10:20:11","Security",4625,"DC01","TargetUserName=helpdesk;LogonType=3;IpAddress=203.0.113.77;Status=0xC000006D;SubStatus=0xC000006A"],
     ["11:02:44","Security",4624,"FS01","TargetUserName=sato;LogonType=3;IpAddress=10.20.30.11;WorkstationName=PC-SATO"],
@@ -220,7 +220,7 @@
   const EXPLAIN = {
     4624: "ログオン成功。LogonType でログオンの種類(2=対話型、3=ネットワーク、10=リモートデスクトップ)が分かる。",
     4625: "ログオン失敗。Status は 0xC000006D(ユーザー名かパスワードが違う)が多く、詳しい理由は SubStatus に入る。",
-    4740: "アカウントがロックアウトされた。IpAddress は無く、原因となったコンピューター名が CallerComputerName に入る。",
+    4740: "アカウントがロックアウトされた。IpAddress は無く、CallerComputerName には IP ではなくコンピューター名が入る。送信元 IP は直前の 4625 の IpAddress で確認する。",
     4768: "Kerberos の TGT(チケット保証チケット)要求。ドメインログオンの最初の段階。Status 0x0 は成功。",
     4771: "Kerberos 事前認証の失敗。Status 0x18 はパスワード誤り。",
     4672: "管理者など特別な特権を持つログオンの直後に記録される。管理者権限でのログオンの目安。",
@@ -340,8 +340,21 @@
           if (key.t !== "word") throw new Error("FilterHashtable のキーを解釈できません: " + key.v);
           if (!toks[i + 1] || toks[i + 1].t !== "=") throw new Error("FilterHashtable は Key=Value の形で書きます: " + key.v);
           i += 2;
-          const vals = [litValue(toks[i])]; i++;
-          while (toks[i] && toks[i].t === ",") { vals.push(litValue(toks[i + 1])); i += 2; }
+          const vals = [];
+          if (toks[i] && toks[i].t === "@") {
+            i++;
+            if (!toks[i] || toks[i].t !== "(") throw new Error("配列は @(...) の形で書きます");
+            i++;
+            if (!toks[i] || toks[i].t !== ")") {
+              vals.push(litValue(toks[i])); i++;
+              while (toks[i] && toks[i].t === ",") { vals.push(litValue(toks[i + 1])); i += 2; }
+            }
+            if (!toks[i] || toks[i].t !== ")") throw new Error("配列の ) が閉じられていません");
+            i++;
+          } else {
+            vals.push(litValue(toks[i])); i++;
+            while (toks[i] && toks[i].t === ",") { vals.push(litValue(toks[i + 1])); i += 2; }
+          }
           pairs.push([lc(key.v), vals]);
           if (toks[i] && toks[i].t === ";") i++;
         }
@@ -605,13 +618,13 @@
     { id: "lockout", prompt: "アカウントのロックアウト(4740)を表示し、ロックされたアカウント(TargetUserName)を確認する",
       hint: "ロックアウト専用のイベント ID を -FilterHashtable の Id に指定します。表示された行の TargetUserName がロックされたアカウントです。",
       ref: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4740}",
-      answer: "4740 は 1 件で、TargetUserName は yamada です。4740 には IpAddress が無く、原因となったコンピューター名は CallerComputerName（203.0.113.77）に入ります。" },
+      answer: "4740 は 1 件で、TargetUserName は yamada です。4740 には IpAddress が無く、CallerComputerName には IP ではなくコンピューター名（WIN-K3F9）が入ります。送信元 IP は直前の 4625 の IpAddress（203.0.113.77）で確認します。" },
     { id: "rdp-success", prompt: "ログオン成功(4624)のうち、リモートデスクトップ(LogonType 10)だけを表示する。スプレーと同じ送信元 IP からの成功がないか見る",
       hint: "ログオン成功のイベント ID に絞り、LogonType が 10 の行だけを Where-Object で残します（2 は対話型、3 はネットワーク、10 はリモートデスクトップ）。",
       ref: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624} | Where-Object { $_.LogonType -eq 10 }",
       answer: "LogonType 10 は 2 件です。1 件は 10.20.30.40 からの正規の管理作業で、もう 1 件は 203.0.113.77 から admin.ops が成功した不審な RDP です。LogonType 2（対話型）・3（ネットワーク）とは別です。" },
     { id: "account-and-group-changes", prompt: "ユーザー作成(4720)とグループへのメンバー追加(4728 / 4732)を表示する",
-      hint: "Id にはカンマ区切りで複数のイベント ID を書けます。ユーザー作成と、グローバルグループ／ローカルグループへの追加をまとめて指定します。",
+      hint: "Id にはカンマ区切り（Id=4720,4728,4732）でも配列 @(…)（Id=@(4720,4728,4732)）でも複数のイベント ID を書けます。ユーザー作成と、グローバルグループ／ローカルグループへの追加をまとめて指定します。",
       ref: "Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4720,4728,4732}",
       answer: "4720（ユーザー作成）・4728（Domain Admins へのメンバー追加）・4732（Administrators へのメンバー追加）が各 1 件、計 3 件です。4672 は特権の割り当てで、メンバー追加ではありません。" },
     { id: "service-install", prompt: "System ログのサービスインストール(7045)を表示する",

@@ -22,7 +22,7 @@
 
 <!-- lessons:start -->
 
-教材 491 本（日付は UTC）
+教材 501 本（日付は UTC）
 
 | 作成セッション | 担当 | 作成日 | 現在の版（更新日） | 解き直し | 修正セッション |
 | --- | --- | --- | --- | --- | --- |
@@ -517,6 +517,16 @@
 | PR（opencode 以外） | `lessons/req-ambiguous/` | - | v1.0.0（2027-01-01） | - | - |
 | PR（opencode 以外） | `lessons/req-conflict/` | - | v1.0.0（2027-01-01） | - | - |
 | PR（opencode 以外） | `lessons/req-acceptance/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/data-code-table/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/data-lineage/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/data-definition/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/data-name-matching/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/pm-change-impact/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/sec-human-factors/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/sec-boot-chain/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/sec-ics-priority/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/biz-flow-bottleneck/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/learn-unknown-tool/` | - | v1.0.0（2027-01-01） | - | - |
 
 <!-- lessons:end -->
 | `ses_nist-800-63b-password` | `lessons/nist-800-63b-password/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-800-63b-password` |

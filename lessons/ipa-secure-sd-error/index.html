@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>エラーメッセージの扱い（スタックトレースを隠し、ログと分担する）</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 2px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 10px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>エラーメッセージの扱い（スタックトレースを隠し、ログと分担する） <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>はじめに</summary>
+      <p><strong>できるようになること:</strong> エラー画面に出してよい情報と、サーバログに残すべき詳細を見分けられます。</p>
+      <p><strong>進め方:</strong> 資料を見て選択肢を選び、「回答」を押します。不正解時は選んだ選択肢ごとの理由が表示されます。</p>
+      <p><strong>解く順番:</strong> 順不同です。再読み込みで最初に戻ります。</p>
+    </details>
+    <details class="card">
+      <summary>前提知識と読み方の決まり</summary>
+      <p><strong>前提知識:</strong> 前提教材「テスト戦略の設計」（sw-testing-strategy）で、層ごとの確認の置き場所や失敗条件の確かめ方を扱いました。本教材はその上に、失敗が起きたときに何を表示し、何を記録するかという観点を重ねます。</p>
+      <p><strong>読み方の決まり:</strong> 単一選択では正しいものを1つ、複数選択ではあてはまるものをすべて選んで「回答」ボタンを押してください。未選択のときは判定しません。選択を書き直すと、その問題の判定は消えます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>架空の値の前提:</strong> 例外名、内部ホスト名、ファイル名と行番号、テーブル名などは教材上の架空の値です。各問題の材料に、判定に使う文言を書き直しています。特定の製品やフレームワークの既定値・細部は断定しません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>資料（規則と8題の一覧）</h2>
+      <div class="docsec">
+        <h3>エラーメッセージとサーバログの規則（要点）</h3>
+        <p><strong>画面とログの分担:</strong> 利用者画面には、失敗した旨と「時間をおいて再試行してください」などの<strong>次の行動</strong>を一般的な文言で出します。原因を調べるために必要な詳細は、画面ではなく<strong>サーバログ</strong>に残します。</p>
+        <p><strong>画面に出さない内部情報:</strong> 例外名、<strong>スタックトレース</strong>（例外の発生箇所まで示す連なり）、SQL やデータベース名、内部ファイルパスと行番号、内部ホスト名などは、内部の作りを知る手がかりになりえます。利用者画面にも API の応答にも入れません。</p>
+        <p><strong>デバッグ表示と本番:</strong> 例外や内部パスを含む詳細なデバッグ表示は、開発中に原因を見つける助けになりますが、<strong>本番では無効</strong>にします。本番で画面に出すのは一般的な文言にし、詳細はサーバログで開発・運用者が確認します。</p>
+        <p><strong>入力検証との区別:</strong> 利用者自身の入力に関する結果（メールアドレスの形式、入力値の範囲など）は、直せるよう<strong>具体的に</strong>示せます。内部の接続失敗など、自分では直せない原因は一般的な文言にします。</p>
+        <p><strong>API の応答:</strong> API の応答も受け取り側で読める情報です。一般的な失敗メッセージと<strong>問い合わせ用識別子</strong>だけを入れ、例外名・内部接続先・ファイルと行番号はサーバログに残します。</p>
+        <p><strong>ログに残すことと残さないこと:</strong> 日時、リクエストを識別する番号、処理の段階、例外の種別、失敗箇所などは調査のために残します。一方、パスワード・認証トークン・カード番号などの<strong>秘密は残さないかマスク</strong>し、詳細なログは権限のある人が見られる場所に置きます。</p>
+        <p><strong>問い合わせ番号:</strong> 画面に<strong>原因を含まない問い合わせ番号</strong>を表示し、利用者が伝えると、サポートはその番号に対応する詳細ログを確認できます。</p>
+      </div>
+      <div class="tablewrap"><table id="dataTable"></table></div>
+      <p class="note">サイト名・例外名・内部ホスト名・ファイル名はすべて架空です。判定に使う文言は各問題にも書き直しています。</p>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>用語の早見表</summary>
+      <p><strong>スタックトレース:</strong> 例外がどこで起き、どの処理をたどって来たかを示す内部情報の連なり。利用者画面には出しません。</p>
+      <p><strong>サーバログ:</strong> サーバ側に残す調査用の記録。日時・識別番号・処理の段階・例外の種別・失敗箇所などを残し、秘密は残しません。</p>
+      <p><strong>デバッグ表示:</strong> 例外や内部パスを含む詳細なエラー表示。開発時は確認に使えますが、本番利用者には公開しません。</p>
+      <p><strong>入力検証メッセージ:</strong> 利用者自身の入力に関する結果（形式や範囲）を示す画面の文言。直せるよう具体的に示せます。</p>
+      <p><strong>問い合わせ番号:</strong> 原因を含まない識別子。画面に表示し、サポートが対応する詳細ログを見つけるために使います。</p>
+      </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"exposed-stack-trace-on-screen", multiple:false, accept:["c"], reject:["a","b"],
+    prompt:"決済エラー画面に表示された情報の扱いとして問題な点を1つ選ぶ",
+    material:"架空のチケット予約サイトで、決済の直前に処理が失敗しました。ログイン中の一般利用者に表示された画面には、次の文言がそのまま出ていました。「処理に失敗しました。java.lang.NullPointerException、at com.example.ticket.PaymentDao.create(PaymentDao.java:142)、接続先データベース ticket-db.internal の orders テーブルを更新中に発生」。画面に出ている情報の扱いとして問題な点を選びます。",
+    hint:"利用者が次の行動に必要な情報と、内部の実装に関わる情報を分けます。例外名、ファイルや行番号、接続先やテーブル名が誰に見えているか考えます。",
+    explanation:"正解は c です。例外名やスタックトレースの行、内部のデータベース接続先やテーブル名など、利用者に不要な内部情報が画面に出ています。これらは内部の作りを知る手がかりになりえます。失敗したこと自体や再試行を促すことは利用者に伝える必要がありますが、言語や文の短さが問題なのではありません。",
+    choices:[
+      { key:"a", text:"エラーが日本語ではなく英語の例外名で表示されること自体が問題であり、内容はそのまま利用者に伝えてよい", why:"問題は言語ではなく、内部情報が画面に出ていることです。" },
+      { key:"b", text:"再試行を促す一文がないことだけが問題であり、表示された詳細はそのままでよい", why:"一文の有無より、例外や内部接続先などの詳細が出ていることが問題です。" },
+      { key:"c", text:"例外名・スタックトレース・内部のデータベース接続先やテーブル名など、利用者に不要な内部情報が画面に出ている", why:"内部情報が画面に出ると、作りを知る手がかりになりえます。画面は一般的な文言にします。" },
+      { key:"d", text:"処理が失敗したことを画面に表示したこと自体が問題であり、利用者には何も知らせない方がよい", why:"失敗したことや次の行動は利用者に伝える必要があります。出してはいけないのは内部の詳細です。" } ] },
+  { id:"screen-log-split", multiple:true, accept:["b","c","e"], reject:["b,c","b,c,e,a"],
+    prompt:"画面表示とサーバログの分担として正しいものをすべて選ぶ",
+    material:"架空のチケット予約サイトで、決済処理がサーバ内部で失敗しました。利用者の画面に何を表示し、サーバ側に何を残すかを考えます。利用者に分かる範囲と、原因を調べるために必要な範囲は同じとは限りません。",
+    hint:"画面側とログ側で、置く情報を分けます。利用者向けには失敗したことと次の行動、調査用には原因を追える情報という分担です。",
+    explanation:"正解は b、c、e です。画面には一般的な文言と次の行動を出し、詳細はサーバログに残します。a、d のように画面にも詳細を出すと内部情報が漏れ、f のようにログに詳細を残さなければ原因を調べられません。",
+    choices:[
+      { key:"a", text:"画面にもサーバログにも、同じ例外メッセージとスタックトレースをそのまま出す", why:"画面に詳細を出すと内部情報が利用者に見えます。詳細はログ側に置きます。" },
+      { key:"b", text:"画面には「処理できませんでした」などの一般的な文言と、再試行などの次の行動を出す", why:"利用者には失敗したことと次の行動が伝われば、詳細は不要です。" },
+      { key:"c", text:"日時、処理の段階、例外の種別など、原因を調べるために必要な詳細はサーバログに残す", why:"調査に必要な詳細はログに残します。画面に出さないことと、残さないことは別です。" },
+      { key:"d", text:"利用者が自分で原因を直せるようにするため、画面にスタックトレースを表示する", why:"利用者は内部の作りを直す立場ではありません。スタックトレースは画面に出しません。" },
+      { key:"e", text:"画面に出さなかった詳細は、調査できるようサーバログで確認できる形にする", why:"画面に出さない詳細は、保管場所をログに移します。" },
+      { key:"f", text:"サーバログに詳細を残すと漏れるため、ログには一般的な文言だけを残し、例外は記録しない", why:"ログに何も残さなければ、失敗の原因を後から調べられません。" } ] },
+  { id:"production-debug-display-off", multiple:false, accept:["d"], reject:["a","b"],
+    prompt:"本番環境でのデバッグ表示の扱いとして正しいものを1つ選ぶ",
+    material:"開発中は、例外やファイルパスを含む詳細なデバッグ表示があると原因を見つけやすくなります。同じ詳細表示を本番のサイトでも有効にし、一般利用者にそのまま見せる案が出ています。本番での扱いとして正しいものを選びます。",
+    hint:"開発中に詳細を見る人と、本番で画面を見る人は同じではありません。公開される環境が変わる点に注目します。",
+    explanation:"正解は d です。本番では詳細なデバッグ表示を無効にし、詳細はサーバログで開発・運用者が確認します。a、c のように一般利用者に詳細を出すと内部情報が公開され、b のように開発時まで詳細をなくしたりログを止めたりすると開発や調査が難しくなります。",
+    choices:[
+      { key:"a", text:"本番でもデバッグ表示を有効にし、利用者にエラー画面のスクリーンショットを送ってもらって原因を調べる", why:"利用者に詳細画面を見せること自体が、内部情報の公開になります。" },
+      { key:"b", text:"開発環境でも詳細表示をやめ、例外はログにも記録しない", why:"開発時に詳細を見たり、ログに残したりすることは調査に必要です。本番に公開しないことと混同しないようにします。" },
+      { key:"c", text:"本番の詳細表示は、ログイン中の利用者にだけ公開すれば問題ない", why:"ログイン中の一般利用者にも、例外や内部パスは不要な情報です。" },
+      { key:"d", text:"本番では詳細なデバッグ表示を無効にし、詳細はサーバログで開発・運用者が確認する", why:"本番で画面に出すのは一般的な文言にし、詳細はログ側に残します。" } ] },
+  { id:"validation-message-scope", multiple:true, accept:["a","b","f"], reject:["a,b","a,b,c,f"],
+    prompt:"利用者画面に具体的に出してよい情報をすべて選ぶ",
+    material:"架空の予約サイトの入力画面です。メールアドレスの形式が違う場合、購入枚数が上限を超えた場合、決済サーバへの接続に失敗した場合があります。利用者自身の入力に関する結果と、サーバ内部の失敗では、画面に出す詳しさを変えます。教材の規則に沿って、正しいものをすべて選びます。",
+    hint:"自分の入力が原因のときは、直し方を具体的に伝えられます。内部の接続失敗など、自分では直せない原因は一般的な文言にします。",
+    explanation:"正解は a、b、f です。自分の入力に関する検証結果は具体的に示せます。c、e のように内部の接続情報や例外を出すと内部情報が公開され、d のように検証結果まで曖昧にすると、利用者は入力を直せません。",
+    choices:[
+      { key:"a", text:"メールアドレスが形式に合わないなど、利用者自身の入力に関する検証結果", why:"自分の入力に関する結果は、直せるよう具体的に示せます。" },
+      { key:"b", text:"購入枚数が上限を超えたなど、入力値の範囲に関する検証結果", why:"入力値の範囲も、利用者が直せる情報です。具体的に示せます。" },
+      { key:"c", text:"決済サーバへの接続に失敗したとき、内部ホスト名やデータベース接続先を画面に表示する", why:"内部の接続先は利用者に不要な情報です。画面は一般的な文言にします。" },
+      { key:"d", text:"入力エラーでも、どの項目が違うかを示さず、常に「エラー」とだけ表示する", why:"自分の入力に関する検証結果まで曖昧にすると、利用者は直し方を知ることができません。" },
+      { key:"e", text:"内部処理の例外名を画面に出し、利用者にその文言を開発者へ送ってもらう", why:"例外名は内部情報です。画面には出さず、ログに残します。" },
+      { key:"f", text:"失敗した旨と、「時間をおいて再試行してください」など次の行動を、原因の詳細なしに表示する", why:"内部で失敗したときは、一般的な文言と次の行動を伝えます。" } ] },
+  { id:"api-error-hides-internals", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"API がサーバエラーを返すときの扱いとして正しいものを1つ選ぶ",
+    material:"架空の予約 API では、サーバ内部で失敗したときに、応答の message に「java.lang.NullPointerException が com.example.ticket.PaymentDao.create で発生し、ticket-db.internal の orders テーブル更新に失敗しました（PaymentDao.java:142）」と書いてそのまま返しています。API の応答を受け取る側が、この扱いをどう直すべきかとして正しいものを選びます。",
+    hint:"画面ではなくても、API の応答は利用者側や受け取り側で読める情報です。画面と同じく、内部情報が含まれていないか見ます。",
+    explanation:"正解は b です。API の応答でも、一般的な失敗メッセージと問い合わせ用の識別子などにし、例外名・内部接続先・ファイルと行番号はサーバログに残します。a のように詳細を返すと、開発者でなくても応答を読めます。c、d も、応答を読める側に内部情報を渡す形です。",
+    choices:[
+      { key:"a", text:"開発に便利なため、例外クラス名・内部接続先・ファイルと行番号を含めた応答のまま返す", why:"API の応答は開発者以外でも読めます。内部情報は応答に入れません。" },
+      { key:"b", text:"応答には一般的な失敗メッセージと問い合わせ用識別子だけを入れ、詳細はサーバログに残す", why:"API でも画面と同じ分担にします。詳細はログ側です。" },
+      { key:"c", text:"利用者のアプリが例外を画面に表示するので、開発者への連絡のために内部情報も含めてよい", why:"表示される前提でも、内部情報が利用者に見える形は変わりません。" },
+      { key:"d", text:"API の応答は画面ではないため、内部情報を含めても利用者に見える経路にはならない", why:"応答は受け取り側で読める情報です。画面でないため安全とはいえません。" } ] },
+  { id:"log-contents-and-secrets", multiple:true, accept:["a","c","e"], reject:["a,c","a,c,e,b"],
+    prompt:"サーバログに残す内容として適切なものをすべて選ぶ",
+    material:"架空の予約サイトで決済が失敗したときの調査用サーバログです。画面には一般的な文言だけを出し、詳細はこのログで確認する前提です。ログに記録する内容として適切なものをすべて選びます。ログを調査に使う一方で、秘密情報そのものを残すかどうかも見ます。",
+    hint:"調査に必要な情報と、残してはいけない秘密情報を分けます。例外や発生箇所までなくす必要があるかも考えます。",
+    explanation:"正解は a、c、e です。日時や識別番号、例外と失敗箇所は調査に必要です。b のように秘密を全文残したり、d のように見られる範囲を広げたりすると、ログ自体が漏えい時の情報源になります。f のように調査情報までなくす必要はありません。",
+    choices:[
+      { key:"a", text:"発生日時、リクエストを識別する番号、処理の段階、例外の種別を記録する", why:"調査の手がかりとして、日時や識別番号、段階と種別を残します。" },
+      { key:"b", text:"パスワードと認証トークンを全文記録し、調査時に誰でも参照できるようにする", why:"秘密情報を全文残すと、ログが漏れたときに悪用されやすくなります。" },
+      { key:"c", text:"画面に出さなかった例外の内容と失敗箇所を、調査用にサーバログへ記録する", why:"画面に出さない詳細は、調査のためにログに残します。" },
+      { key:"d", text:"権限のない人にも見られる場所へ、内部パスやデータベース接続情報を含むログを置く", why:"詳細なログは、見られる範囲を制限できる場所に置きます。" },
+      { key:"e", text:"カード番号やトークンはログに残さず、必要な場合はマスクして記録する", why:"秘密情報は残さないか、マスクします。調査に不要な形で残しません。" },
+      { key:"f", text:"秘密情報を残さないため、例外の種別や処理の段階もログに一切記録しない", why:"秘密情報と調査情報は別です。例外の種別などは記録できます。" } ] },
+  { id:"support-reference-code", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"サポートへ連絡するときの仕組みとして正しいものを1つ選ぶ",
+    material:"架空の予約サイトでは、サーバ内部で失敗すると利用者には一般的な文言だけが表示されます。サポート担当は、問い合わせを受けた利用者の失敗の原因を調べる必要があります。利用者にも分かる形で、サポートが対応する詳細ログを見つけられる仕組みとして正しいものを選びます。",
+    hint:"利用者に原因そのものを渡す必要はありません。原因を含まない識別子が、ログとの対応付けに使えないか考えます。",
+    explanation:"正解は a です。画面には原因を含まない問い合わせ番号を表示し、利用者がそれを伝えると、サポートは番号に対応する詳細ログを確認できます。b、c のように内部情報を利用者に渡す必要はなく、d のように対応付けがないと、一般文言だけではどの失敗かを特定しにくくなります。",
+    choices:[
+      { key:"a", text:"原因を含まない問い合わせ番号を画面に表示し、その番号に対応する詳細ログをサポートが確認する", why:"番号は原因を含まない識別子です。詳細は番号に対応するログで確認します。" },
+      { key:"b", text:"スタックトレースを画面に表示し、利用者に全文をメールで送ってもらう", why:"スタックトレースは内部情報です。利用者に渡す形にしません。" },
+      { key:"c", text:"内部のデータベース接続先を表示し、利用者にその名前を伝えてもらう", why:"接続先は利用者に不要な内部情報です。対応付けには識別子を使います。" },
+      { key:"d", text:"問い合わせ番号は作らず、一般的な文言だけを表示して、対応するログとは結び付けない", why:"対応付けがないと、どの失敗か特定しにくくなります。識別子で結び付けます。" } ] },
+  { id:"error-design-review", multiple:true, accept:["b","c","f"], reject:["b,c","b,c,d,f"],
+    prompt:"エラーメッセージの設計見直しとして正しいものをすべて選ぶ",
+    material:"架空の予約サイトのエラー処理の見直しです。画面表示、サーバログ、本番環境でのデバッグ表示を含めて考えます。教材の規則に合うものをすべて選びます。",
+    hint:"画面は一般文言、詳細はログ、秘密はログにも残さない、本番はデバッグ表示なしという四つの軸を見ます。",
+    explanation:"正解は b、c、f です。画面には一般文言と次の行動を出し、詳細はアクセスを制限したログに残し、秘密は残しません。本番ではデバッグ表示を無効にします。a、d のように画面へ詳細を出すと内部情報が公開され、e のように秘密を全文残すとログ自体が情報源になります。",
+    choices:[
+      { key:"a", text:"例外名やスタックトレースを画面に出し、利用者に原因を自己解決してもらう", why:"利用者は内部の作りを直す立場ではありません。詳細は画面に出しません。" },
+      { key:"b", text:"利用者画面は一般的な失敗文言と次の行動にし、内部の例外・SQL・内部パス・内部ホスト名は出さない", why:"画面には失敗したことと次の行動だけを出し、内部情報は出しません。" },
+      { key:"c", text:"詳細はアクセスを制限したサーバログに残し、パスワードやトークンなどの秘密はログにも残さない", why:"詳細の保管場所はログです。秘密情報は残さない形にします。" },
+      { key:"d", text:"本番でもデバッグ表示を有効にして、詳細なエラー画面を一般利用者に表示する", why:"本番で詳細表示を公開すると、内部情報が利用者に見えてしまいます。" },
+      { key:"e", text:"調査のため、ログに決済情報と認証トークンを全文保存する", why:"秘密情報を全文保存すると、ログ自体が漏えいの対象になります。" },
+      { key:"f", text:"本番ではデバッグ表示を無効にし、開発環境で見ていた詳細を本番利用者には出さない", why:"本番では画面を一般文言にし、詳細はログで確認します。" } ] }
+];
+/* TASKS:END */
+
+// Fictional snippets (exception names, internal hosts and file names below are invented for this lesson).
+const CASES = [
+  { label:"1", scene:"決済エラー画面の表示", assumption:"例外名・スタックトレース・内部接続先が画面に出ている", result:"内部情報は画面に出さず、一般的な文言にする" },
+  { label:"2", scene:"画面とサーバログの分担", assumption:"決済処理がサーバ内部で失敗した", result:"画面は一般文言、詳細はサーバログに残す" },
+  { label:"3", scene:"本番環境のデバッグ表示", assumption:"開発時の詳細表示を本番でも有効にする案", result:"本番ではデバッグ表示を無効にし、詳細はログで確認する" },
+  { label:"4", scene:"入力検証と内部失敗の区別", assumption:"入力形式の誤りと内部接続の失敗が混ざっている", result:"自分の入力は具体的に、内部の失敗は一般文言に分ける" },
+  { label:"5", scene:"API のエラー応答", assumption:"例外名・内部接続先・行番号を含む応答を返している", result:"応答は一般文言と識別子だけにし、詳細はログに残す" },
+  { label:"6", scene:"サーバログの記録内容", assumption:"調査用ログに残す情報と秘密情報が混ざっている", result:"調査情報は残し、秘密は残さないかマスクする" },
+  { label:"7", scene:"サポートとの対応付け", assumption:"一般文言だけでは失敗を特定できない", result:"原因を含まない問い合わせ番号で詳細ログと結び付ける" },
+  { label:"8", scene:"エラーメッセージの設計見直し", assumption:"画面・ログ・本番デバッグ表示をまとめて見直す", result:"資料の原則に合うものだけを選ぶ" }
+];
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+// Leak-token checks: the bad screen and API examples contain the fictional internal
+// markers, while the recommended generic screen and API wordings contain none of them.
+{
+  const leakTokens = ["NullPointerException", "PaymentDao.java:142", "ticket-db.internal", "orders テーブル"];
+  const badTexts = [
+    TASKS.find(t => t.id === "exposed-stack-trace-on-screen").material,
+    TASKS.find(t => t.id === "api-error-hides-internals").material
+  ];
+  for (const token of leakTokens){
+    console.assert(badTexts.every(s => s.includes(token)), "bad example contains leak token: " + token);
+  }
+  const genericTexts = [
+    "処理できませんでした",
+    "時間をおいて再試行してください",
+    TASKS.find(t => t.id === "screen-log-split").choices.find(c => c.key === "b").text,
+    TASKS.find(t => t.id === "validation-message-scope").choices.find(c => c.key === "f").text,
+    TASKS.find(t => t.id === "api-error-hides-internals").choices.find(c => c.key === "b").text
+  ];
+  for (const token of leakTokens){
+    console.assert(genericTexts.every(s => !s.includes(token)), "generic wording has no leak token: " + token);
+  }
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+(function renderData(){
+  const head = el("tr", {},
+    el("th", {}, "題"),
+    el("th", {}, "場面（架空）"),
+    el("th", {}, "想定"),
+    el("th", {}, "結果"));
+  const body = CASES.map(e => el("tr", {},
+    el("td", {}, e.label),
+    el("td", {}, e.scene),
+    el("td", {}, e.assumption),
+    el("td", {}, e.result)));
+  $("dataTable").append(el("caption", {}, "8題の場面と結果の一覧"), el("thead", {}, head), el("tbody", {}, ...body));
+})();
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "あてはまるものをすべて選ぶ" : "1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "対象節: "), task.material),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

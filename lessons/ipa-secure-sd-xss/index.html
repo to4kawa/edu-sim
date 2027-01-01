@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XSS の読み取り（エスケープの原則・出力先ごとの対策・CSP）</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 2px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 10px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>XSS の読み取り（エスケープの原則・出力先ごとの対策・CSP） <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>はじめに</summary>
+      <p><strong>できるようになること:</strong> XSS をエスケープの原則と出力先ごとの対策で読み分け、CSP を多層防御として位置づけられます。</p>
+      <p><strong>進め方:</strong> 資料を見て選択肢を選び、「回答」を押します。不正解時は選んだ選択肢ごとの理由が表示されます。</p>
+      <p><strong>解く順番:</strong> 順不同です。再読み込みで最初に戻ります。</p>
+    </details>
+    <details class="card">
+      <summary>前提知識と読み方の決まり</summary>
+      <p><strong>前提知識:</strong> 前提教材「安全なウェブサイトの作り方を読む」（ipa-secure-web-top10）で、XSS などのリスク名と、対策が埋め込み先ごとに違うことの入口を扱いました。本教材はその上に、XSS の対策の原則を重ねます。</p>
+      <p><strong>読み方の決まり:</strong> 単一選択では正しいものを1つ、複数選択ではあてはまるものをすべて選んで「回答」ボタンを押してください。未選択のときは判定しません。選択を書き直すと、その問題の判定は消えます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>用語と定義の前提:</strong> CSP や属性の意味は資料と各問題の材料に定義を書き直しています。特定の製品やブラウザの既定値・細部は断定しません。設計メモ・画面コード・サイト名はすべて架空です。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>資料（規則と8題の一覧）</h2>
+      <div class="docsec">
+        <h3>XSS 対策の規則（要点）</h3>
+        <p><strong>エスケープの原則:</strong> 入力をデータとして扱い、<strong>出力先の解釈に合わせて符号化</strong>します。文字列がタグやスクリプトとして解釈・実行されない形にします。保存時に一度だけ処理することや、禁止する言葉を取り除くことだけでは、出力先ごとの対策の代わりにはなりません。</p>
+        <p><strong>出力先ごとの対策:</strong> HTML 本文では &amp;・&lt;・&gt; を置き換えてテキストとして扱わせます。引用符で囲まれた属性値では<strong>引用符も</strong>置き換えて属性の外へ出られないようにします（引用符なし属性は空白で途切れるため、引用符で囲む前提にします）。&lt;script&gt; 内の JavaScript 文字列では、HTML エスケープだけでは不十分で、<strong>JS 向けの符号化</strong>と、&lt;/script&gt; で抜け出せない形にすることが必要です。href では、許可するスキームを検証して URL として符号化します。</p>
+        <p><strong>種類と DOM への書き込み:</strong> 保存されて後で表示される形が<strong>保存型</strong>、その場の応答に反射される形が<strong>反射型</strong>、クライアント側スクリプトが DOM 上の入力を危険な挿入方法で書く形が<strong>DOM 型</strong>です。innerHTML は文字列を HTML として解釈して挿入するため危険です。textContent やテキストノードで挿入すれば、テキストとして扱えます。</p>
+        <p><strong>入力検証:</strong> 禁止するものを列挙するブラックリストは列挙しきれない形を見落とします。許す形式を絞る許可リストは補助として役立ちますが、出力先ごとのエスケープの代わりにはなりません。</p>
+        <p><strong>CSP:</strong> Content-Security-Policy はブラウザへ示す読み込み制限で、多層防御です。<strong>script-src 'self'</strong> は同じオリジン以外からのスクリプトを制限します。'unsafe-inline' がなければインラインスクリプトは原則実行されません。インラインが必要な場合は一律許可ではなく、サーバが応答ごとに発行する推測されにくい <strong>nonce</strong> を付けたものだけ許可する設計にできます。CSP はエスケープの代わりにはなりません。HttpOnly は JavaScript からの読み取り制限であり、XSS 自体は防ぎません。</p>
+      </div>
+      <div class="tablewrap"><table id="dataTable"></table></div>
+      <p class="note">設計メモ・画面コード・サイト名はすべて架空です。CSP や属性の定義は各問題にも書き直しています。</p>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>用語の早見表</summary>
+      <p><strong>エスケープ（出力符号化）:</strong> 入力をデータとして扱い、出力先の解釈に合わせて特別な記号を無害な形に置き換えること。</p>
+      <p><strong>出力先（コンテキスト）:</strong> 文字列が埋め込まれる場所の解釈の仕方。HTML 本文、引用符付き属性、JavaScript 文字列、URL では必要な対策が違う。</p>
+      <p><strong>保存型・反射型・DOM 型:</strong> それぞれ「保存されて後で表示」「その場の応答に反射」「クライアント側スクリプトが DOM 上の入力を書き込む」経路の違い。</p>
+      <p><strong>DOM 挿入先:</strong> innerHTML のように文字列を HTML として解釈して挿入する書き込み先。textContent はテキストとして挿入する。</p>
+      <p><strong>CSP / nonce / 'unsafe-inline':</strong> ブラウザへの読み込み制限の指示 / 応答ごとに発行する推測されにくい値 / インラインスクリプトを一律許可する指定。</p>
+      <p><strong>ブラックリスト / 許可リスト:</strong> 禁止するものを列挙する方法 / 許す形式だけを通す方法。どちらも入力検証の補助として扱う。</p>
+      </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"escape-at-output-principle", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"XSS を防ぐためのエスケープの原則として正しいものを1つ選ぶ",
+    material:"架空掲示板のコメント欄です。利用者が入力した文字列を、表示時に加工せず HTML としてページに埋め込む案があります。入力された文字列を、ブラウザがタグやスクリプトとして解釈しない形で出すには、どの考え方が正しいかを選びます。",
+    hint:"文字列を「データ」として扱うには、いつ・どこで符号化するかが大切です。入力時に一度だけ行う処理と、出力時に出力先に合わせて行う処理を分けます。",
+    explanation:"正解は b です。入力をデータとして扱い、表示する出力先の解釈に合わせて符号化（エスケープ）することで、文字列がタグやスクリプトとして解釈・実行されない形にします。a の言葉の除去だけでは、別の記法やイベント属性など列挙しきれない形を見落とします。c の保存時の一度だけの HTML エスケープでは、JavaScript 文字列や URL など出力先ごとの対策になりません。d は入力検証だけで、表示時の解釈を安全なものにはしません。",
+    choices:[
+      { key:"a", text:"入力時に \u003cscript> などの言葉だけを取り除けば、表示時のエスケープは不要である", why:"取り除く言葉を列挙するだけでは、別の記法でタグやイベントが作られる形を見落とします。" },
+      { key:"b", text:"入力をデータとして扱い、出力先の解釈に合わせて符号化して、文字列がタグやスクリプトとして解釈されないようにする", why:"出力先ごとに符号化するのが、エスケープの原則です。" },
+      { key:"c", text:"保存時に入力へ一度だけ HTML エスケープすれば、その後のすべての出力先で安全になる", why:"HTML 本文向けの置き換えを、JavaScript 文字列や URL など別の出力先の対策の代わりにできません。" },
+      { key:"d", text:"入力の形式だけを検証すれば、表示時に文字列が HTML として解釈される問題は防げる", why:"入力検証は補助です。表示時の解釈をデータとして扱う符号化とは役割が違います。" } ] },
+  { id:"context-matched-encoding", multiple:true, accept:["a","b","c"], reject:["a,b","a,b,c,d"],
+    prompt:"出力先と対策の対応として正しいものをすべて選ぶ",
+    material:"出力先は、HTML の本文、引用符で囲まれた属性値、\u003cscript> 内の JavaScript 文字列のように解釈の仕方が異なります。各出力先への対策として正しいものをすべて選びます。",
+    hint:"同じ文字列をどこに埋めるかで、危険な文字が変わります。HTML エスケープで足りる先と、専用の符号化がいる先を分けます。",
+    explanation:"正解は a、b、c です。a は HTML 本文では &・<・> を置き換えてテキストとして扱わせます。b は引用符付き属性では引用符も置き換えて属性の外へ出られないようにします。c は JavaScript 文字列では JS 向けに符号化し、引用符やバックスラッシュを処理して <\/script> でスクリプト要素から抜け出せない形にします。d は引用符なし属性が空白で途切れる点、e は URL 符号化だけでは javascript: スキームを検証できない点、f は HTML エスケープだけでは JavaScript 文字列を扱えない点を取り違えています。",
+    choices:[
+      { key:"a", text:"HTML の本文へ出すときは、&・<・> を置き換えてテキストとして扱わせる", why:"HTML 本文では、特別な記号を置き換えてテキストとして扱わせるのが基本です。" },
+      { key:"b", text:"引用符で囲まれた属性値へ出すときは、引用符も含めて置き換えて属性の外へ出られないようにする", why:"属性値では引用符を置き換えて、値を囲む引用符の外へ出られないようにします。" },
+      { key:"c", text:"JavaScript の文字列へ出すときは、JS 向けに符号化し、引用符やバックスラッシュを処理して <\/script> で抜け出せない形にする", why:"JavaScript 文字列では JS 向けの符号化が必要です。HTML エスケープだけでは置き換わりません。" },
+      { key:"d", text:"引用符なしの属性値でも、空白を含む値をそのまま入れれば属性は途切れない", why:"引用符なし属性は空白で値が終わります。属性値は引用符で囲む前提にします。" },
+      { key:"e", text:"href の値に URL エンコードだけをすれば、javascript: スキームの実行は止められる", why:"URL 符号化だけではスキームの検証になりません。href では許可するスキームを検証します。" },
+      { key:"f", text:"JavaScript の文字列でも、HTML エスケープだけで安全になる", why:"スクリプト内では HTML の文字参照の扱いが本文とは違い、引用符やバックスラッシュへの対策が別に必要です。" } ] },
+  { id:"identify-xss-types", multiple:true, accept:["a","c","d"], reject:["a,c","a,c,d,e"],
+    prompt:"XSS の種類の見分けとして正しいものをすべて選ぶ",
+    material:"保存された入力が後で表示される形を保存型（ストアド型）、入力がその場の応答に反射される形を反射型、クライアント側スクリプトが DOM 上の入力を危険な挿入方法で書き込む形を DOM 型と呼びます。各場面と種類の対応として正しいものをすべて選びます。",
+    hint:"入力がどこを通って実行されるかを見ます。保存されてからか、その場の応答か、クライアント側スクリプトの書き込みかで分けます。",
+    explanation:"正解は a、c、d です。a は保存されたコメントが後で別の利用者の表示で実行される保存型、c は検索語がその場の応答に反射される反射型、d は URL の断片をスクリプトが innerHTML で挿入する DOM 型です。b と e は場面と種類が食い違っており、f は保存型の場面に DOM 型の名前を付けています。",
+    choices:[
+      { key:"a", text:"保存されたコメントを後で別の利用者が表示したときに実行される → 保存型 XSS", why:"保存されてから表示時に実行される形です。保存型です。" },
+      { key:"b", text:"検索語をその場で応答ページに含めて表示したときに実行される → 保存型 XSS", why:"その場の応答に反射される形です。保存される形ではありません。" },
+      { key:"c", text:"検索語をその場で応答ページに含めて表示したときに実行される → 反射型 XSS", why:"入力がその場の応答に反射される形です。反射型です。" },
+      { key:"d", text:"URL の断片（# 以降）を読み取るスクリプトが、それを innerHTML でページへ挿入して実行される → DOM 型 XSS", why:"クライアント側スクリプトが DOM 上の入力を危険な挿入方法で書き込む形です。DOM 型です。" },
+      { key:"e", text:"URL の断片を読み取るスクリプトが innerHTML で挿入する → 反射型 XSS", why:"サーバの応答に反射される形ではありません。クライアント側の書き込みです。" },
+      { key:"f", text:"保存されたコメントが後で表示されて実行される → DOM 型 XSS", why:"保存されてから表示される形は保存型です。DOM 型とは区別します。" } ] },
+  { id:"safe-dom-sink", multiple:false, accept:["c"], reject:["a","b"],
+    prompt:"DOM への書き込み方として正しいものを1つ選ぶ",
+    material:"架空サイトの画面スクリプトが、利用者の入力文字列を表示領域に入れます。書き込み方法として正しいものを選びます。innerHTML は文字列を HTML として解釈して挿入する書き方、textContent はテキストとして挿入する書き方です。",
+    hint:"文字列を HTML として解釈させるか、テキストとして扱わせるかが分かれ目です。言葉を取り除く方法と、挿入の仕方そのものを変える方法を比べます。",
+    explanation:"正解は c です。textContent やテキストノードの作成で挿入すれば、文字列は HTML として解釈されずテキストとして表示されます。a の innerHTML は HTML として解釈するため危険です。b の \u003cscript> という言葉の除去だけでは、画像のイベント属性など別の記法を見落とします。d の CSP は多層防御であり、危険な挿入方法自体を安全にはしません。",
+    choices:[
+      { key:"a", text:"文字列を innerHTML で挿入し、HTML として解釈させる", why:"innerHTML は文字列を HTML として解釈して挿入します。入力がマークアップとして解釈されえます。" },
+      { key:"b", text:"innerHTML で挿入する前に \u003cscript> という言葉だけを取り除く", why:"言葉だけを取り除いても、別の記法でマークアップやイベントが作られる形を見落とします。" },
+      { key:"c", text:"文字列を textContent やテキストノードで挿入し、テキストとして扱わせる", why:"テキストとして挿入すれば、文字列は HTML として解釈されません。" },
+      { key:"d", text:"文字列を innerHTML で挿入し、CSP だけを付けて安全にする", why:"CSP は多層防御です。HTML として解釈する挿入方法自体を安全にはしません。" } ] },
+  { id:"url-context-scheme", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"href の出力先への対策として正しいものを1つ選ぶ",
+    material:"架空サイトでは、利用者が登録したホームページ URL を、リンクの href 属性値としてページに出します。登録値として javascript: で始まる文字列も入る前提で、対策として正しいものを選びます。",
+    hint:"href 先では、文字列が URL として解釈されます。文字を置き換えることと、スキーム（https: など URL の種類）を確認することは別の処理です。",
+    explanation:"正解は a です。href では、許可するスキーム（https/http や相対 URL など意図したもの）だけを検証し、URL として符号化して出力します。b の言葉の除去は列挙漏れを招き、c の HTML エスケープだけでは javascript: というスキームの文字自体は残ります。d はリンクの表示文字をエスケープしても、href の中身が URL として解釈される側は安全になりません。",
+    choices:[
+      { key:"a", text:"許可するスキームだけを検証し、URL として符号化してから href に出す", why:"href ではスキームの確認と URL 符号化を合わせます。" },
+      { key:"b", text:"入力から javascript: という文字列を取り除けば、href に入れても安全である", why:"取り除く文字列を列挙する方法は見落としを招きます。許可するスキームを検証します。" },
+      { key:"c", text:"HTML エスケープで &・<・> を置き換えれば、スキームは無効化される", why:"HTML エスケープでは文字列やコロンが残り、スキームとしての解釈は止まりません。" },
+      { key:"d", text:"表示されるリンクの文字だけをエスケープし、href の中身はそのまま出す", why:"危険なのは表示文字ではなく、href の中身が URL として解釈される側です。" } ] },
+  { id:"validation-role", multiple:false, accept:["d"], reject:["a","b"],
+    prompt:"入力検証の役割として正しいものを1つ選ぶ",
+    material:"架空サイトの入力検証の案を比べます。検証の仕方として、禁止するものを列挙する方法と、許す形式を決める方法があります。入力検証の役割として正しいものを選びます。",
+    hint:"禁止リストで「悪いものを並べ尽くす」ことと、許可リストで「よい形式だけを通す」ことは考え方が逆です。検証と出力エスケープの役割も分けます。",
+    explanation:"正解は d です。許可リストで形式・長さ・許す文字などを絞る入力検証は補助として役立ちますが、出力先ごとのエスケープの代わりにはなりません。a は禁止の列挙だけでエスケープを不要とし、b は保存時の除去だけでどの出力先でも使えるとします。c は許可リストの検証だけでエスケープを置き換えるもので、いずれも役割を取り違えています。",
+    choices:[
+      { key:"a", text:"禁止する言葉や文字をすべて列挙して除去すれば、出力エスケープは不要である", why:"列挙しきれない形を見落とします。禁止リストだけでは出力時の符号化の代わりになりません。" },
+      { key:"b", text:"入力時に攻撃に使われそうな文字列を除去できれば、保存した値をどの出力先でもそのまま使える", why:"出力先ごとに必要な符号化は残ります。保存時の除去だけでどの出力先でも安全にはなりません。" },
+      { key:"c", text:"許す形式だけを通す入力検証を行えば、出力エスケープは不要である", why:"入力検証は補助です。出力先に合わせた符号化とは役割が違います。" },
+      { key:"d", text:"許す形式（長さ・文字・値の範囲など）を絞る入力検証は補助として役立つが、出力エスケープの代わりにはならない", why:"許可リスト型の検証は補助に役立ちます。出力先ごとの符号化と併せて考えます。" } ] },
+  { id:"csp-reading", multiple:true, accept:["a","b","c","d"], reject:["a,b,c","a,b,c,d,e"],
+    prompt:"CSP（Content-Security-Policy）の読み方として正しいものをすべて選ぶ",
+    material:"架空サイトがレスポンスヘッダに Content-Security-Policy: default-src 'self'; script-src 'self' を付けます。教材の定義では、CSP はブラウザに「どの読み込み元からのスクリプトなら実行してよいか」を示すもので、'self' は同じオリジン、'unsafe-inline' はインラインスクリプトの許可、nonce はサーバが応答ごとに発行する推測されにくい値を付けたスクリプトだけの許可を表します。各読み方として正しいものをすべて選びます。",
+    hint:"CSP はブラウザへの指示であり、サーバ側の脆弱性そのものを直すものではありません。'self' の範囲と、インラインを許可するかどうかを見ます。",
+    explanation:"正解は a、b、c、d です。a は同じオリジン以外からのスクリプト読み込みを制限します。b は 'unsafe-inline' がなければ、ページに埋め込まれたインラインスクリプトは原則実行されません。c はインラインが必要な場合に一律許可ではなく nonce で対象を絞れます。d は多層防御で、エスケープの代わりにはなりません。e はインライン許可の指定を逆に読んでおり、f は CSP だけでエスケープ不要とするものです。",
+    choices:[
+      { key:"a", text:"script-src 'self' は、同じオリジン以外から読み込むスクリプトを制限する", why:"'self' は同じオリジンを表し、それ以外からのスクリプト読み込みを制限します。" },
+      { key:"b", text:"'unsafe-inline' がなければ、ページに埋め込まれたインラインスクリプトは原則として実行されない", why:"インラインスクリプトの実行には許可の指定が要ります。指定がなければ原則実行されません。" },
+      { key:"c", text:"インラインスクリプトが必要な場合は、'unsafe-inline' で一律に許可する代わりに、nonce を付けたスクリプトだけを許可する設計にできる", why:"一律許可ではなく、nonce を付けた対象だけに絞る設計にできます。" },
+      { key:"d", text:"CSP は多層防御として働くが、出力エスケープの代わりにはならない", why:"CSP はブラウザへの読み込み指示です。文字列をデータとして扱うエスケープとは役割が違います。" },
+      { key:"e", text:"'unsafe-inline' を付けると、インラインスクリプトの実行が制限される", why:"逆です。'unsafe-inline' はインラインスクリプトを許可する指定です。" },
+      { key:"f", text:"CSP を付ければ、出力エスケープは不要になる", why:"CSP は多層防御です。エスケープの代わりにはなりません。" } ] },
+  { id:"xss-design-review", multiple:true, accept:["a","b","c"], reject:["a,b","a,b,c,d"],
+    prompt:"XSS 対策の設計見直しとして正しいものをすべて選ぶ",
+    material:"架空サイトの XSS 対策の設計見直しです。教材の資料の原則に合うものをすべて選びます。「対策を付けたので大丈夫」という言い方になっていないかも見ます。",
+    hint:"出力先ごとのエスケープ、危険な DOM 挿入を避けること、CSP の多層防御が原則です。一つの対策で全部を置き換える案に注意します。",
+    explanation:"正解は a、b、c です。a は出力先ごとの符号化と危険な DOM 挿入の回避、b は CSP を多層防御として併用すること、c は入力検証を補助として位置づけることです。d は CSP だけでエスケープを不要とするもので、e は禁止言葉の列挙だけに頼るもので、f は HttpOnly が XSS 自体を防ぐという取り違えです。",
+    choices:[
+      { key:"a", text:"出力先ごとにエスケープ（符号化）し、innerHTML など危険な挿入先へ未検証の入力を入れない", why:"出力先ごとの符号化と、危険な挿入先を避けることが原則です。" },
+      { key:"b", text:"CSP を多層防御として併用し、'unsafe-inline' は避ける", why:"CSP は多層防御として併用します。インラインの一律許可は避けます。" },
+      { key:"c", text:"入力検証は許す形式を絞る補助として位置づけ、出力エスケープの代わりにしない", why:"入力検証は補助です。出力先ごとの符号化と併せて考えます。" },
+      { key:"d", text:"CSP を付ければ、出力エスケープは不要である", why:"CSP は多層防御であり、文字列をデータとして扱うエスケープの代わりにはなりません。" },
+      { key:"e", text:"\u003cscript> などの言葉を列挙して除去することを主対策にする", why:"列挙しきれない記法を見落とします。出力先ごとの符号化が原則です。" },
+      { key:"f", text:"Cookie に HttpOnly を付ければ、XSS 自体が発生しなくなる", why:"HttpOnly は JavaScript からの読み取り制限です。スクリプトが実行されること自体は防ぎません。" } ] }
+];
+/* TASKS:END */
+
+// Fictional snippets (all memos and code fragments are invented for this lesson; CSP meanings are stated definitions).
+const CASES = [
+  { label:"1", scene:"エスケープの原則", assumption:"コメントをHTMLとして埋め込む案", result:"入力をデータとして扱い出力先に合わせて符号化する" },
+  { label:"2", scene:"出力先ごとの対応", assumption:"HTML本文・引用符付き属性・JS文字列", result:"置き換える文字と符号化の仕方が先ごとに違う" },
+  { label:"3", scene:"XSSの種類", assumption:"保存・即時反射・DOM経由の3場面", result:"保存型・反射型・DOM型を見分ける" },
+  { label:"4", scene:"DOMへの書き込み", assumption:"innerHTML と textContent の比較", result:"テキストとして挿入する書き方を選ぶ" },
+  { label:"5", scene:"href の出力先", assumption:"javascript: で始まる登録値が入るURL欄", result:"許可スキームの検証とURL符号化を合わせる" },
+  { label:"6", scene:"入力検証の役割", assumption:"禁止リストと許可リストの比較", result:"検証は補助でありエスケープの代わりではない" },
+  { label:"7", scene:"CSP の読み取り", assumption:"default-src 'self'; script-src 'self'", result:"同一オリジン限定・インライン原則不可・nonceで絞る" },
+  { label:"8", scene:"設計見直し", assumption:"エスケープ・DOM・検証・CSPの組合せ", result:"一つの対策で置き換えず多層防御にする" }
+];
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+// Escaping checks under the stated rules (HTML text, quoted attribute, JavaScript
+// string, and href scheme allowlist). The payload strings below are test data.
+{
+  const escText = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const escAttr = s => escText(s).replace(/"/g, "&quot;");
+  const payloadTag = "\u003cscript>alert(1)\u003c/script>";
+  const textOut = escText(payloadTag);
+  console.assert(!textOut.includes("<"), "HTML text encoding leaves no raw <");
+  console.assert(textOut === "&lt;script&gt;alert(1)&lt;/script&gt;", "HTML text encoding result");
+  const payloadAttr = '" onmouseover="alert(1)';
+  const attrOut = escAttr(payloadAttr);
+  console.assert(!attrOut.includes('"'), "quoted attribute encoding leaves no raw double quote");
+  const closeTag = "<" + "/script>";
+  const payloadJs = '";alert(1);//' + closeTag;
+  const jsOut = JSON.stringify(payloadJs).replace(/</g, "\\u003c");
+  console.assert(!jsOut.includes(closeTag), "JavaScript string encoding leaves no closing script tag");
+  const allowedScheme = s => /^(https?:\/\/|\/|#)/i.test(s.trim());
+  console.assert(allowedScheme("https://example.invalid/page") === true, "https is allowed");
+  console.assert(allowedScheme("/local/page") === true, "relative path is allowed");
+  console.assert(allowedScheme("javascript:alert(1)") === false, "javascript scheme is not allowed");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+(function renderData(){
+  const head = el("tr", {},
+    el("th", {}, "題"),
+    el("th", {}, "場面（架空）"),
+    el("th", {}, "想定"),
+    el("th", {}, "結果"));
+  const body = CASES.map(e => el("tr", {},
+    el("td", {}, e.label),
+    el("td", {}, e.scene),
+    el("td", {}, e.assumption),
+    el("td", {}, e.result)));
+  $("dataTable").append(el("caption", {}, "8題の場面と結果の一覧"), el("thead", {}, head), el("tbody", {}, ...body));
+})();
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "あてはまるものをすべて選ぶ" : "1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "場面: "), task.material),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

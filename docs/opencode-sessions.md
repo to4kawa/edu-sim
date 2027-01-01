@@ -500,3 +500,13 @@
 | `ses_gov-supplier-cvss` | `lessons/gov-supplier-cvss/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_gov-log-retention` | `lessons/gov-log-retention/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_gov-mfa-rollout` | `lessons/gov-mfa-rollout/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-sd-xss` | `lessons/ipa-secure-sd-xss/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-sd-csrf` | `lessons/ipa-secure-sd-csrf/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-sd-injection` | `lessons/ipa-secure-sd-injection/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-sd-error` | `lessons/ipa-secure-sd-error/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-cloud-shared-responsibility` | `lessons/ipa-cloud-shared-responsibility/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-vulnerability-disclosure` | `lessons/ipa-vulnerability-disclosure/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-telework-security` | `lessons/ipa-telework-security/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-iot-office` | `lessons/ipa-iot-office/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-digital-tax` | `lessons/ipa-digital-tax/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-myjvn-api` | `lessons/ipa-myjvn-api/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |

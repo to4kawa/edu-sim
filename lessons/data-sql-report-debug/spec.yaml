@@ -1,0 +1,232 @@
+schema: sim-spec/v1
+id: data-sql-report-debug
+version: "1.0.0"
+case_sensitive: false
+external_standard: false
+title: 集計SQLの間違い探し
+tool: SQL の実行結果（教材内の表と結果の表。fe-sql の簡易SQLエンジンの部分集合）
+audience: 基本情報のSQL基礎と表の結合、NULLの扱いを学んだ人（data-join と sql-null-trap と data-aggregate を終えた人）
+language: ja
+summary: >
+  架空の注文・顧客・注文明細の3表に対して、間違った集計SQLとその間違った結果を示し、
+  結合で行が増える（明細結合で金額が重なる）、COUNT(*) と COUNT(列) で NULL の行の数え方が違う、
+  WHERE と HAVING の違い、名前でまとめて同名の別顧客を混ぜる間違い、並べ替えと平均の境界（> と >=）を
+  直したSQLを書いて、実行結果で確かめる 1 枚 HTML の教材。全9問。
+  sql-null-trap は NULL だけを単発で扱うのに対し、本教材は複数の原因が絡む報告数値の検証として扱う。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - 注文明細を結合すると注文金額が明細の行数だけ重なって数えることを、合計の差で説明できる
+  - COUNT(*) は行数、COUNT(列) は値が NULL でない行数であることを、クーポン件数で確かめられる
+  - SUM は NULL の金額を入れないことを、クーポン条件付き合計で確かめられる
+  - 件数や合計でグループを絞るときは HAVING を使い、WHERE と区別できる
+  - 同名でもIDが違えば別顧客であるため、グループ化は名前でなく顧客IDで行うことを説明できる
+  - 合計の降順に並べ替えるとき、同点の順序（顧客ID順）を決められる
+  - 平均より高い注文を選ぶとき、> と >= の境界（平均ちょうどを含めるか）を使い分けられる
+
+prerequisites:
+  - data-join: 結合でキーが重なると行が増えること（多対多）
+  - sql-null-trap: NULL は値がないこと、COUNT(列) は NULL の行を数えないこと、AVG は NULL を除くこと
+  - data-aggregate: 条件付き集計とグループ化の考え方
+
+dataset:
+  tables:
+    customers:
+      columns: [customer_id, customer_name]
+      rows:
+        - ["C1", "田中商店"]
+        - ["C2", "佐藤商事"]
+        - ["C3", "鈴木電器"]
+        - ["C4", "田中商店"]
+        - ["C5", "高橋書店"]
+    orders:
+      columns: [order_id, customer_id, amount, coupon]
+      rows:
+        - [1, "C1", 1000, "SP01"]
+        - [2, "C1", 2000, null]
+        - [3, "C2", 1500, null]
+        - [4, "C2", 500, "SP02"]
+        - [5, "C3", null, "SP01"]
+        - [6, "C3", 2000, null]
+        - [7, "C4", 1500, "SU03"]
+        - [8, "C1", 2000, null]
+    lines:
+      columns: [line_id, order_id, item_amount]
+      rows:
+        - [1, 1, 600]
+        - [2, 1, 400]
+        - [3, 2, 2000]
+        - [4, 3, 700]
+        - [5, 3, 800]
+        - [6, 4, 500]
+        - [7, 5, 100]
+        - [8, 6, 1200]
+        - [9, 6, 800]
+        - [10, 7, 1500]
+        - [11, 8, 1000]
+        - [12, 8, 1000]
+  notes:
+    - "表はすべて架空。金額の合計は10500、平均は1500（金額がある7件の平均）"
+    - "coupon が NULL でない行は4件（注文1・4・5・7）、amount が NULL の行は注文5のみ"
+    - "明細を結合して SUM(amount) を計算すると17000（明細が2行ある注文1・3・6・8の金額が2回数えられる）"
+    - "顧客ごとの件数は C1 が3件、C2 が2件、C3 が2件、C4 が1件。金額合計は C1 が5000、C2 が2000、C3 が2000、C4 が1500"
+    - "顧客C5（高橋書店）は注文がない。田中商店は C1 と C4 の2件があり、IDでまとめなければ混ざる"
+
+sql_subset:
+  - "SELECT <列>[, <列>...] | * FROM <表>（表の別名・列の別名 AS 可）"
+  - "FROM <表> [JOIN <表> ON <条件> ...]（INNER JOIN も可、表の別名可）"
+  - "WHERE <条件>（比較演算子 = <> != > >= < <=、AND / OR、かっこ）"
+  - "GROUP BY <列>[, <列>...] と HAVING <条件>"
+  - "集約関数 COUNT(*|列) / SUM(列) / AVG(列) / MIN(列) / MAX(列)"
+  - "ORDER BY <列|集約|別名> [ASC|DESC] [, ...]"
+  - "LIMIT <0以上の整数>"
+  - "副問合せは WHERE の右辺などに置く 1 列 1 行の (SELECT ...) のみ"
+  - "DISTINCT、LEFT JOIN、IS NULL、CASE は未対応（エラーになる）。その旨は画面の案内に書く"
+  - "エラー表示: 未知の表・列、曖昧な列名、構文の誤りは赤いエラー行に出し、クラッシュしない"
+
+judging:
+  type: command
+  semantics: >
+    実行結果の表（列数と各行の値の組）をタスクの期待結果と比較する。列名・別名は比較しない。
+    ORDER BY のタスク（fix-order-by-sum）だけは行の順序も含めて比較する。それ以外は行の順序を問わない。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    fix-order-by-sum は「合計金額の降順、同点は顧客IDの小さい順」と問題文で指定する。
+    同点の2件（佐藤商事のC2と鈴木電器のC3はどちらも2000）は顧客ID順で決まる。
+
+input_rules:
+  - "SQL はテキスト欄に1行で書く（末尾のセミコロン（;）は付けなくてよい）"
+  - "キーワードの大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視する"
+  - "空欄は判定しない。日本語入力の変換確定のEnterでは判定しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態。できるようになること・進め方・解く順番だけの250字以内とし、前提知識などは閉じた details に置く）/ 表の一覧 / SQL 入力欄と実行ボタン・エラー行・role=status の判定文 / 結果の表
+    right: task checklist（ヒント・解答は最初は閉じた状態）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    実行ボタンまたは Enter（変換確定の Enter は除く）で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: fix-fanout-total
+    type: command
+    prompt: "報告書の合計が合いません。間違ったSQL「SELECT SUM(o.amount) FROM orders AS o JOIN lines AS l ON o.order_id = l.order_id」は 17000 になります（明細を結合したため、明細が2行ある注文の金額が2回数えられています）。注文金額（orders.amount）の正しい合計を1列1行で表示してください。"
+    hint: "合計したいのは注文か明細かを見ます。lines を結合すると、1注文が明細の行数だけに増えます。合計したい列を持つ表だけを数える書き方にできます。"
+    accept:
+      - "SELECT SUM(amount) FROM orders"
+      - "select sum(o.amount) from orders as o"
+    reject:
+      - "SELECT SUM(o.amount) FROM orders AS o JOIN lines AS l ON o.order_id = l.order_id"
+      - "SELECT COUNT(*) FROM orders"
+    reference_query: "SELECT SUM(amount) FROM orders"
+    explanation: "正しい合計は 10500 です。lines と結合しないことで、注文ごとの amount を1回だけ数えます。明細が複数行ある注文（1・3・6・8）を結合すると金額が重なってしまいます。"
+  - id: fix-count-coupon
+    type: command
+    prompt: "集計表の「クーポンを使った件数」が合いません。間違ったSQL「SELECT COUNT(*) FROM orders」は 8 になります（全注文を数えています）。coupon に値がある注文の件数を1列1行で表示してください。coupon が NULL の行はクーポンなしです。"
+    hint: "行の数ではなく、値がある欄の数を数える書き方があります。表の coupon 列で NULL でない行を数えてみてください。"
+    accept:
+      - "SELECT COUNT(coupon) FROM orders"
+      - "SELECT COUNT(o.coupon) FROM orders AS o"
+    reject:
+      - "SELECT COUNT(*) FROM orders"
+      - "SELECT COUNT(amount) FROM orders"
+    reference_query: "SELECT COUNT(coupon) FROM orders"
+    explanation: "正解は 4 件です。coupon が入っている注文は 1・4・5・7 の4件。COUNT(coupon) は値が NULL の行を数えないため、COUNT(*) の 8 と違います。"
+  - id: fix-sp01-sum
+    type: command
+    prompt: "クーポン SP01 の金額合計が合いません。間違ったSQL「SELECT SUM(amount) FROM orders」は 10500 になります（クーポンで絞っていません）。coupon が SP01 の注文だけの金額合計を1列1行で表示してください。amount が NULL の注文は合計に入りません。"
+    hint: "集計する前に、coupon の条件で注文を絞ります。条件に合う行だけを残してから SUM を計算する順番を考えます。SP01 の注文が表で何件あるかを見ます。"
+    accept:
+      - "SELECT SUM(amount) FROM orders WHERE coupon = 'SP01'"
+      - "SELECT SUM(o.amount) FROM orders AS o WHERE o.coupon = 'SP01'"
+    reject:
+      - "SELECT SUM(amount) FROM orders"
+      - "SELECT SUM(amount) FROM orders WHERE coupon = 'SP02'"
+    reference_query: "SELECT SUM(amount) FROM orders WHERE coupon = 'SP01'"
+    explanation: "正解は 1000 です。SP01 を使った注文は 1（1000）と 5（amount が NULL）の2件で、NULL の金額は SUM に入りません。絞らず合計すると全注文の 10500 になってしまいます。"
+  - id: fix-having-count
+    type: command
+    prompt: "「注文が2件以上ある顧客の一覧」が合いません。間違ったSQL「SELECT customer_id, COUNT(*) FROM orders GROUP BY customer_id」は注文1件の顧客も入れて4行になります。注文数が2件以上の顧客の customer_id と件数を表示してください（2列）。"
+    hint: "グループを作った後に、グループごとの件数で絞ります。WHERE はグループ化の前に1行ずつへ効くため、この絞り込みには向きません。件数がちょうど2件の顧客も入れることを確認します。"
+    accept:
+      - "SELECT customer_id, COUNT(*) FROM orders GROUP BY customer_id HAVING COUNT(*) >= 2"
+      - "SELECT o.customer_id, COUNT(*) AS cnt FROM orders AS o GROUP BY o.customer_id HAVING COUNT(*) >= 2"
+    reject:
+      - "SELECT customer_id, COUNT(*) FROM orders GROUP BY customer_id"
+      - "SELECT customer_id, COUNT(*) FROM orders GROUP BY customer_id HAVING COUNT(*) >= 3"
+    reference_query: "SELECT customer_id, COUNT(*) FROM orders GROUP BY customer_id HAVING COUNT(*) >= 2"
+    explanation: "正解は C1（3件）・C2（2件）・C3（2件）の3行です。注文1件の C4 は落ちます。絞り込みは GROUP BY のあとの HAVING で行います。"
+  - id: fix-groupby-id
+    type: command
+    prompt: "顧客ごとの件数が合いません。間違ったSQLは customers と結合して名前でまとめ、同じ名前の顧客を1つにしています（田中商店は1行にまとまってしまいます）。顧客ごとの注文件数を customer_id と件数の順に表示してください（2列、グループは customer_id）。"
+    hint: "表 customers で、同じ名前でも customer_id が違う顧客がいます。表示する名前ではなく、区別するキーの側でまとめます。IDでまとめると同名の別顧客が分かれます。"
+    accept:
+      - "SELECT customer_id, COUNT(*) FROM orders GROUP BY customer_id"
+      - "SELECT customer_id, COUNT(*) AS cnt FROM orders GROUP BY customer_id"
+    reject:
+      - "SELECT customer_name, COUNT(*) FROM customers JOIN orders ON orders.customer_id = customers.customer_id GROUP BY customer_name"
+      - "SELECT customer_id, COUNT(*) FROM orders GROUP BY customer_id HAVING COUNT(*) >= 2"
+    reference_query: "SELECT customer_id, COUNT(*) FROM orders GROUP BY customer_id"
+    explanation: "正解は C1 が3件、C2 が2件、C3 が2件、C4 が1件の4行です。名前でまとめると田中商店（C1 の3件と C4 の1件）が4件の1行にまとまってしまいます。"
+  - id: fix-customer-sum
+    type: command
+    prompt: "顧客ごとの売上合計が合いません。間違ったSQL「SELECT o.customer_id, SUM(o.amount) FROM orders AS o JOIN lines AS l ON o.order_id = l.order_id GROUP BY o.customer_id」は、明細が複数行ある注文の金額を重ねて数えます。顧客ごとの金額合計を customer_id と合計の順に表示してください（2列）。"
+    hint: "合計したいのは注文金額です。明細を結合すると行が増えて金額が重なります。orders だけを顧客でまとめる書き方にできます。"
+    accept:
+      - "SELECT customer_id, SUM(amount) FROM orders GROUP BY customer_id"
+      - "SELECT o.customer_id, SUM(o.amount) FROM orders AS o GROUP BY o.customer_id"
+    reject:
+      - "SELECT o.customer_id, SUM(o.amount) FROM orders AS o JOIN lines AS l ON o.order_id = l.order_id GROUP BY o.customer_id"
+      - "SELECT SUM(amount) FROM orders"
+    reference_query: "SELECT customer_id, SUM(amount) FROM orders GROUP BY customer_id"
+    explanation: "正解は C1 が5000、C2 が2000、C3 が2000、C4 が1500 です。lines と結合すると C1 は8000、C2 は3500、C3 は4000のように重なってしまいます。"
+  - id: fix-having-sum
+    type: command
+    prompt: "「合計金額が2000以上の顧客」が合いません。間違ったSQL「SELECT customer_id, SUM(amount) FROM orders GROUP BY customer_id HAVING SUM(amount) > 2000」は、合計がちょうど2000の顧客を落としています。合計金額が2000以上の顧客の customer_id と合計を表示してください（2列）。"
+    hint: "「2000以上」は2000ちょうどを含みます。> と >= の違いを確認します。合計が2000ぴったりの顧客が表から計算できるか見ます。"
+    accept:
+      - "SELECT customer_id, SUM(amount) FROM orders GROUP BY customer_id HAVING SUM(amount) >= 2000"
+      - "SELECT o.customer_id, SUM(o.amount) AS total FROM orders AS o GROUP BY o.customer_id HAVING SUM(o.amount) >= 2000"
+    reject:
+      - "SELECT customer_id, SUM(amount) FROM orders GROUP BY customer_id HAVING SUM(amount) > 2000"
+      - "SELECT customer_id, SUM(amount) FROM orders GROUP BY customer_id"
+    reference_query: "SELECT customer_id, SUM(amount) FROM orders GROUP BY customer_id HAVING SUM(amount) >= 2000"
+    explanation: "正解は C1（5000）・C2（2000）・C3（2000）の3行です。> では2000ちょうどの C2 と C3 が落ちてしまいます。"
+  - id: fix-order-by-sum
+    type: command
+    prompt: "顧客別合計の並びが合いません。間違ったSQLは並べ替えをしていないため、顧客の順に表示されます。顧客ごとの金額合計を customer_name と合計の順に表示し、合計金額の大きい順に並べてください。顧客は顧客IDで区別します（同じ名前でも別顧客です）。同点のときは顧客IDの小さい順にしてください。"
+    hint: "ORDER BY で合計金額の降順にします。同点の並びを決める2つ目のキーとして顧客IDも指定します。"
+    accept:
+      - "SELECT customer_name, SUM(amount) FROM orders JOIN customers ON orders.customer_id = customers.customer_id GROUP BY customers.customer_id, customers.customer_name ORDER BY SUM(amount) DESC, customers.customer_id ASC"
+      - "SELECT customer_name, SUM(amount) FROM orders JOIN customers ON orders.customer_id = customers.customer_id GROUP BY customers.customer_id, customers.customer_name ORDER BY SUM(amount) DESC"
+    reject:
+      - "SELECT customer_name, SUM(amount) FROM orders JOIN customers ON orders.customer_id = customers.customer_id GROUP BY customers.customer_id, customers.customer_name ORDER BY SUM(amount) ASC, customers.customer_id ASC"
+      - "SELECT customer_id, SUM(amount) FROM orders GROUP BY customer_id ORDER BY SUM(amount) DESC, customer_id ASC"
+    reference_query: "SELECT customer_name, SUM(amount) FROM orders JOIN customers ON orders.customer_id = customers.customer_id GROUP BY customers.customer_id, customers.customer_name ORDER BY SUM(amount) DESC, customers.customer_id ASC"
+    explanation: "正解は 田中商店5000（C1）、佐藤商事2000（C2）、鈴木電器2000（C3）、田中商店1500（C4）の順です。同名の田中商店は C1 と C4 で別顧客のため、IDでも分けてグループを作ります。"
+  - id: fix-above-average
+    type: command
+    prompt: "「平均注文金額より高い注文」が合いません。間違ったSQL「SELECT order_id FROM orders WHERE amount >= (SELECT AVG(amount) FROM orders)」は平均ちょうどの注文も入れてしまいます。平均より高い注文の order_id だけを表示してください。"
+    hint: "平均の値は副問合せで求めます。「より高い」は平均ちょうどを含みません。比較の記号（> か >= か）を「より高い」の意味と照らします。"
+    accept:
+      - "SELECT order_id FROM orders WHERE amount > (SELECT AVG(amount) FROM orders)"
+      - "SELECT o.order_id FROM orders AS o WHERE o.amount > (SELECT AVG(amount) FROM orders)"
+    reject:
+      - "SELECT order_id FROM orders WHERE amount >= (SELECT AVG(amount) FROM orders)"
+      - "SELECT order_id FROM orders WHERE amount > 1000"
+    reference_query: "SELECT order_id FROM orders WHERE amount > (SELECT AVG(amount) FROM orders)"
+    explanation: "正解は注文 2・6・8 の3件です。平均金額は1500（合計10500を金額がある7件で割った値）で、金額1500の注文3・7は「より高い」には入りません。>= では2件余分に入ります。"
+
+review:
+  compared_with: "教材内SQLエンジン（fe-sql の部分集合を複写）と本物のSQLite（python3 の sqlite3）で全タスクの正解・間違ったSQL・別書き方を比べた。合計10500と結合時17000、COUNT(coupon)=4/COUNT(*)=8、平均1500と平均より高い注文2・6・8が一致した。DISTINCT・LEFT JOIN・IS NULL・CASE は未対応のため画面に使えない旨を出し、状態は変えない。"
+  screen: "Playwright で file:// で開き、全タスクの accept で達成、reject で不達成（対象タスク）を確認した。画面幅375pxで横はみ出しなし、コンソールエラーなし、role=statusは1か所、開いた案内は187字。表のNULL表示も目視した。"
+  not_checked: "catalog未登録のため npm run verify のブラウザ検査（dist経由）は親の統合後に回す。ローカルでは上記の個別Playwrightスクリプトで同内容を確認した。"

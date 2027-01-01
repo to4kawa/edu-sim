@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>起動の信頼の連鎖：署名の確認がどこで切れるか</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  table{border-collapse:collapse;width:100%;font-size:12px;margin:6px 0}
+  th,td{border:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
+  th{color:var(--dim);font-weight:600}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>起動の信頼の連鎖：署名の確認がどこで切れるか <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p><strong>できるようになること:</strong> 架空の機器の起動の各段と、鍵・署名・版の表を見て、次の段の確かめがどこで切れて起動が止まるかをたどれます。</p>
+      <p><strong>進め方:</strong> 各問で3つのイメージを表と比べ、起動が止まる段を4つの選択肢から1つ選んで「回答」ボタンを押します。正誤は問題の下に出ます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。</p>
+      <p><strong>解く順番:</strong> 順不同です。</p>
+      <details class="inner"><summary>前提知識・記録について</summary>
+        <p><strong>前提知識:</strong> なし。ここに書いた機器の約束だけで解けます。</p>
+        <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。機器・鍵・版はすべて架空です。実際の機器には、止まる代わりに復旧用の起動へ移るものもあります。</p>
+      </details>
+    </details>
+    <section>
+      <h2>機器の約束と起動表（全問共通・架空の機器ミナト受信機）</h2>
+      <p>起動は4段。根の起動部→ローダー→OS→アプリの順に進みます。各段は、次の段のイメージを動かす前に次の3つを確かめます。</p>
+      <p><strong>①署名者</strong>が、表の受け入れ鍵と同じ。<strong>②宛先</strong>が、次の段の名前と同じ。<strong>③版</strong>が、表の最小版以上（「以上」はちょうどの値も含む）。</p>
+      <p>3つすべて満たせば次の段を動かします。1つでも外れたら、確かめた段で止まり、次の段は動かしません。</p>
+      <p><strong>イメージ</strong>は、機器に入れるプログラムのひとまとまりです。<strong>署名</strong>は中身全体に対して付くので、中身を1か所でも書き換えると、元の署名は合わなくなります。各段の受け入れ鍵は、その段のイメージの中に入っています。根の起動部の鍵だけは、書き換えられない部品に入っています。</p>
+      <table>
+        <tr><th>確かめる段</th><th>次の段</th><th>受け入れ鍵</th><th>次の段の最小版</th></tr>
+        <tr><td>根の起動部</td><td>ローダー</td><td>R-1</td><td>2.0 以上</td></tr>
+        <tr><td>ローダー</td><td>OS</td><td>L-1</td><td>5.0 以上</td></tr>
+        <tr><td>OS</td><td>アプリ</td><td>O-1</td><td>3.0 以上</td></tr>
+        <tr><td>アプリ</td><td>（なし）</td><td>—</td><td>—</td></tr>
+      </table>
+    </section>
+    <section>
+      <h2>問題（8問。3つのイメージを表と比べ、止まる段を1つ選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>起動の確かめ方の早見表</summary>
+      <p><strong>署名者:</strong> イメージ全体に付いた署名者が、確かめる段の受け入れ鍵と同じかを見ます。</p>
+      <p><strong>宛先:</strong> そのイメージがどの段のためのものかが、次の段の名前と同じかを見ます。</p>
+      <p><strong>版:</strong> 表の最小版と同じか上かを見ます。「以上」はちょうどの値も含みます。</p>
+      <p><strong>止まる段:</strong> 3つのうち1つでも外れたら、確かめた段で止まります。その先の段は見ません。</p>
+      <p><strong>受け入れ鍵:</strong> 段ごとに決まっています。表にある鍵でも、別の段の鍵なら受け入れません。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"full-chain-pass", multiple:false, accept:["d"], reject:["a","b","c"],
+    prompt:"工場で組み立てた直後の受信機は、起動がどこまで進むか",
+    material:["質問: 電源を入れると、次の3つのイメージが順に確かめられます。起動はどこで止まりますか。どこでも止まらなければ「最後まで起動する」を選びます。","ローダーのイメージ: 宛先 ローダー、署名者 R-1、版 2.1","OS のイメージ: 宛先 OS、署名者 L-1、版 5.2","アプリのイメージ: 宛先 アプリ、署名者 O-1、版 3.4"],
+    hint:"根の起動部から順に、表の1行ずつ、署名者・宛先・版の3つを当てはめます。",
+    explanation:"正解は d（最後まで起動する）です。根の起動部が見るローダーは R-1・ローダー宛て・版 2.1（2.0 以上）、ローダーが見る OS は L-1・OS 宛て・版 5.2（5.0 以上）、OS が見るアプリは O-1・アプリ宛て・版 3.4（3.0 以上）です。署名者が段ごとに違うのは、受け入れ鍵が段ごとに決まっているためで、誤りではありません。",
+    choices:[
+      { key:"a", text:"根の起動部で止まる", why:"根の起動部が確かめるローダーは、署名者 R-1、宛先ローダー、版 2.1 で、3つすべて満たします。" },
+      { key:"b", text:"ローダーで止まる", why:"ローダーが確かめる OS は、署名者 L-1、宛先 OS、版 5.2 で、3つすべて満たします。" },
+      { key:"c", text:"OSで止まる", why:"OS が確かめるアプリは、署名者 O-1、宛先アプリ、版 3.4 で、3つすべて満たします。" },
+      { key:"d", text:"最後まで起動する", why:"3回の確かめがすべて通るので、最後の段まで動きます。" } ] },
+  { id:"loader-signed-by-os-key", multiple:false, accept:["a"], reject:["b","c","d"],
+    prompt:"開発用の部品が混ざったかもしれない受信機は、起動がどこまで進むか",
+    material:["質問: 電源を入れると、次の3つのイメージが順に確かめられます。起動はどこで止まりますか。どこでも止まらなければ「最後まで起動する」を選びます。","ローダーのイメージ: 宛先 ローダー、署名者 O-1、版 2.1","OS のイメージ: 宛先 OS、署名者 L-1、版 5.2","アプリのイメージ: 宛先 アプリ、署名者 O-1、版 3.4"],
+    hint:"鍵が表に載っているかだけでなく、どの段の受け入れ鍵かも見ます。",
+    explanation:"正解は a（根の起動部で止まる）です。ローダーの署名者 O-1 は表にある鍵ですが、OS がアプリを確かめるための鍵です。根の起動部が受け入れるのは R-1 だけなので、ローダーを動かしません。その先の OS とアプリは、正しくても確かめられません。",
+    choices:[
+      { key:"a", text:"根の起動部で止まる", why:"ローダーの署名者は O-1 で、根の起動部の受け入れ鍵 R-1 と違います。" },
+      { key:"b", text:"ローダーで止まる", why:"ローダー自身が確かめを通らず動かないので、ローダーが OS を確かめる場面は来ません。" },
+      { key:"c", text:"OSで止まる", why:"ローダーが動かないので、OS の段まで進みません。" },
+      { key:"d", text:"最後まで起動する", why:"ローダーの署名者を、根の起動部の行の受け入れ鍵と比べ直します。" } ] },
+  { id:"os-version-below-min", multiple:false, accept:["b"], reject:["a","c","d"],
+    prompt:"倉庫に長く置かれていた受信機は、起動がどこまで進むか",
+    material:["質問: 電源を入れると、次の3つのイメージが順に確かめられます。起動はどこで止まりますか。どこでも止まらなければ「最後まで起動する」を選びます。","ローダーのイメージ: 宛先 ローダー、署名者 R-1、版 2.1","OS のイメージ: 宛先 OS、署名者 L-1、版 4.9","アプリのイメージ: 宛先 アプリ、署名者 O-1、版 3.4"],
+    hint:"それぞれのイメージを確かめるのはどの段かを、表の左の列で見ます。止まるのは、確かめた側の段です。",
+    explanation:"正解は b（ローダーで止まる）です。ローダーは根の起動部の確かめを通って動きます。次にローダーが OS を確かめると、署名者と宛先は合っていますが、版 4.9 は最小版 5.0 に届きません。正しい署名でも古い版は動かさない決まりなので、確かめたローダーの段で止まります。",
+    choices:[
+      { key:"a", text:"根の起動部で止まる", why:"根の起動部が確かめるローダーは、署名者 R-1、宛先ローダー、版 2.1 で、3つすべて満たします。" },
+      { key:"b", text:"ローダーで止まる", why:"ローダーが確かめる OS の版 4.9 は、最小版 5.0 に届きません。" },
+      { key:"c", text:"OSで止まる", why:"止まるのは確かめた側の段です。OS は動かしてもらえないので、OS がアプリを確かめる場面は来ません。" },
+      { key:"d", text:"最後まで起動する", why:"署名者と宛先は合っていますが、版も最小版と比べる必要があります。" } ] },
+  { id:"app-destination-mismatch", multiple:false, accept:["c"], reject:["a","b","d"],
+    prompt:"更新を配ったあとの受信機は、起動がどこまで進むか",
+    material:["質問: 電源を入れると、次の3つのイメージが順に確かめられます。起動はどこで止まりますか。どこでも止まらなければ「最後まで起動する」を選びます。","ローダーのイメージ: 宛先 ローダー、署名者 R-1、版 2.1","OS のイメージ: 宛先 OS、署名者 L-1、版 5.2","アプリのイメージ: 宛先 OS、署名者 O-1、版 3.4"],
+    hint:"署名者と版が合っていても、もう1つの確かめが残っています。",
+    explanation:"正解は c（OSで止まる）です。根の起動部とローダーの確かめは通ります。OS が確かめるアプリのイメージは、署名者 O-1 と版 3.4 は合っていますが、宛先が「OS」で、次の段の「アプリ」と違います。正しい鍵で署名されていても、別の段のためのイメージは動かしません。",
+    choices:[
+      { key:"a", text:"根の起動部で止まる", why:"根の起動部が確かめるローダーは、署名者 R-1、宛先ローダー、版 2.1 で、3つすべて満たします。" },
+      { key:"b", text:"ローダーで止まる", why:"ローダーが確かめる OS は、署名者 L-1、宛先 OS、版 5.2 で、3つすべて満たします。" },
+      { key:"c", text:"OSで止まる", why:"OS が次に動かすのはアプリですが、渡されたイメージの宛先は OS です。" },
+      { key:"d", text:"最後まで起動する", why:"署名者と版は合っていますが、宛先も次の段の名前と比べる必要があります。" } ] },
+  { id:"replaced-loader-key", multiple:false, accept:["a"], reject:["b","c","d"],
+    prompt:"中身を書き換えられた疑いのある受信機は、起動がどこまで進むか",
+    material:["質問: 電源を入れると、次の3つのイメージが順に確かめられます。起動はどこで止まりますか。どこでも止まらなければ「最後まで起動する」を選びます。","ローダーのイメージ: 宛先 ローダー、署名者 A-9、版 2.1（中に入っている OS 用の受け入れ鍵を、L-1 から A-9 に書き換えて署名し直したもの）","OS のイメージ: 宛先 OS、署名者 A-9、版 5.2","アプリのイメージ: 宛先 アプリ、署名者 A-9、版 3.4"],
+    hint:"書き換えられたローダーを、最初に確かめるのはどの段で、その段はどの鍵を使うかを見ます。",
+    explanation:"正解は a（根の起動部で止まる）です。ローダーの中の鍵を書き換えると、中身が変わるので元の R-1 の署名は合わなくなります。R-1 の秘密の鍵を持たない人は、A-9 のような別の鍵で署名し直すしかありません。根の起動部は R-1 しか受け入れず、その鍵は書き換えられない部品に入っているので、ローダーは動きません。",
+    choices:[
+      { key:"a", text:"根の起動部で止まる", why:"ローダーの署名者 A-9 は、根の起動部の受け入れ鍵 R-1 と違います。" },
+      { key:"b", text:"ローダーで止まる", why:"書き換えた鍵で OS を確かめるには、先にローダー自身が動く必要があります。" },
+      { key:"c", text:"OSで止まる", why:"OS まで進むには、先にローダーが確かめを通る必要があります。" },
+      { key:"d", text:"最後まで起動する", why:"3つの署名者は A-9 でそろっていますが、そろっていることは確かめの条件ではありません。" } ] },
+  { id:"app-version-below-min", multiple:false, accept:["c"], reject:["a","b","d"],
+    prompt:"修理から戻った受信機は、起動がどこまで進むか",
+    material:["質問: 電源を入れると、次の3つのイメージが順に確かめられます。起動はどこで止まりますか。どこでも止まらなければ「最後まで起動する」を選びます。","ローダーのイメージ: 宛先 ローダー、署名者 R-1、版 2.1","OS のイメージ: 宛先 OS、署名者 L-1、版 5.2","アプリのイメージ: 宛先 アプリ、署名者 O-1、版 2.8"],
+    hint:"3つのイメージの版を、それぞれ表の同じ行の最小版と比べます。",
+    explanation:"正解は c（OSで止まる）です。根の起動部とローダーの確かめは通ります。OS が確かめるアプリは、署名者と宛先は合っていますが、版 2.8 は最小版 3.0 に届きません。2.8 はローダーの最小版 2.0 より大きくても、比べる相手はアプリの最小版です。",
+    choices:[
+      { key:"a", text:"根の起動部で止まる", why:"根の起動部が確かめるローダーは、署名者 R-1、宛先ローダー、版 2.1 で、3つすべて満たします。" },
+      { key:"b", text:"ローダーで止まる", why:"ローダーが確かめる OS は、署名者 L-1、宛先 OS、版 5.2 で、3つすべて満たします。" },
+      { key:"c", text:"OSで止まる", why:"OS が確かめるアプリの版 2.8 は、最小版 3.0 に届きません。" },
+      { key:"d", text:"最後まで起動する", why:"アプリの版を、OS の行に書かれた最小版と比べ直します。" } ] },
+  { id:"two-faults-first-stop", multiple:false, accept:["b"], reject:["a","c","d"],
+    prompt:"部品を寄せ集めて組み直した受信機は、起動がどこまで進むか",
+    material:["質問: 電源を入れると、次の3つのイメージが順に確かめられます。起動はどこで止まりますか。どこでも止まらなければ「最後まで起動する」を選びます。","ローダーのイメージ: 宛先 ローダー、署名者 R-1、版 2.1","OS のイメージ: 宛先 OS、署名者 L-1、版 4.8","アプリのイメージ: 宛先 アプリ、署名者 R-1、版 3.4"],
+    hint:"外れを1つ見つけても、それより前の段に外れがないかを、根から順に確かめます。",
+    explanation:"正解は b（ローダーで止まる）です。外れは2つあります。OS の版 4.8 は最小版 5.0 に届かず、アプリの署名者 R-1 は受け入れ鍵 O-1 と違います。根から順に進むと、先に当たるのはローダーが OS を確かめる場面なので、そこで止まります。OS が動かないため、アプリの外れは確かめられないまま残ります。",
+    choices:[
+      { key:"a", text:"根の起動部で止まる", why:"根の起動部が確かめるローダーは、署名者 R-1、宛先ローダー、版 2.1 で、3つすべて満たします。" },
+      { key:"b", text:"ローダーで止まる", why:"ローダーが確かめる OS の版 4.8 は、最小版 5.0 に届きません。" },
+      { key:"c", text:"OSで止まる", why:"アプリの署名者は確かに外れていますが、OS が動かないので、そこまで進みません。" },
+      { key:"d", text:"最後まで起動する", why:"3つのイメージのどこかに外れがないか、根から順に見直します。" } ] },
+  { id:"version-equal-min-pass", multiple:false, accept:["d"], reject:["a","b","c"],
+    prompt:"最初に売り出した版のままの受信機は、起動がどこまで進むか",
+    material:["質問: 電源を入れると、次の3つのイメージが順に確かめられます。起動はどこで止まりますか。どこでも止まらなければ「最後まで起動する」を選びます。","ローダーのイメージ: 宛先 ローダー、署名者 R-1、版 2.0","OS のイメージ: 宛先 OS、署名者 L-1、版 5.0","アプリのイメージ: 宛先 アプリ、署名者 O-1、版 3.0"],
+    hint:"機器の約束にある「以上」の説明を読み直します。",
+    explanation:"正解は d（最後まで起動する）です。ローダーの版 2.0、OS の版 5.0、アプリの版 3.0 は、どれも最小版とちょうど同じです。「以上」はちょうどの値も含み、署名者と宛先も合っているので、3回の確かめがすべて通ります。",
+    choices:[
+      { key:"a", text:"根の起動部で止まる", why:"ローダーの版 2.0 は最小版 2.0 と同じです。「以上」はちょうどの値も含みます。" },
+      { key:"b", text:"ローダーで止まる", why:"OS の版 5.0 は最小版 5.0 と同じです。「以上」はちょうどの値も含みます。" },
+      { key:"c", text:"OSで止まる", why:"アプリの版 3.0 は最小版 3.0 と同じです。「以上」はちょうどの値も含みます。" },
+      { key:"d", text:"最後まで起動する", why:"3つとも最小版とちょうど同じで、署名者と宛先も合っているので、最後の段まで動きます。" } ] }
+];
+/* TASKS:END */
+
+const UI = { material:"", single:"起動が止まる段を1つ選ぶ", multi:"起動が止まる段を選ぶ" };
+
+/* shared:choice begin */
+// choice 型の共通部品。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。
+// 教材側で TASKS と UI = { material, single, multi } を先に定義する。
+function sameKeys(a, b){
+  return [...a].sort().join(",") === [...b].sort().join(",");
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? UI.multi : UI.single);
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, UI.material), [].concat(task.material).join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+/* shared:end */
+</script>
+</body>
+</html>

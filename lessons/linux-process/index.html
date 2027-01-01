@@ -1,0 +1,666 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linux プロセスとディスクの調査</title>
+<style>
+  :root{--bg:#0c1016;--panel:#151b24;--panel2:#1d2633;--line:#2c394a;--text:#dce6f2;--dim:#91a0b4;--accent:#4cc38a;--bad:#ff6b6b;--warn:#e3b341;--mono:Consolas,"Courier New",monospace;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.55}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;margin:10px 14px 0;min-width:0}
+  summary.g{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600;cursor:pointer}
+  .guide ul{margin:4px 0 8px;padding-left:18px}
+  .guide li{margin:2px 0;overflow-wrap:anywhere}
+  .mono{font-family:var(--mono);overflow-wrap:anywhere}
+  .btn{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px}
+  .btn:hover{border-color:var(--accent);color:#fff}
+  .termbar{padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:5px}
+  .srow{display:flex;gap:6px;align-items:flex-start;flex-wrap:wrap}
+  .srow label{font-size:12px;color:var(--dim);padding-top:6px}
+  #cmd{flex:1 1 320px;min-width:200px;background:#0b1710;border:1px solid #2f6b3f;border-radius:5px;color:#d7ffe4;padding:6px 9px;font-family:var(--mono);font-size:13px;outline:none;resize:vertical}
+  #cmd.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  #cmd:focus{border-color:var(--accent)}
+  .chips{display:flex;gap:4px;flex-wrap:wrap}
+  .chip{padding:2px 7px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);color:var(--dim);cursor:pointer;font-family:var(--mono);font-size:11px}
+  .chip:hover{color:var(--text);border-color:var(--accent)}
+  #err{color:var(--bad);font-size:12px;min-height:1.2em;word-break:break-word}
+  #err:empty{display:none}
+  #status{font-size:12.5px;margin:4px 0 0;min-height:1.2em;color:var(--dim);word-break:break-word}
+  #status.ok{color:var(--accent)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:7px;display:flex;flex-direction:column;min-height:0;overflow:hidden;min-width:0}
+  .card h2{font-size:11px;color:var(--dim);margin:0;padding:7px 10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border-bottom:1px solid var(--line);background:var(--panel2);display:flex;justify-content:space-between;gap:8px}
+  #terminal{overflow:auto;padding:8px 10px;max-height:68vh;background:#0a0f14;font-family:var(--mono);font-size:12px;line-height:1.5;color:#cfe3d8}
+  .tline{white-space:pre-wrap;word-break:break-word;min-height:1.5em}
+  .tline.cmd{color:#9fd0ff}
+  .tline.err{color:#ff8f8f}
+  .tline.info{color:var(--dim)}
+  ul.tasks{list-style:none;margin:0;padding:8px;display:flex;flex-direction:column;gap:7px}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:var(--panel2);min-width:0}
+  ul.tasks li.done{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+  ul.tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul.tasks li.done-after .mark{color:var(--warn)}
+  .mark{font-weight:700;color:var(--accent);min-height:1em}
+  .mark:empty{display:none}
+  .prompt{font-size:12.5px;line-height:1.45;margin-top:2px;overflow-wrap:anywhere}
+  .btns{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+  .hint,.answerbox{margin-top:6px;color:var(--dim);font-size:12px;word-break:break-word}
+  .hint[hidden],.answerbox[hidden]{display:none}
+  .answerbox{color:var(--text);background:#121a26;border:1px solid var(--line);border-radius:5px;padding:7px 9px}
+  .answerbox code{display:block;font-family:var(--mono);font-size:12px;color:#9fd0ff;white-space:pre-wrap;word-break:break-word;margin-bottom:5px}
+  .answerbox p{margin:0}
+</style>
+</head>
+<body>
+<header>
+  <h1>Linux プロセスとディスクの調査 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <button class="btn" id="reset">リセット</button>
+</header>
+<details class="card guide" open>
+  <summary class="g">はじめに（この教材でできるようになること・進め方）</summary>
+  <ul>
+    <li>できるようになること: <span class="mono">ps</span> / <span class="mono">ps aux</span> で動いているプロセスを調べ、<span class="mono">kill</span>（まず通常の kill、最後に <span class="mono">-9</span> の順）、<span class="mono">df -h</span> / <span class="mono">du -sh</span> / <span class="mono">tail</span> で、止まったアプリやいっぱいに近いディスクの原因を探せます。</li>
+    <li>前提知識: 前提教材 <span class="mono">linux-permission</span> で学んだ、コマンド名と引数を空白で区切る書き方、絶対パス（<span class="mono">/home/yuki/app</span> のような書き方）です。PID はプロセスごとに付けられた番号で、<span class="mono">ps</span> の出力の PID 列に表示されます。</li>
+    <li>仮想端末の状態: 架空のサーバ <span class="mono">hanasaki</span> に利用者 <span class="mono">yuki</span> でログイン中（端末 <span class="mono">pts/0</span>、作業場所 <span class="mono">/home/yuki/app</span>）です。プロセス・ファイル・ディスクの数値は固定の作り話で、リセットで戻ります。kill が成功すると出力がありません（実際の bash と同じです）。</li>
+    <li>対応するコマンド: <span class="mono">ps</span>、<span class="mono">ps aux</span>、<span class="mono">kill &lt;PID&gt;</span>、<span class="mono">kill -TERM &lt;PID&gt;</span>、<span class="mono">kill -9 &lt;PID&gt;</span>、<span class="mono">kill -0 &lt;PID&gt;</span>、<span class="mono">df -h [場所]</span>、<span class="mono">du -sh &lt;場所&gt;</span>、<span class="mono">tail &lt;ファイル&gt;</span>、<span class="mono">tail -n &lt;行数&gt; &lt;ファイル&gt;</span> です。</li>
+    <li>対応しない書き方（この教材の端末ではエラーになります。実際の Linux で使えるものも含まれます）: <span class="mono">ps -ef</span>、<span class="mono">top</span>、<span class="mono">killall</span>、<span class="mono">pkill</span>、<span class="mono">df</span>（<span class="mono">-h</span> なし）、<span class="mono">du</span>（<span class="mono">-s</span> と <span class="mono">-h</span> がそろわない書き方）、<span class="mono">tail -f</span>、<span class="mono">ls</span>、<span class="mono">cd</span>、<span class="mono">cat</span> などのファイル操作、パイプ（<span class="mono">|</span>）やリダイレクト（<span class="mono">&gt;</span>）。存在しない PID・場所・ファイルは、実際の bash などと同じ形のエラーが出ます。</li>
+    <li>進め方: 下の入力欄にコマンドを書いて「実行」ボタン（または Ctrl+Enter、Mac では Cmd+Enter）を押します。Enter だけでは改行になります。複数行をまとめて書くと上から順に実行され、実行したコマンドと結果は端末の履歴に残ります。1 回の実行で条件を満たしたタスクに「○ 達成」が付き、一度付いた「○ 達成」はリセットするまで消えません。「クリア」は入力だけを消します。</li>
+    <li>入力の決まり: コマンド・オプション・PID・パスの大文字小文字は区別します。全角の英数字と記号は半角にそろえます（NFKC）。前後の空白は無視します。<span class="mono">~</span> と <span class="mono">$HOME</span> は <span class="mono">/home/yuki</span> に展開されます。空欄は判定しません。日本語入力の変換確定の Enter では実行しません。</li>
+    <li>ヒントと解答: 各タスクのヒントと解答は最初は閉じています。解答を見てから達成したタスクには「done-after」が付き、達成数の中で区別して表示します。</li>
+    <li>解く順番: タスクの並び順（1〜9）がおすすめです。特に、kill する前に <span class="mono">ps</span> の2問で PID を確認し、<span class="mono">kill -9</span> の前に通常の <span class="mono">kill</span> を試します。kill したプロセスは ps に出なくなるため、順番を崩して達成できなくなったときはリセットして戻してください。進捗は保存されない。再読み込みすると最初に戻る。最初からやり直すときは右上の「リセット」を押す。</li>
+  </ul>
+</details>
+<div class="termbar">
+  <div class="srow">
+    <label for="cmd">コマンド</label>
+    <textarea id="cmd" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="コマンドを入力 (例: ps aux)"></textarea>
+    <button class="btn" id="run">実行</button>
+    <button class="btn" id="clear">クリア</button>
+  </div>
+  <div class="chips" id="chips"></div>
+  <div id="err"></div>
+  <p id="status" role="status"></p>
+</div>
+<main>
+  <section class="card">
+    <h2><span>仮想端末</span><span>yuki@hanasaki:~/app</span></h2>
+    <div id="terminal"></div>
+  </section>
+  <aside class="card">
+    <h2><span>タスク</span><span id="taskCount"></span></h2>
+    <ul class="tasks" id="tasks"></ul>
+  </aside>
+</main>
+<script>
+(function(){
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const HOME = "/home/yuki";
+  const CWD = "/home/yuki/app";
+
+  // ---- world data (fictional, fixed) ---------------------------------------
+  const BASE_PROCS = [
+    { pid: 1,    user: "root", tty: "?",     stat: "Ss",  start: "09:00", timeSec: 4,   cpu: 0.0, mem: 0.2, vsz: 28340,  rss: 11240, cmd: "/usr/lib/systemd/systemd", ignoreTerm: false },
+    { pid: 812,  user: "root", tty: "?",     stat: "Ss",  start: "09:01", timeSec: 61,  cpu: 0.0, mem: 0.4, vsz: 412300, rss: 28740, cmd: "postgres", ignoreTerm: false },
+    { pid: 1180, user: "root", tty: "?",     stat: "Ss",  start: "09:01", timeSec: 0,   cpu: 0.0, mem: 0.1, vsz: 11800,  rss: 7200,  cmd: "/usr/sbin/sshd -D", ignoreTerm: false },
+    { pid: 1204, user: "yuki", tty: "pts/0", stat: "Ss",  start: "09:05", timeSec: 1,   cpu: 0.0, mem: 0.1, vsz: 7600,   rss: 3100,  cmd: "bash", ignoreTerm: false },
+    { pid: 2207, user: "yuki", tty: "pts/0", stat: "Sl+", start: "09:12", timeSec: 221, cpu: 0.2, mem: 0.3, vsz: 28600,  rss: 15400, cmd: "python3 server.py", ignoreTerm: false },
+    { pid: 2310, user: "yuki", tty: "pts/1", stat: "Sl+", start: "09:03", timeSec: 727, cpu: 0.1, mem: 0.5, vsz: 42100,  rss: 30900, cmd: "python3 import-data.py", ignoreTerm: true }
+  ];
+  const FILESYSTEMS = [
+    { fs: "udev",       size: "1.6G", used: "0",    avail: "1.6G", pct: "0%",  mount: "/dev" },
+    { fs: "tmpfs",      size: "1.6G", used: "1.2M", avail: "1.6G", pct: "1%",  mount: "/run" },
+    { fs: "/dev/sda1",  size: "20G",  used: "12G",  avail: "8.0G", pct: "60%", mount: "/" },
+    { fs: "tmpfs",      size: "1.6G", used: "0",    avail: "1.6G", pct: "0%",  mount: "/dev/shm" },
+    { fs: "/dev/sda2",  size: "60G",  used: "59G",  avail: "1.0G", pct: "99%", mount: "/home" },
+    { fs: "tmpfs",      size: "1.6G", used: "0",    avail: "1.6G", pct: "0%",  mount: "/run/user/1000" }
+  ];
+  const DU_SIZES = {
+    "/": "71G", "/home": "59G", "/home/yuki": "18G",
+    "/home/yuki/app": "4.2G", "/home/yuki/app/logs": "3.9G",
+    "/home/yuki/app/logs/server.log": "3.8G", "/home/yuki/app/logs/import.log": "96M",
+    "/home/yuki/app/data": "280M", "/home/yuki/app/data/receipts-2026.csv": "276M",
+    "/home/yuki/app/server.py": "4.0K", "/home/yuki/app/import-data.py": "4.0K",
+    "/home/yuki/docs": "120M", "/home/yuki/docs/memo.txt": "4.0K",
+    "/var": "2.1G", "/var/log": "850M", "/tmp": "64M",
+    "/dev": "0", "/dev/shm": "0", "/run": "1.2M", "/run/user/1000": "0"
+  };
+  const DIRS = new Set(["/", "/home", "/home/yuki", "/home/yuki/app", "/home/yuki/app/logs",
+    "/home/yuki/app/data", "/home/yuki/docs", "/var", "/var/log", "/tmp",
+    "/dev", "/dev/shm", "/run", "/run/user", "/run/user/1000"]);
+  const FILES = {
+    "/home/yuki/app/logs/server.log": [
+      "2027-01-01 09:12:01 INFO server.py started (pid 2207)",
+      "2027-01-01 09:12:02 INFO ready",
+      "2027-01-01 09:12:10 INFO GET /memo 200",
+      "2027-01-01 09:13:05 INFO POST /memo 201",
+      "2027-01-01 09:14:22 INFO GET /memo 200",
+      "2027-01-01 09:15:40 INFO cache warmed",
+      "2027-01-01 09:16:03 WARN slow response: 8000 ms",
+      "2027-01-01 09:16:20 ERROR failed to write memo-1042: No space left on device",
+      "2027-01-01 09:16:21 ERROR failed to write memo-1043: No space left on device",
+      "2027-01-01 09:17:00 WARN retrying write",
+      "2027-01-01 09:17:30 ERROR failed to write memo-1044: No space left on device",
+      "2027-01-01 09:18:02 INFO health check: no response",
+      "2027-01-01 09:19:45 WARN still no response",
+      "2027-01-01 09:20:00 ERROR application did not respond"
+    ],
+    "/home/yuki/app/logs/import.log": [
+      "2027-01-01 09:03:10 INFO import-data.py started (pid 2310)",
+      "2027-01-01 09:03:11 INFO opening receipts-2026.csv",
+      "2027-01-01 09:05:00 INFO importing receipts-2026.csv: 10%",
+      "2027-01-01 09:08:00 INFO importing receipts-2026.csv: 25%",
+      "2027-01-01 09:12:00 INFO importing receipts-2026.csv: 41%",
+      "2027-01-01 09:15:00 INFO importing receipts-2026.csv: 41%",
+      "2027-01-01 09:18:00 INFO importing receipts-2026.csv: 41%",
+      "2027-01-01 09:19:11 INFO importing receipts-2026.csv: 41%",
+      "2027-01-01 09:20:11 WARN no progress for 60 seconds",
+      "2027-01-01 09:21:11 WARN no progress for 120 seconds",
+      "2027-01-01 09:22:11 WARN no progress for 180 seconds"
+    ],
+    "/home/yuki/app/server.py": [
+      "# server.py - fictional memo app for this lesson",
+      "print('memo server')"
+    ],
+    "/home/yuki/app/import-data.py": [
+      "# import-data.py - fictional importer for this lesson",
+      "print('importer')"
+    ],
+    "/home/yuki/app/data/receipts-2026.csv": [
+      "date,amount",
+      "2027-01-01,1200"
+    ],
+    "/home/yuki/docs/memo.txt": [
+      "買い物メモ: 紙とインク"
+    ]
+  };
+  function freshWorld(){
+    return { procs: BASE_PROCS.map(p => Object.assign({}, p, { alive: true })), history: [] };
+  }
+  let world = freshWorld();
+
+  // ---- path helpers ---------------------------------------------------------
+  function normalizeAbs(p){
+    const parts = [];
+    for (const seg of String(p).split("/")) {
+      if (seg === "" || seg === ".") continue;
+      if (seg === "..") { parts.pop(); continue; }
+      parts.push(seg);
+    }
+    return "/" + parts.join("/");
+  }
+  function expandToken(tok){
+    if (tok === "~") return HOME;
+    if (tok.startsWith("~/")) return HOME + tok.slice(1);
+    if (tok === "$HOME") return HOME;
+    if (tok.startsWith("$HOME/")) return HOME + tok.slice(5);
+    return tok;
+  }
+  function resolvePath(expandedTok){
+    if (expandedTok.startsWith("/")) return normalizeAbs(expandedTok);
+    return normalizeAbs(CWD + "/" + expandedTok);
+  }
+  function pathExists(abs){ return Object.prototype.hasOwnProperty.call(DU_SIZES, abs) || DIRS.has(abs) || Object.prototype.hasOwnProperty.call(FILES, abs); }
+  function mountFor(abs){
+    let best = null;
+    for (const row of FILESYSTEMS) {
+      const m = row.mount;
+      if (m === "/" || abs === m || abs.startsWith(m + "/")) {
+        if (!best || m.length > best.mount.length) best = row;
+      }
+    }
+    return best;
+  }
+
+  // ---- ps / df formatting (same column shapes as the real tools) -------------
+  function pad2(n){ return String(n).padStart(2, "0"); }
+  function psTime(sec){ return pad2(Math.floor(sec / 3600)) + ":" + pad2(Math.floor(sec / 60) % 60) + ":" + pad2(sec % 60); }
+  function auxTime(sec){
+    const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;
+    return h > 0 ? h + ":" + pad2(m) + ":" + pad2(s) : m + ":" + pad2(s);
+  }
+  function aliveProcs(w){ return w.procs.filter(p => p.alive).sort((a, b) => a.pid - b.pid); }
+  function formatPsCurrent(w){
+    const lines = ["    PID TTY          TIME CMD"];
+    for (const p of aliveProcs(w).filter(p => p.tty === "pts/0")) {
+      lines.push(String(p.pid).padStart(7) + " " + p.tty.padEnd(12) + " " + psTime(p.timeSec) + " " + p.cmd);
+    }
+    return lines;
+  }
+  function formatPsAux(w){
+    const lines = ["USER         PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND"];
+    for (const p of aliveProcs(w)) {
+      lines.push(
+        p.user.padEnd(12) + String(p.pid).padStart(5) + " " + p.cpu.toFixed(1).padStart(4) + " " +
+        p.mem.toFixed(1).padStart(5) + " " + String(p.vsz).padStart(6) + " " + String(p.rss).padStart(5) + " " +
+        p.tty.padEnd(7) + " " + p.stat.padEnd(5) + " " + p.start.padStart(5) + " " + auxTime(p.timeSec).padStart(5) + " " + p.cmd
+      );
+    }
+    return lines;
+  }
+  function formatDfRows(rows){
+    const fmt = (a, b, c, d, e, f) => a.padEnd(15) + " " + b.padStart(5) + " " + c.padStart(5) + " " + d.padStart(5) + " " + e.padStart(4) + " " + f;
+    const lines = [fmt("Filesystem", "Size", "Used", "Avail", "Use%", "Mounted on")];
+    for (const r of rows) lines.push(fmt(r.fs, r.size, r.used, r.avail, r.pct, r.mount));
+    return lines;
+  }
+
+  // ---- shell tokenizing -------------------------------------------------------
+  function tokenize(line){
+    const tokens = []; let cur = "", has = false, quote = null;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (quote) {
+        if (c === quote) { quote = null; continue; }
+        if (c === "\\" && quote === '"' && i + 1 < line.length) { cur += line[++i]; continue; }
+        cur += c; continue;
+      }
+      if (c === "'" || c === '"') { quote = c; has = true; continue; }
+      if (c === "\\" && i + 1 < line.length) { cur += line[++i]; has = true; continue; }
+      if (/\s/.test(c)) { if (has) { tokens.push(cur); cur = ""; has = false; } continue; }
+      cur += c; has = true;
+    }
+    if (quote) return { error: "bash: syntax error: unexpected end of file" };
+    if (has) tokens.push(cur);
+    return { tokens };
+  }
+
+  // ---- command execution --------------------------------------------------------
+  function execLine(line, w){
+    const out = [], err = [];
+    const tk = tokenize(line);
+    if (tk.error) { err.push(tk.error); return { out, err }; }
+    const tokens = tk.tokens;
+    if (!tokens.length) return { out, err };
+    const cmd = tokens[0], args = tokens.slice(1);
+    const ev = (e) => { e.ok = e.ok !== false; w.history.push(e); return e; };
+
+    if (cmd === "ps") {
+      if (args.length === 0) { ev({ type: "ps", mode: "current" }); return { out: formatPsCurrent(w), err }; }
+      if (args.length === 1 && args[0] === "aux") { ev({ type: "ps", mode: "aux" }); return { out: formatPsAux(w), err }; }
+      ev({ type: "ps", mode: "other", ok: false });
+      err.push("ps: この教材の端末では ps と ps aux に対応しています");
+      return { out, err };
+    }
+
+    if (cmd === "kill") {
+      let signal = "TERM"; const rest = args.slice();
+      if (rest.length && rest[0].startsWith("-") && rest[0] !== "-") {
+        const flag = rest[0];
+        if (flag === "-9" || flag === "-KILL") signal = "KILL";
+        else if (flag === "-TERM" || flag === "-15") signal = "TERM";
+        else if (flag === "-0") signal = "0";
+        else if (flag === "-s" || flag === "-n" || flag === "-l") { err.push("bash: kill: " + flag + ": この教材の端末では対応していません"); ev({ type: "kill", signal: "other", result: "error", ok: false }); return { out, err }; }
+        else { err.push("bash: kill: " + flag.slice(1) + ": invalid signal specification"); ev({ type: "kill", signal: "other", result: "error", ok: false }); return { out, err }; }
+        rest.shift();
+      }
+      if (!rest.length) { err.push("kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]"); ev({ type: "kill", signal, result: "error", ok: false }); return { out, err }; }
+      for (const target of rest) {
+        if (!/^\d+$/.test(target)) {
+          err.push("bash: kill: `" + target + "': not a pid or valid job spec");
+          ev({ type: "kill", signal, result: "error", pid: null, ok: false }); continue;
+        }
+        const pid = Number(target);
+        const proc = w.procs.find(p => p.pid === pid && p.alive);
+        if (!proc) {
+          err.push("bash: kill: (" + pid + ") - No such process");
+          ev({ type: "kill", signal, result: "error", pid, ok: false }); continue;
+        }
+        if (proc.user !== "yuki") {
+          err.push("bash: kill: (" + pid + ") - Operation not permitted");
+          ev({ type: "kill", signal, result: "error", pid, ok: false }); continue;
+        }
+        if (signal === "0") { ev({ type: "kill", signal, result: "exists", pid }); continue; }
+        if (signal === "TERM" && proc.ignoreTerm) { ev({ type: "kill", signal, result: "ignored", pid }); continue; }
+        proc.alive = false;
+        ev({ type: "kill", signal, result: "dead", pid });
+      }
+      return { out, err };
+    }
+
+    if (cmd === "df") {
+      let h = false; const paths = [];
+      for (const a of args) {
+        if (a === "-h") h = true;
+        else if (a.startsWith("-")) { err.push("df: この教材の端末では df -h に対応しています"); ev({ type: "df", ok: false }); return { out, err }; }
+        else paths.push(a);
+      }
+      if (!h) { err.push("df: この教材の端末では -h 付き（df -h <場所>）に対応しています"); ev({ type: "df", ok: false }); return { out, err }; }
+      if (!paths.length) {
+        for (const row of FILESYSTEMS) ev({ type: "df", h: true, mount: row.mount, path: null });
+        return { out: formatDfRows(FILESYSTEMS), err };
+      }
+      const rows = [];
+      for (const rawPath of paths) {
+        const disp = expandToken(rawPath);
+        const abs = resolvePath(disp);
+        if (!pathExists(abs)) { err.push("df: " + disp + ": No such file or directory"); ev({ type: "df", h: true, ok: false }); continue; }
+        const row = mountFor(abs);
+        if (!rows.includes(row)) rows.push(row);
+        ev({ type: "df", h: true, mount: row.mount, path: abs });
+      }
+      if (rows.length) out.push(...formatDfRows(rows));
+      return { out, err };
+    }
+
+    if (cmd === "du") {
+      let hasS = false, hasH = false, badOpt = null; const paths = [];
+      for (const a of args) {
+        if (a.startsWith("-") && a !== "-") {
+          if (a.startsWith("--")) { badOpt = a; break; }
+          for (const ch of a.slice(1)) { if (ch === "s") hasS = true; else if (ch === "h") hasH = true; else badOpt = a; }
+          if (badOpt) break;
+        } else paths.push(a);
+      }
+      if (badOpt || !paths.length || !(hasS && hasH)) {
+        err.push("du: この教材の端末では du -sh <場所> に対応しています");
+        ev({ type: "du", ok: false }); return { out, err };
+      }
+      for (const rawPath of paths) {
+        const disp = expandToken(rawPath);
+        const abs = resolvePath(disp);
+        if (!pathExists(abs)) { err.push("du: cannot access '" + disp + "': No such file or directory"); ev({ type: "du", ok: false }); continue; }
+        const size = Object.prototype.hasOwnProperty.call(DU_SIZES, abs) ? DU_SIZES[abs] : "0";
+        out.push(size + "\t" + disp);
+        ev({ type: "du", path: abs });
+      }
+      return { out, err };
+    }
+
+    if (cmd === "tail") {
+      let nSpec = null; const paths = [];
+      for (let i = 0; i < args.length; i++) {
+        const a = args[i];
+        if (a === "-f") { err.push("tail: この教材の端末では tail -f に対応していません"); ev({ type: "tail", ok: false }); return { out, err }; }
+        if (a === "-n") {
+          const v = args[++i];
+          if (v === undefined || !/^\d+$/.test(v)) { err.push("tail: invalid number of lines: '" + (v === undefined ? "" : v) + "'"); ev({ type: "tail", ok: false }); return { out, err }; }
+          nSpec = Number(v); continue;
+        }
+        if (a.startsWith("-n") && a.length > 2) {
+          const v = a.slice(2);
+          if (!/^\d+$/.test(v)) { err.push("tail: invalid number of lines: '" + v + "'"); ev({ type: "tail", ok: false }); return { out, err }; }
+          nSpec = Number(v); continue;
+        }
+        if (a.startsWith("-")) { err.push("tail: この教材の端末では tail と tail -n <行数> に対応しています"); ev({ type: "tail", ok: false }); return { out, err }; }
+        paths.push(a);
+      }
+      if (!paths.length) { err.push("tail: この教材の端末では tail <ファイル> に対応しています"); ev({ type: "tail", ok: false }); return { out, err }; }
+      const n = nSpec === null ? 10 : nSpec;
+      paths.forEach((rawPath, idx) => {
+        if (paths.length > 1) out.push(idx === 0 ? "==> " + expandToken(rawPath) + " <==" : "", "==> " + expandToken(rawPath) + " <==");
+        const disp = expandToken(rawPath);
+        const abs = resolvePath(disp);
+        if (!pathExists(abs)) { err.push("tail: cannot open '" + disp + "' for reading: No such file or directory"); ev({ type: "tail", ok: false }); return; }
+        if (DIRS.has(abs)) { err.push("tail: error reading '" + disp + "': Is a directory"); ev({ type: "tail", ok: false }); return; }
+        const content = FILES[abs] || [];
+        out.push(...(n === 0 ? [] : content.slice(-n)));
+        ev({ type: "tail", path: abs, n });
+      });
+      return { out, err };
+    }
+
+    ev({ type: "unknown", cmd, ok: false });
+    err.push("bash: " + cmd + ": command not found");
+    return { out, err };
+  }
+  function runText(text, w){
+    for (const line of String(text).split(/\r?\n/)) {
+      const t = line.trim();
+      if (!t || t.startsWith("#")) continue;
+      execLine(t, w);
+    }
+  }
+
+  // ---- tasks ------------------------------------------------------------------
+  const TASKS = [
+    { id: "ps-current-terminal", prompt: "ps とだけ書いて、いまの端末 pts/0 で動いているものだけを表示する",
+      hint: "引数を付けません。表示されるのはこの端末の bash と server.py の2件です。全部のプロセスを表示する場合とは、表示される範囲が違います。",
+      ref: "ps",
+      answer: "引数なしの ps は、いま使っている端末（pts/0）で動くプロセスだけを表示します（bash と server.py の2件）。ps aux は root の systemd やほかの端末の import-data.py まで全部のプロセスで、範囲が違います。ps -ef はこの仮想端末では対応外でエラーになります。" },
+    { id: "ps-aux-find-importer", prompt: "ほかの端末で動いているものも含め、すべてのプロセスを表示して import-data.py の PID を探す",
+      hint: "全部のプロセスを表示する書き方は、コマンド名の後ろに aux と続けます。出力の COMMAND 列で import-data.py の行を探し、左の PID の列を読みます。",
+      ref: "ps aux",
+      answer: "ps aux では全部のプロセスが出ます。import-data.py は PID 2310、端末は pts/1 です。ps だけではこの端末の2件しか出ず、2310 は見つかりません。なお kill 2310 は「探す」ではなく終了を送るコマンドです。" },
+    { id: "kill-normal-server", prompt: "応答しなくなった server.py（PID 2207）を、まず通常の kill で終了させる（-9 は付けない）",
+      hint: "相手は名前ではなく PID で指定します。信号の指定なしの kill は、相手に終了を頼む信号を送ります。成功したときは出力がありません。先に ps aux で PID を確認しておきます。",
+      ref: "kill 2207",
+      answer: "kill 2207 で server.py が終了します。出力がないのが実際の bash でも同じです。kill -9 2207 は強制終了なので、まず通常の kill を試す順番としては達成になりません。kill server.py は名前では指定できず、「not a pid or valid job spec」のエラーになります。" },
+    { id: "kill-force-importer", prompt: "import-data.py（PID 2310）は通常の kill では終わらない。先に kill 2310 を試し、終わらなければ最後に kill -9 2310 で終了させる",
+      hint: "2310 には2段階の手順が必要です。まず通常の kill を送り、プロセスが残ることを確かめます。その後に -9 を付けます。2行をまとめて実行しても、別々の実行で順に送ってもかまいません。",
+      ref: "kill 2310\nkill -9 2310",
+      answer: "通常の kill でも 2310 は残ります（終了の信号を無視する作りのプログラムです。実際のプロセスでも信号を無視するものがあります）。最後の手段として kill -9 2310 を送ると終了します。-9 は相手に片付けをさせる間を与えない強制終了なので、通常の kill を先に試してから使う順番が大切です。-9 だけを先に送った場合は、このタスクは達成にならず、リセットして順番どおりにやり直します。" },
+    { id: "df-home-usage", prompt: "df -h /home で、/home があるディスクの使用率を確認する",
+      hint: "-h は Size・Used・Avail を G などの単位付きで表示するオプションです。調べる場所は /home を指定し、Use% の列を読みます。",
+      ref: "df -h /home",
+      answer: "/home は 60G 中 59G 使用で Use% は 99%、空きは 1.0G です。df は「その場所があるディスク全体」の空きを見るコマンドで、du は「その場所の中身の合計」です。-h なしの df はこの仮想端末では対応外で、実際の Linux でも 1K ブロック単位の数字になり、G での比較には -h が読みやすくなります。" },
+    { id: "du-app-size", prompt: "du -sh /home/yuki/app で、アプリ全体のディスク使用量を調べる",
+      hint: "-s は指定した場所の合計だけを表示し、-h は単位付きにします。調べる場所としてアプリのフォルダを指定します。ディスク全体の空きは df で見るものと取り違えません。",
+      ref: "du -sh /home/yuki/app",
+      answer: "アプリ全体は 4.2G です。logs の 3.9G はその内訳で全体ではありません。df -h /home/yuki/app は /home があるディスク全体（60G 中 59G 使用）を表示するもので、アプリの大きさは分かりません。" },
+    { id: "du-logs-size", prompt: "du -sh /home/yuki/app/logs で、ログの合計サイズを調べる",
+      hint: "場所をログのフォルダに変えて、-s と -h をそろえます。アプリ全体ではなく、ログだけの合計が表示されます。",
+      ref: "du -sh /home/yuki/app/logs",
+      answer: "ログの合計は 3.9G です（server.log が 3.8G、import.log が 96M など）。アプリ全体の 4.2G や server.log 単体の 3.8G とは別の値です。ディスクがいっぱいに近い原因は、このログの肥大が大きな部分を占めています。" },
+    { id: "tail-server-log", prompt: "tail /home/yuki/app/logs/server.log で、server.log の最後10行を表示する",
+      hint: "ファイル名だけを指定すると、既定の最後10行が表示されます。行数を変えるときは -n を使いますが、このタスクでは既定のままにします。",
+      ref: "tail /home/yuki/app/logs/server.log",
+      answer: "最後10行には「No space left on device」のエラーと「application did not respond」が並びます。tail の既定は最後10行で、tail -n 10 と指定しても同じ表示になります。tail -n 3 では最後の3行だけになり、書き込みエラーの行が入らなくなります。" },
+    { id: "tail-import-last3", prompt: "tail -n 3 /home/yuki/app/logs/import.log で、import.log の最後3行だけを表示する",
+      hint: "最後の行数は -n の後ろの数字で指定します。対象ファイルは import.log です。進み具合が止まっている行が最後の3行に入ります。",
+      ref: "tail -n 3 /home/yuki/app/logs/import.log",
+      answer: "最後3行は「no progress for 60 / 120 / 180 seconds」で、41% のまま進んでいないことが分かります。tail だけだと最後10行が表示されて、進捗率の繰り返しの行も混ざります。server.log の最後3行は別ファイルの記録です。" }
+  ];
+  const PREDICATES = {
+    "ps-current-terminal": (h) => h.some(e => e.type === "ps" && e.mode === "current" && e.ok),
+    "ps-aux-find-importer": (h) => h.some(e => e.type === "ps" && e.mode === "aux" && e.ok),
+    "kill-normal-server": (h) => h.some(e => e.type === "kill" && e.pid === 2207 && e.signal === "TERM" && e.result === "dead" && e.ok),
+    "kill-force-importer": (h) => {
+      for (let i = 0; i < h.length; i++) {
+        const a = h[i];
+        if (!(a.type === "kill" && a.pid === 2310 && a.signal === "TERM" && a.result === "ignored")) continue;
+        for (let j = i + 1; j < h.length; j++) {
+          const b = h[j];
+          if (b.type === "kill" && b.pid === 2310 && b.signal === "KILL" && b.result === "dead") return true;
+        }
+      }
+      return false;
+    },
+    "df-home-usage": (h) => h.some(e => e.type === "df" && e.h === true && e.mount === "/home" && e.path && e.ok),
+    "du-app-size": (h) => h.some(e => e.type === "du" && e.path === "/home/yuki/app" && e.ok),
+    "du-logs-size": (h) => h.some(e => e.type === "du" && e.path === "/home/yuki/app/logs" && e.ok),
+    "tail-server-log": (h) => h.some(e => e.type === "tail" && e.path === "/home/yuki/app/logs/server.log" && e.n === 10 && e.ok),
+    "tail-import-last3": (h) => h.some(e => e.type === "tail" && e.path === "/home/yuki/app/logs/import.log" && e.n === 3 && e.ok)
+  };
+  function termBeforeKill9(h){
+    let termSeen = false;
+    for (const e of h) {
+      if (e.type === "kill" && e.pid === 2310 && e.signal === "TERM" && e.result === "ignored") termSeen = true;
+      if (e.type === "kill" && e.pid === 2310 && e.signal === "KILL" && e.result === "dead") return termSeen;
+    }
+    return false;
+  }
+
+  // self-checks on throwaway worlds (accepts in order achieve, rejects do not)
+  (function selfCheck(){
+    const w = freshWorld();
+    for (const t of TASKS) runText(t.ref, w);
+    for (const t of TASKS) console.assert(PREDICATES[t.id](w.history), "linux-process: reference achieves " + t.id);
+    console.assert(!w.procs.find(p => p.pid === 2207).alive, "linux-process: 2207 dead after reference sequence");
+    console.assert(!w.procs.find(p => p.pid === 2310).alive, "linux-process: 2310 dead after reference sequence");
+    const rejectCases = [
+      ["ps aux", "ps-current-terminal"], ["ps -ef", "ps-current-terminal"],
+      ["ps", "ps-aux-find-importer"], ["kill 2310", "ps-aux-find-importer"],
+      ["kill -9 2207", "kill-normal-server"], ["kill server.py", "kill-normal-server"],
+      ["kill -9 2310", "kill-force-importer"], ["kill 2310", "kill-force-importer"],
+      ["df /home", "df-home-usage"], ["du -sh /home", "df-home-usage"],
+      ["du -sh /home/yuki/app/logs", "du-app-size"], ["df -h /home/yuki/app", "du-app-size"],
+      ["du -sh /home/yuki/app", "du-logs-size"], ["du -sh /home/yuki/app/logs/server.log", "du-logs-size"],
+      ["tail -n 3 /home/yuki/app/logs/server.log", "tail-server-log"], ["tail /home/yuki/app/logs/import.log", "tail-server-log"],
+      ["tail /home/yuki/app/logs/import.log", "tail-import-last3"], ["tail -n 3 /home/yuki/app/logs/server.log", "tail-import-last3"]
+    ];
+    for (const [cmdText, taskId] of rejectCases) {
+      const rw = freshWorld(); runText(cmdText, rw);
+      console.assert(!PREDICATES[taskId](rw.history), "linux-process: reject '" + cmdText + "' does not achieve " + taskId);
+    }
+    const tw = freshWorld(); runText("kill 2310", tw);
+    console.assert(tw.procs.find(p => p.pid === 2310).alive, "linux-process: 2310 ignores TERM");
+    runText("kill -9 2310", tw);
+    console.assert(!tw.procs.find(p => p.pid === 2310).alive, "linux-process: 2310 dies by KILL after TERM attempt");
+    console.assert(PREDICATES["kill-force-importer"](tw.history), "linux-process: TERM then KILL across executions achieves kill-force-importer");
+  })();
+
+  // ---- rendering ---------------------------------------------------------------
+  const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); for (const k of kids) { if (k === null || k === undefined) continue; e.append(k.nodeType ? k : document.createTextNode(String(k))); } return e; };
+  const termEl = $("terminal"), cmdInput = $("cmd"), errEl = $("err"), statusEl = $("status"), countEl = $("taskCount");
+  function setStatus(text, ok){ statusEl.textContent = text || ""; statusEl.className = ok ? "ok" : ""; }
+  function appendTerm(text, cls){
+    const d = document.createElement("div");
+    d.className = "tline" + (cls ? " " + cls : "");
+    d.textContent = text;
+    termEl.appendChild(d);
+    termEl.scrollTop = termEl.scrollHeight;
+  }
+  function initTerminal(){
+    termEl.innerHTML = "";
+    appendTerm("仮想端末 hanasaki に yuki でログイン中です（pts/0）", "info");
+    appendTerm("ガイドの「対応するコマンド」に従ってコマンドを入力してください。", "info");
+  }
+  const taskStates = TASKS.map(t => {
+    const mark = el("div", { className: "mark" });
+    mark.setAttribute("data-result", "");
+    const hintBox = el("div", { className: "hint", hidden: true }, t.hint);
+    const answerBox = el("div", { className: "answerbox", hidden: true },
+      el("code", {}, t.ref), el("p", {}, t.answer));
+    const hintBtn = el("button", { type: "button" }, "ヒント");
+    const ansBtn = el("button", { type: "button" }, "解答を見る");
+    const state = { task: t, mark, hintBox, answerBox, hintBtn, ansBtn, achieved: false, seenBeforeAnswer: false, seenBeforeAchieved: false };
+    hintBtn.addEventListener("click", () => {
+      hintBox.hidden = !hintBox.hidden;
+      hintBtn.textContent = hintBox.hidden ? "ヒント" : "ヒントを隠す";
+    });
+    ansBtn.addEventListener("click", () => {
+      const opening = answerBox.hidden;
+      answerBox.hidden = !opening;
+      if (opening && !state.achieved) state.seenBeforeAnswer = true;
+      ansBtn.textContent = opening ? "解答を隠す" : "解答を見る";
+    });
+    const li = el("li", {},
+      mark,
+      el("div", { className: "prompt" }, t.prompt),
+      el("div", { className: "btns" }, hintBtn, ansBtn),
+      hintBox, answerBox);
+    li.setAttribute("data-task", t.id);
+    state.li = li;
+    $("tasks").append(li);
+    return state;
+  });
+  function updateTasks(){
+    let done = 0, seenDone = 0;
+    for (const s of taskStates) {
+      s.li.classList.toggle("done", s.achieved);
+      s.li.classList.toggle("done-after", s.achieved && s.seenBeforeAchieved);
+      s.mark.textContent = s.achieved ? (s.seenBeforeAchieved ? "○ 達成（解答を見て達成）" : "○ 達成") : "";
+      if (s.achieved) { done++; if (s.seenBeforeAchieved) seenDone++; }
+    }
+    countEl.textContent = "達成 " + done + " / " + TASKS.length + (seenDone ? "（うち解答を見て達成 " + seenDone + "）" : "");
+  }
+  function evaluateTasks(){
+    const newly = [];
+    for (const s of taskStates) {
+      if (!s.achieved && PREDICATES[s.task.id](world.history)) newly.push(s);
+    }
+    for (const s of newly) {
+      s.achieved = true;
+      s.seenBeforeAchieved = s.seenBeforeAnswer;
+      s.answerBox.hidden = false;
+      s.ansBtn.textContent = "解答を隠す";
+    }
+    if (newly.length) updateTasks();
+    return newly;
+  }
+  function executeInput(){
+    const raw = String(cmdInput.value || "").normalize("NFKC");
+    const lines = raw.split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith("#"));
+    if (!lines.length) {
+      errEl.textContent = "";
+      cmdInput.classList.remove("bad");
+      setStatus("コマンドを入力して「実行」を押してください。");
+      return;
+    }
+    const histStart = world.history.length;
+    let firstErr = "";
+    for (const line of lines) {
+      appendTerm("$ " + line, "cmd");
+      const res = execLine(line, world);
+      for (const l of res.out) appendTerm(l, "");
+      for (const l of res.err) { appendTerm(l, "err"); if (!firstErr) firstErr = l; }
+    }
+    const thisRun = world.history.slice(histStart);
+    errEl.textContent = firstErr;
+    cmdInput.classList.toggle("bad", !!firstErr);
+    const newly = evaluateTasks();
+    if (newly.length) {
+      setStatus("○ 達成: " + newly.map(s => s.task.prompt).join(" / "), true);
+      return;
+    }
+    const killed2310Now = thisRun.some(e => e.type === "kill" && e.pid === 2310 && e.signal === "KILL" && e.result === "dead");
+    const termIgnoredNow = thisRun.some(e => e.type === "kill" && e.pid === 2310 && e.signal === "TERM" && e.result === "ignored");
+    if (killed2310Now && !termBeforeKill9(world.history)) {
+      setStatus("新しい達成はありませんでした。2310 は終了しましたが、通常の kill を先に試していないため「最後に -9」は未達成です。リセットして、kill 2310 の後に kill -9 2310 の順に戻してください。");
+    } else if (termIgnoredNow) {
+      setStatus("2310 はまだ残っています（通常の kill では終了しませんでした）。最後の手段として kill -9 2310 を試せます。");
+    } else if (firstErr) {
+      setStatus("実行できませんでした。端末の赤いエラーメッセージを見て、書き直して再実行してください。");
+    } else {
+      setStatus("新しい達成はありませんでした。端末の表示とタスク文を比べてください。kill は PID で指定し、-9 は通常の kill の後に使う順序を確認してください。");
+    }
+  }
+
+  // ---- init ----------------------------------------------------------------------
+  const presets = ["ps", "ps aux", "df -h /home", "du -sh /home/yuki/app", "du -sh /home/yuki/app/logs",
+    "tail /home/yuki/app/logs/server.log", "tail -n 3 /home/yuki/app/logs/import.log"];
+  const cw = $("chips");
+  for (const p of presets) {
+    const b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.textContent = p;
+    b.addEventListener("click", () => { cmdInput.value = p; executeInput(); cmdInput.focus(); });
+    cw.appendChild(b);
+  }
+  $("run").addEventListener("click", () => executeInput());
+  $("clear").addEventListener("click", () => {
+    cmdInput.value = "";
+    cmdInput.classList.remove("bad");
+    errEl.textContent = "";
+    setStatus("コマンドを入力して「実行」を押してください。");
+    cmdInput.focus();
+  });
+  cmdInput.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); executeInput(); }
+  });
+  $("reset").addEventListener("click", () => {
+    world = freshWorld();
+    cmdInput.value = "";
+    cmdInput.classList.remove("bad");
+    errEl.textContent = "";
+    setStatus("");
+    initTerminal();
+    document.querySelector("details.guide").open = true;
+    for (const s of taskStates) {
+      s.achieved = false; s.seenBeforeAnswer = false; s.seenBeforeAchieved = false;
+      s.hintBox.hidden = true; s.hintBtn.textContent = "ヒント";
+      s.answerBox.hidden = true; s.ansBtn.textContent = "解答を見る";
+    }
+    updateTasks();
+    cmdInput.focus();
+  });
+  initTerminal();
+  updateTasks();
+  cmdInput.focus();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,239 @@
+schema: sim-spec/v1
+id: linux-process
+version: "1.0.0"
+case_sensitive: true
+title: Linux プロセスとディスクの調査
+tool: Linux コマンド（教材内の小さな仮想端末、架空のサーバ hanasaki と利用者 yuki）
+audience: linux-permission を終えた人（端末でコマンドと引数を書く基本を習った初学者）
+language: ja
+summary: >
+  画面の中だけで動く小さな仮想の端末で、ps・ps aux でプロセスを調べ、
+  kill（まず通常の kill、最後に -9 の順）、df -h、du -sh、tail で、止まったアプリと
+  いっぱいに近いディスクの原因を探す 1 枚 HTML の教材。全9問。
+  対応するコマンドと対応しない書き方はページの最初に示し、出力の形とエラー文は
+  実際の bash / GNU coreutils / procps のものに合わせる。数値と名前は架空の値。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - ps（いまの端末 pts/0 のプロセス）と ps aux（全部のプロセス）の表示範囲の違いを説明できる
+  - COMMAND 列から目的のプロセスの PID を探せる
+  - kill <PID> は PID で指定し、名前では指定できないことを説明できる
+  - 通常の kill でも終わらないプロセスがあること、-9 は最後の手段であることを手順で示せる
+  - df -h で「ディスク全体の使用率」を読み、du -sh で「場所ごとの使用量」を調べ分けられる
+  - tail（既定は最後10行）と tail -n <行数> でログの末尾を確認できる
+
+prerequisites:
+  - linux-permission: ls -l でファイルの持ち主と権限を読むこと、chmod の考え方
+  - コマンド名と引数を空白で区切って書くこと、絶対パス（/home/yuki/app のような書き方）
+  - コマンド・オプション・パスの大文字小文字は区別されること（case_sensitive: true）
+
+dataset:
+  host: hanasaki（架空）
+  user: yuki（架空）
+  home: /home/yuki
+  cwd: /home/yuki/app
+  tty: pts/0
+  processes_initial:
+    - { pid: 1, user: root, tty: "?", stat: Ss, start: "09:00", cpu_seconds: 4, cmd: "/usr/lib/systemd/systemd" }
+    - { pid: 812, user: root, tty: "?", stat: Ss, start: "09:01", cpu_seconds: 61, cmd: "postgres" }
+    - { pid: 1180, user: root, tty: "?", stat: Ss, start: "09:01", cpu_seconds: 0, cmd: "/usr/sbin/sshd -D" }
+    - { pid: 1204, user: yuki, tty: "pts/0", stat: Ss, start: "09:05", cpu_seconds: 1, cmd: "bash" }
+    - { pid: 2207, user: yuki, tty: "pts/0", stat: "Sl+", start: "09:12", cpu_seconds: 221, cmd: "python3 server.py", note: "応答しなくなったアプリ。通常の kill で終了する" }
+    - { pid: 2310, user: yuki, tty: "pts/1", stat: "Sl+", start: "09:03", cpu_seconds: 727, cmd: "python3 import-data.py", note: "ほかの端末で動く取り込みアプリ。通常の kill でも終了せず、-9 が最後の手段" }
+  filesystems_df_h:
+    - { filesystem: udev, size: 1.6G, used: "0", avail: 1.6G, use_pct: "0%", mount: /dev }
+    - { filesystem: tmpfs, size: 1.6G, used: 1.2M, avail: 1.6G, use_pct: "1%", mount: /run }
+    - { filesystem: /dev/sda1, size: 20G, used: 12G, avail: 8.0G, use_pct: "60%", mount: / }
+    - { filesystem: tmpfs, size: 1.6G, used: "0", avail: 1.6G, use_pct: "0%", mount: /dev/shm }
+    - { filesystem: /dev/sda2, size: 60G, used: 59G, avail: 1.0G, use_pct: "99%", mount: /home }
+    - { filesystem: tmpfs, size: 1.6G, used: "0", avail: 1.6G, use_pct: "0%", mount: /run/user/1000 }
+  du_sh:
+    "/home/yuki/app": 4.2G
+    "/home/yuki/app/logs": 3.9G
+    "/home/yuki/app/logs/server.log": 3.8G
+    "/home/yuki/app/logs/import.log": 96M
+    "/home/yuki/app/data": 280M
+    "/home/yuki": 18G
+    "/home": 59G
+    "/var/log": 850M
+  logs:
+    server_log_lines: 14
+    import_log_lines: 11
+  notes:
+    - "PID とサイズは架空の固定値。リセットで初期状態に戻る"
+    - "プロセスの CPU 時間は ps では 00:03:41、ps aux では 3:41 のように、実際の道具と同じ書式で表示する"
+    - "tail の既定（最後10行）と tail -n 3 の出力は、同じ中身のファイルで実際の tail に照合した"
+
+cli_subset:
+  supported:
+    - "ps（引数なし。いまの端末 pts/0 で動くプロセスだけ）"
+    - "ps aux（全部のプロセス。COMMAND 列で名前から PID を探せる）"
+    - "kill <PID> / kill -TERM <PID> / kill -15 <PID>（通常の終了信号。成功時は出力なし）"
+    - "kill -9 <PID> / kill -KILL <PID>（強制終了。成功時は出力なし）"
+    - "kill -0 <PID>（存在確認だけ。状態は変えない）"
+    - "df -h [場所]（場所があるファイルシステムの行だけ。場所を省略すると全部）"
+    - "du -sh <場所>（-s の合計と -h の単位付きをそろえる。場所は複数指定可。~ や $HOME は実際のシェルと同じく展開される）"
+    - "tail <ファイル>（既定の最後10行）"
+    - "tail -n <行数> <ファイル>（tail -n3 の形も可）"
+  unsupported_in_this_terminal:
+    - "ps -ef、top、pgrep、pstree（ps と ps aux 以外のプロセス表示）"
+    - "killall、pkill（名前で終了させるコマンド）"
+    - "df（-h なし）、df -i など -h 以外のオプション"
+    - "du（-s と -h がそろわない書き方）"
+    - "tail -f（追跡表示）、head、cat、less"
+    - "ls、cd、mkdir などファイル操作、パイプ（|）やリダイレクト（>）"
+  errors: >
+    対応外のコマンド・オプション、存在しない場所・ファイル・PID は、実際の bash /
+    GNU coreutils / procps と同じ形のエラーメッセージを端末に赤字で出し、実行を止めない。
+    例: kill の存在しない PID は「bash: kill: (9999) - No such process」、
+    名前を指定すると「bash: kill: `server.py': not a pid or valid job spec」、
+    root のプロセスは「bash: kill: (1) - Operation not permitted」。
+
+judging:
+  type: command
+  semantics: >
+    実行したコマンドの結果（端末への出力と、プロセスの生死・状態の変化）を全タスクと照らす。
+    ps の2問は、表示範囲の違う書き方で実際に表示できたときに達成する。
+    kill の3問（通常の kill、-9 の順序）は、信号の種類と対象 PID の状態変化で判定する。
+    import-data.py（2310）については、通常の kill を試した後に kill -9 で終了させた場合だけ達成する
+    （-9 だけを先に送るとプロセスは終わるが、このタスクは達成にならず、リセットして順番どおりにやり直す）。
+    df -h の1問は -h 付きで /home のディスクを表示したときに、du -sh の2問は -s と -h をそろえて
+    指定の場所を表示したときに、tail の2問は指定のファイルで指定の行数を表示したときに達成する。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合は done-after として区別する。
+  ordering_note: >
+    推奨順はタスクの並び順（1〜9）。特に kill の前に ps で PID を確認し、
+    2310 には「kill 2310 の後に kill -9 2310」の順を守る。それ以外の読み取りタスク
+    （df・du・tail）は順不同で解ける。kill したプロセスは ps に出なくなるため、
+    順番を崩して達成できなくなった場合はリセットして戻せる。
+
+input_rules:
+  - "コマンドは入力欄に書く（1行に1コマンド。複数行は上から順に実行し、端末の履歴に残る）"
+  - "コマンド名・オプション・PID・パスの大文字小文字は区別する（case_sensitive: true）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す。引用符で囲んだ場所にも対応する"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+  - "~/ と $HOME は実際のシェルと同じく /home/yuki に展開される"
+
+ui:
+  layout:
+    header: title + version + reset button
+    guide: guidance（折りたたみ可、初回は開いた状態。対応するコマンドと対応しない書き方を最初に示す）
+    terminal_bar: コマンド入力欄（textarea）と実行・クリアボタン、読み取りコマンドの例ボタン、エラー行、role=status の判定文
+    left: 仮想端末の履歴（実行したコマンドと出力、エラーは赤字）
+    right: task checklist（ヒント・解答は最初は閉じた状態）
+  style: dark terminal palette, monospace terminal and input, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉・端末の履歴と、
+    ワールド（プロセスの生死と送った信号の履歴）をすべて初期状態に戻す。
+
+tasks:
+  - id: ps-current-terminal
+    type: command
+    prompt: "ps とだけ書いて、いまの端末 pts/0 で動いているものだけを表示する"
+    hint: "引数を付けません。表示されるのはこの端末の bash と server.py の2件です。全部のプロセスを表示する場合とは、表示される範囲が違います。"
+    accept:
+      - "ps"
+    reject:
+      - "ps aux"
+      - "ps -ef"
+    reference_query: "ps"
+    explanation: "引数なしの ps は、いま使っている端末（pts/0）で動くプロセスだけを表示します（bash と server.py の2件）。ps aux は root の systemd やほかの端末の import-data.py まで全部のプロセスで、範囲が違います。ps -ef はこの仮想端末では対応外でエラーになります。"
+  - id: ps-aux-find-importer
+    type: command
+    prompt: "ほかの端末で動いているものも含め、すべてのプロセスを表示して import-data.py の PID を探す"
+    hint: "全部のプロセスを表示する書き方は、コマンド名の後ろに aux と続けます。出力の COMMAND 列で import-data.py の行を探し、左の PID の列を読みます。"
+    accept:
+      - "ps aux"
+    reject:
+      - "ps"
+      - "kill 2310"
+    reference_query: "ps aux"
+    explanation: "ps aux では全部のプロセスが出ます。import-data.py は PID 2310、端末は pts/1 です。ps だけではこの端末の2件しか出ず、2310 は見つかりません。なお kill 2310 は「探す」ではなく終了を送るコマンドです。"
+  - id: kill-normal-server
+    type: command
+    prompt: "応答しなくなった server.py（PID 2207）を、まず通常の kill で終了させる（-9 は付けない）"
+    hint: "相手は名前ではなく PID で指定します。信号の指定なしの kill は、相手に終了を頼む信号を送ります。成功したときは出力がありません。先に ps aux で PID を確認しておきます。"
+    accept:
+      - "kill 2207"
+      - "kill -TERM 2207"
+    reject:
+      - "kill -9 2207"
+      - "kill server.py"
+    reference_query: "kill 2207"
+    explanation: "kill 2207 で server.py が終了します。出力がないのが実際の bash でも同じです。kill -9 2207 は強制終了なので、まず通常の kill を試す順番としては達成になりません。kill server.py は名前では指定できず、「not a pid or valid job spec」のエラーになります。"
+  - id: kill-force-importer
+    type: command
+    prompt: "import-data.py（PID 2310）は通常の kill では終わらない。先に kill 2310 を試し、終わらなければ最後に kill -9 2310 で終了させる"
+    hint: "2310 には2段階の手順が必要です。まず通常の kill を送り、プロセスが残ることを確かめます。その後に -9 を付けます。2行をまとめて実行しても、別々の実行で順に送ってもかまいません。"
+    required_markers: [term-before-kill9]
+    accept:
+      - "kill 2310\nkill -9 2310"
+    reject:
+      - "kill -9 2310"
+      - "kill 2310"
+    reference_query: "kill 2310\nkill -9 2310"
+    explanation: "通常の kill でも 2310 は残ります（終了の信号を無視する作りのプログラムです。実際のプロセスでも信号を無視するものがあります）。最後の手段として kill -9 2310 を送ると終了します。-9 は相手に片付けをさせる間を与えない強制終了なので、通常の kill を先に試してから使う順番が大切です。-9 だけを先に送った場合は、このタスクは達成にならず、リセットして順番どおりにやり直します。"
+  - id: df-home-usage
+    type: command
+    prompt: "df -h /home で、/home があるディスクの使用率を確認する"
+    hint: "-h は Size・Used・Avail を G などの単位付きで表示するオプションです。調べる場所は /home を指定し、Use% の列を読みます。"
+    accept:
+      - "df -h /home"
+    reject:
+      - "df /home"
+      - "du -sh /home"
+    reference_query: "df -h /home"
+    explanation: "/home は 60G 中 59G 使用で Use% は 99%、空きは 1.0G です。df は「その場所があるディスク全体」の空きを見るコマンドで、du は「その場所の中身の合計」です。-h なしの df はこの仮想端末では対応外で、実際の Linux でも 1K ブロック単位の数字になり、G での比較には -h が読みやすくなります。"
+  - id: du-app-size
+    type: command
+    prompt: "du -sh /home/yuki/app で、アプリ全体のディスク使用量を調べる"
+    hint: "-s は指定した場所の合計だけを表示し、-h は単位付きにします。調べる場所としてアプリのフォルダを指定します。ディスク全体の空きは df で見るものと取り違えません。"
+    accept:
+      - "du -sh /home/yuki/app"
+      - "du -sh /home/yuki/app/"
+    reject:
+      - "du -sh /home/yuki/app/logs"
+      - "df -h /home/yuki/app"
+    reference_query: "du -sh /home/yuki/app"
+    explanation: "アプリ全体は 4.2G です。logs の 3.9G はその内訳で全体ではありません。df -h /home/yuki/app は /home があるディスク全体（60G 中 59G 使用）を表示するもので、アプリの大きさは分かりません。"
+  - id: du-logs-size
+    type: command
+    prompt: "du -sh /home/yuki/app/logs で、ログの合計サイズを調べる"
+    hint: "場所をログのフォルダに変えて、-s と -h をそろえます。アプリ全体ではなく、ログだけの合計が表示されます。"
+    accept:
+      - "du -sh /home/yuki/app/logs"
+    reject:
+      - "du -sh /home/yuki/app"
+      - "du -sh /home/yuki/app/logs/server.log"
+    reference_query: "du -sh /home/yuki/app/logs"
+    explanation: "ログの合計は 3.9G です（server.log が 3.8G、import.log が 96M など）。アプリ全体の 4.2G や server.log 単体の 3.8G とは別の値です。ディスクがいっぱいに近い原因は、このログの肥大が大きな部分を占めています。"
+  - id: tail-server-log
+    type: command
+    prompt: "tail /home/yuki/app/logs/server.log で、server.log の最後10行を表示する"
+    hint: "ファイル名だけを指定すると、既定の最後10行が表示されます。行数を変えるときは -n を使いますが、このタスクでは既定のままにします。"
+    accept:
+      - "tail /home/yuki/app/logs/server.log"
+      - "tail -n 10 /home/yuki/app/logs/server.log"
+    reject:
+      - "tail -n 3 /home/yuki/app/logs/server.log"
+      - "tail /home/yuki/app/logs/import.log"
+    reference_query: "tail /home/yuki/app/logs/server.log"
+    explanation: "最後10行には「No space left on device」のエラーと「application did not respond」が並びます。tail の既定は最後10行で、tail -n 10 と指定しても同じ表示になります。tail -n 3 では最後の3行だけになり、書き込みエラーの行が入らなくなります。"
+  - id: tail-import-last3
+    type: command
+    prompt: "tail -n 3 /home/yuki/app/logs/import.log で、import.log の最後3行だけを表示する"
+    hint: "最後の行数は -n の後ろの数字で指定します。対象ファイルは import.log です。進み具合が止まっている行が最後の3行に入ります。"
+    accept:
+      - "tail -n 3 /home/yuki/app/logs/import.log"
+      - "tail -n3 /home/yuki/app/logs/import.log"
+    reject:
+      - "tail /home/yuki/app/logs/import.log"
+      - "tail -n 3 /home/yuki/app/logs/server.log"
+    reference_query: "tail -n 3 /home/yuki/app/logs/import.log"
+    explanation: "最後3行は「no progress for 60 / 120 / 180 seconds」で、41% のまま進んでいないことが分かります。tail だけだと最後10行が表示されて、進捗率の繰り返しの行も混ざります。server.log の最後3行は別ファイルの記録です。"

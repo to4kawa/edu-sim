@@ -1,0 +1,224 @@
+schema: sim-spec/v1
+id: linux-pipe
+version: "1.0.0"
+case_sensitive: true
+title: コマンドをつなぐ（パイプとリダイレクト）
+tool: bash（GNU grep / coreutils 互換の部分集合。教材内の簡易実行環境）
+audience: Linux の端末でファイルの引っ越しに慣れた人（linux-move と intro-csv を終えた人）
+language: ja
+summary: >
+  仮想端末で、架空のメモアプリの記録 app.log（20行、スペース区切り）に対して
+  grep・wc・head・tail・cut をパイプでつなぎ、標準出力を > / >>、標準エラーを 2> で
+  ファイルへ送る練習をする 1 枚 HTML の教材。上書きで元のファイルを消す事故の
+  再現と回避も扱う。コマンドは大文字小文字を区別する。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - パイプ（|）で前のコマンドの標準出力を次のコマンドの標準入力に渡し、2つ目以降にはファイル名を付けない形を書ける
+  - grep と wc -l（または grep -c）で ERROR の行数だけを表示し、行の中身そのものとは取り違えない
+  - tail / head で先頭・末尾に絞ってから grep / cut に渡す順番を説明できる
+  - cut -d' ' -f列番号 でスペース区切りのログからレベル（2列目）やイベント名（3列目）だけを抜き出せる
+  - ">（上書き）と >>（追記）の違いを、既存ファイルへの書き込み結果で説明できる（前回分の行が残るかどうか）"
+  - "2> が標準エラーだけを送り、標準出力は画面に出たままになることを、err.txt が空になる結果で確認できる"
+  - 存在しないファイルを grep したときのメッセージが標準エラーに出て、2> でファイルに逃がせることを説明できる
+  - 保存先に > app.log と書くと実行前に元のファイルが空になり中身が消える事故を理解し、別のファイルへ保存して回避できる
+
+prerequisites:
+  - linux-move の cat（ファイルの中身を表示する）と、ファイル名を引数に書く形。パイプの途中で cat（引数なし）は前の出力をそのまま流すこと
+  - intro-csv の head / tail / wc -l / cut / grep とパイプ（|）の使い方。列は左から1、2、3…と数えること
+  - app.log の列の順番（1 時刻 / 2 レベル / 3 イベント名 / 4 詳細。半角スペース1つ区切り）と、errors.txt / warn.txt の初期状態（それぞれ前回分の1行が入っていること）
+
+dataset:
+  file: app.log
+  columns: [time, level, event, detail]
+  lines:
+    - "2027-01-05T09:00:01 INFO start version=1.2"
+    - "2027-01-05T09:00:04 INFO login user=aki"
+    - "2027-01-05T09:00:09 WARN login-slow user=aki ms=1800"
+    - "2027-01-05T09:00:15 INFO save user=aki file=note1"
+    - "2027-01-05T09:00:21 ERROR save-failed user=aki reason=disk-full"
+    - "2027-01-05T09:00:27 INFO save user=bob file=note2"
+    - "2027-01-05T09:00:33 ERROR login-failed user=ren reason=bad-password"
+    - "2027-01-05T09:00:40 INFO search user=bob keyword=umi"
+    - "2027-01-05T09:00:46 WARN search-slow user=bob ms=2400"
+    - "2027-01-05T09:00:52 INFO export user=ren file=note3"
+    - "2027-01-05T09:00:58 ERROR export-failed user=ren reason=offline"
+    - "2027-01-05T09:01:04 INFO save user=aki file=note4"
+    - "2027-01-05T09:01:10 INFO login user=ren"
+    - "2027-01-05T09:01:16 WARN save-slow user=ren ms=2100"
+    - "2027-01-05T09:01:22 ERROR save-failed user=bob reason=disk-full"
+    - "2027-01-05T09:01:28 INFO search user=aki keyword=sora"
+    - "2027-01-05T09:01:34 INFO logout user=aki"
+    - "2027-01-05T09:01:40 WARN login-slow user=bob ms=1650"
+    - "2027-01-05T09:01:46 ERROR login-failed user=aki reason=bad-password"
+    - "2027-01-05T09:01:52 INFO logout user=bob"
+  initial_files:
+    errors_txt: ["2027-01-04T17:59:00 ERROR old-run"]
+    warn_txt: ["2027-01-04T17:59:00 WARN old-run"]
+  notes:
+    - "総行数は20行。レベル別は INFO が11行、WARN が4行、ERROR が5行"
+    - "wc -l app.log は「20 app.log」と表示される（GNU coreutils で照合）"
+    - "末尾5行の中の ERROR は 09:01:46 の login-failed の1行だけ"
+    - "先頭4行のレベルは INFO、INFO、WARN、INFO の順"
+    - "user=aki の行は8行で、イベント名は login、login-slow、save、save-failed、save、search、logout、login-failed の順"
+    - "save を含む行は6行（save / save-failed / save-slow を含む）"
+    - "errors.txt と warn.txt には最初、前回分の行が1行ずつ入っている。err.txt と saves.txt は最初存在しない"
+    - "存在しないファイルを grep すると標準エラーに「grep: nope.log: No such file or directory」の1行が出る（GNU grep、英語表示の環境で照合）。cat / wc / cut は「cat: ファイル名: No such file or directory」の形、head / tail は「head: cannot open 'ファイル名' for reading: No such file or directory」の形で照合した"
+    - "保存先を入力ファイルと同じにする grep（例: grep save app.log > app.log）は、シェルが先に app.log を空にし、grep が標準エラーに「grep: app.log: input file is also the output」を出して何も書かず、app.log は0行になる（GNU grep で照合）。grep -c ではこの検出は起きず、空になったファイルを読んで 0 を書き出す"
+
+command_subset:
+  - "cat ファイル名（パイプの途中では引数なしで前の出力をそのまま流す）"
+  - "grep [-c] [-e] パターン [ファイル名]（基本正規表現の部分集合。文字列の部分一致として使える。ファイルが1つのとき grep -c は件数だけを表示する。存在しないファイルでは該当するコマンドの標準エラー1行を出す）"
+  - "head [-n 行数 | -行数] [ファイル名]（省略時は10行）"
+  - "tail [-n 行数 | -行数] [ファイル名]（省略時は10行）"
+  - "wc -l [ファイル名]（ファイル名を付けたときは「行数 ファイル名」、パイプの途中では行数だけを表示する。-l 以外はエラー）"
+  - "cut -d文字 -f列番号（-d の省略時はタブ区切り。区切り文字が無い行はそのまま出力する GNU の動き）"
+  - "パイプ（|）でコマンドをつなげる。2つ目以降はファイル名を付けない（前の出力が標準入力）"
+  - "リダイレクトはコマンド全体の末尾にだけ書ける。> ファイル（標準出力を上書き。実行前にファイルを空にする）、>> ファイル（標準出力を末尾に追記）、2> ファイル（標準エラーだけを上書き）。空白なし（>errors.txt、2>err.txt）も空白ありも可。パイプの途中へのリダイレクトはエラー"
+  - "ファイルは app.log / errors.txt / warn.txt の初期ファイルと、リダイレクトで新規に作られる単純なファイル名（err.txt、saves.txt など）だけ。フォルダ（/）を含む指定とワイルドカード展開はエラー"
+  - "対応しない書き方（最初に案内画面へ明記し、エラーで出す）: 複数コマンド（;、&&）、入力リダイレクト（<）、2>&1、2>>、変数展開（$）、sort / uniq / tr / echo / ls など対応外のコマンド、wc の -l 以外のオプション"
+  - "入力は1行。シングルクオートとダブルクオートに対応する。前後の空白は無視し、全角の英数字と記号は NFKC で半角にそろえる"
+
+judging:
+  type: command
+  semantics: >
+    端末のファイルは実行後も残る（実際の端末と同じ）。1回の実行について、画面の標準出力、
+    画面の標準エラー、実行で書き込まれた行とモード、実行前後のファイルの中身を全タスクと照らし、
+    条件を満たしたタスクに「○ 達成」を付ける（タスクごとの「✕ 不正解」は出さない）。
+    新しい達成がなければ実行欄の近くに1回だけその旨を出す。一度付いた ○ はリセットまで消えない。
+    解答を見てから達成した場合は達成数とタスク一覧で区別する（done に加えて done-after を付ける）。
+    > と 2> は実行（パイプが読む前）にファイルを空にする。grep の入力ファイルと標準出力の
+    保存先が同じときは GNU grep と同じ標準エラー1行を出し、何も書かない。
+    reject の例はすべて初期ファイルの状態から実行したときに達成しないことを確認する。
+    「ファイルだけ初期に戻す」ボタンは達成を消さずにファイルだけを初期状態へ戻す。
+
+input_rules:
+  - "コマンドは大文字小文字を区別する（case_sensitive: true）。ERROR と error は別の文字列で、GREP はエラー"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、区切りの空白は残す"
+  - "空欄は判定しない。日本語入力の変換確定の Enter では判定しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ app.log と初期ファイルの表示 / 使えるコマンドの早見（折りたたみ）/ コマンド入力欄と実行ボタン・ファイルだけ初期に戻すボタン・エラー行・role=status の判定文 / 実行結果（標準出力・標準エラー）/ ファイルの中身（実行後の様子）
+    right: task checklist（ヒント・解答は最初は閉じた状態）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    実行ボタンまたは Enter（変換確定の Enter は除く）で判定する。空欄は判定しない。
+    前後の空白は無視し、区切りの空白は残す。進捗は保存しない。ファイルは再読み込みで初期状態に戻る。
+    リセットで入力・判定・ヒントと解答の開閉・ファイルをすべて戻す。
+
+tasks:
+  - id: grep-error-count
+    type: command
+    prompt: "ERROR の行だけを数えて、件数だけを表示する"
+    hint: "grep で ERROR の行に絞り、パイプで wc -l につなぐと件数だけになります。grep -c でも同じ件数だけを表示できます。"
+    accept:
+      - "grep ERROR app.log | wc -l"
+      - "grep -c ERROR app.log"
+      - "cat app.log | grep ERROR | wc -l"
+    reject:
+      - "grep ERROR app.log"
+      - "wc -l app.log"
+    reference_command: "grep ERROR app.log | wc -l"
+    explanation: "5 と表示されます。ERROR は5行あります。grep -c ERROR app.log も同じ5だけを表示します（ファイルが1つのとき grep -c は件数だけを出します）。grep ERROR app.log は5行の中身そのもので、wc -l app.log は全20行の「20 app.log」です。"
+  - id: tail5-error
+    type: command
+    prompt: "末尾5行の中から、ERROR の行だけを表示する"
+    hint: "まず tail で末尾5行に絞り、そのあと grep で ERROR の行だけに絞る順番でパイプをつなぎます。全体から grep すると5行とも出てしまいます。"
+    accept:
+      - "tail -n 5 app.log | grep ERROR"
+      - "tail -5 app.log | grep ERROR"
+      - "cat app.log | tail -n 5 | grep ERROR"
+    reject:
+      - "grep ERROR app.log"
+      - "tail -n 5 app.log"
+    reference_command: "tail -n 5 app.log | grep ERROR"
+    explanation: "末尾5行（09:01:28〜09:01:52）の中の ERROR は1行だけ、2027-01-05T09:01:46 の login-failed です。grep ERROR app.log は全体の5行、tail -n 5 app.log は INFO と WARN を含む5行です。"
+  - id: head4-levels
+    type: command
+    prompt: "先頭4行の2列目（レベル）だけを表示する"
+    hint: "head で先頭4行にし、cut で2列目だけを抜き出します。区切りは半角スペースです（-d' '）。列は左から1、2、3…と数えます。"
+    accept:
+      - "head -n 4 app.log | cut -d' ' -f2"
+      - "cut -d' ' -f2 app.log | head -n 4"
+      - "head -4 app.log | cut -d ' ' -f2"
+    reject:
+      - "head -n 4 app.log"
+      - "head -n 4 app.log | cut -d' ' -f3"
+    reference_command: "head -n 4 app.log | cut -d' ' -f2"
+    explanation: "INFO、INFO、WARN、INFO の4行です。1列目は時刻、2列目がレベル、3列目はイベント名です。cut なしでは行全体が出ます。"
+  - id: aki-events
+    type: command
+    prompt: "user=aki の行から、3列目（イベント名）だけを表示する"
+    hint: "grep で user=aki を含む行に絞り、スペース区切りの3列目を cut で抜き出します。"
+    accept:
+      - "grep user=aki app.log | cut -d' ' -f3"
+      - "grep 'user=aki' app.log | cut -d' ' -f3"
+    reject:
+      - "grep user=aki app.log"
+      - "grep user=bob app.log | cut -d' ' -f3"
+    reference_command: "grep user=aki app.log | cut -d' ' -f3"
+    explanation: "aki の行は8行で、イベント名は login、login-slow、save、save-failed、save、search、logout、login-failed の順です。grep だけでは行全体が出て、bob では別の行になります。"
+  - id: write-errors-overwrite
+    type: command
+    prompt: "ERROR の行だけを errors.txt に書き、最初から入っている前回分の行は残さない"
+    hint: "標準出力を errors.txt へ送ります。> はファイルの中身を実行前に空にするので、前回分の行も消えて今回の行だけになります。"
+    accept:
+      - "grep ERROR app.log > errors.txt"
+      - "cat app.log | grep ERROR > errors.txt"
+    reject:
+      - "grep ERROR app.log >> errors.txt"
+      - "grep ERROR app.log"
+    reference_command: "grep ERROR app.log > errors.txt"
+    explanation: "errors.txt は ERROR の5行だけになります（前回分の old-run の行は消えます）。>> だと前回分の行が残ったまま5行が続き、全部で6行になります。grep だけでは画面に出るだけでファイルには入りません。"
+  - id: append-warn
+    type: command
+    prompt: "WARN の行を warn.txt に追記し、最初から入っている前回分の行を残す"
+    hint: ">> はファイルの末尾に足します。前回分の行を残したまま、今回の WARN の行を後ろに続けます。> にすると前回分が消えてしまいます。"
+    accept:
+      - "grep WARN app.log >> warn.txt"
+    reject:
+      - "grep WARN app.log > warn.txt"
+      - "grep WARN app.log"
+    reference_command: "grep WARN app.log >> warn.txt"
+    explanation: "warn.txt は前回分の1行に今回の WARN 4行が続き、全部で5行になります。> だと前回分が消えて4行だけになります。>> は実行するたびに足す書き方なので、同じコマンドを重ねると WARN の行が重なります。"
+  - id: stderr-to-file-stdout-shown
+    type: command
+    prompt: "ERROR の行は画面に表示したまま、標準エラーだけを err.txt に逃がす"
+    hint: "標準出力は画面、標準エラーはファイル、というように送り先を分けます。grep が成功しているとき標準エラーは出ないので、err.txt は空になります。"
+    accept:
+      - "grep ERROR app.log 2> err.txt"
+    reject:
+      - "grep ERROR app.log > err.txt"
+      - "grep ERROR app.log"
+    reference_command: "grep ERROR app.log 2> err.txt"
+    explanation: "ERROR の5行は画面に出て、err.txt は空ファイルになります。> は標準出力を送る書き方なので、> err.txt と書くと5行が err.txt に入り画面は空になります。2> は標準エラー専用です。"
+  - id: missing-file-stderr
+    type: command
+    prompt: "存在しない nope.log を grep したときのエラーメッセージだけを err.txt に書き、画面には出さない"
+    hint: "ファイルが無いとき、grep の失敗のメッセージは標準エラーに出ます。その送り先を 2> で err.txt に変えます。"
+    accept:
+      - "grep ERROR nope.log 2> err.txt"
+    reject:
+      - "grep ERROR nope.log > err.txt"
+      - "grep ERROR nope.log"
+    reference_command: "grep ERROR nope.log 2> err.txt"
+    explanation: "err.txt に「grep: nope.log: No such file or directory」の1行が入り、画面は空になります。> err.txt だと標準出力（空）だけがファイルに入り、メッセージは画面に出たままです。リダイレクトなしではメッセージが画面に出ます。"
+  - id: keep-source-intact
+    type: command
+    prompt: "save を含む行だけを別のファイル saves.txt に保存し、app.log の中身は変えない"
+    hint: "保存先は app.log とは別のファイルにします。> app.log と書くと、コマンドが読む前にシェルが app.log を空にしてしまいます。"
+    accept:
+      - "grep save app.log > saves.txt"
+    reject:
+      - "grep save app.log > app.log"
+      - "grep save app.log"
+    reference_command: "grep save app.log > saves.txt"
+    explanation: "saves.txt に save を含む6行が入り、app.log は20行のままです。> app.log と書くと実行前に app.log が空になり、grep は標準エラーに「grep: app.log: input file is also the output」を出して何も書きません（app.log は0行になります）。ファイル欄で結果を確認できます。"

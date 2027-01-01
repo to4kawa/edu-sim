@@ -45,7 +45,7 @@
 このサイトは教材を配布するためのものです。トップページのカードは `catalog.jsonl` から表示します。1 行に 1 教材の JSON オブジェクトを書き、行の順序が表示順になります。空行と `#` で始まるコメント行は無視されます。
 
 ```jsonl
-{"id":"splunk","path":"splunk/","file":"index.html","tag":"Splunk SPL","title":"SPL 基礎","desc":"web / firewall / auth の48ログを対象に、index=・stats count by・sort・head などの SPL を書く練習。","color":"#f181b3","updated":"2026-12-31","version":"1.0.0","track":"security","level":2,"prereq":[],"tasks":6,"minutes":15}
+{"id":"splunk","path":"splunk/","file":"index.html","tag":"セキュリティ Splunk","title":"SPL 基礎","desc":"web / firewall / auth の48ログを対象に、index=・stats count by・sort・head などの SPL を書く練習。","color":"#f181b3","updated":"2026-12-31","version":"1.0.0","track":"security","level":2,"prereq":[],"tasks":6,"minutes":15}
 ```
 
 | フィールド | 必須 | 内容 |
@@ -53,7 +53,7 @@
 | `id` | ○ | 重複しない識別子。ソースは `lessons/<id>/`、ダウンロード時のファイル名は `<id>.html` |
 | `path` | ○ | 公開パス（末尾に `/`。例: `splunk/`）。ソースは `lessons/` + この値 |
 | `file` | ○ | HTML ファイル名（通常は `index.html`） |
-| `tag` | ○ | カードに表示する分類 |
+| `tag` | ○ | カードに表示する分類。「大分類」か「大分類 小分類」で、大分類は `common-spec.yaml` の `catalog_tag.majors` から選ぶ |
 | `title` | ○ | タイトル |
 | `desc` | ○ | 説明（日本語） |
 | `color` | ○ | 分類表示の色（16進カラー） |

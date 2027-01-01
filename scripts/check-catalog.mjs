@@ -120,8 +120,13 @@ function checkSelfContained(html, where) {
     /\bimportScripts\s*\(/,
     /<script\b[^>]*\btype\s*=\s*["']?module\b/i
   ];
-  // 共有部品（shared/minipy.js など）のコードは教材自身の読み込みではないため除く。
-  const scanned = html.replace(/\/\* shared:[a-z]+ begin \*\/[\s\S]*?\/\* shared:end \*\//g, "");
+  // shared/ と一字一句同じ部分だけを除く(中の 'import' は教材の読み込みではない)。印だけでは除かない。
+  let scanned = html.replace(/\r\n/g, "\n");
+  for (const name of fs.readdirSync(path.join(root, "shared"))) {
+    if (!name.endsWith(".js")) continue;
+    const code = fs.readFileSync(path.join(root, "shared", name), "utf8").replace(/\r\n/g, "\n").trim();
+    if (code) scanned = scanned.split(code).join("");
+  }
   if (imports.some(re => re.test(scanned))) report("import を使用しています");
 
   const styles = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)].map(m => m[1]);

@@ -593,6 +593,16 @@ print(sqrt(9), pi > 3.14)`,
 String.raw`from math import *
 print(floor(9.9), ceil(9.1))`,
 String.raw`from math import xyz`,
+String.raw`import math
+print(math.pow(0,-1))`,
+String.raw`import math
+print(math)`,
+String.raw`def f():
+ return f()
+try:
+ f()
+except RuntimeError:
+ print('深すぎ')`,
 ];
 const CASES = [...A, ...B, ...C, ...D].map(c => typeof c === 'string' ? { src: c, input: [] } : c);
 

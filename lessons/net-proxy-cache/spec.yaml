@@ -1,7 +1,7 @@
 schema: sim-spec/v1
 id: net-proxy-cache
 version: "1.0.0"
-case_sensitive: false
+case_sensitive: true  # パスは区別する（実際の HTTP と同じ）。キーワードと交換名は区別しない
 title: プロキシとキャッシュ
 tool: プロキシ・キャッシュ交換シミュレータ（教材内の簡易実行環境）
 audience: ネットワーク初学者（net-http-request を終えた人）
@@ -97,31 +97,34 @@ dataset:
         - { path: "/club/photo", status: 200, body: "club photo mountain", cacheable: true, max_age: 300, etag: "clubphoto-v1" }
   notes:
     - "すべてのタスクで同じ8交換（P1〜P8）を使う。各実行は全交換の初期状態（カードのキャッシュ初期値、未取得）から計算し、同じ実行の中では時刻（age）は進まない"
-    - "記録の形式は架空で統一する: '[proxy] case=P1 path=/news/today result=MISS upstream=200 age=0 stored=yes' のように、交換・パス・結果（HIT/MISS/STALE）・本体への応答（upstream、無いときは none）・判定した時点のコピーの経過秒数（age、コピーが無ければ 0。再確認で 304 が返ったときは新しくなった 0）・保存したかどうか（stored）・返す内容（body）を1行で示す。実際の製品の記録とは限らない"
+    - "記録の形式は架空で統一する: '[proxy] case=P1 path=/news/today result=MISS upstream=200 age=0 stored=yes' のように、交換・パス・結果（HIT/MISS/STALE）・本体への応答（upstream、無いときは none）・判定した時点のコピーの経過秒数（age、コピーが無ければ 0。304 のときも取得する前の値を出し、コピーはそのあと 0 に戻る）・保存したかどうか（stored）・返す内容（body）を1行で示す。実際の製品の記録とは限らない"
     - "STALE のときは本体へ行き直す。キャッシュの etag と本体の etag が一致すれば 304 が返り、キャッシュのコピーをそのまま返して新しい状態にする。一致しなければ 200 で新しい内容に置き換える。HIT のときは本体へ行かない（upstream=none）"
     - "パスが本体にもキャッシュにも無いときは 404 を返し、この教材では保存しない（stored=no）。no-store の資源も保存しない。保存できる資源（cacheable）は MISS のあと保存し、同じ実行で続けて取得すれば HIT になる"
 
 proxy_subset:
   - "fetch <P1〜P8> <パス>（1 行に 1 コマンド、複数行の回答は改行で区切る）。パスは / から始める。本体にもキャッシュにも無いパスは 404 になる。この書式と記録の形式は教材だけのもので、実際のプロキシのコマンドではない"
-  - "show log <P1〜P8> と show all は教材だけの補助コマンド。その時点の交換ごとの取得回数と最後の結果を表示する。表示は要約には含めないが、総合タスクでは必須にする"
+  - "show log <P1〜P8> と show all は教材だけの補助コマンド。その時点の交換ごとの取得回数と最後の結果を表示する。総合タスクでは必須にする"
   - "状態に合わない取得（本体に無いパス）は破棄せず、記録の行として出力し、処理を続ける。書式の誤り（未知の交換、パスの形式誤りなど）は行番号つきで赤いエラー行に出し、その実行は結果を出さない。クラッシュしない"
-  - "キーワード・交換名・パスの大文字小文字は区別しない（case_sensitive: false）。全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す。空行と ! で始まるコメント行は読み飛ばす"
+  - "キーワードと交換名の大文字小文字は区別しない。パスは区別する。全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す。空行と ! で始まるコメント行は読み飛ばす"
 
 judging:
   type: command
   semantics: >
-    1 回の実行で得た交換ごとの要約（8 交換それぞれについて、取得したパスの列と
-    結果・upstream・保存の有無・返す内容の列）が、タスクの期待する列と一致し、かつ
-    tasks[].required_features の要素をすべて満たしたときに達成する。
+    1 回の実行で起きたことが、tasks[].required_features の要素をすべて満たしたときに達成する。
+    ほかの交換の行や show を足しても達成できる（only- の条件がある問では、選ばなかった候補を
+    操作していないことも条件になる）。
     required_features は次のとおり: p1-miss は P1 の /news/today の取得が MISS で
     upstream=200 かつ stored=yes、p2-hit は P2 の /assets/mark.png が HIT で
     upstream=none、p3-stale200 は P3 の /menu/cafe が STALE で upstream=200 かつ
     新しい内容 cafe menu v2 を返す、p4-miss-twice は P4 の /account/mypage の取得が
     2回とも MISS で stored=no、p5-miss-then-hit は P5 で MISS のあとに続けて HIT が
     起きる、p6-miss-other は P6 の /guide/rules が MISS（/guide/map のコピーでは
-    当たらない）、p7-revalidated は P7 の /club/poster が STALE で upstream=304 かつ
+    当たらない）、only-p2 / only-p3 / only-p4 / only-p7 は問題文に並べた候補のうち、ほかの交換を
+    取得していないこと、only-rules は P6 で /guide/rules 以外を取得していないこと、
+    p7-revalidated は P7 の /club/poster が STALE で upstream=304 かつ
     キャッシュのコピー club poster spring を返す、p8-miss / p8-hit-after /
-    p8-other-miss は P8 の順序条件、show-p8 は show log P8 か show all が実行されていること。
+    p8-other-miss は P8 の順序条件、show-p8 は P8 の最後の取得のあとに
+    show log P8 か show all が実行されていること。
     順序（保存してからの HIT など）は最終状態だけでは区別できない場合があるため、
     この required_features で確かめる。一度達成したタスクの ○ はリセットまで消えない。
     解答を見てから達成した場合はその旨を表示する。
@@ -131,18 +134,18 @@ judging:
     - "コピーが古ければ（age >= max-age）STALE で本体へ行き直す。etag が一致すれば 304 でコピーを返し、一致しなければ 200 で置き換える"
   ordering_note: >
     同じ実行の中で取得を書く順番はキャッシュの状態で決まるため、保存する前に HIT する
-    ことはできない。show コマンドを足しても要約は変わらない（ただし総合タスクでは必須）。
+    ことはできない。show コマンドは総合タスクだけで必須。
     1 回の実行に複数交換分の行を書いてもよい（その場合は書かれた各交換が進む）。
 
 input_rules:
   - "コマンドはテキスト欄に 1 行に 1 コマンドずつ書く（複数行の回答は改行で区切る）"
-  - "キーワード・交換名・パスの大文字小文字は区別しない（case_sensitive: false）"
+  - "キーワードと交換名の大文字小文字は区別しない。パスは区別する（実際の HTTP と同じ）"
   - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
   - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
 
 verification_notes:
   - "accept / reject は教材の JavaScript とは別に、各交換の資源表（パス・状態・本体の応答・コピーの age と max-age・etag）と順序から判定し、HTML の判定と一致させる"
-  - "全タスク（node で検算）: 各タスクの reference_query の要約が互いに異なり、accept はすべて達成条件を満たし、reject はどれも対象タスクの達成条件を満たさないことを確かめる。先のタスクの回答を貼り直しても後のタスクが達成にならないことを、全タスクの組み合わせで確かめる"
+  - "全タスク（node で検算）: accept はすべて達成条件を満たし、reject はどれも対象タスクの達成条件を満たさないことを確かめる。先のタスクの回答を貼り直しても後のタスクが達成にならないことを、全タスクの組み合わせで確かめる"
   - "年齢の境界: P2 は age 10 < max-age 60 で HIT、P3 は age 90 >= 60 で STALE、P7 は age 120 >= 60 で STALE かつ etag 一致で 304。境界の等号（age = max-age）は古い側に倒す決まりを画面の早見表に明記する"
 
 ui:
@@ -158,39 +161,53 @@ ui:
 tasks:
   - id: first-fetch-miss
     type: command
-    prompt: "P1 で /news/today を取得し、キャッシュに無かったため本体から取り直して200で保存されることを確認する"
-    hint: "P1 のカードで、キャッシュの初期値と本体のパスを確認します。パスがキャッシュに無ければ、本体へ行く記録になります。"
+    prompt: "P1 の本体にあるページを取得し、コピーが無いときに、どこから内容が返り、保存されるかを記録で確認する"
+    hint: "パスは P1 のカードの「本体」にあります。記録の result、upstream、stored を見ます。"
     required_features: [p1-miss]
     accept:
       - "fetch P1 /news/today"
       - |-
         fetch P1 /news/today
         show log P1
+      - "FETCH p1 /news/today"
+      - |-
+        fetch P6 /guide/map
+        fetch P1 /news/today
     reject:
       - "fetch P1 /news/yesterday"
+      - "fetch P1 /News/Today"
       - "fetch P2 /assets/mark.png"
+      - "show log P1"
     reference_query: "fetch P1 /news/today"
-    explanation: "キャッシュに /news/today のコピーが無いため MISS で本体へ行き、200 の today library notice を取り直して保存します（stored=yes）。存在しない /news/yesterday は 404 で保存されません。P2 の取得は別の交換であり、このタスクの条件にはなりません。"
+    explanation: "キャッシュに /news/today のコピーが無いので、MISS で本体へ行きます。本体から 200 で today library notice を受け取り、保存します（stored=yes）。本体に無いパスは 404 で、保存されません。パスの大文字と小文字は区別されるので、/News/Today は別のパスです。"
   - id: fresh-cache-hit
     type: command
-    prompt: "P2 で /assets/mark.png を取得し、新しいコピーがあるため本体へ行かずにキャッシュから返ることを確認する"
-    hint: "P2 のカードで、コピーの age と max-age を見比べます。まだ新しいコピーは、本体へ行く記録にはなりません。"
-    required_features: [p2-hit]
+    prompt: "P2・P3・P7 のうち、本体へ行かずにキャッシュから返る交換をカードから1つ選び、その交換だけを取得して確認する"
+    hint: "3つのカードで、コピーの age と max-age を見比べます。新しいかどうかの決まりは早見表にあります。"
+    required_features: [p2-hit, only-p2]
     accept:
       - "fetch P2 /assets/mark.png"
       - |-
         fetch P2 /assets/mark.png
         show log P2
+      - |-
+        fetch P2 /assets/mark.png
+        fetch P2 /assets/mark.png
     reject:
       - "fetch P2 /assets/mark-old.png"
-      - "fetch P1 /news/today"
+      - "fetch P3 /menu/cafe"
+      - "fetch P7 /club/poster"
+      - |-
+        fetch P2 /assets/mark.png
+        fetch P3 /menu/cafe
+        fetch P7 /club/poster
     reference_query: "fetch P2 /assets/mark.png"
-    explanation: "コピーは age 10 秒で新しい（max-age 60 秒未満）ため HIT で、upstream=none としてキャッシュの library mark v3 が返ります。本体へは行きません。存在しないパスは 404 の MISS で、P1 の取得は別の交換です。"
+    explanation: "P2 のコピーは age 10 秒で、max-age 60 秒より小さいので新しいコピーです。HIT になり、本体へ行かずに（upstream=none）キャッシュの library mark v3 が返ります。P3 と P7 のコピーは age が max-age 以上なので、本体へ行きます。"
   - id: stale-refetch-new
     type: command
-    prompt: "P3 で /menu/cafe を取得し、コピーが古くなっていたため本体へ行き直して新しい内容で置き換わることを確認する"
-    hint: "P3 のカードで、コピーの age と max-age を見比べます。古くなったコピーはそのまま返されず、本体へ行き直します。"
-    required_features: [p3-stale200]
+    prompt: "P2・P3・P7 のうち、コピーが古く、本体の内容も変わっている交換をカードから1つ選び、その交換だけを取得して、新しい内容が返ることを確認する"
+    hint: "まず age と max-age で古いコピーを探します。次に、コピーの etag と本体の etag を見比べます。"
+    required_features: [p3-stale200, only-p3]
     accept:
       - "fetch P3 /menu/cafe"
       - |-
@@ -199,13 +216,17 @@ tasks:
     reject:
       - "fetch P3 /menu/cafe-old"
       - "fetch P2 /assets/mark.png"
+      - "fetch P7 /club/poster"
+      - |-
+        fetch P3 /menu/cafe
+        fetch P7 /club/poster
     reference_query: "fetch P3 /menu/cafe"
-    explanation: "コピーは age 90 秒で古くなっています（max-age 60 秒以上）。そのため STALE で本体へ行き直し、etag が変わっているため 200 で cafe menu v2 に置き換えて返します。古い cafe menu v1 は返されません。HIT の P2 の取得は別の交換です。"
+    explanation: "P3 のコピーは age 90 秒で、max-age 60 秒以上なので古いコピーです。STALE で本体に確認しに行くと、etag が menu-v1 から menu-v2 に変わっているので、200 で新しい cafe menu v2 を受け取り、コピーを置き換えて返します。P7 も古いコピーですが、etag は変わっていません。"
   - id: no-store-always-miss
     type: command
-    prompt: "P4 で /account/mypage を続けて2回取得し、保存できないページのため2回とも本体へ行くことを確認する"
-    hint: "P4 のカードで、本体の資源が保存できるかどうかを確認します。保存されなければ、2回目も同じ記録になります。"
-    required_features: [p4-miss-twice]
+    prompt: "P1・P4・P5 のうち、続けて2回取得しても2回とも本体へ行く交換をカードから1つ選び、その交換だけを2回取得して確認する"
+    hint: "1回目に保存されなければ、2回目に使えるコピーはありません。保存しない指定が付いた本体を、カードで探します。"
+    required_features: [p4-miss-twice, only-p4]
     accept:
       - |-
         fetch P4 /account/mypage
@@ -214,19 +235,26 @@ tasks:
         fetch P4 /account/mypage
         fetch P4 /account/mypage
         show log P4
+      - |-
+        fetch P4 /account/mypage
+        show log P4
+        fetch P4 /account/mypage
     reject:
       - "fetch P4 /account/mypage"
       - |-
         fetch P5 /books/new-arrivals
         fetch P5 /books/new-arrivals
+      - |-
+        fetch P1 /news/today
+        fetch P1 /news/today
     reference_query: |-
       fetch P4 /account/mypage
       fetch P4 /account/mypage
-    explanation: "このページは no-store で保存されません。そのため1回目も2回目も MISS で本体へ行き、stored=no が続きます。1回だけでは「2回とも本体へ行く」ことを確認していません。P5 の2回取得は保存できる資源の例であり、この条件とは違います。"
+    explanation: "P4 のページには no-store が付いているので、保存されません（stored=no）。そのため、1回目も2回目も MISS で本体へ行きます。P1 と P5 は保存できるので、2回目は HIT になります。"
   - id: miss-then-hit-sequence
     type: command
-    prompt: "P5 で /books/new-arrivals を続けて2回取得し、1回目の本体取得と保存のあと、2回目がキャッシュから返ることを確認する。同じ実行の中では時刻は進まない"
-    hint: "1回目で保存されれば、2回目は新しいコピーとして返ります。2行とも同じパスで書きます。"
+    prompt: "P5 の本体にあるページを続けて取得し、1回目に保存されたコピーが2回目に使われることを、1回の実行で確認する"
+    hint: "実行するたびに、キャッシュはカードの初期値に戻ります。2回の取得は同じ実行の中に書きます。"
     required_features: [p5-miss-then-hit]
     accept:
       - |-
@@ -236,20 +264,27 @@ tasks:
         fetch P5 /books/new-arrivals
         fetch P5 /books/new-arrivals
         show log P5
+      - |-
+        fetch P5 /books/new-arrivals
+        fetch P5 /books/new-arrivals
+        fetch P5 /books/new-arrivals
     reject:
       - "fetch P5 /books/new-arrivals"
+      - |-
+        fetch P5 /books/new-arrivals
+        fetch P5 /books/old-arrivals
       - |-
         fetch P4 /account/mypage
         fetch P4 /account/mypage
     reference_query: |-
       fetch P5 /books/new-arrivals
       fetch P5 /books/new-arrivals
-    explanation: "1回目はコピーが無いため MISS で本体から new arrivals shelf を取得して保存します（stored=yes）。同じ実行の中では時刻が進まないため、2回目は新しいコピーとして HIT でキャッシュから返ります。1回だけでは HIT の確認になりません。保存できない P4 の2回取得は2回目も MISS です。"
+    explanation: "1回目はコピーが無いので、MISS で本体から new arrivals shelf を受け取って保存します（stored=yes）。同じ実行の中では時刻が進まないので、2回目は age 0 秒の新しいコピーがあり、HIT でキャッシュから返ります（upstream=none）。"
   - id: different-path-no-hit
     type: command
-    prompt: "P6 で /guide/rules を取得し、キャッシュにある別のパスのコピーでは当たらないため本体へ行くことを確認する"
-    hint: "P6 のカードで、キャッシュにあるパスの名前を確認します。キャッシュのコピーは、同じパスがそろったときにだけ使われます。"
-    required_features: [p6-miss-other]
+    prompt: "P6 の本体にある2つのページのうち、取得すると本体へ行くほうをカードから選び、そのページだけを取得して確認する"
+    hint: "コピーは、パスが同じときだけ使えます。キャッシュにあるコピーのパスをカードで確かめます。"
+    required_features: [p6-miss-other, only-rules]
     accept:
       - "fetch P6 /guide/rules"
       - |-
@@ -257,28 +292,38 @@ tasks:
         show log P6
     reject:
       - "fetch P6 /guide/map"
-      - "fetch P5 /books/new-arrivals"
+      - "fetch P6 /guide"
+      - |-
+        fetch P6 /guide/map
+        fetch P6 /guide/rules
     reference_query: "fetch P6 /guide/rules"
-    explanation: "キャッシュにあるのは /guide/map のコピーであり、/guide/rules とはパスが違います。そのため MISS で本体から library rules v4 を取得します。/guide/map の取得は HIT になる別のパスであり、このタスクの条件ではありません。"
+    explanation: "キャッシュにあるのは /guide/map のコピーです。/guide/rules はパスが違うので、このコピーは使えません。MISS で本体へ行き、library rules v4 を受け取ります。"
   - id: stale-revalidate-304
     type: command
-    prompt: "P7 で /club/poster を取得し、コピーが古くなっていたため本体に確認しに行った結果、変わっていないためキャッシュのコピーがそのまま返ることを確認する"
-    hint: "P7 のカードで、コピーの age と、本体の etag がキャッシュの etag と同じかどうかを確認します。変わっていなければ、新しい内容は送られてきません。"
-    required_features: [p7-revalidated]
+    prompt: "P2・P3・P7 のうち、コピーは古いが本体の内容は変わっていない交換をカードから1つ選び、その交換だけを取得して、本体の応答と返る内容を確認する"
+    hint: "まず age と max-age で古いコピーを探します。次に、コピーの etag と本体の etag を見比べます。"
+    required_features: [p7-revalidated, only-p7]
     accept:
       - "fetch P7 /club/poster"
       - |-
         fetch P7 /club/poster
         show log P7
+      - |-
+        fetch P7 /club/poster
+        fetch P7 /club/poster
     reject:
       - "fetch P7 /club/poster-old"
       - "fetch P3 /menu/cafe"
+      - "fetch P2 /assets/mark.png"
+      - |-
+        fetch P3 /menu/cafe
+        fetch P7 /club/poster
     reference_query: "fetch P7 /club/poster"
-    explanation: "コピーは age 120 秒で古くなっています（max-age 60 秒以上）。そのため STALE で本体に確認しに行くと、本体の etag が同じため 304 が返ります。この教材では 304 のとき新しい内容は送られず、キャッシュの club poster spring をそのまま返します。内容が変わっていた P3 の STALE は 200 で置き換わり、この条件とは違います。"
+    explanation: "P7 のコピーは age 120 秒で、max-age 60 秒以上なので古いコピーです。STALE で本体に確認しに行くと、etag が同じなので 304 が返ります。304 では内容が送られてこないので、プロキシはキャッシュの club poster spring を返します。このコピーは新しい状態に戻り、続けて取得すると HIT になります。"
   - id: capstone-proxy-flow
     type: command
-    prompt: "P8 の総合: /club/news を取得して本体から取り直して保存されることを確認し、続けて同じパスを取得してキャッシュから返ることを確認し、別のパス /club/photo を取得して本体へ行くことを確認して、show log P8 で締める"
-    hint: "クラブの2つのパスをカードで確認します。順番は、取得と保存、続く取得、別のパスの取得の順です。最後は記録の確認で締めます。"
+    prompt: "P8 の総合: /club/news を取得して保存させ、同じページをキャッシュから返させる。そのあと /club/photo を取得して、本体へ行くことを確認する。最後に show log P8 で、取得の件数を確認する"
+    hint: "取得は全部で3回です。/club/news がキャッシュから返るのは、1回目に保存されたあとです。"
     required_features: [p8-miss, p8-hit-after, p8-other-miss, show-p8]
     accept:
       - |-
@@ -301,13 +346,22 @@ tasks:
         fetch P8 /club/photo
         fetch P8 /club/news
         show log P8
+      - |-
+        show log P8
+        fetch P8 /club/news
+        fetch P8 /club/news
+        fetch P8 /club/photo
+      - |-
+        fetch P8 /club/news
+        fetch P8 /club/photo
+        show log P8
     reference_query: |-
       fetch P8 /club/news
       fetch P8 /club/news
       fetch P8 /club/photo
       show log P8
-    explanation: "1回目の /club/news は MISS で本体から club news january を取得して保存します。続く取得は HIT としてキャッシュから返ります。/club/photo は別のパスのため MISS で本体から club photo mountain を取得します。show log P8（または show all）で締めることも条件です。show を省くか、順番を入れ替えると条件に合いません。"
+    explanation: "1回目の /club/news は MISS で、本体から club news january を受け取って保存します。2回目は HIT でキャッシュから返ります。/club/photo は別のパスなので、MISS で本体から club photo mountain を受け取ります。最後の show log P8（または show all）で、取得が3件あったことを確認します。"
 review:
-  compared_with: "実製品との実行照合は未実施（記録形式は教材用の架空設計で、max-ageとetagの扱いは確立した範囲に合わせた）"
-  screen: "375pxで横はみ出しを実測"
-  not_checked: "実プロキシ製品との実行照合、全問のスクリーンショット目視、catalog経由テストは統合後に実施"
+  compared_with: "本物のプロキシとは比べていない（記録の形式とコマンドは教材用の架空）。HIT・MISS・STALE、304、no-store の動きは、画面で取得を実行し、早見表の決まりから手で導いた結果と一致した"
+  screen: "幅375pxで全問を開き、取得3件を実行した状態、ヒントと解答を全部開いた画面を最後まで目視。横のはみ出し、字のつぶれ、タグの誤解釈なし。幅1000pxの最初の画面も目視"
+  not_checked: "実際のプロキシ製品（Squid など）の記録との照合。学習者に解いてもらう確認"

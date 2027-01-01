@@ -27,19 +27,19 @@ sources:
     version: "RFC 1035"
     date: "1987年11月"
     checked: "2027-01-01"
-    note: "TTL（そのリソースレコードをキャッシュしてよい最大秒数）の定義と応答形式の根拠。後の RFC で更新されている。"
+    note: "TTL（そのリソースレコードをキャッシュしてよい秒数）の定義、キャッシュの TTL がカウントダウンしゾーンのデータの TTL は変わらないこと（6.1.3節）、応答形式の根拠。後の RFC で更新されている。"
   - title: "Clarifications to the DNS Specification"
     url: "https://www.rfc-editor.org/rfc/rfc2181"
     version: "RFC 2181"
     date: "1997年7月"
     checked: "2027-01-01"
-    note: "TTL は最大値でありキャッシュでは残り時間が減っていくこと、同一 RRset では TTL をそろえることの根拠。"
+    note: "TTL は最大値であること（8節）、同一 RRset では TTL をそろえることの根拠。"
   - title: "Negative Caching of DNS Queries (DNS NCACHE)"
     url: "https://www.rfc-editor.org/rfc/rfc2308"
     version: "RFC 2308"
     date: "1998年3月"
     checked: "2027-01-01"
-    note: "NXDOMAIN と NODATA の否定応答を、SOA の TTL と MINIMUM のうち小さい方の時間だけキャッシュする規則の根拠。"
+    note: "NXDOMAIN と NODATA の否定応答を、SOA の TTL と MINIMUM のうち小さい方の時間だけキャッシュする規則と、残りが 0 になったら使わないこと、NXDOMAIN は名前ごと・NODATA は名前と型ごとにキャッシュすること（3節・5節）の根拠。"
   - title: "IPv4 Address Blocks Reserved for Documentation"
     url: "https://www.rfc-editor.org/rfc/rfc5737"
     version: "RFC 5737"
@@ -89,7 +89,7 @@ dataset:
     - { name: "news.example.test", type: A, original_ttl: 120, expires_at: 70, note: "残り70秒" }
     - { name: "api.example.test", type: A, original_ttl: 60, expires_at: -15, note: "開始時点で期限切れ（15秒前に期限を過ぎた状態）" }
     - { name: "www.example.test", type: CNAME, original_ttl: 300, expires_at: 200, note: "残り200秒。web A（残り12秒）と別々に数える" }
-    - { name: "missing.example.test", type: A, negative: true, status: "NXDOMAIN", original_ttl: 3600, expires_at: 500, note: "否定応答キャッシュ残り500秒。元の否定TTLは min(SOA TTL 3600, MINIMUM 3600) = 3600" }
+    - { name: "missing.example.test", type: 全型, negative: true, status: "NXDOMAIN", original_ttl: 3600, expires_at: 500, note: "否定応答キャッシュ残り500秒。元の否定TTLは min(SOA TTL 3600, MINIMUM 3600) = 3600" }
   notes:
     - "IP アドレスは RFC 5737 の TEST-NET-1（192.0.2.0/24）、名前は予約名 example.test を使った架空のゾーンである"
     - "すべてのタスクで同じ初期キャッシュを使う。各実行は模擬時刻0秒・初期キャッシュから始める"
@@ -112,12 +112,12 @@ judging:
     各レコードの名前・型・表示TTL・内容・取得元（キャッシュ/取得/権威直接））の署名がタスクの
     期待する署名と一致し、かつ tasks[].required_features の要素をすべて満たしたときに達成する。
     wait と show cache の行自体は署名に入らないが、wait は表示TTLに影響する。
-    TTLが見えない表示（+short や +noall だけ）の問い合わせを含む実行はどのタスクにも達成しない。
+    TTLが見えない表示（+short、+noall だけ、答えが0件の +noall +answer）の問い合わせを含む実行はどのタスクにも達成しない。
     一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合は done-after を付ける。
   required_features:
     - "web-cache-hit: web の A が再帰サーバのキャッシュから返ったこと"
     - "news-decrement: news の A がキャッシュから2回返り、TTLの減少量が模擬時刻の経過と一致すること"
-    - "web-refetch-after-hit: web の A がキャッシュから返ったあと、取得（取り直し）で返ったこと"
+    - "web-refetch-at-expiry: web の A が、残りがちょうど0になる模擬時刻12秒に、期限切れからの取り直しで返ったこと"
     - "api-refetch-expired: api の A が、期限切れだったキャッシュ項目からの取り直しで返ったこと"
     - "mail-fetch-then-cache: mail の A が取得で返ったあとキャッシュから返ったこと"
     - "www-mixed-cache-ttl: www の A の答えがすべてキャッシュからで、残りTTLが互いに違うこと"
@@ -148,21 +148,32 @@ ui:
 tasks:
   - id: web-cache-remaining
     type: command
-    prompt: "再帰サーバ（既定）で web.example.test の A を 1 回だけ普通表示で調べ、キャッシュから返る TTL（元の TTL 300 秒より残りが減っていること）を確認する（+short は付けない）"
-    hint: "再帰サーバへの問い合わせでは、初期キャッシュ表の残りと出力の TTL を見比べます。+short では TTL が見えません。"
+    prompt: "再帰サーバのキャッシュにある web.example.test の A が、あと何秒使えるかを確かめる（TTL が見える表示で、問い合わせは 1 回だけ）"
+    hint: "@ を付けなければ再帰サーバへの問い合わせになります。初期キャッシュ表の残りと、出力の TTL を見比べます。+short では TTL が見えません。"
     required_features: [web-cache-hit]
     accept:
       - "dig web.example.test A"
       - "dig @192.0.2.100 web.example.test. A +noall +answer"
+      - "dig WEB.example.test"
+      - "dig +noall +answer web.example.test @resolver.example.test"
+      - |-
+        show cache
+        dig web.example.test A
     reject:
       - "dig @192.0.2.53 web.example.test A"
       - "dig web.example.test A +short"
+      - "dig web.example.test A +answer +noall"
+      - "show cache"
+      - |-
+        wait 1
+        dig web.example.test A
+      - "dig web.example.test CNAME"
     reference_query: "dig web.example.test A"
-    explanation: "web.example.test. の A は 192.0.2.20 で、TTL は残り 12 秒です（元の TTL は 300 秒。キャッシュに入ってから 288 秒経った状態で始まります）。再帰サーバは残り時間を返します。権威サーバへ直接聞くと aa フラグ付きで TTL 300 が返り、キャッシュの回答にはなりません。"
+    explanation: "web.example.test. の A は 192.0.2.20 で、TTL は残り 12 秒です（元の TTL は 300 秒。キャッシュに入ってから 288 秒経った状態で始まります）。再帰サーバは残り時間を返します。権威サーバへ直接聞くと aa フラグ付きで TTL 300 が返り、キャッシュの残りは分かりません。"
   - id: news-cache-decrement
     type: command
-    prompt: "再帰サーバで news.example.test の A を調べ、wait 30 で模擬時刻を 30 秒進めてから、もう 1 回調べる。2 回目の TTL が 1 回目より 30 秒減っていること（同じキャッシュへの命中）を確認する"
-    hint: "同じ名前を 2 回問い合わせ、その間に wait で時刻を進めます。1 回目と 2 回目の TTL の差を、応答元の注記と見比べます。"
+    prompt: "時間がたつと news.example.test の A の TTL がどう変わるかを確かめる。再帰サーバへ 1 回問い合わせ、模擬時刻を 30 秒進めてから、同じ問い合わせをもう 1 回行う（どちらも TTL が見える表示で）"
+    hint: "時刻は wait の行で進めます。1 回目と 2 回目の TTL の差を、応答元の注記と見比べます。"
     required_features: [news-decrement]
     accept:
       - |-
@@ -173,6 +184,11 @@ tasks:
         dig @resolver.example.test news.example.test A
         wait 30
         dig news.example.test. A +noall +answer
+      - |-
+        dig news.example.test
+        wait 10
+        wait 20
+        dig news.example.test
     reject:
       - |-
         dig news.example.test A
@@ -181,6 +197,17 @@ tasks:
         dig news.example.test A
         wait 30
         dig web.example.test A
+      - |-
+        dig news.example.test A
+        wait 70
+        dig news.example.test A
+      - |-
+        dig @192.0.2.53 news.example.test A
+        wait 30
+        dig @192.0.2.53 news.example.test A
+      - |-
+        wait 30
+        dig news.example.test A
     reference_query: |-
       dig news.example.test A
       wait 30
@@ -188,9 +215,9 @@ tasks:
     explanation: "1 回目は残り 70 秒、2 回目は残り 40 秒で、どちらもキャッシュから返ります（元の TTL は 120 秒）。経過した 30 秒の分だけ残りが減ります。取り直しは起きず、TTL は元の 120 には戻りません。"
   - id: web-expiry-refetch
     type: command
-    prompt: "まず再帰サーバで web.example.test の A を調べ（キャッシュ命中）、次に wait 12 で残りをちょうど 0 にしてから、もう 1 回再帰サーバで調べる。2 回目が期限切れで取り直しになり、元の TTL 300 秒で返ることを確認する"
-    hint: "1 回目で残りを確認し、wait でその残り分だけ進めます。残りが 0 秒になった時点で期限切れになる規則は、資料の「キャッシュの規則」にあります。"
-    required_features: [web-refetch-after-hit]
+    prompt: "web.example.test の A のキャッシュが期限切れになる境目を確かめる。最初（模擬時刻 0 秒）に再帰サーバへ 1 回問い合わせ、残りがちょうど 0 秒になる時刻まで進めてから、もう 1 回問い合わせる（進める秒数は自分で決める。どちらも TTL が見える表示で）"
+    hint: "1 回目の TTL が、そのまま期限までの秒数です。残りが 0 秒になった時点の扱いは、案内の「キャッシュの規則」にあります。"
+    required_features: [web-refetch-at-expiry]
     accept:
       - |-
         dig web.example.test A
@@ -200,34 +227,52 @@ tasks:
         dig @192.0.2.100 web.example.test A +noall +answer
         wait 12
         dig web.example.test A
+      - |-
+        dig web.example.test
+        wait 11
+        wait 1
+        dig web.example.test
     reject:
       - |-
         dig web.example.test A
         wait 11
         dig web.example.test A
+      - |-
+        dig web.example.test A
+        wait 13
+        dig web.example.test A
       - "dig web.example.test A"
+      - |-
+        dig web.example.test A
+        wait 12
+        dig @192.0.2.53 web.example.test A
     reference_query: |-
       dig web.example.test A
       wait 12
       dig web.example.test A
-    explanation: "1 回目は残り 12 秒でキャッシュから返ります。wait 12 で残りが 0 になり期限切れとなったため、2 回目は権威サーバから取り直して TTL 300 秒で返ります（応答元は「再帰サーバが権威サーバから取得」）。wait 11 では残り 1 秒でまだキャッシュから返ります。"
+    explanation: "1 回目は残り 12 秒でキャッシュから返ります。12 秒進めると残りが 0 になって期限切れとなり、2 回目は権威サーバから取り直して TTL 300 秒で返ります。11 秒だけ進めた場合は残り 1 秒で、まだキャッシュから返ります。"
   - id: api-expired-refetch
     type: command
-    prompt: "初期キャッシュで期限切れになっている api.example.test の A を、再帰サーバ（既定または @192.0.2.100）で 1 回だけ普通表示で調べる。権威サーバから取り直して元の TTL 60 秒で返ること（キャッシュ命中ではないこと）を確認する"
-    hint: "キャッシュ表で期限切れの印が付いた名前を、再帰サーバへ問い合わせます。権威サーバへ直接聞くと応答元が違い、このタスクの条件を満たしません。"
+    prompt: "初期キャッシュ表で期限切れになっている api.example.test の A を、再帰サーバがどう扱うかを確かめる（TTL が見える表示で、問い合わせは 1 回だけ）"
+    hint: "権威サーバへ直接聞くと、再帰サーバの動きは確かめられません。TTL だけでなく応答元の注記も見ます。"
     required_features: [api-refetch-expired]
     accept:
+      - "dig api.example.test A"
       - "dig @192.0.2.100 api.example.test A"
       - "dig @resolver.example.test api.example.test. A +noall +answer"
     reject:
       - "dig @192.0.2.53 api.example.test A"
       - "dig api.example.test A +short"
-    reference_query: "dig @192.0.2.100 api.example.test A"
+      - |-
+        dig api.example.test A
+        dig api.example.test A
+      - "show cache"
+    reference_query: "dig api.example.test A"
     explanation: "api のキャッシュは開始時点で既に期限切れです。そのため問い合わせはキャッシュに当たらず、権威サーバから取り直して TTL 60 秒で返ります。権威サーバへの直接の問い合わせでも TTL 60 が返りますが、aa フラグ付きの直接回答であり、再帰サーバでの取り直しとは応答元が違います。"
   - id: mail-fetch-then-cache
     type: command
-    prompt: "キャッシュに入っていない mail.example.test の A を、再帰サーバで 2 回連続して（wait なしで）調べる。1 回目は権威サーバから取得され、2 回目はキャッシュから元の TTL のまま返ることを確認する"
-    hint: "キャッシュ表にない名前を再帰サーバへ 2 回連続で問い合わせます。1 回目で入ったものが 2 回目にどう返るかを見ます。"
+    prompt: "キャッシュに入っていない mail.example.test の A を、時間を進めずに続けて 2 回、再帰サーバへ問い合わせ、1 回目と 2 回目の応答元の違いを確かめる（どちらも TTL が見える表示で）"
+    hint: "1 回目で取得したものが、2 回目にどう返るかを見ます。TTL の値だけでは区別できないので、応答元の注記を見ます。"
     required_features: [mail-fetch-then-cache]
     accept:
       - |-
@@ -236,55 +281,78 @@ tasks:
       - |-
         dig @192.0.2.100 mail.example.test A +noall +answer
         dig mail.example.test A
+      - |-
+        dig mail.example.test
+        show cache
+        dig mail.example.test
     reject:
       - "dig mail.example.test A"
       - |-
         dig @192.0.2.53 mail.example.test A
         dig @192.0.2.53 mail.example.test A
+      - |-
+        dig @192.0.2.53 mail.example.test A
+        dig mail.example.test A
+      - |-
+        dig mail.example.test A
+        wait 5
+        dig mail.example.test A
     reference_query: |-
       dig mail.example.test A
       dig mail.example.test A
-    explanation: "1 回目はキャッシュにないため権威サーバから取得され、TTL 3600 秒で返ります。その回答がキャッシュに入るため、wait なしの 2 回目はキャッシュから TTL 3600 秒のまま返ります（時間が進んでいないので残りは減りません）。"
+    explanation: "1 回目はキャッシュにないため権威サーバから取得され、TTL 3600 秒で返ります。その回答がキャッシュに入るため、時間を進めない 2 回目はキャッシュから TTL 3600 秒のまま返ります（時間が進んでいないので残りは減りません）。"
   - id: www-cname-mixed-ttl
     type: command
-    prompt: "再帰サーバで www.example.test の A を 1 回だけ普通表示で調べる。ANSWER SECTION の CNAME と A の 2 件が、どちらもキャッシュから返るものの残り TTL が互いに違うこと（CNAME の方が残りが大きい）を確認する"
-    hint: "www の A では CNAME とその先の A が返ります。2 つのレコードの TTL がそろうとは限らない点に注目します（レコードごとに別々のキャッシュです）。"
+    prompt: "別名（CNAME）の www.example.test の A を再帰サーバへ問い合わせ、答えの 2 件の残り TTL が同じかどうかを確かめる（TTL が見える表示で、問い合わせは 1 回だけ）"
+    hint: "CNAME とその先の A は、別々にキャッシュされます。初期キャッシュ表の 2 つの行と見比べます。"
     required_features: [www-mixed-cache-ttl]
     accept:
       - "dig www.example.test A"
       - "dig @192.0.2.100 www.example.test. A +noall +answer"
+      - "dig www.example.test"
     reject:
       - "dig www.example.test CNAME"
       - "dig web.example.test A"
+      - "dig @192.0.2.53 www.example.test A"
+      - |-
+        dig www.example.test CNAME
+        dig web.example.test A
     reference_query: "dig www.example.test A"
     explanation: "ANSWER SECTION は www.example.test. CNAME web.example.test.（残り 200 秒）と web.example.test. A 192.0.2.20（残り 12 秒）の 2 件です。どちらもキャッシュから返りますが、CNAME と A は別々のキャッシュ項目のため残りが違います。権威サーバへ直接聞くと、どちらも元の TTL 300 秒で返ります。"
   - id: negative-cache-nxdomain
     type: command
-    prompt: "ゾーンにない名前 missing.example.test の A を、再帰サーバで 1 回だけ普通表示で調べる。NXDOMAIN が否定応答のキャッシュから返ること（権威サーバへの直接の問い合わせではないこと）を確認する"
-    hint: "ゾーンにない名前を再帰サーバへ問い合わせます。名前がないこと自体が否定応答として残ることがあります（SOA の TTL と MINIMUM の規則は資料にあります）。"
+    prompt: "ゾーンにない名前 missing.example.test の A を再帰サーバへ 1 回だけ問い合わせ、「名前がない」という応答（否定応答）のキャッシュがあと何秒残っているかを確かめる（残りは AUTHORITY SECTION の SOA の TTL に出る）"
+    hint: "否定応答では ANSWER SECTION に行がありません。+noall +answer や +short では、status も SOA も見えません。"
     required_features: [negative-cache-hit]
     accept:
       - "dig missing.example.test A"
-      - "dig @192.0.2.100 missing.example.test. A +noall +answer"
+      - "dig @192.0.2.100 missing.example.test. A"
+      - "dig missing.example.test"
     reject:
       - "dig @192.0.2.53 missing.example.test A"
       - "dig missing.example.test A +short"
+      - "dig missing.example.test A +noall +answer"
+      - "dig nothing.example.test A"
+      - "dig www.example.test NS"
     reference_query: "dig missing.example.test A"
-    explanation: "status は NXDOMAIN で、答えは 0 件です。再帰サーバの否定応答キャッシュ（残り 500 秒）から返るため、権威サーバへの問い合わせは起きません。権威サーバへ直接聞くと NXDOMAIN の SOA が元の 3600 秒で返ります。否定応答も残り時間を持ち、経過とともに減ります。"
+    explanation: "status は NXDOMAIN で、答えは 0 件です。再帰サーバの否定応答キャッシュ（残り 500 秒）から返るため、権威サーバへの問い合わせは起きません。権威サーバへ直接聞くと SOA の TTL は 3600 秒で返ります。否定応答も残り時間を持ち、経過とともに減ります。NXDOMAIN は「名前そのものがない」という応答なので、同じ名前なら別の型を聞いても同じキャッシュから返ります。"
   - id: authoritative-bypass-news
     type: command
-    prompt: "権威サーバ 192.0.2.53（ns1.example.test）へ直接問い合わせて（@サーバを指定する）、news.example.test の A を 1 回だけ普通表示で調べる。再帰サーバのキャッシュの残りではなく、元の TTL で aa フラグ付きで返ることを確認する"
-    hint: "@サーバで権威サーバを直接指定します。再帰サーバとそのキャッシュは経由しません。"
+    prompt: "news.example.test の A の元の TTL を、再帰サーバのキャッシュを通さずに確かめる（TTL が見える表示で、問い合わせは 1 回だけ）"
+    hint: "サーバの表で、元のデータを持っているサーバを探し、@ で指定します。"
     required_features: [news-authoritative-full]
     accept:
       - "dig @192.0.2.53 news.example.test A"
       - "dig @ns1.example.test news.example.test. A +noall +answer"
+      - "dig news.example.test @ns1.example.test"
     reject:
       - "dig news.example.test A"
       - "dig @192.0.2.53 news.example.test A +short"
+      - "dig @192.0.2.100 news.example.test A"
+      - "dig @192.0.2.53 web.example.test A"
     reference_query: "dig @192.0.2.53 news.example.test A"
     explanation: "news.example.test. の A 192.0.2.50 が TTL 120 秒（元の TTL）で、aa フラグ付きで返ります。再帰サーバ経由では残り 70 秒のキャッシュが返るのと対照的です。権威サーバへの直接の問い合わせはキャッシュを迂回しますが、再帰サーバのキャッシュの中身や残り時間は変えません（この教材の実行は毎回初期キャッシュから始まります）。"
 review:
-  compared_with: "RFC2181とRFC1035の本文で規則を照合し、実物digでTTLが残り秒数で表示されることを確認"
-  screen: "375pxで横はみ出しなしと目視確認"
-  not_checked: "実再帰サーバでの否定キャッシュ境界（模擬規則と明記）、catalog経由テストは統合後に実施"
+  compared_with: "RFC 1035（6.1.3節）・2181（8節）・2308（3節・5節）の本文と規則を照合。実物の dig 9.18（WSL）を公開の再帰サーバ 8.8.8.8 へ実行し、CNAME と A の TTL が別々の値で時間とともに減ること、NXDOMAIN の SOA の TTL も減ること（1800→1797）、NXDOMAIN に +noall +answer を付けると何も表示されないこと、権威サーバへの直接問い合わせは aa 付きで返ることを確認した"
+  screen: "システムの Edge で幅 375px の画面を開き、案内・早見表・全問のヒントを開いた状態と、1 問を達成した状態を上から下まで目で見た。横のはみ出しと文字のつぶれはない（幅の広い表は表の中で横にスクロールする）。問題文が「問1」と番号で指すのに一覧に番号がなかったので付けた"
+  not_checked: "残りがちょうど0秒になる瞬間の実際の再帰サーバの動き（教材は RFC 2308 の「0 になったら使わない」に合わせた）。実物の DNS サーバが期限切れの記録を一時的に返す設定（serve-stale）は扱っていない"

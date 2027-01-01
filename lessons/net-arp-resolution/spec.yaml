@@ -2,7 +2,26 @@ schema: sim-spec/v1
 id: net-arp-resolution
 version: "1.0.0"
 case_sensitive: false
-external_standard: false
+external_standard: true
+sources:
+  - title: "An Ethernet Address Resolution Protocol"
+    url: "https://www.rfc-editor.org/rfc/rfc826"
+    version: "RFC 826"
+    date: "1982年11月"
+    checked: "2027-01-01"
+    note: "要求はブロードキャスト、応答は要求元へのユニキャスト、受けた側は要求元の組を記録すること、記録済みの相手なら宛先でなくても更新することの根拠。"
+  - title: "Requirements for Internet Hosts -- Communication Layers"
+    url: "https://www.rfc-editor.org/rfc/rfc1122"
+    version: "RFC 1122"
+    date: "1989年10月"
+    checked: "2027-01-01"
+    note: "2.3.2.1 の古いキャッシュを消す仕組みと、要求を見て期限を数え直すこと、3.3.1.1 の同じネットワークかどうかの判断とゲートウェイへ送ることの根拠。有効期間 60 秒は教材用の値。"
+  - title: "IPv4 Address Blocks Reserved for Documentation"
+    url: "https://www.rfc-editor.org/rfc/rfc5737"
+    version: "RFC 5737"
+    date: "2010年1月"
+    checked: "2027-01-01"
+    note: "192.0.2.0/24 と 203.0.113.0/24 が文書用であることの根拠。"
 title: ARPとMACの対応
 tool: ARPシミュレータ（教材内の簡易実行環境。ホストごとのARPキャッシュとスイッチのFDB）
 audience: ネットワーク初学者（net-switching-fdb と net-first-wired を終えた人）
@@ -48,9 +67,10 @@ dataset:
     - "簡略化: スイッチは1台だけ。サブネット外の通信は既定ゲートウェイへ送るまでとし、先の経路は扱わない。その旨を画面に書く"
 
 simulator_subset:
-  - "ping <送信元> <宛先>（送信元はホスト名 pc-a〜pc-d、gw。宛先はホスト名かIPアドレス。同じサブネット内はそのままARP、サブネット外は既定ゲートウェイのMACを調べる。自分自身へのpingはエラー）"
+  - "ping <送信元> <宛先>（送信元はホスト名 pc-a〜pc-d、gw。宛先はホスト名かIPアドレス。同じサブネット内はそのままARP、サブネット外は既定ゲートウェイのMACを調べる。自分自身へのping、GWからサブネット外へのpingはエラー）"
   - "キャッシュ命中時: ARP要求を出さず、記録されたMAC宛てに直接送る"
-  - "キャッシュなし時: ブロードキャストでARP要求を出し（スイッチは送信元MACを学習し、そのLANのポートへ同報）、宛先ホストがユニキャストで応答する（送信元MACも学習される）。両方のキャッシュに相手の行が記録される"
+  - "キャッシュなし時: ブロードキャストでARP要求を出し（スイッチは送信元MACを学習し、そのLANのポートへ同報）、宛先ホストがユニキャストで応答する（送信元MACも学習される）。両方のキャッシュに相手の行が記録される。要求の送信元をすでに記録しているほかのホストは、その行を更新する（RFC 826、RFC 1122）"
+  - "pingの応答: サブネット内では宛先ホストが応答を返し、宛先側のキャッシュで送信元のMACを調べる（なければ宛先側がARP要求を出す）。サブネット外の応答とGWから先は扱わない"
   - "arp <ホスト> / arp -a <ホスト>（そのホストのARPキャッシュを表示）"
   - "arp -d <ホスト> <IPまたはホスト名>（ARPキャッシュの1件を消す。ない行はエラー）"
   - "show mac address-table / show mac-address-table（スイッチのFDBを表示）"
@@ -90,8 +110,8 @@ ui:
 tasks:
   - id: arp-request-first
     type: command
-    prompt: "キャッシュが空の状態で、PC-AからPC-Bへpingを1回送り、ARP要求がブロードキャストで出て応答が返り、PC-AとPC-Bの両方のARPキャッシュに相手のMACが記録されることを確認する"
-    hint: "宛先ホストは、フレームを送ったり応答したりしたときに初めて記録されます。PC-AからPC-Bへのpingを1回だけ送ります。先にPC-Bから送ると、要求する側が入れ替わってしまいます。"
+    prompt: "キャッシュが空の状態で、PC-AからPC-Bへpingを1回だけ送る。ARP要求がブロードキャストで出てユニキャストの応答が返り、PC-AとPC-Bの両方のARPキャッシュに相手のMACが記録されることを、ログと表で確認する"
+    hint: "送る側と受ける側を取り違えると、ARP要求を出すホストが変わります。pingの書き方は「コマンドの書き方」にあります。"
     accept:
       - "ping pc-a pc-b"
       - "ping pc-a 192.0.2.12"
@@ -99,13 +119,14 @@ tasks:
     reject:
       - "ping pc-b pc-a"
       - "arp pc-a"
+      - "ping pc-a pc-b\nping pc-a pc-b"
     reference_query: "ping pc-a pc-b"
-    explanation: "PC-Aはブロードキャストで「192.0.2.12は誰のMACか」と聞き、PC-Bがユニキャストで応答します。PC-AのキャッシュにPC-BのMACが、PC-Bのキャッシュにも要求元のPC-AのMACが記録されます。送信元のPC-Aはスイッチにも学習されます。先にPC-Bから送ると、ブロードキャストで要求するのはPC-Bになってしまいます。"
-    check: "PC-AからPC-BへのARP要求が1回以上あり、PC-AのキャッシュにPC-B、PC-BのキャッシュにPC-Aがあり、PC-AのMACがFa0/1に学習されている"
+    explanation: "PC-Aはブロードキャストで「192.0.2.12は誰のMACか」と聞き、PC-Bがユニキャストで応答します。PC-AのキャッシュにPC-BのMACが、PC-Bのキャッシュにも要求元のPC-AのMACが記録されます。そのためPC-Bは、pingの応答を返すときにARP要求を出さずに済みます。先にPC-Bから送ると、要求するのはPC-Bになります。"
+    check: "pingが1回だけで、それがPC-AからPC-Bへのキャッシュなし（ARP要求あり）のpingである"
   - id: arp-cache-hit
     type: command
-    prompt: "PC-AからPC-Bへpingを2回送り、2回目はARP要求が出ずにキャッシュ命中でPC-BのMAC宛てに直接送られることを確認する（ブロードキャストのARP要求は1回だけ）"
-    hint: "1回目で記録されたMACを、2回目はそのまま使えます。同じpingを2行に書きます。2行目でもARP要求が出るようなら、1回目の記録が残っていません。"
+    prompt: "PC-AからPC-Bへpingを2回送り、2回目はARP要求が出ずにキャッシュ命中でPC-BのMAC宛てに直接送られることを確認する（PC-AからのARP要求は1回だけ）"
+    hint: "1回の実行の中では、先の行で記録されたMACが次の行でも残っています。2回目でもARP要求が出るようなら、宛先か送信元が1回目と違います。"
     accept:
       - "ping pc-a pc-b\nping pc-a pc-b"
       - "ping pc-a 192.0.2.12\nping pc-a pc-b"
@@ -113,12 +134,12 @@ tasks:
       - "ping pc-a pc-b"
       - "ping pc-a pc-b\nping pc-a pc-c"
     reference_query: "ping pc-a pc-b\nping pc-a pc-b"
-    explanation: "1回目はARP要求と応答でMACが記録されます。2回目はキャッシュ命中のためARP要求は出ず、記録されたMAC宛てに直接送られます。宛先を変えると、その宛先の要求が新しく出てしまいます。"
-    check: "PC-AからPC-BへのARP要求がちょうど1回で、PC-Aのキャッシュ命中が1回以上ある"
+    explanation: "1回目はARP要求と応答でMACが記録されます。2回目はキャッシュ命中のためARP要求は出ず、記録されたMAC宛てに直接送られます。"
+    check: "PC-AからPC-Bへのpingが2回以上あり、1回目はARP要求あり、あとの回はキャッシュ命中で、PC-AからPC-BへのARP要求はちょうど1回"
   - id: arp-show-cache
     type: command
     prompt: "PC-AからPC-Bへpingを送って記録させたあとに、PC-AのARPキャッシュを表示し、192.0.2.12の行が表示されることを確認する"
-    hint: "記録してから表示します。表示だけでは何も記録されません。pingのあとにarpでPC-Aのキャッシュを見ます。"
+    hint: "表示した時点のキャッシュが出ます。行を書く順番を考えます。"
     accept:
       - "ping pc-a pc-b\narp pc-a"
       - "ping pc-a pc-b\narp -a pc-a"
@@ -127,46 +148,50 @@ tasks:
       - "arp pc-a\nping pc-a pc-b"
     reference_query: "ping pc-a pc-b\narp pc-a"
     explanation: "pingでPC-AにPC-BのMACが記録されたあとに表示するため、192.0.2.12の行が見えます。記録する前に表示すると空です。"
-    check: "PC-AにPC-Bが記録されたあとに、PC-AのARPキャッシュ表示があり、その表示に192.0.2.12の行が含まれている"
+    check: "PC-AからPC-Bへのpingのあとに、PC-AのARPキャッシュ表示があり、その表示に192.0.2.12の行が含まれている"
   - id: arp-delete-relearn
     type: command
     prompt: "PC-AからPC-Bへpingを送って記録させ、PC-AのキャッシュからPC-Bの行を消して、もう一度PC-AからPC-Bへpingを送る。消したあとのpingではARP要求が再びブロードキャストで出ることを確認する"
-    hint: "消す行はIPアドレスで指定します。消してからpingすると、記録がない状態に戻るため要求からやり直します。"
+    hint: "1件を消すコマンドには、どのホストのキャッシュから、どの相手の行を消すかを書きます。PC-Bではなく、送る側のキャッシュを消します。"
     accept:
       - "ping pc-a pc-b\narp -d pc-a 192.0.2.12\nping pc-a pc-b"
       - "ping pc-a pc-b\narp -d pc-a pc-b\nping pc-a 192.0.2.12"
     reject:
       - "ping pc-a pc-b\nping pc-a pc-b"
       - "ping pc-a pc-b\narp -d pc-a 192.0.2.11\nping pc-a pc-b"
+      - "ping pc-a pc-b\narp -d pc-b pc-a\nping pc-a pc-b"
     reference_query: "ping pc-a pc-b\narp -d pc-a 192.0.2.12\nping pc-a pc-b"
-    explanation: "キャッシュから消すと、つぎのpingでは再びブロードキャストでARP要求が出て、応答でMACが記録され直します。消さなければ2回目はキャッシュ命中で要求は出ません。"
-    check: "PC-AからPC-BへのARP要求が2回あり、1回目と2回目の間にPC-AのPC-B行の消去がある"
+    explanation: "キャッシュから消すと、つぎのpingでは再びブロードキャストでARP要求が出て、応答でMACが記録され直します。"
+    check: "ARP要求ありのping（PC-AからPC-B）、PC-AのPC-B行の消去、ARP要求ありのping（PC-AからPC-B）がこの順にある"
   - id: arp-expire-tick
     type: command
-    prompt: "ARPキャッシュの有効期間（60秒）を追う: PC-AからPC-Bへpingを送って記録させ、tick 61で61秒進め、もう一度PC-AからPC-Bへpingを送る。有効期間を過ぎた行が消え、ARP要求が出直すことを確認する"
-    hint: "時間を進めるtickを使います。有効期間は60秒のため、61秒進めると切れます。進める前に記録しておくことが必要です。"
+    prompt: "PC-AからPC-Bへpingを送って記録させ、ARPキャッシュの有効期間（この教材では60秒）を過ぎるまで時間を進めてから、もう一度PC-AからPC-Bへpingを送る。有効期間を過ぎた行が消え、ARP要求が出直すことを確認する"
+    hint: "時間を進めるコマンドがあります。行が消えるのは、記録からの経過が有効期間を超えたときです。ちょうど60秒ではまだ残ります。"
     accept:
       - "ping pc-a pc-b\ntick 61\nping pc-a pc-b"
       - "ping pc-a pc-b\ntick 61\nping pc-a 192.0.2.12"
+      - "ping pc-a pc-b\ntick 30\ntick 31\nping pc-a pc-b"
     reject:
       - "ping pc-a pc-b\ntick 59\nping pc-a pc-b"
       - "ping pc-a pc-b\ntick 61"
+      - "ping pc-a pc-b\ntick 60\nping pc-a pc-b"
     reference_query: "ping pc-a pc-b\ntick 61\nping pc-a pc-b"
-    explanation: "tick 61で記録からの経過が61秒になり、有効期間60秒を超えた行が消えます。つぎのpingではARP要求が出直します。tick 59では経過59秒でまだ切れません。"
-    check: "PC-AからPC-BへのARP要求が2回あり、1回目と2回目の間にPC-AのPC-B行の期限切れがある"
+    explanation: "たとえば tick 61 なら、記録からの経過が61秒になり、有効期間60秒を超えた行が消えます。つぎのpingではARP要求が出直します。59秒や60秒ではまだ残るため、キャッシュ命中になります。"
+    check: "ARP要求ありのping（PC-AからPC-B）、PC-AのPC-B行の期限切れ、ARP要求ありのping（PC-AからPC-B）がこの順にある"
   - id: switch-fdb-learns
     type: command
-    prompt: "PC-CからPC-Bへpingを送り、次にPC-AからPC-Bへpingを送ってからスイッチのMACアドレステーブルを表示する。最後にPC-A・PC-B・PC-CのMACがそれぞれのポートに学習されていることを確認する"
-    hint: "スイッチはフレームの送信元を学習します。要求を出したホストと、応答したホストの両方が学習されます。最後にshowで読みます。"
+    prompt: "PC-CからPC-Bへpingを送り、次にPC-AからPC-Bへpingを送ってから、スイッチのMACアドレステーブルを表示する。PC-A・PC-B・PC-CのMACがそれぞれのポートに学習されていることを確認する"
+    hint: "スイッチはフレームの送信元を学習します。表示するコマンドは、ホストのキャッシュを見るものとは別です。表示した時点の表が出ます。"
     accept:
       - "ping pc-c pc-b\nping pc-a pc-b\nshow mac address-table"
       - "ping pc-c pc-b\nping pc-a pc-b\nshow mac-address-table"
     reject:
       - "ping pc-c pc-b\nping pc-a pc-b"
       - "ping pc-a pc-b\nshow mac address-table"
+      - "show mac address-table\nping pc-c pc-b\nping pc-a pc-b"
     reference_query: "ping pc-c pc-b\nping pc-a pc-b\nshow mac address-table"
-    explanation: "PC-Cからの要求でPC-CがFa0/3に、PC-Bの応答でPC-BがFa0/2に学習されます。PC-Aからの要求でPC-AもFa0/1に学習されます。showを実行しないとこのタスクの条件を満たしません。"
-    check: "PC-AがFa0/1、PC-BがFa0/2、PC-CがFa0/3に学習され、show mac address-table を実行した"
+    explanation: "PC-Cからの要求でPC-CがFa0/3に、PC-Bの応答でPC-BがFa0/2に学習されます。PC-Aからの要求でPC-AもFa0/1に学習されます。"
+    check: "PC-CからPC-B、PC-AからPC-Bへのpingのあとに、PC-A・PC-B・PC-CのMACを含むFDB表示がある"
   - id: gateway-for-external
     type: command
     prompt: "PC-Aからサブネット外の203.0.113.5へpingを送る。宛先IPを直接聞くのではなく、既定ゲートウェイGW（192.0.2.1）のMACをARPで調べ、フレームがGW宛てに送られ、PC-AのキャッシュにGWの行だけが記録されることを確認する"
@@ -177,24 +202,27 @@ tasks:
     reject:
       - "ping pc-a gw"
       - "ping pc-a pc-b"
+      - "ping pc-a gw\nping pc-a 203.0.113.5"
+      - "ping pc-b 203.0.113.5"
     reference_query: "ping pc-a 203.0.113.5"
-    explanation: "PC-Aは203.0.113.5を直接聞かず、ゲートウェイ192.0.2.1のMACをARPで調べます。キャッシュに記録されるのはGWの行で、フレームの宛先MACはGWのMACです。GWへ直接pingしても、サブネット外宛ての通信にはなりません。"
-    check: "PC-AからGWへのARP要求があり、サブネット外IPへのARP要求はなく、PC-AのキャッシュにGWがありサブネット外IPの行はなく、宛先MACがGWのMACのpingがある"
+    explanation: "PC-Aは203.0.113.5を直接聞かず、ゲートウェイ192.0.2.1のMACをARPで調べます。キャッシュに記録されるのはGWの行で、フレームの宛先MACはGWのMACです。"
+    check: "PC-Aから203.0.113.5へのpingがあり、ARP要求を出して宛先MACがGWのMACになり、PC-AのキャッシュがGWの1行だけである"
   - id: integrated-trace
     type: command
-    prompt: "次の流れをすべて実行する: (1) PC-AからPC-Bへping、(2) PC-AからPC-Cへping、(3) PC-BからPC-Aへping、(4) PC-AのARPキャッシュを表示、(5) スイッチのMACアドレステーブルを表示。最後にPC-AのキャッシュにPC-BとPC-Cがあり、PC-BからPC-Aへの3回目はキャッシュ命中であること"
-    hint: "(2)ではPC-C宛ての記録がPC-Aに増えます。(3)ではPC-Bが要求のときに記録したPC-Aをそのまま使えます。最後に両方の表を表示します。"
+    prompt: "次の流れを1回の実行で、この順にすべて行う: (1) PC-AからPC-Bへping、(2) PC-AからPC-Cへping、(3) PC-BからPC-Aへping、(4) PC-AのARPキャッシュを表示、(5) スイッチのMACアドレステーブルを表示。(4)の表示にPC-BとPC-Cがあり、(3)のpingがキャッシュ命中になることを確認する"
+    hint: "(3)のPC-Bは、自分から要求を出していなくても、(1)で要求を受け取ったときの記録を持っています。1行に1つずつ、番号の順に書きます。"
     accept:
       - "ping pc-a pc-b\nping pc-a pc-c\nping pc-b pc-a\narp pc-a\nshow mac address-table"
       - "ping pc-a 192.0.2.12\nping pc-a 192.0.2.13\nping pc-b 192.0.2.11\narp -a pc-a\nshow mac-address-table"
     reject:
       - "ping pc-a pc-b\nping pc-a pc-c\nping pc-b pc-a\narp pc-a"
       - "ping pc-a pc-b\nping pc-a pc-c\nping pc-c pc-a\narp pc-a\nshow mac address-table"
+      - "show mac address-table\narp pc-a\nping pc-a pc-b\nping pc-a pc-c\nping pc-b pc-a"
     reference_query: "ping pc-a pc-b\nping pc-a pc-c\nping pc-b pc-a\narp pc-a\nshow mac address-table"
     explanation: "(1)でPC-AとPC-B、(2)でPC-AとPC-CのMACが記録されます。(3)のPC-BからPC-Aへは、PC-Bが(1)の要求で記録したPC-AのMACを再利用するためARP要求は出ません。表示でPC-Aの2件とスイッチの学習を確認します。"
-    check: "PC-AのキャッシュにPC-BとPC-Cがあり、PC-BのPC-Aへのキャッシュ命中があり、記録のあとにPC-Aの表示（両行を含む）とFDB表示があり、PC-CがFa0/3に学習されている"
+    check: "(1)〜(5)がこの順にあり、(3)のpingがキャッシュ命中で、(4)の表示にPC-BとPC-Cの両方の行がある"
 
 review:
-  compared_with: "本物のARP（arp / ping の出力形式）とは別に、教材内のシミュレータの動きだけを比べた。要求はブロードキャスト、応答はユニキャスト、両側にキャッシュが記録されること、サブネット外ではゲートウェイのMACを調べることは実際のARPの流れに合わせた。有効期間60秒とFDBエージング300秒は教材用の値として画面に明記した。ルータの先の経路は扱わず、その旨を画面に出して状態を変えない。"
-  screen: "Playwright で file:// で開き、全タスクの accept で達成、reject で不達成（対象タスク）を確認した。画面幅375pxで横はみ出しなし、コンソールエラーなし、role=statusは1か所、開いた案内は198字。統合タスクの実行ログ（要求・応答・命中・表示）と結果の表を目視した。"
-  not_checked: "実際のOSのarpコマンドの出力形式（OSによって異なる）とは比べていない。本物のネットワークでのARPキャプチャは行っていない。"
+  compared_with: "RFC 826 の受信処理と RFC 1122 の 2.3.2.1・3.3.1.1 の本文を読み、シミュレータの動きと比べた。要求のブロードキャスト、ユニキャストの応答、両側の記録、サブネット外ではゲートウェイの MAC を調べることは一致。記録済みのホストが要求を見て行を更新する動きと、ping の応答（宛先側のキャッシュを使う）が抜けていたので足した。有効期間 60 秒と FDB の 300 秒は教材用の値で、画面に書いた。"
+  screen: "Edge の幅 375px で開き、全問の accept・reject と、追加の別の書き方・間違いを実行した。画像でもログ、結果の表、タスク、解答を見た。ページの横はみ出しとコンソールエラーなし。"
+  not_checked: "実際の OS の arp コマンドの出力と、本物のネットワークでの ARP の通信とは比べていない。"

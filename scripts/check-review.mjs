@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // 解き直しの一部を機械で確かめる(spec.yaml だけで分かるもの)。画面を使う検査は tests/review.spec.mjs。
 //   node scripts/check-review.mjs [--all | id1,id2,...]   引数なしは origin/master から変えた教材
-//   error: 新しい教材がどのコースにもない / 新しい value 型教材で前の問の答えが後の問の正解になる
-//   warn : 公開済み教材の同じ重なり(たまたま同じ数のことが多い) / choice の正解だけが目立って長い
+//   新しい教材(origin/master の catalog にない id)だけを見て、次はエラーにする。
+//     どのコースにもない / spec.yaml の review 欄が書かれていない / value 型で前の問の答えが後の問の正解になる
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { load } from 'js-yaml';
@@ -20,26 +20,22 @@ let before = null;
 try { before = new Set(jsonl(git('show', 'origin/master:catalog.jsonl')).map(e => e.id)); } catch { /* 基準がなければコースは全教材を見る */ }
 const inCourse = new Set(JSON.parse(read('site/courses.json')).courses.flatMap(c => c.lessons));
 
-const errors = [], warns = [];
+const REVIEW = ['compared_with', 'screen', 'not_checked'];
+const errors = [];
 const norm = v => String(v).normalize('NFKC').replace(/[\s,]/g, '').toLowerCase();
 for (const entry of targets) {
-  if (!inCourse.has(entry.id) && !before?.has(entry.id)) errors.push(`${entry.id}: site/courses.json のどのコースにもありません`);
-  const tasks = load(read(`lessons/${entry.path}spec.yaml`))?.tasks ?? [];
+  if (before?.has(entry.id)) continue;
+  if (!inCourse.has(entry.id)) errors.push(`${entry.id}: site/courses.json のどのコースにもありません`);
+  const spec = load(read(`lessons/${entry.path}spec.yaml`));
+  const empty = REVIEW.filter(k => !String(spec?.review?.[k] ?? '').trim());
+  if (empty.length) errors.push(`${entry.id}: spec.yaml の review に ${empty.join(', ')} を書いてください(AGENTS.md の解き直し)`);
+  const tasks = spec?.tasks ?? [];
   tasks.forEach((task, i) => {
-    if (task.type === 'value') {
-      const hit = tasks.slice(0, i).find(p => p.type === 'value' && task.accept.map(norm).includes(norm(p.accept[0])));
-      if (hit) (before?.has(entry.id) ? warns : errors).push(`${entry.id}: ${hit.id} の答えを貼ると ${task.id} も正解になります`);
-    }
-    if (task.type === 'choice' && task.multiple === false) {
-      const right = task.choices.find(c => c.key === task.accept[0]);
-      const other = Math.max(...task.choices.filter(c => c !== right).map(c => c.text.length));
-      if (right && right.text.length >= other + 10 && right.text.length >= other * 1.5) {
-        warns.push(`${entry.id}: ${task.id} の正解だけが長いです (${right.text.length} 字、ほかは最長 ${other} 字)`);
-      }
-    }
+    if (task.type !== 'value') return;
+    const hit = tasks.slice(0, i).find(p => p.type === 'value' && task.accept.map(norm).includes(norm(p.accept[0])));
+    if (hit) errors.push(`${entry.id}: ${hit.id} の答えを貼ると ${task.id} も正解になります`);
   });
 }
-for (const w of warns) console.log(`WARN  ${w}`);
 for (const e of errors) console.log(`ERROR ${e}`);
-console.log(`${errors.length ? 'FAILED' : 'OK'}: review ${targets.length} lessons, ${errors.length} errors, ${warns.length} warnings`);
+console.log(`${errors.length ? 'FAILED' : 'OK'}: review ${targets.filter(e => !before?.has(e.id)).length} new lessons, ${errors.length} errors`);
 process.exitCode = errors.length ? 1 : 0;

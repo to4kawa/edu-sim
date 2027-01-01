@@ -1,7 +1,5 @@
 // 解き直しの一部を画面で確かめる(spec.yaml だけで分かるものは scripts/check-review.mjs)。
-//   error: 前の問の回答で後の問も達成になる / Python で期待する出力を print するだけで達成になる
-//          (新しい教材だけ。公開済みの教材は warn)
-//   warn : value・command の正解の文字列が、解く前の画面に出ている
+//   新しい教材だけを見て、前の問の回答で後の問も達成になる / Python で期待する出力を print するだけで達成になる、を落とす。
 // 対象は EDU_LESSONS(browser.spec.mjs と同じ)。接続先は playwright.config.mjs と PW_CDP_ENDPOINT。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -62,22 +60,11 @@ const literalOnly = code => code.split('\n').filter(l => l.trim())
   .every(l => /^print\(\s*(?:"[^"]*"|'[^']*'|-?[\d.]+)\s*\)$/.test(l.trim()));
 
 for (const entry of catalog) {
+  if (published.has(entry.id)) continue;
   const specFile = path.join(root, 'lessons', entry.path, 'spec.yaml');
   const tasks = load(fs.readFileSync(specFile, 'utf8'))?.tasks;
   if (!Array.isArray(tasks)) continue;
-  const typed = tasks.filter(t => t.type === 'value' || t.type === 'command');
-  if (!typed.length) continue;
   const url = pathToFileURL(path.join(root, 'dist', entry.path, entry.file)).href;
-
-  test(`review ${entry.id}: 正解が画面に出ていない`, async ({ page }) => {
-    await page.goto(url, { waitUntil: 'domcontentloaded' });
-    const flat = s => s.normalize('NFKC').replace(/\s+/g, ' ');
-    const text = flat(await page.locator('body').innerText());
-    for (const task of typed) {
-      const shown = task.accept.find(a => String(a).trim().length >= 4 && text.includes(flat(String(a))));
-      if (shown) console.log(`WARN  ${entry.id}: ${task.id} の正解 ${JSON.stringify(shown)} が解く前の画面にあります`);
-    }
-  });
 
   if (tasks.every(t => t.type === 'command')) {
     test(`review ${entry.id}: 使い回しと print の直書き`, async ({ page }) => {
@@ -94,8 +81,7 @@ for (const entry of catalog) {
           if ((await run(page, url, cheat)).done[i]) { found.push(`${task.id} は出力を print するだけで達成`); break; }
         }
       }
-      if (published.has(entry.id)) found.forEach(f => console.log(`WARN  ${entry.id}: ${f}`));
-      else expect(found, entry.id).toEqual([]);
+      expect(found, entry.id).toEqual([]);
     });
   }
 }

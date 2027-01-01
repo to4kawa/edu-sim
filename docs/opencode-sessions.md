@@ -450,3 +450,13 @@
 | `ses_cvss-v2-legacy` | `lessons/cvss-v2-legacy/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cvss-v2-legacy` |
 | `ses_cvss-calculation-flow` | `lessons/cvss-calculation-flow/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cvss-calculation-flow` |
 | `ses_cvss-misuse-pitfalls` | `lessons/cvss-misuse-pitfalls/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ssvc-decision-tree` | `lessons/ssvc-decision-tree/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_kev-catalog-use` | `lessons/kev-catalog-use/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-kev-catalog-use` |
+| `ses_epss-basics` | `lessons/epss-basics/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-epss-basics` |
+| `ses_kev-vs-cvss` | `lessons/kev-vs-cvss/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_scap-oval-reading` | `lessons/scap-oval-reading/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cve-record-structure` | `lessons/cve-record-structure/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cwe-classification` | `lessons/cwe-classification/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cwe-top-weaknesses` | `lessons/cwe-top-weaknesses/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cwe-top-weaknesses` |
+| `ses_vex-document` | `lessons/vex-document/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_osv-advisory` | `lessons/osv-advisory/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |

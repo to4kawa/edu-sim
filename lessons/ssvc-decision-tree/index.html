@@ -1,0 +1,726 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SSVC決定木の読み取り</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p,details.guide li{margin:8px 0 0;color:var(--dim)}
+  details.guide ul{margin:0;padding-left:18px}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .cases{overflow-x:auto}
+  .cases p{margin:5px 0;min-width:0}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>SSVC決定木の読み取り <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <ul>
+        <li><strong>できるようになること:</strong> SSVCの決定木を、架空の脆弱性8件の4入力から読み取れます。</li>
+        <li><strong>進め方:</strong> 各問で当てはまるものをすべて選んで「回答」を押します。選択を変えると判定は消えます。</li>
+        <li><strong>解く順番:</strong> 順不同です。再読み込みで最初に戻ります。</li>
+      </ul>
+    </details>
+    <details id="guide2" class="card guide">
+      <summary>前提知識・記録について</summary>
+      <p><strong>前提知識:</strong> 前提教材 sec-vuln-priority（脆弱性スキャン結果の深刻度・公開範囲・対処コストから優先度を付ける教材）を確認しておくと読み進めやすくなります。本教材は数値の優先度スコアではなく、SSVCの決定木の読み取りに限ります。根拠は各問の資料と§1〜§3の定義だけにし、一般知識で補わないでください。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>範囲について:</strong> この決定木は学習用に主要な分岐を並べた教材で定義の木です。実際のSSVCには関係者ごとの決定木があり、入力の付け方は版や役割によって確認するものが違います。公式ツールの全経路や実際の製品の悪用状況・統計は扱いません。</p>
+    </details>
+    <section>
+      <h2>決定木の見方（4つの入力と区分）</h2>
+      <div class="docsec">
+        <h3>§1 4つの入力</h3>
+        <p><strong>Exploitation:</strong> None（悪用に関する情報が記録にない）／PoC（概念実証がある）／Active（実際に悪用されている）</p>
+        <p><strong>Technical Impact:</strong> Partial（影響は対象の一部にとどまる）／Total（影響が対象システム全体に及びうる）</p>
+        <p><strong>Utility:</strong> Low（悪用の再現や再利用のしやすさが低い）／High（再現や再利用がしやすい）。この教材では2値に簡略化します。</p>
+        <p><strong>Safety Impact:</strong> No（人の身体の安全や現場の安全な運転への影響は想定されない）／Yes（影響しうる）</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 教材の決定木と結果の区分</h3>
+        <p><strong>Exploitation=None のとき:</strong> Safety Impact=Yes → <strong>Track*</strong>／Safety Impact=No → <strong>Track</strong>。Technical Impact と Utility はこの分岐では区分を変えません。</p>
+        <p><strong>Exploitation=Active のとき:</strong> Safety Impact=Yes → <strong>Act</strong>。Safety Impact=No のときは Technical Impact=Total → <strong>Act</strong>、Partial → <strong>Attend</strong>。Utility はこの分岐では区分を変えません。</p>
+        <p><strong>Exploitation=PoC のとき:</strong> Safety Impact=Yes かつ Technical Impact=Total → <strong>Act</strong>。次に Safety Impact=No かつ Technical Impact=Total かつ Utility=High → <strong>Attend</strong>。それ以外 → <strong>Track*</strong>。</p>
+        <p><strong>区分の意味:</strong> Act は優先して対応する、Attend は注意して早めに対応する、Track* は通常より意識して追跡する、Track は通常の追跡に留める区分として読みます。</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 読み方の注意</h3>
+        <p><strong>深刻度スコアとは別です:</strong> Act などの区分は基礎スコアや深刻度ラベルそのものではありません。運用する組織の文脈に合わせて対応の優先区分を決める読み物です。</p>
+        <p><strong>None は保証ではありません:</strong> Exploitation=None の記録があっても、PoC や Active の情報が出れば入力を見直し、区分も変わりうるものとして読みます。</p>
+        <p><strong>分岐の順序:</strong> まず Exploitation の分岐を決め、その分岐の中で Technical Impact・Utility・Safety Impact を見ます。同じ Track* でも、None の分岐で決まる場合と PoC の分岐で決まる場合では理由が違います。</p>
+      </div>
+    </section>
+    <section>
+      <h2>架空のケース8件（4つの入力と注記）</h2>
+      <div class="docsec cases">
+        <p><strong>V1 公開注文Webアプリの遠隔実行:</strong> <span class="mono">Exploitation=Active／Technical Impact=Total／Utility=High／Safety Impact=No</span><br>実際に悪用されていることが記録されている。影響はアプリ全体に及びうる。悪用の再現や再利用がしやすい。人の身体の安全や現場の安全な運転への影響は想定されない</p>
+        <p><strong>V2 倉庫ゲート制御サーバの遠隔停止:</strong> <span class="mono">Exploitation=Active／Technical Impact=Partial／Utility=High／Safety Impact=Yes</span><br>実際に悪用されていることが記録されている。影響は一部の機能にとどまるが、停止要求を繰り返し送れる。ゲートの安全な運転に影響しうる</p>
+        <p><strong>V3 社内文書共有サービスの権限回避:</strong> <span class="mono">Exploitation=PoC／Technical Impact=Total／Utility=High／Safety Impact=No</span><br>概念実証があることが記録されている。影響は共有サービス全体に及びうる。悪用の再現がしやすい。実際に悪用されているとの記録はない。人の身体の安全や現場の安全な運転への影響は想定されない</p>
+        <p><strong>V4 社内チャット転送プラグインの表示改ざん:</strong> <span class="mono">Exploitation=PoC／Technical Impact=Partial／Utility=Low／Safety Impact=No</span><br>概念実証があることが記録されている。影響は表示の一部にとどまる。成立には限定的な条件が要り、悪用の再利用はしにくい。人の身体の安全や現場の安全な運転への影響は想定されない</p>
+        <p><strong>V5 旧バックアップ確認ツールの設定不備:</strong> <span class="mono">Exploitation=None／Technical Impact=Total／Utility=Low／Safety Impact=No</span><br>悪用に関する情報は記録にない。条件がそろえば影響は対象全体に及びうるが、悪用の再現や再利用のしやすさは低い。人の身体の安全や現場の安全な運転への影響は想定されない</p>
+        <p><strong>V6 現場計測ゲートウェイの遠隔読取の不具合:</strong> <span class="mono">Exploitation=None／Technical Impact=Partial／Utility=Low／Safety Impact=Yes</span><br>悪用に関する情報は記録にない。影響は一部の計測値にとどまるが、改変されれば現場での安全判断に影響しうる。悪用の再利用はしにくい</p>
+        <p><strong>V7 店舗端末管理コンソールの認証回避:</strong> <span class="mono">Exploitation=Active／Technical Impact=Partial／Utility=Low／Safety Impact=No</span><br>実際に悪用されていることが記録されている。影響は一部の管理機能にとどまる。成立に条件が多く、悪用の再利用はしにくい。人の身体の安全や現場の安全な運転への影響は想定されない</p>
+        <p><strong>V8 自動搬送台車の経路管理サーバの不具合:</strong> <span class="mono">Exploitation=PoC／Technical Impact=Total／Utility=Low／Safety Impact=Yes</span><br>概念実証があることが記録されている。影響は管理サーバ全体に及びうる。成立に条件が多く悪用の再利用はしにくいが、台車の走行の安全な運転に影響しうる</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>決定木の早見表</summary>
+      <p><strong>None の分岐:</strong> Safety=Yes → Track*／Safety=No → Track。Technical Impact と Utility は効きません。</p>
+      <p><strong>Active の分岐:</strong> Safety=Yes → Act。Safety=No のとき Total → Act、Partial → Attend。Utility は効きません。</p>
+      <p><strong>PoC の分岐:</strong> Safety=Yes かつ Total → Act。Safety=No かつ Total かつ Utility=High → Attend。それ以外 → Track*。</p>
+      <p><strong>区分:</strong> Act（優先して対応）・Attend（注意して早めに対応）・Track*（意識して追跡）・Track（通常の追跡）。深刻度スコアそのものではありません。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "act-cases",
+    "multiple": true,
+    "accept": [
+      "b",
+      "d",
+      "e"
+    ],
+    "reject": [
+      "b,d",
+      "b,d,e,f"
+    ],
+    "prompt": "教材の決定木で Act になるものをすべて選ぶ",
+    "material": [
+      "Exploitation=Active のときは、Safety Impact=Yes、または（Safety Impact=No かつ Technical Impact=Total）で Act になります。",
+      "Exploitation=PoC のときは、Safety Impact=Yes かつ Technical Impact=Total で Act になります。Exploitation=None のときは Act にはなりません。"
+    ],
+    "hint": "4つの入力を Exploitation の分岐から順に見ます。Active の2件と、PoC で Safety と Total がそろう1件が対象になります。",
+    "explanation": "正解は b・d・e です。b の V1 は Active で Technical Impact=Total、e の V2 は Active で Safety Impact=Yes、d の V8 は PoC ですが Safety Impact=Yes かつ Technical Impact=Total のため Act です。a の V3 は Attend、c の V4 は Track*、f の V5 は Track です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "V3 社内文書共有サービスの権限回避（Exploitation=PoC／Technical Impact=Total／Utility=High／Safety Impact=No）",
+        "why": "PoC・Total・High・No は Attend です。Act ではありません。"
+      },
+      {
+        "key": "b",
+        "text": "V1 公開注文Webアプリの遠隔実行（Exploitation=Active／Technical Impact=Total／Utility=High／Safety Impact=No）",
+        "why": "Active で Safety Impact=No でも Technical Impact=Total のため Act です。"
+      },
+      {
+        "key": "c",
+        "text": "V4 社内チャット転送プラグインの表示改ざん（Exploitation=PoC／Technical Impact=Partial／Utility=Low／Safety Impact=No）",
+        "why": "PoC でも Technical Impact=Partial で、Act の条件にそろいません。Track* です。"
+      },
+      {
+        "key": "d",
+        "text": "V8 自動搬送台車の経路管理サーバの不具合（Exploitation=PoC／Technical Impact=Total／Utility=Low／Safety Impact=Yes）",
+        "why": "PoC でも Safety Impact=Yes かつ Technical Impact=Total のため Act です。Utility=Low でもこの分岐で決まります。"
+      },
+      {
+        "key": "e",
+        "text": "V2 倉庫ゲート制御サーバの遠隔停止（Exploitation=Active／Technical Impact=Partial／Utility=High／Safety Impact=Yes）",
+        "why": "Active で Safety Impact=Yes のため Act です。Technical Impact=Partial でもこの分岐で決まります。"
+      },
+      {
+        "key": "f",
+        "text": "V5 旧バックアップ確認ツールの設定不備（Exploitation=None／Technical Impact=Total／Utility=Low／Safety Impact=No）",
+        "why": "Technical Impact=Total でも Exploitation=None の分岐です。Safety Impact=No のため Track です。"
+      }
+    ]
+  },
+  {
+    "id": "attend-cases",
+    "multiple": true,
+    "accept": [
+      "a",
+      "b"
+    ],
+    "reject": [
+      "a",
+      "a,b,c"
+    ],
+    "prompt": "教材の決定木で Attend になるものをすべて選ぶ",
+    "material": [
+      "Exploitation=Active で Safety Impact=No かつ Technical Impact=Partial のときは Attend になります。",
+      "Exploitation=PoC で Safety Impact=No かつ Technical Impact=Total かつ Utility=High のときも Attend になります。"
+    ],
+    "hint": "Attend になる道は2つあります。Active で Partial の場合と、PoC で Total と High がそろう場合を見ます。",
+    "explanation": "正解は a・b です。a の V7 は Active・Partial・Safety=No のため Attend、b の V3 は PoC・Total・High・No のため Attend です。c の V1 は Act、d の V6 は Track*、e の V5 は Track、f の V4 は Track* です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "V7 店舗端末管理コンソールの認証回避（Exploitation=Active／Technical Impact=Partial／Utility=Low／Safety Impact=No）",
+        "why": "Active でも Safety Impact=No かつ Technical Impact=Partial のため Attend です。Utility=Low でもこの分岐で決まります。"
+      },
+      {
+        "key": "b",
+        "text": "V3 社内文書共有サービスの権限回避（Exploitation=PoC／Technical Impact=Total／Utility=High／Safety Impact=No）",
+        "why": "PoC で Safety Impact=No、Technical Impact=Total、Utility=High がそろうため Attend です。"
+      },
+      {
+        "key": "c",
+        "text": "V1 公開注文Webアプリの遠隔実行（Exploitation=Active／Technical Impact=Total／Utility=High／Safety Impact=No）",
+        "why": "Active で Technical Impact=Total のため Act です。Attend ではありません。"
+      },
+      {
+        "key": "d",
+        "text": "V6 現場計測ゲートウェイの遠隔読取の不具合（Exploitation=None／Technical Impact=Partial／Utility=Low／Safety Impact=Yes）",
+        "why": "Exploitation=None で Safety Impact=Yes のため Track* です。Attend ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "V5 旧バックアップ確認ツールの設定不備（Exploitation=None／Technical Impact=Total／Utility=Low／Safety Impact=No）",
+        "why": "Exploitation=None で Safety Impact=No のため Track です。"
+      },
+      {
+        "key": "f",
+        "text": "V4 社内チャット転送プラグインの表示改ざん（Exploitation=PoC／Technical Impact=Partial／Utility=Low／Safety Impact=No）",
+        "why": "PoC でも Technical Impact=Partial のため Track* です。"
+      }
+    ]
+  },
+  {
+    "id": "track-star-cases",
+    "multiple": true,
+    "accept": [
+      "a",
+      "d"
+    ],
+    "reject": [
+      "a",
+      "a,c,d"
+    ],
+    "prompt": "教材の決定木で Track* になるものをすべて選ぶ",
+    "material": [
+      "Track* になる道は2つあります。Exploitation=None で Safety Impact=Yes の場合と、Exploitation=PoC で Act と Attend の条件にそろわない場合です。",
+      "Exploitation=Active は、この教材の決定木では Track* にはなりません。"
+    ],
+    "hint": "None の分岐で Safety が Yes のものと、PoC の分岐で落ち込むものを見ます。同じ Track* でも理由が違う点に注意してください。",
+    "explanation": "正解は a・d です。a の V6 は Exploitation=None で Safety Impact=Yes のため Track*、d の V4 は Exploitation=PoC で Technical Impact=Partial のため Track* です。b の V2 は Act、c の V5 は Track、e の V3 は Attend、f の V7 は Attend です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "V6 現場計測ゲートウェイの遠隔読取の不具合（Exploitation=None／Technical Impact=Partial／Utility=Low／Safety Impact=Yes）",
+        "why": "Exploitation=None でも Safety Impact=Yes のため、Track ではなく Track* です。"
+      },
+      {
+        "key": "b",
+        "text": "V2 倉庫ゲート制御サーバの遠隔停止（Exploitation=Active／Technical Impact=Partial／Utility=High／Safety Impact=Yes）",
+        "why": "Exploitation=Active で Safety Impact=Yes のため Act です。"
+      },
+      {
+        "key": "c",
+        "text": "V5 旧バックアップ確認ツールの設定不備（Exploitation=None／Technical Impact=Total／Utility=Low／Safety Impact=No）",
+        "why": "Exploitation=None で Safety Impact=No のため Track です。Technical Impact=Total でもこの分岐では変わりません。"
+      },
+      {
+        "key": "d",
+        "text": "V4 社内チャット転送プラグインの表示改ざん（Exploitation=PoC／Technical Impact=Partial／Utility=Low／Safety Impact=No）",
+        "why": "Exploitation=PoC で Technical Impact=Partial のため、Act と Attend の条件にそろわず Track* です。"
+      },
+      {
+        "key": "e",
+        "text": "V3 社内文書共有サービスの権限回避（Exploitation=PoC／Technical Impact=Total／Utility=High／Safety Impact=No）",
+        "why": "PoC で Technical Impact=Total かつ Utility=High のため Attend です。"
+      },
+      {
+        "key": "f",
+        "text": "V7 店舗端末管理コンソールの認証回避（Exploitation=Active／Technical Impact=Partial／Utility=Low／Safety Impact=No）",
+        "why": "Exploitation=Active で Technical Impact=Partial のため Attend です。"
+      }
+    ]
+  },
+  {
+    "id": "track-case",
+    "multiple": true,
+    "accept": [
+      "c"
+    ],
+    "reject": [
+      "c,d",
+      "a,c"
+    ],
+    "prompt": "教材の決定木で Track（通常の追跡に留める区分）になるものをすべて選ぶ",
+    "material": [
+      "Track は、Exploitation=None の分岐で Safety Impact=No の場合だけに決まります。",
+      "Technical Impact=Total や Utility の値だけでは、この教材の木では Track から変わりません。Exploitation の分岐を先に見ます。"
+    ],
+    "hint": "Exploitation=None のものは V5 と V6 です。その中で Safety Impact が No のものだけがこの区分になります。",
+    "explanation": "正解は c です。c の V5 は Exploitation=None で Safety Impact=No のため Track です。d の V6 は Exploitation=None でも Safety Impact=Yes のため Track* です。a の V1 と e の V8 は Act、b の V4 は Track*、f の V2 は Act です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "V1 公開注文Webアプリの遠隔実行（Exploitation=Active／Technical Impact=Total／Utility=High／Safety Impact=No）",
+        "why": "Exploitation=Active で Technical Impact=Total のため Act です。"
+      },
+      {
+        "key": "b",
+        "text": "V4 社内チャット転送プラグインの表示改ざん（Exploitation=PoC／Technical Impact=Partial／Utility=Low／Safety Impact=No）",
+        "why": "Exploitation=PoC のため Track* です。Track は Exploitation=None の分岐で決まります。"
+      },
+      {
+        "key": "c",
+        "text": "V5 旧バックアップ確認ツールの設定不備（Exploitation=None／Technical Impact=Total／Utility=Low／Safety Impact=No）",
+        "why": "Exploitation=None で Safety Impact=No のため Track です。Technical Impact=Total でもこの分岐では変わりません。"
+      },
+      {
+        "key": "d",
+        "text": "V6 現場計測ゲートウェイの遠隔読取の不具合（Exploitation=None／Technical Impact=Partial／Utility=Low／Safety Impact=Yes）",
+        "why": "Exploitation=None でも Safety Impact=Yes のため Track* です。Track ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "V8 自動搬送台車の経路管理サーバの不具合（Exploitation=PoC／Technical Impact=Total／Utility=Low／Safety Impact=Yes）",
+        "why": "PoC でも Safety Impact=Yes かつ Technical Impact=Total のため Act です。"
+      },
+      {
+        "key": "f",
+        "text": "V2 倉庫ゲート制御サーバの遠隔停止（Exploitation=Active／Technical Impact=Partial／Utility=High／Safety Impact=Yes）",
+        "why": "Exploitation=Active で Safety Impact=Yes のため Act です。"
+      }
+    ]
+  },
+  {
+    "id": "active-safety-branch",
+    "multiple": true,
+    "accept": [
+      "a"
+    ],
+    "reject": [
+      "a,b",
+      "a,c"
+    ],
+    "prompt": "Exploitation=Active の分岐で、Technical Impact=Partial でも Safety Impact=Yes によって Act になるものをすべて選ぶ",
+    "material": [
+      "この問の条件は、Exploitation=Active、Technical Impact=Partial、Safety Impact=Yes の3つがそろうことです。",
+      "Act になる理由が Total である場合や、PoC の分岐である場合は、同じ Act でもこの問の条件には当てはまりません。"
+    ],
+    "hint": "区分が Act かどうかだけでなく、どの分岐で Act になったかを見ます。Active・Partial・Safety=Yes の3つの印をすべて確認してください。",
+    "explanation": "正解は a です。a の V2 は Active・Partial・Safety=Yes のため、この分岐で Act になります。b の V8 は Act ですが PoC の分岐です。d の V1 は Active ですが Safety Impact=No で Total が理由です。c の V7 は Attend、e の V6 は Track*、f の V4 は Track* です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "V2 倉庫ゲート制御サーバの遠隔停止（Exploitation=Active／Technical Impact=Partial／Utility=High／Safety Impact=Yes）",
+        "why": "Active・Partial・Safety=Yes がそろうため、この分岐で Act になります。"
+      },
+      {
+        "key": "b",
+        "text": "V8 自動搬送台車の経路管理サーバの不具合（Exploitation=PoC／Technical Impact=Total／Utility=Low／Safety Impact=Yes）",
+        "why": "Act ではありますが PoC の分岐です。Active の分岐ではありません。"
+      },
+      {
+        "key": "c",
+        "text": "V7 店舗端末管理コンソールの認証回避（Exploitation=Active／Technical Impact=Partial／Utility=Low／Safety Impact=No）",
+        "why": "Active・Partial でも Safety Impact=No のため Attend です。"
+      },
+      {
+        "key": "d",
+        "text": "V1 公開注文Webアプリの遠隔実行（Exploitation=Active／Technical Impact=Total／Utility=High／Safety Impact=No）",
+        "why": "Act ではありますが、理由は Technical Impact=Total です。Partial と Safety Impact=Yes の条件には当てはまりません。"
+      },
+      {
+        "key": "e",
+        "text": "V6 現場計測ゲートウェイの遠隔読取の不具合（Exploitation=None／Technical Impact=Partial／Utility=Low／Safety Impact=Yes）",
+        "why": "Partial と Safety Impact=Yes はそろいますが Exploitation=None のため Track* です。"
+      },
+      {
+        "key": "f",
+        "text": "V4 社内チャット転送プラグインの表示改ざん（Exploitation=PoC／Technical Impact=Partial／Utility=Low／Safety Impact=No）",
+        "why": "PoC で Technical Impact=Partial のため Track* です。条件に当てはまりません。"
+      }
+    ]
+  },
+  {
+    "id": "none-safety-branch",
+    "multiple": true,
+    "accept": [
+      "a"
+    ],
+    "reject": [
+      "a,c",
+      "a,b"
+    ],
+    "prompt": "Exploitation=None でも Safety Impact=Yes のため Track* に上がるものをすべて選ぶ",
+    "material": [
+      "Exploitation=None の分岐では、Safety Impact=Yes なら Track*、Safety Impact=No なら Track になります。Technical Impact と Utility はこの分岐では区分を変えません。",
+      "Track* でも、PoC の分岐で決まる場合とは理由が違います。この問では理由まで含めて条件に合うものを選びます。"
+    ],
+    "hint": "Exploitation の印が None であるものを先に絞ります。その中で Safety Impact が Yes のものだけが対象です。",
+    "explanation": "正解は a です。a の V6 は Exploitation=None で Safety Impact=Yes のため Track* に上がります。b の V5 は Exploitation=None でも Safety Impact=No のため Track です。c の V4 は Track* ですが PoC の分岐であり理由が違います。d の V2 と e の V1 は Act、f の V3 は Attend です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "V6 現場計測ゲートウェイの遠隔読取の不具合（Exploitation=None／Technical Impact=Partial／Utility=Low／Safety Impact=Yes）",
+        "why": "Exploitation=None で Safety Impact=Yes のため、この分岐で Track* に上がります。"
+      },
+      {
+        "key": "b",
+        "text": "V5 旧バックアップ確認ツールの設定不備（Exploitation=None／Technical Impact=Total／Utility=Low／Safety Impact=No）",
+        "why": "Exploitation=None でも Safety Impact=No のため Track です。"
+      },
+      {
+        "key": "c",
+        "text": "V4 社内チャット転送プラグインの表示改ざん（Exploitation=PoC／Technical Impact=Partial／Utility=Low／Safety Impact=No）",
+        "why": "Track* ではありますが PoC の分岐です。Exploitation=None の理由では決まっていません。"
+      },
+      {
+        "key": "d",
+        "text": "V2 倉庫ゲート制御サーバの遠隔停止（Exploitation=Active／Technical Impact=Partial／Utility=High／Safety Impact=Yes）",
+        "why": "Exploitation=Active で Safety Impact=Yes のため Act です。Exploitation=None ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "V1 公開注文Webアプリの遠隔実行（Exploitation=Active／Technical Impact=Total／Utility=High／Safety Impact=No）",
+        "why": "Exploitation=Active で Technical Impact=Total のため Act です。"
+      },
+      {
+        "key": "f",
+        "text": "V3 社内文書共有サービスの権限回避（Exploitation=PoC／Technical Impact=Total／Utility=High／Safety Impact=No）",
+        "why": "Exploitation=PoC で Technical Impact=Total かつ Utility=High のため Attend です。"
+      }
+    ]
+  },
+  {
+    "id": "utility-in-poc-branch",
+    "multiple": true,
+    "accept": [
+      "a",
+      "b",
+      "c"
+    ],
+    "reject": [
+      "a,b",
+      "a,b,c,d"
+    ],
+    "prompt": "Utility の扱いについて、教材の決定木に沿って正しいものをすべて選ぶ",
+    "material": [
+      "Utility が区分を変えるのは PoC の分岐だけです。PoC で Safety Impact=No かつ Technical Impact=Total のとき、Utility=High なら Attend、Utility=Low なら Track* に落ちます。",
+      "Exploitation=None の分岐と Exploitation=Active の分岐では、Utility は区分を変えません。PoC でも Safety Impact=Yes かつ Technical Impact=Total なら、Utility=Low でも Act です。"
+    ],
+    "hint": "Utility の印を見る前に、Exploitation がどの分岐かを確認します。Utility が効くのは PoC の中で条件がそろう場所だけです。",
+    "explanation": "正解は a・b・c です。a の V3 は PoC・Total・High・Safety=No のため Attend、b の V8 は PoC・Total・Safety=Yes のため Utility=Low でも Act、c の V4 は PoC でも Technical Impact=Partial のため Utility の条件に届かず Track* です。d は None の分岐では Utility が効かないため誤り、e は Active の V7 が Attend になるため誤り、f は Total・Low・No の PoC では Track* に落ちるため誤りです。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "V3（PoC／Technical Impact=Total／Utility=High／Safety Impact=No）は、Utility=High がそろうため Attend になる",
+        "why": "PoC の分岐で Total と High がそろうため Attend です。"
+      },
+      {
+        "key": "b",
+        "text": "V8（PoC／Technical Impact=Total／Utility=Low／Safety Impact=Yes）は、Utility=Low でも Safety Impact=Yes かつ Total のため Act になる",
+        "why": "PoC でも Safety Impact=Yes かつ Technical Impact=Total の条件が先にそろうため Act です。"
+      },
+      {
+        "key": "c",
+        "text": "V4（PoC／Technical Impact=Partial／Utility=Low／Safety Impact=No）は、Technical Impact=Partial のため Utility の条件に届かず Track* になる",
+        "why": "PoC の分岐でも Technical Impact=Partial は Act と Attend の条件にそろいません。"
+      },
+      {
+        "key": "d",
+        "text": "Utility=High なら、Exploitation=None でも Act になる",
+        "why": "Exploitation=None の分岐では Utility は区分を変えません。Safety Impact で Track と Track* が分かれます。"
+      },
+      {
+        "key": "e",
+        "text": "Utility=Low なら、Exploitation=Active でも Track になる",
+        "why": "Exploitation=Active の分岐では Utility は区分を変えません。V7 は Partial・Safety=No のため Attend です。"
+      },
+      {
+        "key": "f",
+        "text": "V3 は Utility が Low でも Technical Impact=Total なら常に Attend になる",
+        "why": "PoC で Total・Low・Safety=No の場合は Track* に落ちます。High がそろって初めて Attend になります。"
+      }
+    ]
+  },
+  {
+    "id": "ssvc-reading-principles",
+    "multiple": true,
+    "accept": [
+      "a",
+      "b",
+      "c"
+    ],
+    "reject": [
+      "a,b",
+      "a,b,c,e"
+    ],
+    "prompt": "SSVC の決定木の読み方として正しいものをすべて選ぶ",
+    "material": [
+      "SSVC は Stakeholder-Specific と呼ばれ、運用する組織や役割の文脈に合わせて、対応の優先区分を決めるための読み方ができます。この教材の区分（Act など）は、CVSS の基礎スコアや深刻度ラベルそのものではありません。",
+      "Exploitation の記録は変わりうるものです。None の記録も、PoC や Active の情報が出れば見直します。区分はその時点の入力で決まります。"
+    ],
+    "hint": "「スコアそのものかどうか」「文脈で変わるかどうか」「入力が変われば見直すかどうか」の3点を見ます。Technical Impact や Safety Impact だけで決まるかのような強い文は誤りです。",
+    "explanation": "正解は a・b・c です。同じ脆弱性でも運用の文脈や Safety Impact の有無で区分が変わりうるため Stakeholder-Specific と呼ばれます。区分はスコアや深刻度ラベルそのものではなく、入力から決まる対応区分であり、Exploitation=None の記録は将来の保証ではないため情報の変化で見直します。d は V5 が Total でも Track になるため誤り、e は V6 が Safety=Yes でも Track* になるため誤り、f は教材の区分だけでは実際の対応手順まで決まらないため誤りです。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "同じ脆弱性でも、運用する組織の文脈（使い方や Safety Impact の有無など）で区分が変わりうるため、Stakeholder-Specific と呼ばれる",
+        "why": "SSVC は関係者や運用の文脈に合わせて対応区分を読む考え方です。"
+      },
+      {
+        "key": "b",
+        "text": "Act などの区分は、CVSS の基礎スコアや深刻度ラベルそのものではなく、この決定木の入力から決まる対応区分である",
+        "why": "この教材の区分はスコアの読み替えではなく、4つの入力から決まる区分として読みます。"
+      },
+      {
+        "key": "c",
+        "text": "Exploitation=None の記録は将来も悪用されない保証ではなく、PoC や Active の情報が出れば入力を見直し、区分も変わりうる",
+        "why": "Exploitation はその時点の記録です。情報が変われば分岐も変わります。"
+      },
+      {
+        "key": "d",
+        "text": "Exploitation=None なら、Technical Impact=Total の場合も必ず Act になる",
+        "why": "V5 は Technical Impact=Total でも Exploitation=None・Safety=No のため Track です。"
+      },
+      {
+        "key": "e",
+        "text": "Safety Impact=Yes なら、Exploitation に関係なく常に Act になる",
+        "why": "V6 は Safety Impact=Yes でも Exploitation=None のため Track* です。常に Act ではありません。"
+      },
+      {
+        "key": "f",
+        "text": "この教材の4つの入力がそろえば、実際の組織の対応手順まで自動で決まる",
+        "why": "区分は対応の優先を考える材料です。実際の手順は組織の記録や権限などと合わせて別に決めます。"
+      }
+    ]
+  }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "当てはまるものをすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "資料: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("guide2").open = false;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

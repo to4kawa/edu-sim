@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>畳み込みの計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f0883e;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>畳み込みの計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（できるようになること・進め方）</summary>
+      <p><strong>できるようになること:</strong> 3×3フィルタの畳み込みを手計算し、ReLUとプーリングまで追えます。</p>
+      <p><strong>進め方:</strong> 各問の画像とフィルタで、対応する積を足し、数値だけを入れて判定します。</p>
+      <p><strong>解く順番:</strong> 上から順がおすすめです。</p>
+    </details>
+    <details class="card guide">
+      <summary>前提知識・進め方の詳細と入力の決まり</summary>
+      <p><strong>前提知識:</strong> 画像を数字の並びとして読む見方（intro-image-pixels）と、ニューロンの重み付き和（ai-neuron-calc）を終えていることを前提にします。畳み込みの学習の入口は ml-neural-training のあとで取り組むと進めやすくなります。</p>
+      <p><strong>この教材の決まり:</strong> フィルタは裏返さず、重なる画像の部分と対応する要素どうしの積を足します（深層学習で慣習的に畳み込みと呼ばれる計算）。余白を足す操作（パディング）は扱いません。歩幅は問題文に書いてあります。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えの数値だけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は「解答後」に数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位は書かないでください（数値だけ）。同じ値は同じ扱いです（例: 4と4.0）。形式が違う入力には正しい形式の例を出します。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>畳み込みとプーリングの決まり</summary>
+      <p class="mono">畳み込み（この教材の決まり）: 重なる3×3の対応する要素どうしの積の合計。フィルタは裏返さない</p>
+      <p class="mono">位置のずれ: 歩幅1なら1ずつ、歩幅2なら2ずつフィルタをずらす</p>
+      <p class="mono">ReLU: 正のときその値、0以下のとき0</p>
+      <p class="mono">最大値プーリング: 範囲の最大値を1つにする</p>
+      <p class="mono">平均プーリング: 範囲の値の合計を個数で割る</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [{"id": "conv-one-cell-3x3", "format": "decimal", "placeholder": "数値を入力", "prompt": "画像3行 [[2,1,0],[1,3,1],[0,2,2]] と、3×3フィルタ [[1,-1,2],[0,1,0],[1,1,-1]] で畳み込みを1か所だけ計算する。フィルタが画像にちょうど重なる位置の出力（対応する要素どうしの積の合計）を求める。フィルタは裏返さない", "hint": "左上と右下の対応から、行ごとに積を出して足します。負のフィルタの要素とも符号ごと掛けます。", "wrong": "符号を落としていませんか。負の要素との積も符号ごと足すと、途中の合計が変わります。", "explanation": "対応する積は、1行目 2×1+1×(-1)+0×2=1、2行目 1×0+3×1+1×0=3、3行目 0×1+2×1+2×(-1)=0 です。合計は1+3+0=4です。", "accept": ["4", "4.0"], "reject": ["6", "2"]}, {"id": "conv-second-cell-row", "format": "decimal", "placeholder": "数値を入力", "prompt": "画像3行 [[1,2,3,1],[0,1,2,2],[2,0,1,3]] と、3×3フィルタ [[1,0,1],[-1,2,0],[0,1,1]] で、左から2番目の位置の出力を求める。フィルタは裏返さず、歩幅は1とする", "hint": "2番目の位置では、フィルタが1列だけ右へずれた画像の部分に重なります。その部分の3×3を取り出してから積を足します。", "wrong": "1番目の位置の出力（8）ではなく、右へ1列ずらした部分の出力です。ずらしたあとの画像を取り出してください。", "explanation": "2番目の位置の画像は [[2,3,1],[1,2,2],[0,1,3]] です。積の合計は (2+0+1)+(0+4+0)+(0+1+3)=11です。", "accept": ["11", "11.0"], "reject": ["8", "9"]}, {"id": "conv-bottom-left-2x2", "format": "decimal", "placeholder": "数値を入力", "prompt": "画像4行 [[1,2,0,1],[3,1,2,2],[0,2,4,1],[2,1,3,5]] と、3×3フィルタ [[1,0,-1],[2,1,2],[0,-1,1]] で、出力2×2の左下の出力を求める。フィルタは裏返さず、歩幅は1とする", "hint": "左下の位置では、フィルタが下に1行ずれた画像の部分に重なります。下3行の左3列を取り出して積を足します。", "wrong": "左上の位置の出力（14）ではありません。下に1行ずらした部分を取り出してください。", "explanation": "左下の位置の画像は [[3,1,2],[0,2,4],[2,1,3]] です。積の合計は (3+0-2)+(0+2+8)+(0-1+3)=13です。", "accept": ["13", "13.0"], "reject": ["14", "11"]}, {"id": "conv-then-relu-negative", "format": "decimal", "placeholder": "数値を入力", "prompt": "画像3行 [[2,1,3],[1,4,1],[0,2,2]] と、3×3フィルタ [[-1,0,1],[2,-2,0],[1,-1,-1]] で畳み込みの出力を求め、さらにReLU（正のときその値、0以下のとき0）を適用した結果を求める。答えはReLU適用後の値", "hint": "先に積の合計を出し、その符号を見てからReLUを適用します。合計そのものが答えとは限りません。", "wrong": "ReLUを適用する前の合計（-9）そのものではありません。0以下のときのReLUの扱いを確認してください。", "explanation": "積の合計は (-2+0+3)+(2-8+0)+(0-2-2)=-9です。0以下なのでReLUの出力は0です。", "accept": ["0", "0.0"], "reject": ["-9", "9"]}, {"id": "conv-stride2-second", "format": "decimal", "placeholder": "数値を入力", "prompt": "画像3行 [[1,2,1,0,3],[0,1,3,2,1],[2,0,1,1,2]] と、3×3フィルタ [[1,1,-1],[0,2,1],[-1,1,0]] で、歩幅2で左から2番目の位置の出力を求める。1番目は左端、2番目は左端から2列右にずらす。フィルタは裏返さない", "hint": "歩幅2では、2番目の位置は左端から2列右です。その位置に重なる3×3を取り出して積を足します。", "wrong": "歩幅1のままで1列だけずらした位置の出力ではありません。左端から2列右へずらした部分を取り出してください。", "explanation": "2番目の位置の画像は [[1,0,3],[3,2,1],[1,1,2]] です。積の合計は (1+0-3)+(0+4+1)+(-1+1+0)=3です。", "accept": ["3", "3.0"], "reject": ["5", "7"]}, {"id": "max-pooling-2x2", "format": "decimal", "placeholder": "数値を入力", "prompt": "特徴マップ2行 [[6,9],[1,4]] に対して、最大値プーリング（2×2の範囲の最大値を1つにする）を適用した結果を求める", "hint": "4つの値の中から最大のものを1つ選びます。平均ではなく、最大です。", "wrong": "平均（5）と取り違えていませんか。最大値プーリングでは4つのうち一番大きい値を選びます。", "explanation": "2×2の値は6、9、1、4で、最大は9です。", "accept": ["9", "9.0"], "reject": ["5", "6"]}, {"id": "average-pooling-2x2", "format": "decimal", "placeholder": "数値を入力", "prompt": "特徴マップ2行 [[2,6],[4,10]] に対して、平均プーリング（2×2の値の平均を1つにする）を適用した結果を求める", "hint": "4つの値を足してから4で割ります。最大の値ではなく、平均です。", "wrong": "最大値プーリングの結果（10）ではありません。足して4で割ってください。", "explanation": "合計は2+6+4+10=22で、22÷4=5.5です。", "accept": ["5.5", "5.50"], "reject": ["10", "22"]}, {"id": "conv-then-maxpool", "format": "decimal", "placeholder": "数値を入力", "prompt": "画像4行 [[2,0,1,3],[1,3,2,0],[4,1,0,2],[1,2,3,1]] と、3×3フィルタ [[1,2,0],[-1,1,1],[0,-1,2]] で畳み込み（歩幅1、フィルタは裏返さない）を行い、出力2×2ができたら最大値プーリング（2×2の範囲の最大値を1つにする）を適用する。最終的な値を求める", "hint": "まず出力2×2の4か所をそれぞれ求め、最後に最大のものを1つ選びます。各位置の画像を取り出すところから始めます。", "wrong": "畳み込みの途中の1か所の値そのものではありません。4か所を出してから最大を選んでください。", "explanation": "畳み込みの出力は左上が5、右上が5、左下が8、右下が7です（左下は (1+6+0)+(-4+1+0)+(0-2+6)=8）。最大値プーリングの結果は8です。", "accept": ["8", "8.0"], "reject": ["5", "7"]}];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 0.5）。単位は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 8, 8.0, 08 and 6.5, 6.50 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+{
+  const dot = (I,F,r,c) => { let s=0; for(let i=0;i<3;i++) for(let j=0;j<3;j++) s += I[r+i][c+j]*F[i][j]; return s; };
+  console.assert(dot([[2,1,0],[1,3,1],[0,2,2]], [[1,-1,2],[0,1,0],[1,1,-1]],0,0) === 4, "one cell");
+  console.assert(dot([[1,2,3,1],[0,1,2,2],[2,0,1,3]], [[1,0,1],[-1,2,0],[0,1,1]],0,1) === 11, "second cell");
+  console.assert(dot([[1,2,0,1],[3,1,2,2],[0,2,4,1],[2,1,3,5]], [[1,0,-1],[2,1,2],[0,-1,1]],1,0) === 13, "bottom-left");
+  const relu = z => Math.max(0, z);
+  console.assert(relu(dot([[2,1,3],[1,4,1],[0,2,2]], [[-1,0,1],[2,-2,0],[1,-1,-1]],0,0)) === 0, "relu negative");
+  console.assert(dot([[1,2,1,0,3],[0,1,3,2,1],[2,0,1,1,2]], [[1,1,-1],[0,2,1],[-1,1,0]],0,2) === 3, "stride 2 second");
+  console.assert(Math.max(6,9,1,4) === 9, "max pooling");
+  console.assert((2+6+4+10)/4 === 5.5, "average pooling");
+  const I8=[[2,0,1,3],[1,3,2,0],[4,1,0,2],[1,2,3,1]], F8=[[1,2,0],[-1,1,1],[0,-1,2]];
+  const out8=[dot(I8,F8,0,0),dot(I8,F8,0,1),dot(I8,F8,1,0),dot(I8,F8,1,1)];
+  console.assert(out8.join(",") === "5,5,8,7" && Math.max(...out8) === 8, "conv then max pool");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

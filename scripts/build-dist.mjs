@@ -221,6 +221,7 @@ function coursePage(course) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>${escapeHtml(course.title)} | edu-sim</title>
 <style>
   :root{--bg:#0b1018;--panel:#151d2b;--line:#2b3a52;--text:#e3ecf8;--dim:#93a4bb;--accent:#58a6ff;}

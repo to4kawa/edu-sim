@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>プロキシとキャッシュ</title>
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2430;--line:#2d3a4a;--text:#dbe4f0;--dim:#93a1b5;--accent:#58a6ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341;--mono:Consolas,"Courier New",monospace}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.55}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:820px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary.g{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary.g{cursor:pointer}
+  .guide ul{margin:4px 0 8px;padding-left:18px}
+  .guide li{margin:2px 0}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .cmdrow{display:flex;gap:6px;align-items:flex-start}
+  #runcmd{flex:1 1 auto;min-width:0;width:100%;min-height:6.5em;background:#0b1626;border:1px solid #2b4a73;border-radius:5px;color:#dceeff;padding:7px 9px;font-family:var(--mono);font-size:13px;resize:vertical}
+  #runcmd.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  #runcmd:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  #err{color:var(--bad);font-size:12px;min-height:1.2em;margin-top:4px;word-break:break-word}
+  #err:empty{display:none}
+  #status{font-size:12.5px;margin:4px 0 0;min-height:1.2em;color:var(--dim);word-break:break-word}
+  #status.ok{color:var(--ok)}
+  .tablewrap{overflow-x:auto;margin:0 0 10px;max-width:100%}
+  .tablewrap:last-child{margin-bottom:2px}
+  table{border-collapse:collapse;font-family:var(--mono);font-size:12px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 8px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.wrap{white-space:normal;min-width:200px;word-break:break-word}
+  td.num,th.num{text-align:right}
+  pre.cmdout{background:#0a0f16;border:1px solid var(--line);border-radius:5px;padding:8px 10px;font-family:var(--mono);font-size:12px;line-height:1.45;white-space:pre-wrap;word-break:break-word;margin:0 0 10px;overflow-x:auto}
+  .empty{color:var(--dim);padding:6px 0}
+  ul.tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:var(--panel2);min-width:0}
+  ul.tasks li.done{border-color:var(--ok);box-shadow:inset 3px 0 0 var(--ok)}
+  .mark{font-weight:700;color:var(--ok);min-height:1em}
+  .mark:empty{display:none}
+  .prompt{font-size:12.5px;line-height:1.45;margin-top:2px;overflow-wrap:anywhere}
+  .btns{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+  .hint,.answerbox{margin-top:6px;color:var(--dim);font-size:12px;word-break:break-word}
+  .hint[hidden],.answerbox[hidden]{display:none}
+  .answerbox{color:var(--text);background:#121a26;border:1px solid var(--line);border-radius:5px;padding:7px 9px}
+  .answerbox code{display:block;font-family:var(--mono);font-size:12px;color:#9fd0ff;white-space:pre-wrap;word-break:break-word;margin-bottom:5px}
+  .answerbox p{margin:0}
+  .mono{font-family:var(--mono);overflow-wrap:anywhere}
+  .ref p,.ref ul{margin:6px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .ref ul{padding-left:18px}
+  .ref .mono{color:var(--text)}
+  #count{font-size:12px;color:var(--dim)}
+  #resMeta{font-size:12px;color:var(--dim);font-weight:400}
+</style>
+</head>
+<body>
+<header>
+  <h1>プロキシとキャッシュ <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count">達成 0 / 8</span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<main>
+  <div class="col">
+    <details class="card guide" open><summary class="g">はじめに（進め方）</summary><ul><li><p><strong>できるようになること:</strong> 間に立つプロキシの記録を読み、本体へ行く場合とキャッシュから返す場合を区別できます。</p></li><li><p><strong>進め方:</strong> テキスト欄に fetch コマンドを書いて「実行」を押します。プロキシの記録と対応表で結果を確認します。</p></li><li><p><strong>解く順番:</strong> 順不同です。番号順に進むと段階的に進めます。</p></li></ul></details><details class="card" style="margin-top:10px"><summary>前提知識・書式・記録について</summary><p style="color:var(--dim)"><strong>前提知識:</strong> 前教材 net-http-request（GET と 200 OK の対応、ETag と 304 の読み方）を終えておくと読み進めやすくなります。パス・max-age・no-store の意味は下の早見表で説明します。根拠は交換カードと早見表だけにし、一般知識で補わないでください。</p><p style="color:var(--dim)"><strong>書式:</strong> <span class="mono">fetch P6 /guide/map</span> のように、交換名とパスを書きます（1 行に 1 コマンド）。これはこの教材だけの書式です。キーワードと交換名の大文字小文字は区別しません。パスは区別します。全角は半角にそろえます。空行と ! で始まる行は読み飛ばします。</p><p style="color:var(--dim)"><strong>記録について:</strong> プロキシ cache-proxy.example（192.0.2.80）、本体 library.example（192.0.2.90）、クライアント 10.40.1.20 はすべて架空です。記録の形式（result・upstream・age・stored）は教材用に架空で統一したもので、実際の製品の記録形式とは限りません。進捗は保存しません。再読み込みで最初に戻ります。</p></details>
+
+    <section>
+      <h2>交換カード（8件：プロキシ cache-proxy.example、本体 library.example）</h2>
+      <p class="note">クライアントは 10.40.1.20 です。各交換の本体のパスと、プロキシのキャッシュの初期値を示します。同じ実行の中では時刻（age）は進みません。ホスト名とアドレスはすべて架空です。</p>
+      <div class="tablewrap"><table id="exchangeSheet"></table></div>
+    </section>
+
+    <section>
+      <h2>コマンドを実行する</h2>
+      <label for="runcmd" class="note" style="display:block">コマンドを入力する（1 行に 1 コマンド。例: fetch P6 /guide/map）</label>
+      <div class="cmdrow">
+        <textarea id="runcmd" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="fetch P6 /guide/map"></textarea>
+        <button id="run" type="button">実行</button>
+        <button id="clear" type="button">クリア</button>
+      </div>
+      <div id="err"></div>
+      <p id="status" role="status"></p>
+    </section>
+
+    <section>
+      <h2>実行結果 <span id="resMeta"></span></h2>
+      <div id="result"><div class="empty">コマンドを実行すると、記録と交換ごとの対応表が出ます。上の交換カードと比べてください。</div></div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section>
+      <h2>タスク</h2>
+      <ul class="tasks" id="tasks"></ul>
+    </section>
+    <details class="card ref">
+      <summary class="g">プロキシとキャッシュの早見表（記録の読み方）</summary>
+      <p>書式: <span class="mono">fetch &lt;P1〜P8&gt; &lt;パス&gt;</span>。パスは / から始めます。複数行で順に書けます。</p>
+      <p><strong>間に立つ役（プロキシ）:</strong> クライアントと本体サーバの間に立ちます。依頼を受けると、キャッシュから返すか、本体へ行くかを選びます。</p>
+      <p><strong>記録の読み方（教材用の架空形式で統一）:</strong> <span class="mono">[proxy] case=P1 path=... result=... upstream=... age=... stored=... body=...</span> の1行です。</p>
+      <ul>
+        <li><strong>result=HIT:</strong> キャッシュの新しいコピーを返しました。本体へは行きません（upstream=none）。</li>
+        <li><strong>result=MISS:</strong> コピーが無いため本体へ行きました（upstream=200 など）。保存できる資源は stored=yes で保存します。</li>
+        <li><strong>result=STALE:</strong> コピーが古くなっていたため本体へ行き直しました。内容が変わっていれば upstream=200 で置き換え、変わっていなければ upstream=304 でコピーをそのまま返します。</li>
+        <li><strong>age:</strong> 取得する前のコピーの経過秒数（コピーが無ければ 0）。<strong>判定の決まり:</strong> age が max-age 未満なら新しい（HIT）、age が max-age 以上なら古い（STALE）。等しいときは古い側に倒します。</li>
+        <li><strong>stored:</strong> その取得で保存したかどうか。no-store の資源と 404 は保存しません（stored=no）。HIT と 304 では、すでにあるコピーを使うので stored=no です。</li>
+      </ul>
+      <p><strong>max-age と no-store:</strong> max-age はコピーを新しいとみなす秒数です。no-store は保存しない指定です。個人向けのページなどに付けられます。</p>
+      <p><strong>304 の確認:</strong> 古くなったコピーは etag で本体に確認しに行きます。etag が同じなら 304 が返り、新しい内容は送られず、コピーをそのまま返します。返したコピーは新しい状態（age 0）に戻ります。etag が違えば 200 で新しい内容に置き換えます。</p>
+      <p><span class="mono">show log &lt;Pn&gt;</span> と <span class="mono">show all</span> はこの教材だけの確認用コマンドです（実際のプロキシのコマンドではありません）。</p>
+      <p>ホスト名・アドレス・記録の形式はすべて架空です。実際の製品の記録形式とは限りません。</p>
+    </details>
+  </div>
+</main>
+<script>
+(function(){
+  "use strict";
+  const $ = id => document.getElementById(id);
+  function el(tag, props, ...kids){
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (k.includes("-")) e.setAttribute(k, v);
+      else e[k] = v;
+    }
+    for (const kid of kids) {
+      if (kid === null || kid === undefined) continue;
+      e.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    }
+    return e;
+  }
+  const CASES = [{"id": "P1", "memo": "本体 /news/today（max-age 300）／ キャッシュ初期値なし"}, {"id": "P2", "memo": "本体 /assets/mark.png（etag mark-v3）／ コピーあり（age 10、max-age 60、etag mark-v3）"}, {"id": "P3", "memo": "本体 /menu/cafe（etag menu-v2）／ コピーあり（age 90、max-age 60、etag menu-v1）"}, {"id": "P4", "memo": "本体 /account/mypage（no-store）／ キャッシュ初期値なし"}, {"id": "P5", "memo": "本体 /books/new-arrivals（max-age 120）／ キャッシュ初期値なし"}, {"id": "P6", "memo": "本体 /guide/map と /guide/rules／ コピーあり /guide/map（age 5、max-age 300）"}, {"id": "P7", "memo": "本体 /club/poster（etag poster-v1）／ コピーあり（age 120、max-age 60、etag poster-v1）"}, {"id": "P8", "memo": "本体 /club/news と /club/photo（どちらも max-age 300）／ キャッシュ初期値なし"}];
+  const MODEL = [{"id": "P1", "cache_initial": [], "origin": [{"path": "/news/today", "status": 200, "body": "today library notice", "cacheable": true, "max_age": 300, "etag": "news-v1"}]}, {"id": "P2", "cache_initial": [{"path": "/assets/mark.png", "body": "library mark v3", "age": 10, "max_age": 60, "etag": "mark-v3"}], "origin": [{"path": "/assets/mark.png", "status": 200, "body": "library mark v3", "cacheable": true, "max_age": 60, "etag": "mark-v3"}]}, {"id": "P3", "cache_initial": [{"path": "/menu/cafe", "body": "cafe menu v1", "age": 90, "max_age": 60, "etag": "menu-v1"}], "origin": [{"path": "/menu/cafe", "status": 200, "body": "cafe menu v2", "cacheable": true, "max_age": 60, "etag": "menu-v2"}]}, {"id": "P4", "cache_initial": [], "origin": [{"path": "/account/mypage", "status": 200, "body": "mypage reader copy", "cacheable": false, "max_age": 0, "etag": "mypage-v1"}]}, {"id": "P5", "cache_initial": [], "origin": [{"path": "/books/new-arrivals", "status": 200, "body": "new arrivals shelf", "cacheable": true, "max_age": 120, "etag": "new-v1"}]}, {"id": "P6", "cache_initial": [{"path": "/guide/map", "body": "campus map v2", "age": 5, "max_age": 300, "etag": "map-v2"}], "origin": [{"path": "/guide/map", "status": 200, "body": "campus map v2", "cacheable": true, "max_age": 300, "etag": "map-v2"}, {"path": "/guide/rules", "status": 200, "body": "library rules v4", "cacheable": true, "max_age": 300, "etag": "rules-v4"}]}, {"id": "P7", "cache_initial": [{"path": "/club/poster", "body": "club poster spring", "age": 120, "max_age": 60, "etag": "poster-v1"}], "origin": [{"path": "/club/poster", "status": 200, "body": "club poster spring", "cacheable": true, "max_age": 60, "etag": "poster-v1"}]}, {"id": "P8", "cache_initial": [], "origin": [{"path": "/club/news", "status": 200, "body": "club news january", "cacheable": true, "max_age": 300, "etag": "clubnews-v1"}, {"path": "/club/photo", "status": 200, "body": "club photo mountain", "cacheable": true, "max_age": 300, "etag": "clubphoto-v1"}]}];
+  const CASE_IDS = CASES.map(x => x.id);
+  const ORIGIN = {}, CACHE0 = {};
+  for (const ex of MODEL) {
+    ORIGIN[ex.id] = {};
+    for (const r of (ex.origin || [])) ORIGIN[ex.id][r.path] = r;
+    CACHE0[ex.id] = (ex.cache_initial || []).map(c => ({ path: c.path, body: c.body, age: c.age, maxAge: c.max_age, etag: c.etag }));
+  }
+  function showLine(id, st){
+    const last = st.events[st.events.length - 1];
+    return id + ": 取得 " + st.events.length + "件" + (last ? " 最後の結果 " + last.result + " upstream=" + last.upstream : " 取得なし");
+  }
+  const FORMAT_HINT = "書式: fetch <P1〜P8> <パス>（例: fetch P6 /guide/map）";
+  function runProgram(text){
+    const state = {};
+    for (const id of CASE_IDS) {
+      const cache = {};
+      for (const c of CACHE0[id]) cache[c.path] = { body: c.body, age: c.age, maxAge: c.maxAge, etag: c.etag };
+      state[id] = { cache, events: [], shownAt: -1 };
+    }
+    const out = [];
+    let commands = 0;
+    const lines = String(text).split(/\r?\n/);
+    lines.forEach((rawLine, idx) => {
+      const lineNo = idx + 1;
+      const line = rawLine.trim();
+      if (!line || line.startsWith("!")) return;
+      commands++;
+      const where = lineNo + "行目: ";
+      out.push("> " + line);
+      const tokens = line.split(/\s+/);
+      const lc = tokens.map(t => t.toLowerCase());
+      if (lc[0] === "show") {
+        if (lc[1] === "all" && tokens.length === 2) {
+          for (const id of CASE_IDS) { state[id].shownAt = state[id].events.length; out.push(showLine(id, state[id])); }
+        } else if (lc[1] === "log" && tokens.length === 3) {
+          const id = tokens[2].toUpperCase();
+          if (!CASE_IDS.includes(id)) throw new Error(where + "交換 " + tokens[2] + " がありません（P1〜P8 から選んでください）。" + FORMAT_HINT);
+          state[id].shownAt = state[id].events.length;
+          out.push(showLine(id, state[id]));
+        } else {
+          throw new Error(where + "解釈できない show の行です（付近: " + line + "）。show log P1 か show all の形で書いてください");
+        }
+        return;
+      }
+      if (lc[0] !== "fetch") {
+        throw new Error(where + "解釈できない行です（付近: " + line + "）。使えるのは fetch …、show log …、show all です。" + FORMAT_HINT);
+      }
+      if (tokens.length !== 3) throw new Error(where + "fetch の行は fetch P6 /guide/map の形で書いてください（付近: " + line + "）。" + FORMAT_HINT);
+      const exId = tokens[1].toUpperCase();
+      if (!CASE_IDS.includes(exId)) throw new Error(where + "交換 " + tokens[1] + " がありません（P1〜P8 から選んでください）。" + FORMAT_HINT);
+      const path = tokens[2]; // パスは実際の HTTP と同じく大文字小文字を区別する
+      if (!path.startsWith("/") || path.includes("#") || path.includes("?")) {
+        throw new Error(where + "パス " + tokens[2] + " は / から始まるパスで書いてください。" + FORMAT_HINT);
+      }
+      const st = state[exId];
+      const origin = ORIGIN[exId][path] || null;
+      const entry = st.cache[path] || null;
+      let ev;
+      if (entry && entry.age < entry.maxAge) {
+        ev = { path, result: "HIT", upstream: "none", stored: "no", body: entry.body, age: entry.age };
+      } else if (entry) {
+        // stale: age >= max-age
+        if (!origin) {
+          ev = { path, result: "STALE", upstream: "404", stored: "no", body: "not found", age: entry.age };
+          delete st.cache[path];
+        } else if (String(origin.etag || "").toLowerCase() === String(entry.etag || "").toLowerCase() && entry.etag) {
+          ev = { path, result: "STALE", upstream: "304", stored: "no", body: entry.body, age: entry.age };
+          entry.age = 0;
+        } else {
+          const ageBefore = entry.age;
+          st.cache[path] = { body: origin.body, age: 0, maxAge: origin.max_age, etag: origin.etag };
+          ev = { path, result: "STALE", upstream: String(origin.status), stored: origin.cacheable ? "yes" : "no", body: origin.body, age: ageBefore };
+          if (!origin.cacheable) delete st.cache[path];
+        }
+      } else if (!origin) {
+        ev = { path, result: "MISS", upstream: "404", stored: "no", body: "not found", age: 0 };
+      } else if (!origin.cacheable) {
+        ev = { path, result: "MISS", upstream: String(origin.status), stored: "no", body: origin.body, age: 0 };
+      } else {
+        st.cache[path] = { body: origin.body, age: 0, maxAge: origin.max_age, etag: origin.etag };
+        ev = { path, result: "MISS", upstream: String(origin.status), stored: "yes", body: origin.body, age: 0 };
+      }
+      st.events.push(ev);
+      out.push("[proxy] case=" + exId + " path=" + path + " result=" + ev.result + " upstream=" + ev.upstream + " age=" + ev.age + " stored=" + ev.stored + " body=" + ev.body);
+    });
+    if (!commands) throw new Error("コマンドがありません。" + FORMAT_HINT);
+    const evs = id => state[id].events;
+    const has = (id, pred) => evs(id).some(pred);
+    const hasAfter = (id, firstPred, secondPred) => {
+      let seen = false;
+      for (const e of evs(id)) {
+        if (!seen && firstPred(e)) { seen = true; continue; }
+        if (seen && secondPred(e)) return true;
+      }
+      return false;
+    };
+    // 候補から 1 つ選ぶ問: 選ばなかった候補を取得していないこと
+    const only = others => others.every(o => !evs(o).length);
+    const features = {
+      "p1-miss": has("P1", e => e.path === "/news/today" && e.result === "MISS" && e.upstream === "200" && e.stored === "yes"),
+      "p2-hit": has("P2", e => e.path === "/assets/mark.png" && e.result === "HIT" && e.upstream === "none"),
+      "p3-stale200": has("P3", e => e.path === "/menu/cafe" && e.result === "STALE" && e.upstream === "200" && e.body === "cafe menu v2"),
+      "p4-miss-twice": evs("P4").filter(e => e.path === "/account/mypage" && e.result === "MISS" && e.stored === "no").length >= 2,
+      "p5-miss-then-hit": hasAfter("P5", e => e.path === "/books/new-arrivals" && e.result === "MISS", e => e.path === "/books/new-arrivals" && e.result === "HIT"),
+      "p6-miss-other": has("P6", e => e.path === "/guide/rules" && e.result === "MISS" && e.upstream === "200"),
+      "p7-revalidated": has("P7", e => e.path === "/club/poster" && e.result === "STALE" && e.upstream === "304" && e.body === "club poster spring"),
+      "only-p2": only(["P3", "P7"]),
+      "only-p3": only(["P2", "P7"]),
+      "only-p4": only(["P1", "P5"]),
+      "only-rules": evs("P6").every(e => e.path === "/guide/rules"),
+      "only-p7": only(["P2", "P3"]),
+      "p8-miss": has("P8", e => e.path === "/club/news" && e.result === "MISS"),
+      "p8-hit-after": hasAfter("P8", e => e.path === "/club/news" && e.result === "MISS", e => e.path === "/club/news" && e.result === "HIT"),
+      "p8-other-miss": hasAfter("P8", e => e.path === "/club/news" && e.result === "HIT", e => e.path === "/club/photo" && e.result === "MISS"),
+      "show-p8": state.P8.events.length > 0 && state.P8.shownAt === state.P8.events.length
+    };
+    return { state, out: out.join("\n"), features };
+  }
+
+  const TASKS = [{"id":"first-fetch-miss","required":["p1-miss"],"prompt":"P1 の本体にあるページを取得し、コピーが無いときに、どこから内容が返り、保存されるかを記録で確認する","hint":"パスは P1 のカードの「本体」にあります。記録の result、upstream、stored を見ます。","ref":"fetch P1 /news/today","answer":"キャッシュに /news/today のコピーが無いので、MISS で本体へ行きます。本体から 200 で today library notice を受け取り、保存します（stored=yes）。本体に無いパスは 404 で、保存されません。パスの大文字と小文字は区別されるので、/News/Today は別のパスです。"},{"id":"fresh-cache-hit","required":["p2-hit","only-p2"],"prompt":"P2・P3・P7 のうち、本体へ行かずにキャッシュから返る交換をカードから1つ選び、その交換だけを取得して確認する","hint":"3つのカードで、コピーの age と max-age を見比べます。新しいかどうかの決まりは早見表にあります。","ref":"fetch P2 /assets/mark.png","answer":"P2 のコピーは age 10 秒で、max-age 60 秒より小さいので新しいコピーです。HIT になり、本体へ行かずに（upstream=none）キャッシュの library mark v3 が返ります。P3 と P7 のコピーは age が max-age 以上なので、本体へ行きます。"},{"id":"stale-refetch-new","required":["p3-stale200","only-p3"],"prompt":"P2・P3・P7 のうち、コピーが古く、本体の内容も変わっている交換をカードから1つ選び、その交換だけを取得して、新しい内容が返ることを確認する","hint":"まず age と max-age で古いコピーを探します。次に、コピーの etag と本体の etag を見比べます。","ref":"fetch P3 /menu/cafe","answer":"P3 のコピーは age 90 秒で、max-age 60 秒以上なので古いコピーです。STALE で本体に確認しに行くと、etag が menu-v1 から menu-v2 に変わっているので、200 で新しい cafe menu v2 を受け取り、コピーを置き換えて返します。P7 も古いコピーですが、etag は変わっていません。"},{"id":"no-store-always-miss","required":["p4-miss-twice","only-p4"],"prompt":"P1・P4・P5 のうち、続けて2回取得しても2回とも本体へ行く交換をカードから1つ選び、その交換だけを2回取得して確認する","hint":"1回目に保存されなければ、2回目に使えるコピーはありません。保存しない指定が付いた本体を、カードで探します。","ref":"fetch P4 /account/mypage\nfetch P4 /account/mypage","answer":"P4 のページには no-store が付いているので、保存されません（stored=no）。そのため、1回目も2回目も MISS で本体へ行きます。P1 と P5 は保存できるので、2回目は HIT になります。"},{"id":"miss-then-hit-sequence","required":["p5-miss-then-hit"],"prompt":"P5 の本体にあるページを続けて取得し、1回目に保存されたコピーが2回目に使われることを、1回の実行で確認する","hint":"実行するたびに、キャッシュはカードの初期値に戻ります。2回の取得は同じ実行の中に書きます。","ref":"fetch P5 /books/new-arrivals\nfetch P5 /books/new-arrivals","answer":"1回目はコピーが無いので、MISS で本体から new arrivals shelf を受け取って保存します（stored=yes）。同じ実行の中では時刻が進まないので、2回目は age 0 秒の新しいコピーがあり、HIT でキャッシュから返ります（upstream=none）。"},{"id":"different-path-no-hit","required":["p6-miss-other","only-rules"],"prompt":"P6 の本体にある2つのページのうち、取得すると本体へ行くほうをカードから選び、そのページだけを取得して確認する","hint":"コピーは、パスが同じときだけ使えます。キャッシュにあるコピーのパスをカードで確かめます。","ref":"fetch P6 /guide/rules","answer":"キャッシュにあるのは /guide/map のコピーです。/guide/rules はパスが違うので、このコピーは使えません。MISS で本体へ行き、library rules v4 を受け取ります。"},{"id":"stale-revalidate-304","required":["p7-revalidated","only-p7"],"prompt":"P2・P3・P7 のうち、コピーは古いが本体の内容は変わっていない交換をカードから1つ選び、その交換だけを取得して、本体の応答と返る内容を確認する","hint":"まず age と max-age で古いコピーを探します。次に、コピーの etag と本体の etag を見比べます。","ref":"fetch P7 /club/poster","answer":"P7 のコピーは age 120 秒で、max-age 60 秒以上なので古いコピーです。STALE で本体に確認しに行くと、etag が同じなので 304 が返ります。304 では内容が送られてこないので、プロキシはキャッシュの club poster spring を返します。このコピーは新しい状態に戻り、続けて取得すると HIT になります。"},{"id":"capstone-proxy-flow","required":["p8-miss","p8-hit-after","p8-other-miss","show-p8"],"prompt":"P8 の総合: /club/news を取得して保存させ、同じページをキャッシュから返させる。そのあと /club/photo を取得して、本体へ行くことを確認する。最後に show log P8 で、取得の件数を確認する","hint":"取得は全部で3回です。/club/news がキャッシュから返るのは、1回目に保存されたあとです。","ref":"fetch P8 /club/news\nfetch P8 /club/news\nfetch P8 /club/photo\nshow log P8","answer":"1回目の /club/news は MISS で、本体から club news january を受け取って保存します。2回目は HIT でキャッシュから返ります。/club/photo は別のパスなので、MISS で本体から club photo mountain を受け取ります。最後の show log P8（または show all）で、取得が3件あったことを確認します。"}];
+
+  function taskSatisfied(task, ev){
+    for (const req of (task.required || [])) if (!ev.features[req]) return false;
+    return true;
+  }
+  for (const t of TASKS) {
+    const r = runProgram(t.ref);
+    t.refOk = taskSatisfied(t, r);
+  }
+  console.assert(TASKS.every(t => t.refOk), "net-proxy-cache: reference commands satisfy their tasks");
+
+  const errEl = $("err"), statusEl = $("status"), countEl = $("count"), cmdInput = $("runcmd"), resultEl = $("result"), resMetaEl = $("resMeta");
+  const RESULT_PLACEHOLDER = "コマンドを実行すると、プロキシの記録と交換ごとの対応表が出ます。上の交換カードと比べてください。";
+
+  (function renderInitial(){
+    const head = el("tr", {},
+      el("th", {}, "交換"), el("th", {}, "プロキシと本体・キャッシュ初期値"));
+    const body = CASES.map(x => el("tr", {},
+      el("td", {}, x.id),
+      el("td", { className: "wrap" }, x.memo)));
+    $("exchangeSheet").append(el("caption", {}, "交換カード（8件、クライアント 10.40.1.20 → プロキシ cache-proxy.example → 本体 library.example）"), el("thead", {}, head), el("tbody", {}, ...body));
+  })();
+
+  function renderResult(res){
+    resultEl.replaceChildren();
+    resMetaEl.textContent = "";
+    if (!res) { resultEl.append(el("div", { className: "empty" }, RESULT_PLACEHOLDER)); return; }
+    resultEl.append(el("pre", { className: "cmdout" }, res.out));
+    const head = el("tr", {},
+      el("th", {}, "交換"), el("th", { className: "num" }, "取得数"), el("th", {}, "記録の列"));
+    const body = CASE_IDS.map(id => {
+      const evlist = res.state[id].events;
+      const seq = evlist.length ? evlist.map(e => e.path + " " + e.result + "(upstream=" + e.upstream + ")").join(" ／ ") : "（未取得）";
+      return el("tr", {},
+        el("td", {}, id),
+        el("td", { className: "num" }, String(evlist.length)),
+        el("td", { className: "wrap" }, seq));
+    });
+    resultEl.append(el("div", { className: "tablewrap" },
+      el("table", {}, el("caption", {}, "交換ごとの対応表（8件）"), el("thead", {}, head), el("tbody", {}, ...body))));
+    resMetaEl.textContent = "";
+  }
+
+  const taskStates = TASKS.map((t, i) => {
+    const mark = el("div", { className: "mark", "data-result": "" });
+    const hintBox = el("div", { className: "hint", hidden: true }, t.hint);
+    const answerBox = el("div", { className: "answerbox", hidden: true },
+      el("code", {}, t.ref), el("p", {}, t.answer));
+    const hintBtn = el("button", { type: "button" }, "ヒント");
+    const ansBtn = el("button", { type: "button" }, "解答を見る");
+    const state = { task: t, mark, hintBox, answerBox, hintBtn, ansBtn, achieved: false, seenBeforeAnswer: false, seenBeforeAchieved: false };
+    hintBtn.addEventListener("click", () => {
+      hintBox.hidden = !hintBox.hidden;
+      hintBtn.textContent = hintBox.hidden ? "ヒント" : "ヒントを隠す";
+    });
+    ansBtn.addEventListener("click", () => {
+      const opening = answerBox.hidden;
+      answerBox.hidden = !opening;
+      if (opening && !state.achieved) state.seenBeforeAnswer = true;
+      ansBtn.textContent = opening ? "解答を隠す" : "解答を見る";
+    });
+    const li = el("li", { "data-task": t.id },
+      mark,
+      el("div", { className: "prompt" }, (i + 1) + ". " + t.prompt),
+      el("div", { className: "btns" }, hintBtn, ansBtn),
+      hintBox, answerBox);
+    state.li = li;
+    $("tasks").append(li);
+    return state;
+  });
+
+  function setStatus(text, ok){
+    statusEl.textContent = text || "";
+    statusEl.className = ok ? "ok" : "";
+  }
+  function updateTasks(){
+    let done = 0, seenDone = 0;
+    for (const s of taskStates) {
+      s.li.classList.toggle("done", s.achieved);
+      s.li.classList.toggle("done-after", s.achieved && s.seenBeforeAchieved);
+      s.mark.textContent = s.achieved ? (s.seenBeforeAchieved ? "○ 達成（解答を見て達成）" : "○ 達成") : "";
+      if (s.achieved) { done++; if (s.seenBeforeAchieved) seenDone++; }
+    }
+    countEl.textContent = "達成 " + done + " / " + TASKS.length + (seenDone ? "（うち解答を見て達成 " + seenDone + "）" : "");
+  }
+
+  function applyCommands(raw){
+    const q = String(raw || "").normalize("NFKC").trim();
+    if (!q) {
+      errEl.textContent = "";
+      cmdInput.classList.remove("bad");
+      setStatus("コマンドを入力して「実行」を押してください。");
+      return;
+    }
+    try {
+      const res = runProgram(q);
+      errEl.textContent = "";
+      cmdInput.classList.remove("bad");
+      renderResult(res);
+      const newly = [];
+      for (const s of taskStates) {
+        if (!s.achieved && taskSatisfied(s.task, res)) newly.push(s);
+      }
+      for (const s of newly) {
+        s.achieved = true;
+        s.seenBeforeAchieved = s.seenBeforeAnswer;
+        s.answerBox.hidden = false;
+        s.ansBtn.textContent = "解答を隠す";
+      }
+      updateTasks();
+      if (newly.length) setStatus("○ 達成: " + newly.map(s => s.task.prompt).join(" / "), true);
+      else setStatus("新しい達成はありませんでした。記録の result・upstream・stored と、タスクの条件（パス・順序・本体へ行くかどうか）を比べてください。");
+    } catch (e) {
+      errEl.textContent = "コマンドエラー: " + (e && e.message ? e.message : String(e));
+      cmdInput.classList.add("bad");
+      setStatus("実行できませんでした。エラーのメッセージを見て、書き直して再実行してください。");
+    }
+  }
+
+  $("run").addEventListener("click", () => applyCommands(cmdInput.value));
+  $("clear").addEventListener("click", () => { cmdInput.value = ""; cmdInput.focus(); });
+  cmdInput.addEventListener("keydown", e => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); applyCommands(cmdInput.value); }
+  });
+  $("reset").addEventListener("click", () => {
+    cmdInput.value = "";
+    cmdInput.classList.remove("bad");
+    errEl.textContent = "";
+    setStatus("");
+    renderResult(null);
+    document.querySelector("details.guide").open = true;
+    for (const s of taskStates) {
+      s.achieved = false; s.seenBeforeAnswer = false; s.seenBeforeAchieved = false;
+      s.hintBox.hidden = true; s.hintBtn.textContent = "ヒント";
+      s.answerBox.hidden = true; s.ansBtn.textContent = "解答を見る";
+    }
+    updateTasks();
+    cmdInput.focus();
+  });
+
+  renderResult(null);
+  updateTasks();
+})();
+</script>
+</body>
+</html>

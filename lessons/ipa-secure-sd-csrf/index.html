@@ -1,0 +1,749 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSRF の読み取り（トークン・SameSite・確認画面の位置）</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 2px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 10px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>CSRF の読み取り（トークン・SameSite・確認画面の位置） <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>はじめに</summary>
+      <p><strong>できるようになること:</strong> CSRF の仕組み、トークンのサーバ検証、SameSite の読み方、確認画面と検証の位置を見分けられます。</p>
+      <p><strong>進め方:</strong> 資料を見て選択肢を選び、「回答」を押します。不正解時は選んだ選択肢ごとの理由が表示されます。</p>
+      <p><strong>解く順番:</strong> 順不同です。再読み込みで最初に戻ります。</p>
+    </details>
+    <details class="card">
+      <summary>前提知識と読み方の決まり</summary>
+      <p><strong>前提知識:</strong> 前提教材「セッション管理の読み取り」（ipa-secure-sd-session）で、セッション ID の再生成や HttpOnly・Secure・SameSite の基礎を扱いました。本教材はその上に、CSRF の形と対策を重ねます。HTTP と Cookie の流れ、SameSite の定義は資料と各問題に書き直しています。</p>
+      <p><strong>読み方の決まり:</strong> 単一選択では正しいものを1つ、複数選択ではあてはまるものをすべて選んで「回答」ボタンを押してください。未選択のときは判定しません。選択を書き直すと、その問題の判定は消えます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>定義の前提:</strong> SameSite の Strict・Lax・None の意味、状態変更は POST で行うこと、トークンの検証位置などは教材上の定義です。各問題の材料に、判定に使う定義を書き直しています。特定の製品やブラウザの既定値・細部は断定しません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>資料（規則と8題の一覧）</h2>
+      <p class="note">この節の定義・規則は本教材の定義であり、IPA『安全なウェブサイトの作り方』の紹介ページ（改訂第7版第4刷・2021年3月31日）の逐語引用ではありません。同ページは第1章1.6項にCSRFを取り上げると示しますが、SameSite の値の定義、確認画面と再認証の位置などは本教材の定義として解きます。</p>
+      <div class="docsec">
+        <h3>CSRF とは（§1）</h3>
+        <p>攻撃者のサイトが、ログイン中の利用者のブラウザに、利用者の意図しない<strong>状態変更リクエスト</strong>（メールアドレスの変更など）を送らせる攻撃です。ブラウザは対象サイトへのリクエストに<strong>セッション Cookie を自動で付けて</strong>送るため、意図の確認がないサーバは本人の操作として処理しえます。攻撃者はセッション ID の値を知らなくてよく、レスポンスを読めなくても成立します。状態を変更する処理は <strong>POST</strong> で行い、GET では変更しません。</p>
+      </div>
+      <div class="docsec">
+        <h3>CSRF トークン（§2）</h3>
+        <p>本教材の定義では、サーバが<strong>セッションごとに発行する予測不能な値</strong>を正規ページのフォームに埋め込み、状態変更リクエストの値と<strong>サーバ側で照合</strong>します。欠落・不一致なら変更せず、すべての状態変更処理を検証対象にします。他サイトのページは読めず、値は推測もできないため、攻撃者は正しい値を付けたリクエストを作れません。表示するだけ・ブラウザ側だけで比べる形では、直接 POST を止められません。</p>
+      </div>
+      <div class="docsec">
+        <h3>SameSite（§3）</h3>
+        <p>本教材の定義では、<strong>Strict</strong> は他のサイトから発せられたリクエストでは Cookie を送りません。<strong>Lax</strong> は他サイト発の POST などでは原則として送りませんが、トップレベルへの GET 遷移などの例外がありえます。<strong>None</strong> は他のサイトから発せられたリクエストでも送る設定です。SameSite は層の一つであり、これだけで対策が完了するとは断定しません。</p>
+      </div>
+      <div class="docsec">
+        <h3>確認画面の位置（§4）</h3>
+        <p>本教材の設計の考え方では、確認画面は<strong>実行前の表示</strong>であり、それを表示しているだけでは検証になりません。攻撃リクエストは確認画面を通らず、実際に変更するエンドポイントへ直接 POST できます。検証（トークン照合、重要な変更では再認証）は確認画面ではなく、<strong>実際に状態を変更するエンドポイントのサーバ側の処理</strong>で行います。確認画面の表示では状態を変更しません。</p>
+      </div>
+      <div class="tablewrap"><table id="dataTable"></table></div>
+      <p class="note">ポータル名・ホスト名・画面文言はすべて架空です。SameSite の定義・状態変更は POST という前提は各問題にも書き直しています。</p>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>用語の早見表</summary>
+      <p><strong>CSRF:</strong> ログイン中ブラウザに意図しない状態変更リクエストを送らせる攻撃。攻撃者はセッション ID もレスポンスも知らなくてよい。</p>
+      <p><strong>CSRF トークン:</strong> サーバがセッションごとに発行する予測不能な値。サーバ側で照合し、欠落・不一致なら変更しない。</p>
+      <p><strong>SameSite（本教材の定義）:</strong> Strict（他サイト発では送らない）／ Lax（他サイト発 POST では原則送らないが例外あり）／ None（他サイト発でも送る）を表す Cookie 属性。</p>
+      <p><strong>確認画面・再認証:</strong> 確認画面は実行前の表示で状態は変更しない。重要な変更の再認証は実行側でサーバが確認する。</p>
+      </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "identify-csrf-auto-post",
+    "multiple": false,
+    "accept": [
+      "c"
+    ],
+    "reject": [
+      "a",
+      "b"
+    ],
+    "prompt": "ログイン中ブラウザへの自動送信 POST の攻撃名として正しいものを1つ選ぶ",
+    "material": "架空の会員ポータル「つきみポータル」（portal.example。すべて架空です）に、利用者がログイン中です。別のサイト evil.example（架空です）のページを開くと、そのページのフォームが自動送信され、ポータルの「メールアドレス変更」エンドポイントへ POST（新しいメールアドレスを含む）が届きます。ブラウザはポータルへのリクエストにセッション Cookie を付けて送ります。この変更エンドポイントには CSRF トークンの確認がありません。攻撃の名前として正しいものを選びます。",
+    "hint": "攻撃者のページが、ログイン中のブラウザに状態を変更するリクエストを送らせています。ポータルのページの中でスクリプトが実行される形とは分けます。",
+    "explanation": "正解は c です。ログイン中のブラウザに、利用者の意図しない状態変更リクエストを送らせる CSRF（クロスサイトリクエストフォージェリ）です。ブラウザがセッション Cookie を付けて送るため、トークン確認がないサーバは本人の変更として処理します。a の XSS はポータルのページの中でスクリプトが実行される形、b の SQL インジェクションはデータベースへの問い合わせ文への埋め込み、d のオープンリダイレクトは受け取った URL を行先に使う問題であり、この場面とは違います。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "XSS（ポータルのページの中で攻撃者のスクリプトが実行される）",
+        "why": "スクリプトがポータルのページの中で実行される形ではありません。攻撃者のページからリクエストが送られています。"
+      },
+      {
+        "key": "b",
+        "text": "SQL インジェクション（入力が SQL 文に埋め込まれて解釈される）",
+        "why": "入力の埋め込み先はデータベースへの問い合わせ文ではありません。状態変更の POST が問題です。"
+      },
+      {
+        "key": "c",
+        "text": "CSRF（ログイン中ブラウザに意図しない状態変更リクエストを送らせる）",
+        "why": "ログイン中のブラウザが Cookie 付きで状態変更の POST を送らされています。CSRF です。"
+      },
+      {
+        "key": "d",
+        "text": "オープンリダイレクト（受け取った URL を検証せずに行先に使う）",
+        "why": "行先の URL が問題なのではありません。変更処理への POST が送られています。"
+      }
+    ]
+  },
+  {
+    "id": "csrf-success-conditions",
+    "multiple": true,
+    "accept": [
+      "a",
+      "b",
+      "c"
+    ],
+    "reject": [
+      "a,b",
+      "a,b,c,d"
+    ],
+    "prompt": "CSRF が成立する条件として資料に合うものをすべて選ぶ",
+    "material": "架空ポータルのメールアドレス変更を例にします。変更は POST で行われ、攻撃者のサイトからはレスポンスの内容を読めないものとします。この前提で、意図しない変更が処理されてしまう条件として正しいものをすべて選びます。",
+    "hint": "状態が変わること、Cookie が自動で付くこと、サーバが意図を確認しないことの3つを見ます。攻撃者が ID の値を知る必要があるか、レスポンスを読める必要があるかも考えます。",
+    "explanation": "正解は a、b、c です。a の状態変更であること、b のブラウザがセッション Cookie を自動で付けること、c のサーバがトークンなどで意図を確認しないことがそろうと、サーバは本人の変更として処理します。d のセッション ID を知ることや e のレスポンスを読むことは不要で、f のポータル内でのスクリプト実行は XSS の形であり CSRF の条件ではありません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "状態を変更するリクエストである（読むだけの表示では変更の被害にならない）",
+        "why": "CSRF の被害は状態が変わることです。読むだけの表示リクエストでは変更は起きません。"
+      },
+      {
+        "key": "b",
+        "text": "ブラウザが対象サイトへのリクエストにセッション Cookie を自動で付けて送る",
+        "why": "Cookie が自動で付くため、サーバはログイン中の本人からの変更に見えます。"
+      },
+      {
+        "key": "c",
+        "text": "サーバが Cookie だけを根拠にし、トークンなどでリクエストの意図を確認しない",
+        "why": "意図の確認がなければ、自動送信された POST を本人の操作として処理します。"
+      },
+      {
+        "key": "d",
+        "text": "攻撃者が被害者のセッション ID の値を知っている",
+        "why": "ブラウザが自動で Cookie を付けます。攻撃者が値を知る必要はありません。"
+      },
+      {
+        "key": "e",
+        "text": "攻撃者が変更後のレスポンスの内容を読める",
+        "why": "レスポンスを読めなくても、リクエストが処理されれば変更は成立します。"
+      },
+      {
+        "key": "f",
+        "text": "攻撃者のスクリプトがポータルのページの中で実行される",
+        "why": "ポータル内でのスクリプト実行は XSS です。CSRF に必須の条件ではありません。"
+      }
+    ]
+  },
+  {
+    "id": "token-blocks-forged-request",
+    "multiple": false,
+    "accept": [
+      "d"
+    ],
+    "reject": [
+      "a",
+      "b"
+    ],
+    "prompt": "CSRF トークンが偽造リクエストを止める理由として正しいものを1つ選ぶ",
+    "material": "架空ポータルは、メール変更フォームにセッションごとの予測不能なトークンを埋め込み、サーバが POST の値とセッションのトークンを照合するようにしました。攻撃者のサイトはポータルのページを読むことができません。この対策が偽造 POST を止める理由として正しいものを選びます。",
+    "hint": "攻撃者が作れる POST に不足しているものを考えます。トークンの値を攻撃者が読めるか、推測できるかを見ます。",
+    "explanation": "正解は d です。サーバだけが知る予測不能なトークンを、正規のページから読み取れない攻撃者は知ることも推測することもできないため、正しいトークンを付けた偽造 POST を作れません。a の自動停止はブラウザの働きではなくサーバの照合であり、b の HttpOnly とは役割が違い、c の表示だけで検証が不要になることはありません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "トークンをフォームに入れると、ブラウザが他サイトからの POST を自動で止める",
+        "why": "止めるのはブラウザの自動動作ではなく、サーバ側の照合です。トークンがなければサーバが拒否します。"
+      },
+      {
+        "key": "b",
+        "text": "トークンは HttpOnly と同じ役割で、Cookie の読み取りを制限する",
+        "why": "トークンはリクエストの意図を確認する値です。Cookie の読み取り制限とは役割が違います。"
+      },
+      {
+        "key": "c",
+        "text": "トークンを一度画面に表示すれば、サーバ側で照合しなくても対策になる",
+        "why": "表示するだけでは偽造 POST を見分けられません。サーバでの照合が必要です。"
+      },
+      {
+        "key": "d",
+        "text": "攻撃者はポータルのページを読めず、予測不能なトークン値を知ることも推測することもできないため、正しい値を付けたリクエストを作れない",
+        "why": "攻撃者が知ることのできない値をサーバが照合します。これがトークン対策の要点です。"
+      }
+    ]
+  },
+  {
+    "id": "token-server-check-design",
+    "multiple": true,
+    "accept": [
+      "a",
+      "b",
+      "c"
+    ],
+    "reject": [
+      "a,b",
+      "a,b,c,d"
+    ],
+    "prompt": "CSRF トークンの検証の仕方として正しいものをすべて選ぶ",
+    "material": "架空ポータルの状態変更 POST について、トークン検証の設計を見直します。値の作り方、検証する場所、検証できなかったときの扱いを見ます。",
+    "hint": "値が予測できないこと、検証はサーバ側で行うこと、欠落や不一致のときは変更しないことを見ます。ブラウザ側だけで比べる形は、直接送るリクエストで迂回されます。",
+    "explanation": "正解は a、b、c です。a はサーバ生成の予測不能な値をセッションにひも付けて照合する形、b は欠落・不一致を変更しない扱い、c はすべての状態変更処理を検証対象にする形です。d の全員同じ固定値は推測され、e のブラウザ側だけの照合は直接 POST で迂回され、f のログイン時刻からの規則的な値は予測の手がかりになります。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "サーバがセッションごとに予測不能なトークンを発行し、状態変更リクエストの値とサーバ側で照合する",
+        "why": "サーバが発行しサーバで照合します。攻撃者は値を知ることも推測することもできません。"
+      },
+      {
+        "key": "b",
+        "text": "トークンが欠けている、または値が一致しない場合は、その状態変更を行わずに拒否する",
+        "why": "欠落や不一致で変更しないことが、検証の扱いです。"
+      },
+      {
+        "key": "c",
+        "text": "メール変更・削除など状態を変更する処理はすべて検証対象にし、一部だけ対象外にしない",
+        "why": "対象外の処理にはトークンなしの POST が通ってしまいます。変更処理はすべて検証します。"
+      },
+      {
+        "key": "d",
+        "text": "すべての利用者で同じ固定のトークン値を使い、値で本人を見分ける",
+        "why": "固定値では一度知られれば全員分に使えます。本人を見分ける根拠にもなりません。"
+      },
+      {
+        "key": "e",
+        "text": "ブラウザの JavaScript だけでトークンを照合すれば、直接送られる POST も止められる",
+        "why": "攻撃者の POST はポータルの JavaScript を通りません。サーバ側での照合が必要です。"
+      },
+      {
+        "key": "f",
+        "text": "トークンをログイン時刻から規則的に作れば、時間が分かれば十分である",
+        "why": "時刻から規則的に導ける値では、攻撃者に予測されるおそれがあります。"
+      }
+    ]
+  },
+  {
+    "id": "samesite-strict-forged-post",
+    "multiple": false,
+    "accept": [
+      "b"
+    ],
+    "reject": [
+      "a",
+      "c"
+    ],
+    "prompt": "SameSite=Strict の下で、他サイト発の偽造 POST がどう扱われるか正しいものを1つ選ぶ",
+    "material": "架空ポータルのセッション Cookie には SameSite=Strict が付いています（教材の定義では Strict は「他のサイトから発せられたリクエストでは Cookie を送らない」です）。このポータルにはトークン確認がないものとします。ログイン中の利用者が他のサイトに置かれたフォームからメール変更 POST を送る場面で、サーバがその変更をどう扱うか、正しいものを選びます。",
+    "hint": "Strict の定義をそのまま当てはめます。Cookie が付かないリクエストを、サーバはログイン中の本人として扱えるか考えます。",
+    "explanation": "正解は b です。Strict の定義により、他のサイトから発せられた POST にはセッション Cookie が付きません。セッションを特定できないリクエストを本人として処理する設計にはならず、この変更は行われません。a は定義の逆で、c の HttpOnly は送信の制御ではなく、d のように SameSite だけで対策が完了すると断定はしません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "Strict でも、他サイトからの POST であれば必ず Cookie は付く",
+        "why": "Strict は他サイト発のリクエストでは送らないと定義されます。定義の逆です。"
+      },
+      {
+        "key": "b",
+        "text": "他サイト発の POST には Cookie が付かないため、サーバはログイン中の本人としてこの変更を処理できない",
+        "why": "Strict の定義どおり Cookie は付きません。セッションを特定できません。"
+      },
+      {
+        "key": "c",
+        "text": "HttpOnly が付いていれば、他サイトからの POST でも Cookie は送られない",
+        "why": "HttpOnly は JavaScript からの読み取り制限です。送信を制御するのは SameSite の側です。"
+      },
+      {
+        "key": "d",
+        "text": "Strict を付ければ、トークン検証などの他の対策は一切不要になる",
+        "why": "SameSite は他サイト発リクエストへの層の一つです。これだけで完了するとは断定しません。"
+      }
+    ]
+  },
+  {
+    "id": "samesite-reading-limits",
+    "multiple": true,
+    "accept": [
+      "a",
+      "b",
+      "c"
+    ],
+    "reject": [
+      "a,b",
+      "a,b,c,d"
+    ],
+    "prompt": "SameSite の読み方として正しいものをすべて選ぶ",
+    "material": "セッション Cookie の SameSite の値について、教材の定義と組み合わせ方の読み方として正しいものをすべて選びます。Strict は「他のサイトから発せられたリクエストでは Cookie を送らない」、Lax は「他サイト発の POST などでは原則として送らないが、トップレベルへの GET 遷移などの例外がありうる」、None は「他のサイトから発せられたリクエストでも送る設定」と定義します。",
+    "hint": "Strict・Lax・None の定義どおりに読みます。Lax の例外と、状態変更を GET で行う設計の組み合わせに注意します。",
+    "explanation": "正解は a、b、c です。a は Lax の例外の範囲では Cookie 付きリクエストが届きうるため状態変更を GET で行わないこと、b は None が送る設定であること、c は SameSite が層の一つで完了の断定ができないことです。d は Lax を常に送ると読む逆の理解、e は None を送らない設定と読む逆の理解、f は HttpOnly と SameSite を同じ役割とする取り違えです。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "Lax では例外の範囲で Cookie 付きリクエストが届きうるため、状態を変更する処理を GET で行う設計と組み合わせない",
+        "why": "Lax にはトップレベルへの GET 遷移などの例外があります。状態変更は GET で行いません。"
+      },
+      {
+        "key": "b",
+        "text": "None は、教材の定義では他サイト発のリクエストでも Cookie を送る設定である",
+        "why": "None は送る設定です。送らせない方向の対策として読むことはできません。"
+      },
+      {
+        "key": "c",
+        "text": "SameSite は、他サイト発リクエストで Cookie 送信を抑える層の一つであり、これだけで対策が完了するとは断定しない",
+        "why": "SameSite は補助的な層です。トークン検証などの代わりとして完了とは断定しません。"
+      },
+      {
+        "key": "d",
+        "text": "Lax は、他サイトから発せられたリクエストでも必ず Cookie が送られる",
+        "why": "Lax は他サイト発の POST では原則送らない方向です。常に送るという読み方は逆です。"
+      },
+      {
+        "key": "e",
+        "text": "None にすれば、他サイトからのリクエストでは Cookie が送られなくなる",
+        "why": "None は送る設定と定義されます。送られなくなると読むのは逆です。"
+      },
+      {
+        "key": "f",
+        "text": "HttpOnly と SameSite は同じ役割なので、どちらか一方を付ければ足りる",
+        "why": "HttpOnly は読み取り制限、SameSite は送信の制御で、役割が違います。"
+      }
+    ]
+  },
+  {
+    "id": "confirmation-screen-bypass",
+    "multiple": false,
+    "accept": [
+      "c"
+    ],
+    "reject": [
+      "a",
+      "b"
+    ],
+    "prompt": "確認画面があるにもかかわらず偽造 POST が通る理由として正しいものを1つ選ぶ",
+    "material": "架空ポータルのメール変更には実行前に確認画面が表示されます。しかし、実際にメールを変更するエンドポイントはトークンも再認証も確認せず、直接 POST を受け付けて変更します。攻撃者は確認画面を通らず、自動送信フォームから変更エンドポイントへ直接 POST します。偽造が通る理由と直し方として正しいものを選びます。",
+    "hint": "攻撃リクエストが確認画面を通る必要があるか考えます。検証する場所が画面の表示か、実際に変更するサーバ側の処理かを見ます。",
+    "explanation": "正解は c です。確認画面は、利用者が見る表示の流れにすぎず、攻撃リクエストはそれを通らずに実行エンドポイントへ直接 POST できます。検証は、実際に状態を変更するエンドポイントでサーバが行い、トークンが一致しない場合は変更しない形に直します。a のようにサーバが確認画面を通ったと分かるわけではなく、b のように確認画面の表示で変更することや、d のチェックボックスだけでサーバ側検証を置き換えることは対策になりません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "確認画面を表示しているので、直接 POST でもサーバは確認画面を通ったものとして扱える",
+        "why": "サーバは直接届いた POST が確認画面を通ったかどうかを表示だけでは分かりません。"
+      },
+      {
+        "key": "b",
+        "text": "確認画面の表示（GET）でメールを変更しておけば、直接 POST は防げる",
+        "why": "表示で変更すれば、リンクを踏むなどの GET で変更が起きうります。変更は実行側の検証後に行います。"
+      },
+      {
+        "key": "c",
+        "text": "確認画面は表示の流れにすぎず攻撃リクエストはそれを通らないため、検証は実際に変更するエンドポイントでサーバが行い、トークンが一致しなければ変更しない",
+        "why": "検証の位置は確認画面ではなく、変更を実行するサーバ側の処理です。"
+      },
+      {
+        "key": "d",
+        "text": "確認画面にチェックボックスを付ければ、実行側のサーバ検証は不要になる",
+        "why": "表示側の印だけでは、直接 POST を見分けられません。実行側でのサーバ検証が必要です。"
+      }
+    ]
+  },
+  {
+    "id": "sensitive-change-design-review",
+    "multiple": true,
+    "accept": [
+      "a",
+      "b",
+      "c",
+      "d"
+    ],
+    "reject": [
+      "a,b,c",
+      "a,b,c,d,e"
+    ],
+    "prompt": "重要な状態変更の設計として正しいものをすべて選ぶ",
+    "material": "架空ポータルのメールアドレス変更のような重要な状態変更について、教材の資料の原則に合うものをすべて選びます。処理の方法、トークン、SameSite、確認画面と再認証の位置を含めて考えます。",
+    "hint": "変更は POST で行い、検証は実行側のサーバで行います。確認画面は実行前の表示、再認証も実行側で確認する位置に置きます。",
+    "explanation": "正解は a、b、c、d です。a は POST とトークンのサーバ照合、b は確認画面を表示であり変更は検証後の実行側で行うこと、c は SameSite を層として重ねること、d は実行側での再認証です。e の GET でリンクを踏むだけの変更は意図しないリクエストで実行されうる形であり、f の確認画面表示だけで検証を省略する形では、直接 POST がそのまま通ります。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "変更処理は POST で行い、フォームとサーバでセッションごとの CSRF トークンを照合する",
+        "why": "POST とサーバでの照合が、直接 POST を見分ける基本です。"
+      },
+      {
+        "key": "b",
+        "text": "確認画面は実行前に表示するが、状態は変更せず、変更は検証後の実行エンドポイントで行う",
+        "why": "確認画面は前の表示で、実際に変更する位置で検証します。"
+      },
+      {
+        "key": "c",
+        "text": "セッション Cookie には SameSite を付け、他サイト発リクエストでの送信を抑える層を重ねる",
+        "why": "SameSite は層の一つとして重ねます。単独で完了とは断定しません。"
+      },
+      {
+        "key": "d",
+        "text": "重要な変更では、実行側でパスワードの再入力などの再認証を求め、サーバ側で確認してから変更する",
+        "why": "再認証も実行側でサーバが確認します。偽造 POST には含まれません。"
+      },
+      {
+        "key": "e",
+        "text": "GET リンクを踏むだけでメールアドレスを変更できるようにする",
+        "why": "GET はリンク遷移などで送られうります。状態変更は GET で行いません。"
+      },
+      {
+        "key": "f",
+        "text": "確認画面を表示するので、実行側でのトークン検証と再認証は省略できる",
+        "why": "確認画面を通らない直接 POST が通ってしまいます。実行側の検証が必要です。"
+      }
+    ]
+  }
+];
+/* TASKS:END */
+
+// Fictional snippets (all portal names, hosts and screens are invented for this lesson; SameSite meanings and POST-for-state-change are stated assumptions in the materials).
+const CASES = [
+  {
+    "label": "1",
+    "scene": "ログイン中ブラウザへの自動送信 POST",
+    "assumption": "他サイトのフォームがメール変更へ POST し、トークン確認がない",
+    "result": "Cookie 付きの状態変更リクエストとして処理されうる CSRF"
+  },
+  {
+    "label": "2",
+    "scene": "CSRF が成立する条件",
+    "assumption": "状態変更・Cookie の自動送信・意図確認なし",
+    "result": "攻撃者はセッション ID もレスポンスも知らなくてよい"
+  },
+  {
+    "label": "3",
+    "scene": "トークンが偽造を止める理由",
+    "assumption": "セッションごとの予測不能値をサーバが照合する",
+    "result": "他サイトからは読めず推測もできないため偽造リクエストを作れない"
+  },
+  {
+    "label": "4",
+    "scene": "トークン検証の設計",
+    "assumption": "サーバ照合・不一致では変更しない・全変更処理が対象",
+    "result": "検証はサーバ側の実行処理で行う"
+  },
+  {
+    "label": "5",
+    "scene": "Strict と他サイト発の POST",
+    "assumption": "SameSite=Strict、トークン確認なし",
+    "result": "Cookie は付かず本人として変更を処理できない"
+  },
+  {
+    "label": "6",
+    "scene": "SameSite の読み取りと限界",
+    "assumption": "Strict・Lax・None の定義と Lax の例外",
+    "result": "層の一つとして重ね、状態変更は GET で行わない"
+  },
+  {
+    "label": "7",
+    "scene": "確認画面を通らない直接 POST",
+    "assumption": "確認画面はあるが実行エンドポイントは無検証",
+    "result": "検証は実際に変更するエンドポイントのサーバ側で行う"
+  },
+  {
+    "label": "8",
+    "scene": "重要な変更の設計まとめ",
+    "assumption": "POST・トークン・SameSite・実行側の再認証",
+    "result": "確認画面は表示とし、検証と再認証は実行側で行う"
+  }
+];
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+// Scenario checks under the stated assumptions in the materials (SameSite meanings are the
+// lesson definitions; a state change executes only when the session cookie is sent and the
+// executing endpoint does not reject the request for a missing/mismatched token).
+function cookieSent(samesite, crossSite, method, topLevel){
+  if (!crossSite) return true;
+  if (samesite === "Strict") return false;
+  if (samesite === "Lax") return method === "GET" && !!topLevel;
+  if (samesite === "None") return true;
+  return true; // no SameSite restriction stated
+}
+function changeExecutes(opts){
+  if (!cookieSent(opts.samesite, opts.crossSite, opts.method, opts.topLevel)) return false;
+  if (opts.tokenChecked && !opts.tokenMatches) return false;
+  return true;
+}
+{
+  const forgedPost = { crossSite:true, method:"POST", topLevel:false };
+  // Q1/Q2: no SameSite restriction and no token check -> the forged change executes.
+  console.assert(changeExecutes({ samesite:null, ...forgedPost, tokenChecked:false }) === true, "unchecked forged POST executes");
+  // Q3/Q4: server-side token check with a value the attacker cannot supply -> blocked.
+  console.assert(changeExecutes({ samesite:null, ...forgedPost, tokenChecked:true, tokenMatches:false }) === false, "token mismatch is rejected");
+  console.assert(changeExecutes({ samesite:null, ...forgedPost, tokenChecked:true, tokenMatches:true }) === true, "valid own request executes");
+  // Q5/Q6: SameSite meanings as defined in the materials.
+  console.assert(cookieSent("Strict", true, "POST", false) === false, "Strict blocks cross-site POST cookie");
+  console.assert(cookieSent("Lax", true, "POST", false) === false, "Lax blocks cross-site POST cookie in principle");
+  console.assert(cookieSent("Lax", true, "GET", true) === true, "Lax top-level GET exception may send cookie");
+  console.assert(cookieSent("None", true, "POST", false) === true, "None sends cookie cross-site");
+  console.assert(changeExecutes({ samesite:"Strict", ...forgedPost, tokenChecked:false }) === false, "Strict forged POST has no session cookie");
+  console.assert(changeExecutes({ samesite:"Lax", crossSite:true, method:"GET", topLevel:true, tokenChecked:false }) === true, "GET change under Lax exception would execute if designed that way");
+  // Q7: a confirmation screen is only display; without an execute-endpoint check the direct POST executes.
+  const confirmTraversed = false;
+  const directPostExecutes = changeExecutes({ samesite:null, ...forgedPost, tokenChecked:false });
+  console.assert(confirmTraversed === false && directPostExecutes === true, "direct POST bypasses the confirmation screen when the endpoint does not verify");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+(function renderData(){
+  const head = el("tr", {},
+    el("th", {}, "題"),
+    el("th", {}, "設計メモ（架空）"),
+    el("th", {}, "想定"),
+    el("th", {}, "結果"));
+  const body = CASES.map(e => el("tr", {},
+    el("td", {}, e.label),
+    el("td", {}, e.scene),
+    el("td", {}, e.assumption),
+    el("td", {}, e.result)));
+  $("dataTable").append(el("caption", {}, "8題の設計メモと結果の一覧"), el("thead", {}, head), el("tbody", {}, ...body));
+})();
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "あてはまるものをすべて選ぶ" : "1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "対象節: "), task.material),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

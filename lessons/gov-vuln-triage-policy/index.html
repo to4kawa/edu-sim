@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>自治体の脆弱性トリアージ方針の設計</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p,details.guide li{margin:8px 0 0;color:var(--dim)}
+  details.guide ul{margin:0;padding-left:18px}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .cases{overflow-x:auto}
+  .cases p{margin:5px 0;min-width:0}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>自治体の脆弱性トリアージ方針の設計 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <ul>
+        <li><strong>できるようになること:</strong> 架空の自治体の調査結果から、KEV・CVSS・資産価値を組み合わせた優先区分を設計し、要確認や修正版なしの場合の扱いを選べます。</li>
+        <li><strong>進め方:</strong> 各問で当てはまるものを選んで（第4問は1つ）「回答」を押します。選択を変えると判定は消えます。</li>
+        <li><strong>解く順番:</strong> 順不同です。再読み込みで最初に戻ります。</li>
+      </ul>
+    </details>
+    <details id="guide2" class="card guide">
+      <summary>前提知識・記録について</summary>
+      <p><strong>前提知識:</strong> 前提教材 kev-catalog-use（KEVカタログの読み方と優先対応）を確認しておいてください。本教材はその続きで、KEV掲載の意味自体は繰り返さず、日本の自治体を想定して資産価値・区分・例外・運用を加えます。根拠は各問の資料と§1〜§2の定義、調査結果F01〜F09だけにし、一般知識で補わないでください。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>数値と実在について:</strong> 製品名・組織名・日付はすべて架空です。資産価値・区分・期限の置き方は架空のみどり市の方針定義であり、実際の自治体や法令の解釈を示すものではありません。KEVカタログのdueDateは連邦機関向けの期限欄であり、日本の自治体にそのまま法令上の期限として適用されるものではありません（前提教材参照）。実際の製品の細部や統計は扱いません。</p>
+    </details>
+    <section>
+      <h2>判断の軸と方針の定義</h2>
+      <div class="docsec">
+        <h3>§1 判断の軸（混ぜずに別々に記録する）</h3>
+        <p><strong>KEV掲載:</strong> KEVカタログに載っていること。野生で実際に悪用されたことが確認された脆弱性であることを示す軸で、深刻度とは別です。掲載がないことは悪用されていない証明ではありません。</p>
+        <p><strong>CVSS:</strong> 調査結果に与えられた深刻度の値（0〜10）です。深刻度の目安であり、それだけで優先順位は決まりません。この教材では計算し直しません。</p>
+        <p><strong>資産価値:</strong> 影響を受けた場合の重さの軸です。<strong>A</strong>は停止すると住民サービスに直接影響する、または多くの個人情報を扱う基幹系。<strong>B</strong>は業務に影響するが範囲や代替手段があるもの。<strong>C</strong>は影響が限定的で代替できるもの。CVSSとは混ぜません。</p>
+        <p><strong>到達可能性:</strong> 外部到達可能とは、インターネット公開など組織外から到達できる経路があることです。社内のみは外部到達可能に含めません。</p>
+        <p><strong>影響の確認:</strong> <strong>影響あり確定</strong>は、対象製品の使用を確認し、使用中の版が影響範囲内で、到達経路（公開範囲）が分かる状態です。<strong>影響なし確定</strong>は、未使用、または使用中の版が影響範囲外と確認できる状態で、根拠を記録して対象から外します。<strong>要確認</strong>は確認が済んでいない状態で、どちらにも確定せず、確認期限を付けて保留に残します。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 みどり市の区分（P1〜P3・保留）と期限の扱い</h3>
+        <p><strong>P1（直ちに対応開始）:</strong> KEV掲載あり、影響あり確定、外部到達可能の3つをすべて満たすもの。CVSSの値や資産価値でP1から外しません。修正版がなければ、確認できる緩和策の開始をP1の対応とします。</p>
+        <p><strong>P2（優先して対応計画）:</strong> 影響あり確定で、次のいずれかを満たすもの。CVSS 9.0以上／資産価値AかつCVSS 7.0以上／KEV掲載ありだが外部到達可能でない。</p>
+        <p><strong>P3（計画的に対応）:</strong> 影響あり確定で、P1・P2のいずれにも当たらないもの。</p>
+        <p><strong>保留:</strong> 要確認。確認期限を付け、期限内に使用・版・到達経路を確認します。影響なし扱いも完了扱いもしないでください。</p>
+        <p><strong>順序:</strong> 対応を開始する順序はP1、次にP2、次にP3とし、要確認は確認期限を付けて確認を並行して進めます。</p>
+        <p><strong>期限の扱い:</strong> KEVカタログのdueDateは連邦機関向けの期限欄です。現行のBOD 26-04（2026-06-10）では、公開有無・KEV掲載・悪用の自動化・技術的影響で決まる期限表から計算され、最終的な公開有無は機関が資産ごとに判断します。架空のみどり市を含め日本の自治体にそのまま法令上の期限として適用されるものではないため、この教材では市の区分で対応の順序を決め、dueDateは期限の目安として参照します。</p>
+      </div>
+    </section>
+    <section>
+      <h2>架空の調査結果9件</h2>
+      <div class="docsec cases">
+        <p><strong>F01 ホームページ用ファイル共有「案内箱（架空）」:</strong> 使用版4.2（影響範囲内）／CVSS 9.8／KEV掲載なし／インターネット公開／資産価値B／修正版あり／影響あり確定</p>
+        <p><strong>F02 施設予約受付Web「予約窓口（架空）」:</strong> 使用版は影響範囲内／CVSS 5.4／KEV掲載あり／インターネット公開／資産価値A／修正版あり／影響あり確定</p>
+        <p><strong>F03 税務計算ライブラリ「計算核（架空）」:</strong> 使用版は影響範囲内／CVSS 7.2／KEV掲載なし／社内のみ／資産価値A／修正版あり／影響あり確定</p>
+        <p><strong>F04 バックアップ製品「予備箱（架空）」:</strong> 使用版は影響範囲内／CVSS 8.8／KEV掲載あり／社内のみ／資産価値B／修正版あり／影響あり確定</p>
+        <p><strong>F05 窓口受付用ツール「受付台（架空）」:</strong> 台帳に版の記載なし／CVSS 9.1／KEV掲載あり／公開範囲不明／資産価値A／修正版あり／要確認</p>
+        <p><strong>F06 遠隔接続機器「通路門（架空）」:</strong> 使用版3.0（影響範囲2.0〜2.4の外）／CVSS 9.5／KEV掲載あり／インターネット公開／資産価値A／修正版あり／影響なし確定</p>
+        <p><strong>F07 庁内文書共有「共有棚（架空）」:</strong> 使用版は影響範囲内／CVSS 4.9／KEV掲載あり／インターネット公開／資産価値C／修正版なし（緩和策あり）／影響あり確定</p>
+        <p><strong>F08 図書館検索Web「書棚検索（架空）」:</strong> 使用版は影響範囲内／CVSS 6.0／KEV掲載なし／インターネット公開／資産価値C／修正版あり／影響あり確定</p>
+        <p><strong>F09 申請受付Web「申請窓口（架空）」:</strong> 使用版は影響範囲内／CVSS 7.0／KEV掲載あり／インターネット公開／資産価値B／修正版あり／影響あり確定</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>トリアージ区分の早見表</summary>
+      <p><strong>P1:</strong> KEV掲載あり・影響あり確定・外部到達可能。CVSSや資産価値で外しません。修正版がなければ緩和策の開始が対応です。</p>
+      <p><strong>P2:</strong> 影響あり確定で、CVSS 9.0以上／資産価値AかつCVSS 7.0以上／KEV掲載ありだが外部到達可能でない、のいずれか。</p>
+      <p><strong>P3:</strong> 影響あり確定で、P1・P2のいずれにも当たらないもの。</p>
+      <p><strong>保留（要確認）:</strong> 使用・版・到達経路の確認が済んでいない状態。確認期限を付け、影響なし扱いも完了扱いもしないでください。</p>
+      <p><strong>資産価値:</strong> Aは住民サービスや個人情報に直接関わる基幹系、Bは業務影響があり代替もあるもの、Cは影響が限定的なもの。CVSSとは別の軸です。</p>
+      <p><strong>dueDate:</strong> 連邦機関向けの期限欄です。自治体への法令上の期限としてそのまま適用せず、市の区分で順序を決めます。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "policy-axes",
+    "multiple": true,
+    "accept": ["a", "c", "e"],
+    "reject": ["a,c", "a,b,c,e"],
+    "prompt": "みどり市（架空）の脆弱性トリアージ方針に、判断の軸として入れるものをすべて選ぶ",
+    "material": [
+      "方針では、KEV掲載（野生での実際の悪用の確認）、CVSS（深刻度の目安として与えられた値）、資産価値（影響を受けた場合の重さ）、公開範囲・到達可能性を、混ぜずに別々に記録して組み合わせます。",
+      "順位を付ける前に、対象が実際に影響を受けるか（使用中か・使用中の版が影響範囲内か・到達できるか）を確認する手順も入れます。確認できていないものは順位とは別に扱います。"
+    ],
+    "hint": "「悪用の証拠」「深刻度の大きさ」「影響の重さ」「届くかどうか」は別の軸です。1つの値で置き換えないでください。",
+    "explanation": "正解は a・c・e です。a と c は軸を分けて組み合わせる考え方です。e のとおり、影響を受けるかと届くかを先に確認します。b はCVSS順だけの決定、d は未掲載を安全と読み替えて対象から外す考え方、f は資産価値と深刻度を混同するもので、いずれも方針の軸としては入れません。",
+    "choices": [
+      {"key": "a", "text": "KEV掲載を、実際の悪用の証拠を示す軸として入れる", "why": "KEVは深刻度とは別の軸です。対象です。"},
+      {"key": "b", "text": "CVSSの順位だけで優先順位を決める", "why": "深刻度だけでは順位を決めません。対象外です。"},
+      {"key": "c", "text": "資産価値で、影響を受けた場合の重さを別軸として入れる", "why": "資産価値は影響の重さの軸です。対象です。"},
+      {"key": "d", "text": "KEV未掲載の脆弱性は、CVSSが高くても対象から外す", "why": "未掲載は安全の証明ではありません。対象外です。"},
+      {"key": "e", "text": "公開範囲・到達可能性と、影響を受けるかの確認を先に行う手順を入れる", "why": "届くことと影響を受けることを先に確かめます。対象です。"},
+      {"key": "f", "text": "資産価値はCVSSの値で代用できるので、別に持たない", "why": "深刻度と影響の重さは別軸で、代用できません。対象外です。"}
+    ]
+  },
+  {
+    "id": "classify-p1",
+    "multiple": true,
+    "accept": ["b", "d", "f"],
+    "reject": ["b,d", "a,b,d,f"],
+    "prompt": "調査結果F01〜F09から、方針の定義でP1（直ちに対応開始）に当たるものをすべて選ぶ",
+    "material": [
+      "P1の定義は次のとおりです。KEV掲載あり、影響あり確定、外部到達可能（インターネット公開など組織外から到達できる経路があること）の3つをすべて満たすもの。CVSSの値や資産価値でP1から外しません。",
+      "修正版がない場合は、ベンダー指示など確認できる緩和策の開始をP1の対応に含めます。影響あり確定とは、使用中・使用中の版が影響範囲内・到達経路が分かる状態をいいます。"
+    ],
+    "hint": "3条件をそろえて見ます。CVSSが高くてもKEVがなければP1には入りません。使用中の版が影響範囲外なら影響あり確定ではありません。",
+    "explanation": "正解は b・d・f です。いずれもKEV掲載あり・影響あり確定・外部到達可能であり、f は修正版がないため緩和策の開始がP1の対応になります。a は使用中の版が影響範囲外で影響なし確定です。c はCVSS 9.8でもKEV掲載がなくP2です。e はCVSS 9.1・KEV掲載ありでも版と到達経路が不明な要確認です。",
+    "choices": [
+      {"key": "a", "text": "F06 遠隔接続機器「通路門（架空）」／CVSS 9.5／KEV掲載あり／インターネット公開／資産価値A／ただし使用版3.0は影響範囲（2.0〜2.4）の外", "why": "使用中の版が影響範囲外で影響なし確定です。P1ではありません。"},
+      {"key": "b", "text": "F02 施設予約受付Web「予約窓口（架空）」／CVSS 5.4／KEV掲載あり／インターネット公開／資産価値A／影響あり確定", "why": "3条件をすべて満たします。P1です。"},
+      {"key": "c", "text": "F01 ホームページ用ファイル共有「案内箱（架空）」／CVSS 9.8／KEV掲載なし／インターネット公開／資産価値B／影響あり確定", "why": "KEV掲載がないためP1ではなくP2です。"},
+      {"key": "d", "text": "F09 申請受付Web「申請窓口（架空）」／CVSS 7.0／KEV掲載あり／インターネット公開／資産価値B／影響あり確定", "why": "3条件をすべて満たします。P1です。"},
+      {"key": "e", "text": "F05 窓口受付用ツール「受付台（架空）」／CVSS 9.1／KEV掲載あり／版が台帳に記載なし／公開範囲不明／資産価値A", "why": "影響あり確定ではない要確認です。P1には入れません。"},
+      {"key": "f", "text": "F07 庁内文書共有「共有棚（架空）」／CVSS 4.9／KEV掲載あり／インターネット公開／資産価値C／修正版なし・緩和策あり／影響あり確定", "why": "3条件を満たし、修正版がないため緩和策の開始がP1の対応です。"}
+    ]
+  },
+  {
+    "id": "asset-value-axis",
+    "multiple": true,
+    "accept": ["a", "c", "e"],
+    "reject": ["a,c", "a,b,c,e"],
+    "prompt": "資産価値の付け方と使い方として、方針に入れるものをすべて選ぶ",
+    "material": [
+      "資産価値は教材では3段階で定義します。Aは停止すると住民サービスに直接影響する、または多くの個人情報を扱う基幹系。Bは業務に影響するが範囲や代替手段があるもの。Cは影響が限定的で代替できるもの。",
+      "資産価値は「影響を受けた場合の重さ」の軸です。CVSS（深刻度の目安）とは混ぜません。"
+    ],
+    "hint": "資産価値が高いこと自体ではP1になりません。逆に、価値が低くてもP1の条件を満たせばP1のままです。",
+    "explanation": "正解は a・c・e です。a のとおり、資産価値は影響の重さの軸としてCVSSと分けます。c のとおり、資産価値CでもP1の3条件を満たせばP1から外しません。e のとおり、影響なし確定なら資産価値Aでも根拠を記録して対象から外します。b は価値だけで区分を決めるもので、d は価値を対象外の理由にするもので、f は付け方と見直しを放棄するもので、いずれも方針には入れません。",
+    "choices": [
+      {"key": "a", "text": "CVSSとは混ぜず、影響を受けた場合の重さで資産価値を付ける", "why": "資産価値は影響の重さの軸です。対象です。"},
+      {"key": "b", "text": "資産価値Aのものは、他の条件にかかわらずすべてP1にする", "why": "価値だけで区分は決めません。対象外です。"},
+      {"key": "c", "text": "資産価値Cでも、KEV掲載あり・影響あり確定・外部到達可能ならP1から外さない", "why": "P1の3条件を満たせば価値で外しません。対象です。"},
+      {"key": "d", "text": "資産価値Cのものは、CVSSが高くても対象から外してよい", "why": "価値を対象外の理由にはしません。対象外です。"},
+      {"key": "e", "text": "影響なし確定と確認できたものは、資産価値Aでも根拠を記録して対象から外す", "why": "影響を受けなければ対象ではありません。対象です。"},
+      {"key": "f", "text": "資産価値は担当者の印象で付け、見直す必要はない", "why": "印象だけで付けず、見直しも必要です。対象外です。"}
+    ]
+  },
+  {
+    "id": "priority-conflict",
+    "multiple": false,
+    "accept": ["a"],
+    "reject": ["b", "c"],
+    "prompt": "方針の定義に従い、まず対応開始すべきものを1つ選ぶ",
+    "material": [
+      "対応を開始する順序は、P1、次にP2、次にP3の順とし、要確認は確認期限を付けて確認を並行して進めます。",
+      "比べるものは次のとおりです。F01はCVSS 9.8・KEV掲載なし・インターネット公開・資産価値B・影響あり確定（P2）。F02はCVSS 5.4・KEV掲載あり・インターネット公開・資産価値A・影響あり確定（P1）。"
+    ],
+    "hint": "CVSSの大小ではなく、方針の区分（P1かP2か）で順序を見ます。",
+    "explanation": "正解は a です。F02はP1、F01はP2であり、方針ではP1から対応開始します。CVSSの大きさ（F01の9.8）では順序を入れ替えません。c のF06は影響なし確定、d のF05は要確認であり、どちらもP1として対応開始する対象ではありません。",
+    "choices": [
+      {"key": "a", "text": "F02を先に対応開始する", "why": "F02はP1です。区分の順序ではP2のF01より先です。"},
+      {"key": "b", "text": "F01を先に対応開始する", "why": "F01はCVSSが最も大きくてもP2です。P1のF02が先です。"},
+      {"key": "c", "text": "F06を先に対応開始する", "why": "F06はCVSS 9.5・KEV掲載あり・資産価値Aでも、使用中の版が影響範囲外で影響なし確定です。"},
+      {"key": "d", "text": "F05をP1として対応開始する", "why": "F05は版と到達経路が不明な要確認で、P1とは確定できません。"}
+    ]
+  },
+  {
+    "id": "unknown-handling",
+    "multiple": true,
+    "accept": ["b", "d", "f"],
+    "reject": ["b,d", "a,b,d,f"],
+    "prompt": "F05のような要確認（影響を受けるかが確認できていないもの）の扱いとして、方針に書くものをすべて選ぶ",
+    "material": [
+      "要確認とは、使用中か、使用中の版が影響範囲内か、到達経路（公開範囲）が分かるか、の確認が済んでいない状態です。",
+      "確認が済むまでは影響あり確定とも影響なし確定ともしません。方針では確認期限を付け、不足している情報を残します。"
+    ],
+    "hint": "「分からない」を「ないこと」にしないでください。CVSSが高くてもKEV掲載があっても、確認が済むまでは区分を確定しません。",
+    "explanation": "正解は b・d・f です。b のとおり要確認は保留として確認期限を付けます。d のとおり不足している情報と確認の担当・確認元を記録します。f のとおり新しい情報があれば再確認の対象に戻します。a は確認前に区分を確定するもので、c は分からないことを影響なしに読み替えるもので、e は台帳の記載なしを存在しないことと読み替えるもので、いずれも方針には入れません。",
+    "choices": [
+      {"key": "a", "text": "要確認でもKEV掲載がありCVSSが高ければ、影響あり確定としてP1に入れる", "why": "確認が済むまで区分は確定しません。対象外です。"},
+      {"key": "b", "text": "要確認として分け、確認期限を付けて、確認が済むまで保留に残す", "why": "分からない状態を期限付きの保留として扱います。対象です。"},
+      {"key": "c", "text": "要確認のものは判断できないので、影響なしとして対象から外す", "why": "分からないことを「なし」とはしません。対象外です。"},
+      {"key": "d", "text": "何が不足しているか（台帳・版・到達経路）を、確認担当と確認元と一緒に記録する", "why": "不足と確認の記録を残します。対象です。"},
+      {"key": "e", "text": "台帳に記載がない資産は存在しないものとして対象外にしてよい", "why": "台帳にないことと存在しないことは別です。対象外です。"},
+      {"key": "f", "text": "新しいKEV掲載や公開範囲の変更があったら、要確認も再確認の対象に戻す", "why": "新しい情報で要確認を見直します。対象です。"}
+    ]
+  },
+  {
+    "id": "no-fix-and-exception",
+    "multiple": true,
+    "accept": ["a", "c", "e"],
+    "reject": ["a,c", "a,b,c,e"],
+    "prompt": "修正版がない場合と、期限内に対応が終わらない場合の扱いとして、方針に書くものをすべて選ぶ",
+    "material": [
+      "修正版がない場合でも何もしない理由にはしません。確認できる緩和策（影響する機能の無効化、公開範囲の縮小など）を開始し、修正版の適用を確認するまで完了とは扱いません。",
+      "期限内に終わらない場合に例外として延期するときは、理由と代替措置、期限、承認した範囲、見直し時期を記録します。例外は完了とは扱いません。"
+    ],
+    "hint": "修正版がないことと、例外として延期することは別の記録です。どちらも「完了」にはしません。",
+    "explanation": "正解は a・c・e です。a のとおり、修正版がなければ緩和策を開始し、修正版の適用を確認するまで完了にしません。c のとおり、例外として延期する場合は理由・代替措置・期限・承認した範囲・見直し時期を記録します。e のとおり、例外の期限が来たら見直して再判断します。b は放置、d は緩和策＝解消の読み替え、f は記録と期限のない例外であり、いずれも方針には入れません。",
+    "choices": [
+      {"key": "a", "text": "修正版がなければ、確認できる緩和策を開始し、修正版の適用を確認するまで完了にしない", "why": "緩和策の開始と修正の確認を分けます。対象です。"},
+      {"key": "b", "text": "修正版がなければ、対応期限も置かずに放置してよい", "why": "修正版がなくても放置はしません。対象外です。"},
+      {"key": "c", "text": "期限内に終わらない場合は、理由・代替措置・期限・承認した範囲・見直し時期を記録する", "why": "例外の内容を記録します。対象です。"},
+      {"key": "d", "text": "緩和策を実施したら、脆弱性が解消したものとして記録を閉じる", "why": "緩和策と解消は区別します。対象外です。"},
+      {"key": "e", "text": "例外の期限が来たら、そのまま継続せず見直して再判断する", "why": "期限で見直し、自動で継続しません。対象です。"},
+      {"key": "f", "text": "例外は口頭の了承だけで、期限を置かずに続けてよい", "why": "記録と期限が必要です。対象外です。"}
+    ]
+  },
+  {
+    "id": "policy-operation",
+    "multiple": true,
+    "accept": ["b", "d", "f"],
+    "reject": ["b,d", "a,b,d,f"],
+    "prompt": "方針を作ったあと運用し続けるために入れる仕組みとして適切なものをすべて選ぶ",
+    "material": [
+      "脆弱性の情報、資産の構成、公開範囲は変わります。方針では、見直しのきっかけと、滞留や期限超過を上げる経路を決めておきます。",
+      "順位表は時点のものであり、情報が変わったら作り直します。"
+    ],
+    "hint": "作った時点の順位表で止めない仕組みを見ます。誰が、いつ、どういうきっかけで見直すかまで書きます。",
+    "explanation": "正解は b・d・f です。b のとおり、新しい掲載・資産の追加・公開範囲の変更を再判定の引き金にします。d のとおり、P1の期限超過や要確認の滞留を判断できる担当へ報告する経路を置きます。f のとおり、資産価値と台帳を定期的に見直し変更理由を記録します。a・c・e は見直しも報告も記録の共有も止めるもので、方針の運用としては入れません。",
+    "choices": [
+      {"key": "a", "text": "一度作った方針と資産価値は、そのまま見直す必要はない", "why": "情報が変わるため見直しが必要です。対象外です。"},
+      {"key": "b", "text": "新しいKEV掲載、資産の追加、公開範囲の変更を、再判定の引き金として書く", "why": "変化をきっかけに順位を直します。対象です。"},
+      {"key": "c", "text": "P1の期限超過や要確認の滞留があっても、報告も順位の更新もしない", "why": "超過や滞留は報告し、順位を更新します。対象外です。"},
+      {"key": "d", "text": "P1の期限超過や要確認の滞留を、判断できる担当へ報告する経路を置く", "why": "滞留を上げる経路を置きます。対象です。"},
+      {"key": "e", "text": "対応の記録は担当者個人のメモに残せば、共有や確認は不要", "why": "記録は共有し、確認できる形にします。対象外です。"},
+      {"key": "f", "text": "資産価値と台帳を定期的に見直し、変更の理由を記録する", "why": "見直しと理由の記録を続けます。対象です。"}
+    ]
+  },
+  {
+    "id": "classify-p2",
+    "multiple": true,
+    "accept": ["a", "c", "e"],
+    "reject": ["a,c", "a,b,c,e"],
+    "prompt": "調査結果F01〜F09から、方針の定義でP2（優先して対応計画）に当たるものをすべて選ぶ",
+    "material": [
+      "P2の定義は次のとおりです。影響あり確定で、次のいずれかを満たすもの。CVSS 9.0以上／資産価値AかつCVSS 7.0以上／KEV掲載ありだが外部到達可能でない。",
+      "P1（KEV掲載あり・影響あり確定・外部到達可能）はP2より先に扱います。影響なし確定と要確認はP2には入れません。"
+    ],
+    "hint": "P2は3つの条件のどれかに当たるかを見ます。P1に当たるものと、影響なし確定・要確認は除きます。",
+    "explanation": "正解は a・c・e です。a のF03は資産価値AかつCVSS 7.2でP2です。c のF01はCVSS 9.8でP2です。e のF04はKEV掲載ありだが社内のみで外部到達可能でないためP2です。b のF08はP3です。d のF09はP1です。f のF06は使用中の版が影響範囲外で影響なし確定であり、いずれもP2ではありません。",
+    "choices": [
+      {"key": "a", "text": "F03 税務計算ライブラリ「計算核（架空）」／CVSS 7.2／KEV掲載なし／社内のみ／資産価値A／影響あり確定", "why": "資産価値AかつCVSS 7.0以上でP2です。"},
+      {"key": "b", "text": "F08 図書館検索Web「書棚検索（架空）」／CVSS 6.0／KEV掲載なし／インターネット公開／資産価値C／影響あり確定", "why": "P1・P2のいずれにも当たらずP3です。"},
+      {"key": "c", "text": "F01 ホームページ用ファイル共有「案内箱（架空）」／CVSS 9.8／KEV掲載なし／インターネット公開／資産価値B／影響あり確定", "why": "CVSS 9.0以上でP2です。"},
+      {"key": "d", "text": "F09 申請受付Web「申請窓口（架空）」／CVSS 7.0／KEV掲載あり／インターネット公開／資産価値B／影響あり確定", "why": "KEV掲載あり・影響あり確定・外部到達可能でP1です。P2ではありません。"},
+      {"key": "e", "text": "F04 バックアップ製品「予備箱（架空）」／CVSS 8.8／KEV掲載あり／社内のみ／資産価値B／影響あり確定", "why": "KEV掲載ありだが外部到達可能でないためP2です。"},
+      {"key": "f", "text": "F06 遠隔接続機器「通路門（架空）」／CVSS 9.5／KEV掲載あり／インターネット公開／資産価値A／ただし使用版3.0は影響範囲（2.0〜2.4）の外", "why": "使用中の版が影響範囲外で影響なし確定です。P2ではありません。"}
+    ]
+  }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "当てはまるものをすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "資料: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return;
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("guide2").open = false;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

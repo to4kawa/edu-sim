@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Androidアプリのセキュア設計の読み取り</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide ul{margin:8px 0 0}
+  details.guide li{border:none;background:none;padding:0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Androidアプリのセキュア設計の読み取り <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>はじめに（できるようになること・進め方・解く順番）</summary>
+      <ul>
+        <li><strong>できるようになること:</strong> Androidアプリの設計メモを読み、スマホをPCとして扱う考え方、活動中の情報収集の絞り方、コード署名の読み取りを選べるようになります。</li>
+        <li><strong>進め方:</strong> 全8問は単一選択です。選択肢を1つ選んで「回答」ボタンを押し、正誤を確認します。</li>
+        <li><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</li>
+      </ul>
+    </details>
+    <details class="card guide">
+      <summary>入力の決まりと細かい説明</summary>
+      <p><strong>前提知識:</strong> 前提教材 sec-authentication（認証方式の選択）を確認しておくと読み進めやすくなります。本教材は認証の選び方ではなく、端末とアプリ設計の読み取りを扱います。用語の意味は下の「設計の見方」と各問の材料に示すため、事前に知らなくても見方と材料だけで解けます。根拠は各問の設計メモとその見方だけにし、一般知識で補わないでください。</p>
+      <p><strong>進め方:</strong> 各問では設計メモが示されます。選択肢を1つ選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>入力の決まり:</strong> 未選択のときは判定しません。選択を書き直すと、その問題の判定は消えます。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。会社名・担当者名・アプリ名はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>設計の見方（スマホをPCとして扱う・活動中の情報収集・コード署名）</h2>
+      <div class="docsec">
+        <h3>§1 スマートフォンはPCとして扱う</h3>
+        <p>スマートフォンは電話機ではなく、<strong>OS（基本ソフト）とアプリで動き、ネットワークにつながるコンピュータ</strong>です。業務メール・写真・位置情報・ログイン情報などPCと同種の情報を扱うため、<strong>OSやアプリの更新、画面ロック、控え（バックアップ）、不要なアプリを入れない対策</strong>をPCと同様に考えます。</p>
+        <p>OSやアプリの更新には不具合の修正や弱点への対策が含まれることがあります。更新できない端末は業務利用の範囲を見直します。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 活動する情報収集アプリの設計</h3>
+        <p>移動中・作業中など活動しているあいだに位置や写真を集めるアプリでは、<strong>集める項目と期間を目的に合わせて最小限</strong>にします。活動の外まで広げません。</p>
+        <p><strong>権限は機能に必要なものだけを理由と一緒に求め</strong>、関係ない情報をまとめて集めません。<strong>収集中であることを利用者に示し、活動を止めれば収集も止まる</strong>ようにし、保管期間と削除の方法を説明します。</p>
+        <p>集めた情報は<strong>送る途中も端末に保存する間も読まれにくくし、扱える人を必要な範囲に限ります</strong>。</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 コード署名の読み取り</h3>
+        <p>アプリに開発者の署名を付け、配布時に確認することで、<strong>署名した鍵の持ち主によるものであることと、署名の後に書き換えられていないこと</strong>を確認する手がかりになります。</p>
+        <p>署名は<strong>安全性の保証ではありません</strong>。署名されていても悪意のある動作がないとは限りません。開発側は署名に使う鍵を秘密に保って管理し、利用者側で署名が無効だったり署名者が前版と違ったりしたら、<strong>すぐインストールせず配布元を確認します</strong>。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。設計メモを読み、選択肢を1つ選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>設計の見方の早見表</summary>
+      <p><strong>§1 スマホはPC:</strong> OSとアプリで動くコンピュータとして、更新・ロック・控えをPCと同様に考える。更新できない端末は業務利用を見直す。</p>
+      <p><strong>§2 活動中の情報収集:</strong> 必要な項目だけを活動中だけ集める。権限は必要なものだけ理由と一緒に求める。収集中の表示・停止・保管と削除の説明をそろえる。送信途中と保存中の両方を守り、扱える人を限る。</p>
+      <p><strong>§3 コード署名:</strong> 鍵の持ち主によることと署名後の改ざんがないことの手がかり。安全性の保証ではない。無効・署名者不一致の更新は入れずに配布元を確認する。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"phone-as-pc-premise", multiple:false, accept:["b"], reject:["a","c","d"],
+    prompt:"スマートフォンを設計の前提としてどう扱うか、適切なものを選ぶ",
+    material:[
+    "架空の点検会社あおぞら点検が、新しい Android 点検アプリの設計書を作っています。",
+    "このアプリを使う端末は、業務メール・点検の写真・位置情報・業務システムへのログイン情報を扱います。",
+    "質問: 端末の扱い方針として適切なのはどれですか。"],
+    hint:"端末が扱う情報の種類を見ます。電話やメッセージ以外の何を扱っているかで、必要な対策が決まります。",
+    explanation:"正解は b（PCと同じように考える）です。スマートフォンは OS とアプリで動き、ネットワークにつながるコンピュータであり、この端末はメールやログイン情報など PC と同種の情報を扱います。そのため更新・画面ロック・控えなどの対策を PC と同様に考えます。アプリごとに区切られていることは、端末側の対策を不要にはしません。",
+    choices:[
+      { key:"a", text:"電話とメッセージができれば足りる端末なので、PC向けの対策は不要である", why:"この端末はメールや写真、ログイン情報も扱います。電話機としてだけ見ると、必要な対策が抜けます。" },
+      { key:"b", text:"メールや業務データを扱うコンピュータとして、PCと同じように更新・ロック・控えの対策を考える", why:"扱う情報が PC と同種です。端末側の対策も PC と同様に考えるのが前提になります。" },
+      { key:"c", text:"持ち歩く端末なので、業務データは入っていない前提でよい", why:"設計メモのとおり、業務メールやログイン情報を扱います。データがない前提は合いません。" },
+      { key:"d", text:"アプリごとに区切られているため、端末そのものの対策は考えなくてよい", why:"アプリの区切りは端末側の更新やロックを代替しません。端末としての対策も必要です。" } ] },
+  { id:"update-old-phone", multiple:false, accept:["c"], reject:["a","b","d"],
+    prompt:"更新が進んでいない古い端末の扱い方針を選ぶ",
+    material:[
+    "点検員の Android 端末のほかに、更新が長く未適用の古い端末と、古い版のままのアプリが残っています。",
+    "会社は、これらの端末を点検業務に使えるかどうかの方針を決めます。",
+    "質問: 適切な方針はどれですか。"],
+    hint:"更新には不具合の修正や弱点への対策が含まれることがあります。更新できない状態を放置した場合を考えます。",
+    explanation:"正解は c（更新し、更新できない端末は業務利用を見直す）です。OSやアプリの更新は弱点への対策を含むことがあり、更新しない放置はリスクを残します。更新できない端末を使い続けるのではなく、業務利用を止めるか交換する判断が必要です。",
+    choices:[
+      { key:"a", text:"問題が起きるまで更新せず、業務の邪魔にならないことを優先する", why:"問題が起きてからでは遅れます。弱点への対策が入らない状態が続きます。" },
+      { key:"b", text:"更新の通知を消し、端末の空き容量を優先して更新しない", why:"通知を消しても更新されない状態は変わりません。対策が入らないままになります。" },
+      { key:"c", text:"OSとアプリを新しい版へ更新し、更新できない端末は業務利用を止めるか交換する", why:"更新で対策を入れ、更新できない端末は業務に使わない判断です。放置を避けられます。" },
+      { key:"d", text:"更新はPCだけの話なので、この端末はそのまま使い続ける", why:"スマートフォンも OS とアプリで動くコンピュータです。PC向けの考え方がそのまま当てはまります。" } ] },
+  { id:"collect-only-needed", multiple:false, accept:["a"], reject:["b","c","d"],
+    prompt:"移動しながら情報を集めるアプリで、集める範囲の適切な設計を選ぶ",
+    material:[
+    "あおぞら点検のアプリは、点検員が施設間を移動するあいだ、位置と点検の写真を集めます。",
+    "設計メモで、集める項目と集める期間を決めます。",
+    "質問: 適切な設計はどれですか。"],
+    hint:"集める項目と期間を、点検という目的に合わせます。後で使うかもしれない情報まで広げないことが鍵です。",
+    explanation:"正解は a（必要な項目だけを活動中だけ集める）です。活動しているあいだに必要な位置と写真だけを集め、目的外の期間や項目に広げないことで、集めすぎを避けられます。勤務外の常時収集や、連絡先など関係ない情報の収集は目的に合いません。",
+    choices:[
+      { key:"a", text:"点検に必要な位置と写真だけを、点検活動をしているあいだだけ集め、目的以外には集めない", why:"項目と期間を目的に合わせています。集めすぎを避ける設計です。" },
+      { key:"b", text:"勤務時間の外も含め、24時間位置を集め続け、後で必要な分だけ使う", why:"活動していない時間も集め続けます。目的に必要な期間を超えています。" },
+      { key:"c", text:"連絡先や写真フォルダ全体も集めておき、必要になったら使う", why:"点検に不要な情報まで集めておく設計です。目的に合わせた最小限ではありません。" },
+      { key:"d", text:"集める項目を説明せず、まず全部集めてから目的に合わせて絞る", why:"先に全部集めると、絞る前に不要な情報まで集まってしまいます。" } ] },
+  { id:"permission-minimum", multiple:false, accept:["d"], reject:["a","b","c"],
+    prompt:"情報収集アプリの権限の求め方の適切な設計を選ぶ",
+    material:[
+    "点検アプリは、移動中の位置と点検の写真撮影の機能を使います。",
+    "設計メモで、利用者へ権限を求めるときの方針を決めます。",
+    "質問: 適切な方針はどれですか。"],
+    hint:"機能ごとに必要な権限を分けます。関係ない権限をまとめて求めないこと、理由を伝えることを見ます。",
+    explanation:"正解は d（必要な権限だけを理由と一緒に求める）です。位置と写真という機能に必要な権限だけを、使う場面で理由と一緒に求めることで、利用者は何に使われるか分かって判断できます。関係ない権限のまとめ求めや、点検中だけ必要な権限の常時許可の要求は最小限ではありません。",
+    choices:[
+      { key:"a", text:"連絡先やメッセージなど関係ない権限も、後で使うかもしれないのでまとめて求める", why:"機能に不要な権限まで求めています。必要な権限だけに絞る設計ではありません。" },
+      { key:"b", text:"権限の理由を説明せず、許可しなければアプリを開けないようにする", why:"理由が分からないと、利用者は判断できません。説明と一緒に求めるのが適切です。" },
+      { key:"c", text:"点検中だけ必要な位置の権限を、常時許可で求め続ける", why:"使う場面が点検中なのに常時の許可を求めます。必要な範囲を超えています。" },
+      { key:"d", text:"必要な権限だけを、使う場面で理由と一緒に求め、不要な権限は求めない", why:"機能に必要なものだけを理由と一緒に求めています。権限の最小化に合います。" } ] },
+  { id:"visible-and-stoppable", multiple:false, accept:["b"], reject:["a","c","d"],
+    prompt:"収集中の表示と停止、保管の説明の適切な設計を選ぶ",
+    material:[
+    "アプリは移動中に位置と写真を集めます。集めた情報は端末に一時保存され、後にサーバへ送られます。",
+    "設計メモで、利用者への表示と止め方、保管期間と削除の説明を決めます。",
+    "質問: 適切な設計はどれですか。"],
+    hint:"利用者が「集められていること」「止め方」「保管と削除」を分かるかを考えます。",
+    explanation:"正解は b（収集中を表示し、止めれば収集も止まり、保管と削除を説明する）です。収集中であることを示し、活動を止めれば収集も止まるようにすることで、利用者は状態を把握できます。保管期間と削除の方法の説明も合わせて必要です。気づかれない設計や、アンインストールでしか止められない設計は適切ではありません。",
+    choices:[
+      { key:"a", text:"収集に気づかれないよう、画面には何も表示しない", why:"利用者が収集中かどうか分かりません。見える化の設計ではありません。" },
+      { key:"b", text:"収集中であることを画面で示し、活動を止めれば収集も止まり、保管期間と削除の方法を説明する", why:"表示・停止・説明がそろっています。利用者が状態を把握して止められます。" },
+      { key:"c", text:"止める方法はアンインストールだけとし、保管期間は説明しない", why:"止めるにはアプリを消すしかなく、保管期間も分かりません。利用者の判断を妨げます。" },
+      { key:"d", text:"収集を止めると、それまでの点検記録も自動で消える設計にする", why:"止めただけで記録が消えます。収集を止めることと記録を消すことは分けて考えます。" } ] },
+  { id:"protect-collected-data", multiple:false, accept:["c"], reject:["a","b","d"],
+    prompt:"集めた情報の送信中と保存中の守り方の適切な設計を選ぶ",
+    material:[
+    "集めた位置と写真は、端末に一時保存されたあと、会社のサーバへ送られます。",
+    "設計メモで、送る途中と端末に保存する間の守り方を決めます。",
+    "質問: 適切な設計はどれですか。"],
+    hint:"守る場面を2つに分けます。送っている途中と、保存されている間です。宛先が社内かどうかだけで決めないことも見ます。",
+    explanation:"正解は c（送信途中と保存中の両方を守り、扱える人を限る）です。情報は送る途中も端末に保存されている間も読まれないようにし、扱える人を業務に必要な範囲に限ります。社内宛てだから暗号化しない、保存中は対策不要とする設計は、途中で読まれる余地を残します。",
+    choices:[
+      { key:"a", text:"社内サーバ宛てなので、暗号化せずそのままの形で送る", why:"送る途中で読まれる恐れが残ります。宛先が社内でも守り方の対象です。" },
+      { key:"b", text:"端末に保存する間は対策不要で、他の利用者やアプリも読める場所に置く", why:"保存中も守る対象です。誰でも読める置き方は適切ではありません。" },
+      { key:"c", text:"送る途中と端末に保存する間、どちらも読まれにくくし、扱える人を業務に必要な範囲に限る", why:"送信途中と保存中の両方を守り、扱える人を限っています。必要な範囲の守り方です。" },
+      { key:"d", text:"写真に写った情報は業務情報ではないので、守る対象から外す", why:"点検の写真自体が業務情報です。対象から外す理由にはなりません。" } ] },
+  { id:"code-signing-verifies", multiple:false, accept:["a"], reject:["b","c","d"],
+    prompt:"コード署名の確認で分かることを選ぶ",
+    material:[
+    "あおぞら点検は、配布するアプリに開発者のコード署名を付けています。",
+    "利用者の端末では、インストールの前に署名の確認が行われます。",
+    "質問: この確認で分かることとして適切なのはどれですか。"],
+    hint:"署名の確認は「誰が署名したか」と「書き換えられていないか」を見ます。「安全かどうか」とは区別します。",
+    explanation:"正解は a（鍵の持ち主によることと署名後の改ざんがないこと）です。コード署名の確認では、署名に使う鍵を持つ開発者が署名したことと、署名した後にファイルが書き換えられていないことを確かめる手がかりになります。署名されていても悪意のある動作がないとは限らず、安全性の保証にはなりません。",
+    choices:[
+      { key:"a", text:"署名に使う鍵を持つ開発者が署名したことと、署名の後にファイルが書き換えられていないこと", why:"署名の確認で見るのは、署名した鍵の持ち主と改ざんの有無です。" },
+      { key:"b", text:"署名されていれば安全なアプリで、悪意のある動作はないこと", why:"署名は安全性の保証ではありません。署名されていても悪意のある動作はありえます。" },
+      { key:"c", text:"署名は利用者がログインするときのパスワードの代わりになること", why:"署名はアプリの配布時の確認であり、利用者のログインとは別のものです。" },
+      { key:"d", text:"署名を付けることで、アプリの動作が速くなること", why:"署名の目的は動作の速さではなく、署名した鍵の持ち主と改ざんの確認です。" } ] },
+  { id:"bad-signature-response", multiple:false, accept:["d"], reject:["a","b","c"],
+    prompt:"署名が無効な更新ファイルへの対応を選ぶ",
+    material:[
+    "点検員に更新の案内が届き、アプリの更新ファイルをダウンロードしました。",
+    "ところがそのファイルは、署名の確認が通りませんでした。前の版とは署名者も違っています。",
+    "質問: このときの対応として適切なのはどれですか。"],
+    hint:"署名が無効で署名者も違う場合は、まず入れないことが大事です。急いでいても同じ対応かを考えます。",
+    explanation:"正解は d（入れずに配布元を確認する）です。署名の確認が通らず署名者も前版と違う更新は、書き換えられたファイルや別の配布の可能性があります。そのまま入れず、公式の案内経路で配布元と版を確認し、問題が解けるまで使わない対応が必要です。",
+    choices:[
+      { key:"a", text:"確認で止まっても、急ぐのでそのままインストールする", why:"確認が通らないファイルを入れてしまいます。急いでいても先に確認が必要です。" },
+      { key:"b", text:"署名は形式だけのもので、署名者が違っても同じ開発者の更新として扱う", why:"署名者が違うことは、別の配布の可能性を示します。同じ開発者とは扱えません。" },
+      { key:"c", text:"確認を無効にする設定にして、これからも自動で入れるようにする", why:"確認を外すと、不確かなファイルを見分けられなくなります。" },
+      { key:"d", text:"インストールせず、公式の案内経路で配布元と版を確認し、問題が解けるまで使わない", why:"入れずに配布元を確認する対応です。不確かな更新による影響を避けられます。" } ] }
+];
+/* TASKS:END */
+
+const UI = { material:"設計メモ: ", single:"適切な設計を1つ選ぶ", multi:"適切な設計を選ぶ" };
+
+/* shared:choice begin */
+// choice 型の共通部品。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。
+// 教材側で TASKS と UI = { material, single, multi } を先に定義する。
+function sameKeys(a, b){
+  return [...a].sort().join(",") === [...b].sort().join(",");
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? UI.multi : UI.single);
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, UI.material), [].concat(task.material).join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+/* shared:end */
+</script>
+</body>
+</html>

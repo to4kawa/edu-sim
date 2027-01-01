@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MyJVN APIの読み取り</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f85149;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341;--sel:#5b6b82}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide ul{margin:8px 0 0;padding-left:18px;color:var(--dim)}
+  details.guide li{margin:2px 0}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 2px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 10px;text-align:left;white-space:nowrap}
+  table.wrap th,table.wrap td{white-space:normal;overflow-wrap:anywhere}
+  table.wrap td:first-child{width:32%}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  .defs{margin:8px 0 0;padding-left:18px;color:var(--dim);font-size:12px}
+  .defs li{margin:2px 0}
+  .defs strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#121926;border:1px solid var(--line);border-radius:5px;color:var(--text);padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input:focus{border-color:var(--sel);outline:2px solid var(--sel);outline-offset:1px}
+  ::selection{background:var(--sel);color:#fff}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>MyJVN APIの読み取り <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（できるようになること・進め方・解く順番）</summary>
+      <ul>
+        <li><strong>できるようになること:</strong> 公式の getVulnOverviewList パラメータで、深刻度の区分・更新日・発行日・既定の過去1週間を見分け、架空レコード10件の件数を求められます。</li>
+        <li><strong>進め方:</strong> 下の資料とレコード表を見て、各問の答えを1つだけ入力し「回答」ボタン（またはEnter）を押します。</li>
+        <li><strong>解く順番:</strong> 順不同です。1〜2問目で日付の読み方を確認すると、後の条件の問題で迷いにくくなります。</li>
+      </ul>
+    </details>
+    <details id="rules" class="card guide">
+      <summary>前提知識・入力の決まり・記録について</summary>
+      <ul>
+        <li><strong>前提知識:</strong> 前教材「脆弱性スキャン結果の優先付け」（sec-vuln-priority）を終えていることを前提にします。ただし本教材は優先度を計算せず、レコード表とフィルタ条件の読み取りが題材です。深刻度は表に与えられた区分（n／l／m／h／c）として使い、ここでは計算し直しません。</li>
+        <li><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。JVNDB ID・CVE ID の大文字小文字は区別しません（ただし - の位置、桁数、日付の先行ゼロは区別します）。レコードの日付を答える問題では YYYY-MM-DD の形で書いてください。件数は数字だけを書いてください。CVE ID が無いレコードを問う問題では「なし」と書いてください。パラメータを組み立てる問題では、パラメータ名と値の大文字小文字を区別し、資料の表記どおりに書き、順番は問題文の指定どおり、区切りは &amp; としてください。月と日は2桁（06、01のように先行ゼロを付ける）で書きます。</li>
+        <li><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</li>
+      </ul>
+    </details>
+    <section>
+      <h2>MyJVN APIの読み方（公式資料に基づく教材資料）</h2>
+      <p class="note">答えはこの資料と下のレコード表だけから判断できます。レコードの識別子・製品名・日付・深刻度の区分・CVE ID はすべて架空です。下のパラメータ名・既定値・区分は、公式ページ「MyJVN - API: getVulnOverviewList」と「MyJVN API」に基づきます。</p>
+      <ul class="defs">
+        <li><strong>JVN iPedia と MyJVN API:</strong> MyJVN API は、JVN iPedia の情報を Web を通じて利用するためのソフトウェアインタフェースです。</li>
+        <li><strong>getVulnOverviewList:</strong> フィルタリング条件に当てはまる脆弱性対策の概要情報リストを取得します。リクエストは <span class="mono">https://jvndb.jvn.jp/myjvn?method=getVulnOverviewList&amp;feed=hnd&amp;パラメタ名=パラメタ値&amp;...</span> の形です。メソッド名とパラメタ名は大文字小文字を区別し、必須パラメタが未指定または値なしの場合はエラーになります。</li>
+        <li><strong>レコードの識別子:</strong> 下の表の JVNDB-2026-000101 のような形は JVN iPedia の識別子として示す教材用の架空番号です。JVN#12345678 のように # で始まる8桁の番号は Japan Vulnerability Notes（JVN）の脆弱性識別番号で、形が違うので混ぜません。</li>
+        <li><strong>3つの日付:</strong> 発見日・発行日・更新日は別の日付です。本教材では datePublic 系が発見日、dateFirstPublished 系が発行日、datePublished 系が更新日を表します。</li>
+      </ul>
+      <div class="tablewrap">
+        <table class="wrap">
+          <caption>getVulnOverviewList の主なパラメータ（feed=hnd）</caption>
+          <thead><tr><th>パラメータ</th><th>意味・値・既定値</th></tr></thead>
+          <tbody>
+            <tr><td>method</td><td>必須。固定値 getVulnOverviewList を指定する</td></tr>
+            <tr><td>feed</td><td>必須。hnd を指定する</td></tr>
+            <tr><td>keyword</td><td>脆弱性概要情報への部分一致で絞る。大文字小文字の区別なし。ワイルドカード * は指定不可</td></tr>
+            <tr><td>severity</td><td>CVSS 深刻度の区分。n: なし、l: 注意、m: 警告、h: 重要、c: 緊急。数値の下限で絞るパラメータではない</td></tr>
+            <tr><td>cpeName / vendorId / productId</td><td>製品の指定方法。これらのうち1つだけ指定できる。cpeName は cpe:/{part}:{vendor}:{product} の形で、複数指定時は + で連結する</td></tr>
+            <tr><td>datePublicStartY/M/D・EndY/M/D</td><td>発見日の開始・終了年月日（年は4桁、月と日は2桁）</td></tr>
+            <tr><td>datePublishedStartY/M/D・EndY/M/D</td><td>更新日の開始・終了年月日（年は4桁、月と日は2桁）</td></tr>
+            <tr><td>dateFirstPublishedStartY/M/D・EndY/M/D</td><td>発行日の開始・終了年月日（年は4桁、月と日は2桁）</td></tr>
+            <tr><td>rangeDatePublic / rangeDatePublished / rangeDateFirstPublished</td><td>それぞれ発見日・更新日・発行日の範囲指定。n: 範囲指定なし、w: 過去1週間、m: 過去1ヶ月。いずれも指定しなければ既定は w</td></tr>
+            <tr><td>startItem / maxCountItem</td><td>エントリ開始位置（既定1）／エントリ取得件数（既定50、上限50）</td></tr>
+            <tr><td>lang</td><td>表示言語。ja: 日本語（既定）、en: 英語</td></tr>
+            <tr><td>vector</td><td>CVSS 基本評価基準。CVSS:3.0/AV:N/AC:L/... の形で、評価基準パラメタを / で連結する</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">過去1週間は当日を含む7日間です（当日が6/18の場合、6/12〜6/18）。過去1ヶ月は前月の同一日付から当日までです。日付を年月日で指定したカテゴリでは、範囲指定より年月日指定が優先されます。1つのカテゴリだけを過去1週間にしたいときは、他の2つの範囲指定に n を指定します。指定しないと、発見日・更新日・発行日の3カテゴリすべてに既定の w（過去1週間）が効きます。複数の条件はすべて満たすレコードだけを残します。</p>
+    </section>
+    <section>
+      <h2>応答レコード（架空・10件）</h2>
+      <p class="note">すべての問題でこの10件を使います。CVE ID の欄が「なし」のレコードは、CVE ID が付けられていないものとして扱います。</p>
+      <div class="tablewrap"><table id="dataTable"></table></div>
+    </section>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details id="ref" class="card ref"><summary>パラメータの早見表</summary>
+      <p class="mono">method=getVulnOverviewList、feed=hnd は必須で固定</p>
+      <p class="mono">keyword=: 概要情報への部分一致</p>
+      <p class="mono">severity=: n なし／l 注意／m 警告／h 重要／c 緊急（数値の下限ではない）</p>
+      <p class="mono">datePublishedStartY/M/D・EndY/M/D: 更新日の年月日</p>
+      <p class="mono">dateFirstPublishedStartY/M/D・EndY/M/D: 発行日の年月日</p>
+      <p class="mono">rangeDatePublic／rangeDatePublished／rangeDateFirstPublished: n なし／w 過去1週間／m 過去1ヶ月。未指定なら既定 w</p>
+      <p class="mono">年月日を指定したカテゴリでは範囲指定より年月日指定が優先</p>
+      <p class="mono">maxCountItem: 既定50・上限50。startItem: 既定1</p>
+      <p class="mono">パラメータ名とメソッド名は大文字小文字を区別する。複数条件はすべて満たすものだけ</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"updated-date-by-jvndb-id", format:"date", placeholder:"例: 2026-06-02",
+    prompt:"レコード「JVNDB-2026-000102」の更新日（datePublished）を入力する（発行日ではない。日付は YYYY-MM-DD の形で書く）",
+    hint:"表で識別子が JVNDB-2026-000102 の行を探します。その行の「更新日」の列を見ます。発行日とは別の列です。",
+    wrong:"発行日（2026-05-17）になっていませんか。この行は発行後に更新されています。更新日の列を読みます。",
+    explanation:"JVNDB-2026-000102 の発行日は2026-05-17、更新日は2026-06-02です。問われているのは更新日なので、答えは2026-06-02です。",
+    accept:["2026-06-02"], reject:["2026-05-17","2026-05-10"] },
+  { id:"cve-id-or-none", format:"cve-or-none", placeholder:"CVE ID か「なし」を入力",
+    prompt:"レコード「JVNDB-2026-000103」の CVE ID を入力する。表で CVE ID が「なし」とある場合は、そのまま「なし」と入力する（JVNDB ID ではない）",
+    hint:"JVNDB ID と CVE ID は別の欄です。JVNDB-2026-000103 の行で CVE ID の列を確かめます。無い場合は識別子を作らず「なし」と書きます。",
+    wrong:"JVNDB ID そのもの（JVNDB-2026-000103）や、別のレコードの CVE ID になっていませんか。このレコードの CVE ID 欄は「なし」です。",
+    explanation:"JVNDB ID はどのレコードにもありますが、CVE ID は付けられていないレコードもあります。JVNDB-2026-000103 の CVE ID は「なし」です。",
+    accept:["なし"], reject:["JVNDB-2026-000103","CVE-2026-91002"] },
+  { id:"severity-filter-count", format:"int", placeholder:"件数を整数で入力",
+    prompt:"フィルタ severity=h に一致するレコードの件数を入力する。severity は数値の下限ではなく深刻度の区分を表し、h は「重要」である",
+    hint:"表の深刻度の列で、区分が h（重要）の行を数えます。数値の大小とは比べません。",
+    wrong:"レコード全体の件数（10）や、緊急（c）も含めた件数（8）になっていませんか。severity=h は区分が h の行だけを数えます。",
+    explanation:"区分 h（重要）は JVNDB-2026-000102、JVNDB-2026-000105、JVNDB-2026-000106、JVNDB-2026-000108、JVNDB-2026-000110 の5件です。",
+    accept:["5"], reject:["10","8"] },
+  { id:"keyword-filter-count", format:"int", placeholder:"件数を整数で入力",
+    prompt:"フィルタ keyword=みずき に一致するレコードの件数を入力する。keyword は脆弱性概要情報への部分一致で絞る",
+    hint:"概要の列の文章に「みずき」という文字がどこかに含まれる行を数えます。文章全体や製品名が正確に一致しなくても数えます。",
+    wrong:"みずきWebサーバに関する行だけの3件になっていませんか。JVNDB-2026-000108 の概要にも「みずき」が含まれています。概要の文章で数えます。",
+    explanation:"概要に「みずき」を含むのは JVNDB-2026-000101、JVNDB-2026-000102、JVNDB-2026-000103、JVNDB-2026-000108 の4件です。JVNDB-2026-000108 の概要には連携相手としてみずきWebサーバが書かれています。",
+    accept:["4"], reject:["3","10"] },
+  { id:"updated-range-count", format:"int", placeholder:"件数を整数で入力",
+    prompt:"更新日（datePublished）が2026-06-01〜2026-06-30（どちらも含む）のレコードの件数を入力する。発見日・発行日の条件は付けない（rangeDatePublic=n、rangeDateFirstPublished=n とする）",
+    hint:"更新日の列で2026-06-01以上2026-06-30以下の行を数えます。ちょうど2026-06-01の行も含みます。発行日の列とは取り違えないでください。",
+    wrong:"発行日で数えた件数（2）や、終了日を付けずに2026-06-01以降で数えた件数（6）になっていませんか。datePublished は更新日で、開始日と終了日の両方を含みます。",
+    explanation:"更新日が2026-06-01〜2026-06-30に入るのは、JVNDB-2026-000102（06-02）、JVNDB-2026-000104（06-01）、JVNDB-2026-000108（06-20）の3件です。",
+    accept:["3"], reject:["2","6"] },
+  { id:"severity-and-updated-count", format:"int", placeholder:"件数を整数で入力",
+    prompt:"severity=h かつ更新日（datePublished）が2026-06-01〜2026-06-30（どちらも含む）の両方に一致するレコードの件数を入力する。発見日・発行日の条件は付けない（rangeDatePublic=n、rangeDateFirstPublished=n とする）。複数の条件はすべて満たすものだけを数える",
+    hint:"まず区分 h の行だけに絞り、次に更新日が6月中の行だけを残します。片方の条件だけの件数とは違います。",
+    wrong:"区分 h だけの件数（5）や、更新日が6月の件数（3）になっていませんか。答えは両方の条件を満たす件数です。",
+    explanation:"区分 h のうち更新日が6月は JVNDB-2026-000102（06-02）と JVNDB-2026-000108（06-20）の2件です。JVNDB-2026-000104 は更新日が6月ですが区分 c なので外れます。",
+    accept:["2"], reject:["5","3"] },
+  { id:"default-date-range-count", format:"int", placeholder:"件数を整数で入力",
+    prompt:"今日を2026-07-22として、発見日・更新日・発行日の範囲も日付指定も一切指定しない getVulnOverviewList のリクエストに一致するレコードの件数を入力する（3カテゴリとも既定の範囲が効く）",
+    hint:"既定は過去1週間（当日を含む7日間）で、発見日・更新日・発行日の3カテゴリすべてに効きます。3つの日付がすべて2026-07-16〜07-22に入る行だけを数えます。1つのカテゴリだけでは数えません。",
+    wrong:"更新日だけが過去1週間の件数（2）になっていませんか。既定は3カテゴリすべてに効くため、3日付すべてが範囲内の行だけが残ります。",
+    explanation:"今日2026-07-22から過去1週間は2026-07-16〜07-22です。発見日・発行日・更新日の3日付がすべてこの範囲に入るのは JVNDB-2026-000110（07-20、07-22、07-22）の1件だけです。JVNDB-2026-000107 は更新日07-18が範囲内でも、発見日07-01と発行日07-10が範囲外なので外れます。",
+    accept:["1"], reject:["2","10"] },
+  { id:"build-getvulnoverviewlist-params", format:"param", placeholder:"例: method=getVulnOverviewList&feed=hnd&severity=h&...",
+    prompt:"次の条件で getVulnOverviewList を呼ぶパラメータを1行にまとめて入力する。条件: method は getVulnOverviewList（固定）、feed は hnd、severity=h（重要）、更新日は2026-06-01から2026-06-30まで（datePublished の開始・終了を年月日で指定し、月と日は2桁で書く）、発見日の範囲指定は n、発行日の範囲指定は n、maxCountItem=10。順番は method、feed、severity、datePublishedStartY、datePublishedStartM、datePublishedStartD、datePublishedEndY、datePublishedEndM、datePublishedEndD、rangeDatePublic、rangeDateFirstPublished、maxCountItem とし、区切りは & とする（rangeDatePublished は入れない。更新日は年月日で指定するため）",
+    hint:"method と feed は必須で、値は固定のものを入れます。日付は YYYY-MM-DD と書かず、datePublishedStartY=2026 のように年・月・日を別パラメータに分けます。月と日は06、01のように2桁にします。severity の値は数値ではなく区分の文字です。",
+    wrong:"順番が資料や問題文の指定と違う、または月や日が1桁（6、1）になっていませんか。method、feed、severity、datePublishedStartY、datePublishedStartM、datePublishedStartD、datePublishedEndY、datePublishedEndM、datePublishedEndD、rangeDatePublic、rangeDateFirstPublished、maxCountItem の順に & でつないでください。",
+    explanation:"答えは method=getVulnOverviewList&feed=hnd&severity=h&datePublishedStartY=2026&datePublishedStartM=06&datePublishedStartD=01&datePublishedEndY=2026&datePublishedEndM=06&datePublishedEndD=30&rangeDatePublic=n&rangeDateFirstPublished=n&maxCountItem=10 です。更新日に年月日を指定したカテゴリでは年月日指定が範囲指定より優先されます。発見日と発行日は n（範囲指定なし）にして、既定の過去1週間で絞られないようにしています。",
+    accept:["method=getVulnOverviewList&feed=hnd&severity=h&datePublishedStartY=2026&datePublishedStartM=06&datePublishedStartD=01&datePublishedEndY=2026&datePublishedEndM=06&datePublishedEndD=30&rangeDatePublic=n&rangeDateFirstPublished=n&maxCountItem=10"],
+    reject:["method=getVulnOverviewList&feed=hnd&severity=h&datePublishedStartY=2026&datePublishedStartM=6&datePublishedStartD=1&datePublishedEndY=2026&datePublishedEndM=6&datePublishedEndD=30&rangeDatePublic=n&rangeDateFirstPublished=n&maxCountItem=10","feed=hnd&method=getVulnOverviewList&severity=h&datePublishedStartY=2026&datePublishedStartM=06&datePublishedStartD=01&datePublishedEndY=2026&datePublishedEndM=06&datePublishedEndD=30&rangeDatePublic=n&rangeDateFirstPublished=n&maxCountItem=10"] }
+];
+
+const FORMAT_EXAMPLE = {
+  date:"2026-06-02 のような YYYY-MM-DD の形で書いてください",
+  "cve-or-none":"CVE-2026-91001 のような CVE ID か、無い場合は「なし」と書いてください",
+  int:"半角の数字だけで書いてください（例: 3）",
+  param:"method=getVulnOverviewList&feed=hnd&severity=h&datePublishedStartY=2026&datePublishedStartM=06&datePublishedStartD=01&... のような形で書いてください"
+};
+
+// Fictional records (all made up for this lesson). Dates are YYYY-MM-DD
+// strings, so lexicographic comparison matches chronological order.
+const RECORDS = [
+  { jvndb:"JVNDB-2026-000101", cve:"CVE-2026-91001", overview:"みずきWebサーバの脆弱性に関する概要", severity:"c", discovered:"2026-03-20", firstPublished:"2026-04-08", updated:"2026-04-08" },
+  { jvndb:"JVNDB-2026-000102", cve:"CVE-2026-91002", overview:"みずきWebサーバの脆弱性に関する概要", severity:"h", discovered:"2026-05-10", firstPublished:"2026-05-17", updated:"2026-06-02" },
+  { jvndb:"JVNDB-2026-000103", cve:"なし", overview:"みずきWebサーバの脆弱性に関する概要", severity:"m", discovered:"2026-05-10", firstPublished:"2026-05-17", updated:"2026-05-17" },
+  { jvndb:"JVNDB-2026-000104", cve:"CVE-2026-91004", overview:"はるな通信アプリの脆弱性に関する概要", severity:"c", discovered:"2026-05-25", firstPublished:"2026-06-01", updated:"2026-06-01" },
+  { jvndb:"JVNDB-2026-000105", cve:"CVE-2026-91005", overview:"はるな通信アプリの脆弱性に関する概要", severity:"h", discovered:"2026-06-10", firstPublished:"2026-06-15", updated:"2026-07-03" },
+  { jvndb:"JVNDB-2026-000106", cve:"CVE-2026-91006", overview:"つくば帳票ツールの脆弱性に関する概要", severity:"h", discovered:"2026-04-15", firstPublished:"2026-04-22", updated:"2026-04-22" },
+  { jvndb:"JVNDB-2026-000107", cve:"CVE-2026-91007", overview:"つくば帳票ツールの脆弱性に関する概要", severity:"l", discovered:"2026-07-01", firstPublished:"2026-07-10", updated:"2026-07-18" },
+  { jvndb:"JVNDB-2026-000108", cve:"CVE-2026-91008", overview:"そら画像ビューアの脆弱性（みずきWebサーバ連携機能）に関する概要", severity:"h", discovered:"2026-05-20", firstPublished:"2026-05-30", updated:"2026-06-20" },
+  { jvndb:"JVNDB-2026-000109", cve:"CVE-2026-91009", overview:"そら画像ビューアの脆弱性に関する概要", severity:"c", discovered:"2026-03-20", firstPublished:"2026-03-31", updated:"2026-03-31" },
+  { jvndb:"JVNDB-2026-000110", cve:"なし", overview:"はるな通信アプリの脆弱性に関する概要", severity:"h", discovered:"2026-07-20", firstPublished:"2026-07-22", updated:"2026-07-22" }
+];
+const SEVERITY_LABEL = { n:"なし", l:"注意", m:"警告", h:"重要", c:"緊急" };
+
+// Independent checks for the answers above.
+{
+  const byId = id => RECORDS.find(r => r.jvndb === id);
+  const inJune = d => d >= "2026-06-01" && d <= "2026-06-30";
+  console.assert(byId("JVNDB-2026-000102").firstPublished === "2026-05-17" && byId("JVNDB-2026-000102").updated === "2026-06-02" && byId("JVNDB-2026-000102").discovered === "2026-05-10", "dates of JVNDB-2026-000102");
+  console.assert(byId("JVNDB-2026-000103").cve === "なし", "CVE ID of JVNDB-2026-000103");
+  console.assert(RECORDS.filter(r => r.severity === "h").length === 5, "severity=h count");
+  console.assert(RECORDS.filter(r => r.severity === "h" || r.severity === "c").length === 8, "trap: h and c count");
+  console.assert(RECORDS.filter(r => r.overview.includes("みずき")).length === 4, "keyword=みずき count");
+  console.assert(RECORDS.filter(r => inJune(r.updated)).length === 3, "datePublished June count");
+  console.assert(RECORDS.filter(r => inJune(r.firstPublished)).length === 2, "trap: firstPublished June count");
+  console.assert(RECORDS.filter(r => r.updated >= "2026-06-01").length === 6, "trap: without end date");
+  console.assert(RECORDS.filter(r => r.severity === "h" && inJune(r.updated)).length === 2, "severity=h and June updated count");
+  const inPastWeek = d => d >= "2026-07-16" && d <= "2026-07-22";
+  console.assert(RECORDS.filter(r => inPastWeek(r.discovered) && inPastWeek(r.firstPublished) && inPastWeek(r.updated)).map(r => r.jvndb).join(",") === "JVNDB-2026-000110", "default past-week count");
+  console.assert(RECORDS.filter(r => inPastWeek(r.updated)).length === 2, "trap: updated-only past-week count");
+  const combined = RECORDS.filter(r => r.severity === "h" && inJune(r.updated));
+  console.assert(combined.map(r => r.jvndb).join(",") === "JVNDB-2026-000102,JVNDB-2026-000108", "built params match two records");
+  const expected = ["2026-06-02","なし","5","4","3","2","1","method=getVulnOverviewList&feed=hnd&severity=h&datePublishedStartY=2026&datePublishedStartM=06&datePublishedStartD=01&datePublishedEndY=2026&datePublishedEndM=06&datePublishedEndD=30&rangeDatePublic=n&rangeDateFirstPublished=n&maxCountItem=10"];
+  console.assert(TASKS.map(t => t.accept[0]).join("|") === expected.join("|"), "accept list matches computed answers");
+  console.assert(TASKS.every(t => t.reject.every(r => !t.accept.includes(r))), "rejects never equal accepts");
+}
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+function normalizeAnswer(task, raw){
+  const s = stripCommon(raw);
+  if (task.format === "int") return s.replace(/^\+/, "").replace(/^0+(?=\d)/, "");
+  // Parameter names, method and values are case-sensitive in the real API,
+  // so the param-building answer is not lowercased.
+  if (task.format === "param") return s;
+  return s.toLowerCase();
+}
+function formatOk(task, raw){
+  const s = stripCommon(raw);
+  if (task.format === "date") return /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s);
+  if (task.format === "cve-or-none") return s === "なし" || /^CVE-\d{4}-\d{5}$/i.test(s);
+  if (task.format === "int") return /^[+-]?\d+$/.test(s);
+  if (task.format === "param") return /^method=getVulnOverviewList&feed=hnd&severity=[nlmhc]&datePublishedStartY=\d{4}&datePublishedStartM=\d{2}&datePublishedStartD=\d{2}&datePublishedEndY=\d{4}&datePublishedEndM=\d{2}&datePublishedEndD=\d{2}&rangeDatePublic=n&rangeDateFirstPublished=n&maxCountItem=\d+$/.test(s);
+  return false;
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+(function renderData(){
+  const head = el("tr", {},
+    el("th", {}, "JVNDB ID"),
+    el("th", {}, "CVE ID"),
+    el("th", {}, "概要（keyword の対象）"),
+    el("th", {}, "深刻度（severity）"),
+    el("th", {}, "発見日"),
+    el("th", {}, "発行日"),
+    el("th", {}, "更新日"));
+  const body = RECORDS.map(r => el("tr", {},
+    el("td", {}, r.jvndb),
+    el("td", {}, r.cve),
+    el("td", {}, r.overview),
+    el("td", {}, r.severity + "（" + SEVERITY_LABEL[r.severity] + "）"),
+    el("td", {}, r.discovered),
+    el("td", {}, r.firstPublished),
+    el("td", {}, r.updated)));
+  $("dataTable").append(el("caption", {}, "応答レコードの表（架空・10件。深刻度は severity の区分で与えられています）"), el("thead", {}, head), el("tbody", {}, ...body));
+})();
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(task, a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(row.task, raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(row.task, raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(row.task, cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("rules").open = false;
+  $("ref").open = false;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

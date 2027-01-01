@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SQLインジェクションを読む：プレースホルダと動的SQL、LIKEの例外</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>SQLインジェクションを読む：プレースホルダと動的SQL、LIKEの例外 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>はじめに（できるようになること・進め方・解く順番）</summary>
+      <p><strong>できるようになること:</strong> 入力をSQL文字列に連結する形からSQLインジェクションを見分け、プレースホルダ・動的SQL・LIKEエスケープの対策を読めるようになります。</p>
+      <p><strong>進め方:</strong> 単一選択は1つ、複数選択はすべて選んで「回答」を押します。不正解時は選んだ理由が1行ずつ出ます。</p>
+      <p><strong>解く順番:</strong> 順不同です。先に早見表§2・§3を読むと進めやすくなります。再読み込みで最初に戻ります。</p>
+    </details>
+    <details class="card guide">
+      <summary>前提知識・この教材の範囲・記録について</summary>
+      <p><strong>前提知識:</strong> 前提教材は ipa-secure-c-danger（C言語の危険な関数と安全な代替）です。SQLの SELECT … WHERE の基本形、プレースホルダ、識別子、LIKE の記号は、下の早見表と各問の材料でその都度説明するため、事前に知らなくても早見表と材料だけで解けます。根拠は早見表と材料だけにし、一般知識で補わないでください。</p>
+      <p><strong>この教材の範囲:</strong> 扱うのは、入力の文字列連結によるSQLインジェクションの読み取りと、プレースホルダ・動的SQL・LIKEエスケープによる対策に絞ります。順位・統計・特定製品の仕様の細部は扱わず、IPAの資料の版・順序・網羅性は断定しません。プレースホルダは教材上の表記として ? と書き、LIKEではエスケープ文字を \ とし ESCAPE '\' を指定する前提で読みます。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。教材に出てくる店名・キーワード・コード片はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>早見表</h2>
+      <div class="docsec">
+        <h3>§1 SQLインジェクションとは</h3>
+        <p><strong>定義:</strong> 利用者の入力をSQL文字列に連結して組み立てると、入力が値ではなくSQLの条件などの構文として解釈され、検索条件などが書き換わる弱点です。例: title = ' に ' OR '1'='1 を付けると、条件は '' OR '1'='1' になり、真でないはずの行にも当たります。</p>
+        <p><strong>数字に見える入力でも:</strong> 引用符なしで price &gt; に数値に見える文字列を連結しても、入力はそのままSQLに入ります。長さや見た目ではなく、連結しているかどうかで読みます。</p>
+        <p><strong>区別:</strong> ブラウザでスクリプトが実行されるXSS、受け取ったURLを行先に使うオープンリダイレクト、長すぎる入力がメモリをあふれるバッファオーバーフローとは、別の場所の問題です。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 プレースホルダと動的SQL</h3>
+        <p><strong>プレースホルダ:</strong> SQLの構造はコード側で固定し、値は ? の位置に値として渡します（バインドします）。単一引用符などを含む入力でも、条件の構文として再解釈されません。教材ではプレースホルダを ? と書きます。</p>
+        <p><strong>動的SQL:</strong> 変えてよいのは、コード側の固定文字列の断片の組み合わせです。任意条件は AND author = ? のような断片を選んで組み立て、値は断片に連結しません。SQL全体を値として渡すことはできません。</p>
+        <p><strong>識別子とIN:</strong> テーブル名・列名・並び順の列名のような識別子は、値のプレースホルダでは差し替えられません。サーバ側の許可リストにある固定文字列へ対応づけます。INは値の個数だけ (?, ?, ?) の形にし、各値をバインドします。カンマ区切りの1文字列は1つの値であり、複数の値には展開されません。</p>
+        <p><strong>基本でない対策と併行する確認:</strong> 禁止語の除去や単一引用符の置換（エスケープ）だけに頼らず、連結をやめて値を分けることを基本にします。値として渡しても、型・範囲・長さの確認は併せて行います。</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 LIKEの例外</h3>
+        <p><strong>LIKEパターン:</strong> LIKE のパターンでは、% は任意の文字列、_ は任意の1文字を表すワイルドカードです。パターン全体をプレースホルダの値として渡しても、キーワード中の % と _ はワイルドカードとして残ります。</p>
+        <p><strong>エスケープの順序:</strong> この教材ではエスケープ文字を \ とし、ESCAPE '\' を指定する前提にします。エスケープ文字自体を先にエスケープし、次に % と _ をエスケープしてから、前後に % を付け、パターンを値として渡します。順序を逆にすると、エスケープが二重になり、元の文字列どおりに当たりません。</p>
+        <p><strong>区別:</strong> 単一引用符は値として渡せば構文になりませんが、% と _ はパターンの内側の記号です。プレースホルダで防げる問題と、パターンのエスケープがいる問題を分けます。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。単一選択4問・複数選択4問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>早見表</summary>
+      <p><strong>SQLインジェクション:</strong> 入力をSQL文字列に連結すると、値ではなく構文として解釈され条件が書き換わります。</p>
+      <p><strong>プレースホルダ:</strong> 構造はコードで固定し、値は値として渡します。識別子は許可リストの固定文字列へ対応づけます。</p>
+      <p><strong>動的SQL:</strong> 任意条件は固定断片の組み合わせで組み立てます。INは個数だけプレースホルダを合わせます。</p>
+      <p><strong>LIKE:</strong> パターン中の % と _ はワイルドカードとして残ります。エスケープ文字を先にエスケープしてから % と _ を処理します。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [{"id":"identify-concat-sqli","multiple":false,"accept":["b"],"reject":["a","c"],"prompt":"文字列連結で組み立てる検索SQLの問題を1つ選ぶ","material":["架空の書籍検索アプリ「みずき文庫」（架空の書店名）です。タイトル検索のSQLを、入力 keyword を文字列の連結で組み立てています。","コード: sql = \"SELECT title FROM books WHERE title = '\" + keyword + \"'\"","keyword に ' OR '1'='1（先頭の単一引用符から始まる文字列）を入れると、組み立てられるSQLは ... WHERE title = '' OR '1'='1' になります。早見表§1と比べます。"],"hint":"入力が、値として比較されるか、SQLの条件文そのものの一部になるかを見ます。","explanation":"正解は b です。入力がSQL文字列に連結されるため、値ではなく構文として解釈され、条件が '' OR '1'='1' の形に書き換わります。a の XSS はブラウザでスクリプトが実行される形で埋め込み先が違い、c のバッファオーバーフローは長さの問題であり、d のオープンリダイレクトは行先URLの問題で、いずれもこの原因ではありません。","choices":[{"key":"a","text":"XSS（入力がブラウザでスクリプトとして実行される問題）","why":"埋め込み先はHTMLではなくSQL文字列です。XSSではありません。"},{"key":"b","text":"SQLインジェクション（入力が値ではなくSQLの構文として解釈される）","why":"連結により入力が条件の構文そのものになり、条件が書き換わります。"},{"key":"c","text":"バッファオーバーフロー（長すぎる入力がメモリをあふれる問題）","why":"原因は入力の長さではなく、SQL文字列への連結です。"},{"key":"d","text":"オープンリダイレクト（受け取ったURLを行先に使う問題）","why":"行先URLの問題ではなく、SQL文字列への連結が原因です。"}]},{"id":"spot-direct-concatenation","multiple":true,"accept":["a,c,d,f"],"reject":["a,c,d","a,b,c,d,f"],"prompt":"利用者の入力をSQL文字列に直接連結している形をすべて選ぶ","material":"書籍検索のSQL組み立て方針をレビューします。SQL文字列に利用者の入力を直接つないでいる形を選ぶ問題です。プレースホルダ（値の差し込み位置を示す ?）に値を渡す形は連結ではありません。早見表§1・§2と比べます。","hint":"SQL文字列を組み立てるコードの中で、入力変数が文字列としてつながれているかを見ます。数値に見える入力やLIKE検索、並び順も同じ見方で確認します。","explanation":"正解は a・c・d・f です。a の検索値、c の数値に見える最小価格、d の並び順の指定、f のLIKEパターンは、いずれも入力がSQL文字列へ直接連結されています。b と e はプレースホルダへ値をバインドする形であり、文字列連結ではありません。","choices":[{"key":"a","text":"\"SELECT title FROM books WHERE author = '\" + author + \"'\" のように、検索値を引用符で囲んで連結する","why":"検索値がSQL文字列に直接入ります。値ではなく構文の一部になります。"},{"key":"b","text":"sql = \"SELECT title FROM books WHERE author = ?\" として、author を値としてバインドする","why":"SQL文字列は固定され、値は値として渡されます。連結ではありません。"},{"key":"c","text":"\"SELECT title FROM books WHERE price > \" + minPrice のように、数値に見える最小価格を連結する","why":"数字に見えても連結自体が残ります。入力の文字列がそのままSQLに入ります。"},{"key":"d","text":"\"SELECT title FROM books ORDER BY \" + sortName のように、並び替えの列名を連結する","why":"列名の文字列がSQL文字列に直接入ります。識別子を連結で渡しています。"},{"key":"e","text":"sql = \"SELECT title FROM books WHERE price > ?\" として、minPrice を値としてバインドする","why":"値はプレースホルダで渡されます。数値でも連結しません。"},{"key":"f","text":"\"SELECT title FROM books WHERE title LIKE '%\" + keyword + \"%'\" のように、LIKEパターンの文字列を連結する","why":"パターン文字列自体がSQL文字列に入ります。連結の対象です。"}]},{"id":"explain-placeholder-separation","multiple":false,"accept":["c"],"reject":["a","b"],"prompt":"プレースホルダで値を渡す理由として正しいものを1つ選ぶ","material":["見直し後のコードです。sql = \"SELECT title FROM books WHERE title = ?\" とし、keyword の値をSQL文字列とは分けて値として渡します（バインドします）。","keyword が ' OR '1'='1 でも、SQLの構造は固定され、その値は「タイトルがこの文字列そのものと一致するか」の比較に使われます。早見表§2と比べます。"],"hint":"SQL文字列そのものが入力で変わるか、変わらないかを見ます。引用符が消えたり変換されたりする話とは分けます。","explanation":"正解は c です。SQLの構造はコード側で固定され、入力は値として渡されるため、引用符などが条件の構文として再解釈されません。a は削除の誤り、b はエスケープに埋め込まれるという取り違え、d は検証が一切不要になるという広すぎる主張です。","choices":[{"key":"a","text":"入力中の単一引用符が削除されるため、構文が変わらなくなる","why":"引用符が削除されるわけではありません。その文字列自体が値として比較されます。"},{"key":"b","text":"入力がエスケープ処理を経てSQL文字列に埋め込まれるため、安全になる","why":"安全性はエスケープの有無ではなく、値とSQL文字列が分けられることです。"},{"key":"c","text":"SQLの構造は固定され、入力は値として渡されるため、引用符などが構文として再解釈されない","why":"構造と値が分けられているため、入力は条件の意味を変えません。"},{"key":"d","text":"プレースホルダを使えば、列名や並び順も含め、入力検証は一切不要になる","why":"列名などの識別子は値のプレースホルダでは差し替えられず、値の検証も残ります。"}]},{"id":"choose-value-countermeasures","multiple":true,"accept":["a,d,f"],"reject":["a,d","a,d,f,c"],"prompt":"値に対するSQLインジェクション対策として正しいものをすべて選ぶ","material":"対策の基本は、値とSQL文字列を分けることです。早見表§2と比べ、次の対策のうち正しいものをすべて選びます。","hint":"値を誰がどう渡すかを見ます。禁止語の除去や引用符の置換だけに頼る形、識別子を値として渡す形を分けます。","explanation":"正解は a・d・f です。a は値をプレースホルダで渡す基本形、d は数値でも連結しない形、f は値としての型・範囲の確認を併せて行う形です。b は識別子を値にできず、c は禁止語の有無だけでは構文への埋め込み自体を防げず、e は引用符の置換だけに頼る形であり、いずれも基本対策になりません。","choices":[{"key":"a","text":"検索キーワードや条件の値は、SQL文字列に連結せずプレースホルダで値を渡す","why":"値とSQL文字列を分ける基本形です。"},{"key":"b","text":"テーブル名や列名も、プレースホルダの値として差し替える","why":"識別子は値のプレースホルダでは差し替えられません。固定文字列から選ぶ必要があります。"},{"key":"c","text":"OR や -- のような禁止語がなければ、連結したままで十分である","why":"禁止語がないことでは、入力が構文になる問題は解けません。"},{"key":"d","text":"数値の項目でも、数字に見えても文字列連結せずプレースホルダで渡す","why":"数値に見える入力も、文字列として連結すればSQLに入ります。値として渡します。"},{"key":"e","text":"単一引用符を二つに置き換えるエスケープだけで、連結を対策の基本にする","why":"置換だけを基本にする形です。値とSQL文字列を分ける対策が基本です。"},{"key":"f","text":"プレースホルダに加えて、値の型・範囲・長さも確認する","why":"値として渡しても、型と範囲の妥当性は別に確認します。"}]},{"id":"dynamic-optional-conditions","multiple":false,"accept":["b"],"reject":["a","c"],"prompt":"任意の検索条件を加える動的SQLの組み立て方を選ぶ","material":["書籍検索では、著者とカテゴリの条件は入力されたときだけ加えたい場面です。現在のコードは、条件の有無にかかわらずSQL文字列に値を連結して組み立てています。","例: sql = \"SELECT title FROM books WHERE 1 = 1\"; 著者があれば sql += \" AND author = '\" + author + \"'\" と値を連結する。動的SQLの組み立て方を1つ選びます。早見表§2と比べます。"],"hint":"動的にしてよいのは、条件を加えるかどうかの固定された断片の組み合わせです。値そのものは断片に連結せず、プレースホルダで渡します。","explanation":"正解は b です。加える条件自体はコード側の固定文字列（AND author = ? など）から選び、値はプレースホルダで渡すため、条件の有無で構造を変えても入力は構文になりません。a は従来の連結、c はSQL全体を値にする誤り、d は置換に頼る形です。","choices":[{"key":"a","text":"著者の有無に応じて断片を変えつつ、値は引用符で囲んで連結し続ける","why":"条件の断片を変えても、値を連結すれば構文への埋め込みが残ります。"},{"key":"b","text":"加える条件は固定文字列の断片（例: AND author = ?）から選び、値はプレースホルダで渡す","why":"構造は固定断片で組み立て、値は分けて渡すため、入力は構文になりません。"},{"key":"c","text":"組み立てるSQL全体を1つのプレースホルダの値として渡す","why":"SQLの構造自体は値ではありません。固定されたSQL側に置く必要があります。"},{"key":"d","text":"値を連結するが、単一引用符だけを置き換えてエスケープする","why":"置換だけに頼る形です。断片と値を分ける組み立てに変えます。"}]},{"id":"dynamic-identifiers-and-in-list","multiple":true,"accept":["a,b,e"],"reject":["a,b","a,b,e,c"],"prompt":"並び順などの動的部分の扱いとして正しいものをすべて選ぶ","material":"書籍検索では、表示順（価格順・タイトル順など）を選べる機能と、選んだカテゴリの複数条件で絞る機能があります。個数が変わる部分と、列名のような識別子（テーブル名・列名・並び順の指定）を扱います。早見表§2と比べます。","hint":"値として渡せるものと、コード側で固定しなければならないものを分けます。INの個数は、値そのものではなく個数だけを数えます。","explanation":"正解は a・b・e です。a と e は識別子をサーバ側の許可リストの固定文字列に対応づける形、b はINの値の個数だけプレースホルダの個数を合わせる形です。c はカンマ区切り文字列を1値として渡す誤り、d は識別子を値にする誤り、f は連結のまま長さだけ制限する誤りです。","choices":[{"key":"a","text":"並び順の列名は、受け取った文字列をそのまま連結せず、サーバ側の許可リストにある固定の列名へ対応づける","why":"識別子は固定文字列から選びます。受け取った文字列をそのまま連結しません。"},{"key":"b","text":"カテゴリが3個なら IN (?,?,?) のようにプレースホルダの個数を値の個数に合わせ、各値をバインドする","why":"個数だけを組み立て、各値は値として渡します。"},{"key":"c","text":"IN (?) に「tech,info,misc」のようなカンマ区切り文字列を1つの値としてバインドし、個数は自動で展開される","why":"1つの値は1つの値として比較されます。カンマで区切られた複数の値には展開されません。"},{"key":"d","text":"並び順の列名をプレースホルダの値として差し替える","why":"列名のような識別子は値のプレースホルダでは差し替えられません。"},{"key":"e","text":"表示順の選択肢は「価格順」「タイトル順」の2択にし、コード側の固定したORDER BY文字列へ対応づける","why":"選択肢から固定文字列を選ぶ形です。入力文字列をそのまま連結しません。"},{"key":"f","text":"並び順の文字列は長さだけ制限し、検証せずに連結してよい","why":"長さの制限だけでは、識別子がSQL文字列にそのまま入る問題は解けません。"}]},{"id":"like-wildcards-under-placeholder","multiple":true,"accept":["a,b,d"],"reject":["a,b","a,b,d,c"],"prompt":"プレースホルダでも意図と違う範囲に当たるLIKE検索をすべて選ぶ","material":["タイトル部分一致検索です。sql = \"SELECT title FROM books WHERE title LIKE ? ESCAPE '\\'\" とし、アプリ側で作ったパターン \"%\" + keyword + \"%\" を値としてバインドします（この教材ではエスケープ文字を \\ とし、ESCAPE '\\' で指定する前提です）。","キーワード中の % は任意の文字列、_ は任意の1文字として解釈されます。プレースホルダで渡してもパターンとしての意味が残る入力をすべて選びます。早見表§3と比べます。"],"hint":"% と _ が、パターンの外側から付けたものか、キーワードの中にあるものかを見ます。単一引用符は、値として渡した場合にパターンの意味は持ちません。","explanation":"正解は a・b・d です。a の %、b の _、d の % だけのキーワードは、パターンのワイルドカードとして意図より広く当たります。c の通常の文字列は文字どおりの部分一致として当たるだけであり、e の単一引用符を含む文字列も値として渡されるため、パターンのワイルドカードにはなりません。","choices":[{"key":"a","text":"キーワード「100%」で検索する（% はキーワード中にある）","why":"キーワード中の % がワイルドカードになり、「100」から始まるタイトルなど広く当たります。"},{"key":"b","text":"キーワード「_」で検索する","why":"_ は任意の1文字に当たるため、1文字以上のタイトルに広く当たります。"},{"key":"c","text":"キーワード「SQL」で検索する","why":"通常の文字は文字どおりに当たります。パターンの意味は持ちません。"},{"key":"d","text":"キーワード「%」だけで検索する","why":"% は任意の文字列に当たるため、すべてのタイトルに当たります。"},{"key":"e","text":"キーワードに単一引用符 ' を含む文字列で検索する","why":"値として渡されるため、単一引用符はパターンのワイルドカードにはなりません。"}]},{"id":"design-like-escape-and-bind","multiple":false,"accept":["b"],"reject":["a","c"],"prompt":"LIKE検索を文字どおりの部分一致にする組み立て方を選ぶ","material":"同じ部分一致検索で、% や _ やエスケープ文字 \\ を含むキーワードも、文字どおりの文字列として探せるようにしたい場面です。教材ではエスケープ文字を \\ とし、ESCAPE '\\' を指定する前提です。組み立て方を1つ選びます。早見表§3と比べます。","hint":"エスケープ文字自体を先にエスケープし、次に % と _ をエスケープします。最後にパターンとしてバインドします。","explanation":"正解は b です。エスケープ文字自身を先にエスケープし、% と _ をエスケープしてから前後の % を付け、パターンをプレースホルダで渡します。a はワイルドカードが残り、c は文字を取り除いてしまい元の文字列と一致せず、d はパターンをSQL文字列に連結してしまう形です。","choices":[{"key":"a","text":"プレースホルダで渡すだけとし、% や _ はそのままパターンに含める","why":"値として渡しても、% と _ はパターンのワイルドカードとして残ります。"},{"key":"b","text":"エスケープ文字 \\ 自体を先にエスケープし、次に % と _ をエスケープして、\"%\" + 結果 + \"%\" をプレースホルダで渡し、ESCAPE '\\' を指定する","why":"エスケープの順序とバインドを合わせるため、キーワードは文字どおりに当たります。"},{"key":"c","text":"% と _ をキーワードから取り除いて検索する","why":"取り除くと元の文字列とは違う文字列を探すことになり、文字どおりにはなりません。"},{"key":"d","text":"エスケープしたキーワードをSQL文字列に連結してLIKE条件を組み立てる","why":"パターンをSQL文字列に連結すると、値とSQLの分離が崩れます。値として渡します。"}]}];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.flatMap(k => k.split(",")).every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1 && task.accept[0].split(",").length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "正しいものをすべて選ぶ" : "当てはまるものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "場面と判断の材料: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

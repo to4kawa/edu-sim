@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>セッション管理の読み取り（再生成・タイムアウト・Cookie 属性）</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 2px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 10px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>セッション管理の読み取り（再生成・タイムアウト・Cookie 属性） <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>はじめに</summary>
+      <p><strong>できるようになること:</strong> セッション ID の再生成・生成、タイムアウトの計算、Cookie 属性の読み取り、ログアウト時の無効化を見分けられます。</p>
+      <p><strong>進め方:</strong> 資料を見て選択肢を選び、「回答」を押します。不正解時は選んだ選択肢ごとの理由が表示されます。</p>
+      <p><strong>解く順番:</strong> 順不同です。再読み込みで最初に戻ります。</p>
+    </details>
+    <details class="card">
+      <summary>前提知識と読み方の決まり</summary>
+      <p><strong>前提知識:</strong> 前提教材「認証方式の選択」（sec-authentication）で、知識・所持などの要素の区分や多要素の考え方を扱いました。本教材はその上に、認証後に続くセッションの扱いを重ねます。</p>
+      <p><strong>読み方の決まり:</strong> 単一選択では正しいものを1つ、複数選択ではあてはまるものをすべて選んで「回答」ボタンを押してください。未選択のときは判定しません。選択を書き直すと、その問題の判定は消えます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>数値と用語の前提:</strong> 時刻やタイムアウト値（アイドル15分、絶対8時間、9:00、9:24 など）は教材上の定義・想定です。各問題の材料に、計算に使う定義を書き直しています。特定の製品やブラウザの既定値・細部は断定しません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>資料（規則と8題の一覧）</h2>
+      <div class="docsec">
+        <h3>セッション管理の規則（要点）</h3>
+        <p><strong>再生成:</strong> ログインや権限変更など認証状態が変わるときは、新しいセッション ID を発行し、古い ID を<strong>無効化</strong>します。ログイン前の ID をそのまま使うと、攻撃者が用意した ID にログイン後の状態を付け替える<strong>セッション固定</strong>が成り立ちえます。</p>
+        <p><strong>ID の生成:</strong> サーバが生成する、十分に長く<strong>予測不能なランダム値</strong>にします。連番や、利用者 ID とログイン時刻から規則的に導ける値、クライアントが任意に選んだ値をそのまま採用する設計は退けます。</p>
+        <p><strong>タイムアウト:</strong> <strong>アイドルタイムアウト</strong>は最後の操作から数え、<strong>絶対タイムアウト</strong>はログインから数えます（操作を続けても絶対期限は伸びない、というのが本教材の定義です）。セッションが終わるのは、先に来る方の期限です。</p>
+        <p><strong>ログアウト:</strong> ブラウザの Cookie を削除するだけでは不十分です。サーバ側のセッション記録を<strong>無効化</strong>し、コピーされた ID でも再利用できないようにします。</p>
+        <p><strong>Cookie 属性:</strong> <strong>HttpOnly</strong> は JavaScript から読み取れないようにする属性です（XSS 自体は防ぎません）。<strong>Secure</strong> は HTTPS 接続でのみ送る設計にします。<strong>SameSite=Strict</strong> は他サイト発のリクエストでは送りません。<strong>SameSite=Lax</strong> は他サイト発の POST では原則送りませんが、トップレベルへの GET 遷移などの例外がありえます。</p>
+        <p><strong>置き場所と範囲:</strong> 権限などの状態はサーバ側のセッションに置き、Cookie には ID だけを置きます。署名のない Cookie の値を信用しません。セッション ID を URL に付けず、Cookie の Path や Domain は必要な範囲に絞ります。</p>
+      </div>
+      <div class="tablewrap"><table id="dataTable"></table></div>
+      <p class="note">設計メモ・時刻・Cookie の値はすべて架空です。タイムアウトの定義（アイドル15分、絶対8時間）と Cookie 属性の意味は本教材の資料の定義であり、タイムアウトの定義は各問題にも書き直しています。</p>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>用語の早見表</summary>
+      <p><strong>セッション固定:</strong> ログイン前の ID をログイン後も使い続けさせ、攻撃者が知る ID でログイン後の状態に付け替える攻撃の形。</p>
+      <p><strong>再生成:</strong> 認証状態が変わるタイミングで新しいセッション ID を発行し、古い ID を無効化すること。</p>
+      <p><strong>アイドルタイムアウト:</strong> 最後の操作から一定時間でセッションを終える期限。操作のたびに伸びる。</p>
+      <p><strong>絶対タイムアウト:</strong> ログインから一定時間でセッションを終える期限。操作を続けても伸びない。</p>
+      <p><strong>HttpOnly / Secure / SameSite:</strong> それぞれ「JavaScript からの読み取り制限」「HTTPS でのみ送信」「他サイト発リクエストでの送信制御」を表す Cookie 属性。</p>
+      </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"regenerate-on-login", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"ログイン時のセッション ID の扱いとして正しいものを1つ選ぶ",
+    material:"架空ポータルの設計メモです。ログインしていない訪問者にもセッション ID S1 が発行されます。ログインが成功すると、設計案では S1 のまま利用者情報とひも付け、権限表示だけを切り替えます。攻撃者が事前に S1 の値を知っている場合の危険を考え、ログイン時の扱いとして正しいものを選びます。",
+    hint:"ログイン前から知られている ID を、ログインした後も同じまま使うとどうなるか考えます。ID を変えるだけでなく、古い ID をどう扱うかも見ます。",
+    explanation:"正解は b です。認証状態が変わるログイン成功時に S1 を無効化し、新しいセッション ID を発行して Cookie を置き換えます。a のように同じ ID を使い続けると、ログイン前に用意された ID でログイン後の状態に付け替える「セッション固定」が成り立ちえます。c の URL 付与は履歴やログへの漏えいを招き、d のように発行済みであれば信頼すると、その固定がそのまま通ります。",
+    choices:[
+      { key:"a", text:"S1 のまま利用者情報とひも付け、権限表示だけを切り替える", why:"ログイン前から攻撃者が知る ID を使い続けると、セッション固定の危険があります。ログイン時に新しい ID へ置き換えます。" },
+      { key:"b", text:"ログイン成功時に S1 を無効化し、新しいセッション ID を発行して Cookie を置き換える", why:"認証状態が変わるタイミングで古い ID を無効化し、新しい ID を出すのが再生成です。" },
+      { key:"c", text:"S1 を URL のクエリにも付けて、画面遷移で引き継ぐ", why:"URL に付けると履歴・共有リンク・ログに残って漏えいしやすくなります。引き継ぎは Cookie 側で扱います。" },
+      { key:"d", text:"サーバが一度発行した ID であれば、誰が用意した値でもそのまま信頼する", why:"発行済みかどうかだけで信頼すると、攻撃者が用意した ID で固定される危険を見落とします。" } ] },
+  { id:"unpredictable-session-id", multiple:false, accept:["c"], reject:["a","b"],
+    prompt:"セッション ID の生成方法として正しいものを1つ選ぶ",
+    material:"別の架空ポータルの設計案では、セッション ID を「利用者 ID とログインした時刻（秒単位）をつなげた値」にするとしています。ほかの利用者の ID を推測できないかという観点で、生成方法として正しいものを選びます。",
+    hint:"利用者 ID やログイン時刻は、相手にも推測できる材料です。その材料から規則的に導ける値かどうかを考えます。",
+    explanation:"正解は c です。セッション ID はサーバが生成する、十分に長く予測不能なランダム値にし、利用者情報や時刻から規則的に導けない形にします。a の連番も、b の利用者 ID と時刻の組み合わせも、順序や時刻を絞り込めば推測の手がかりになります。d のようにクライアントが選んだ任意の値をそのまま採用すると、固定の元にもなります。",
+    choices:[
+      { key:"a", text:"1、2、3 と増える連番でも、ログイン前に作られるので十分である", why:"連番は次の値が推測できます。ログイン前かどうかは、推測不能性の代わりにはなりません。" },
+      { key:"b", text:"利用者 ID とログイン時刻（秒単位）の組み合わせであれば、他人には推測できない", why:"利用者 ID は知られやすく、ログイン時刻も絞り込めます。規則的に導ける値は予測の手がかりになります。" },
+      { key:"c", text:"サーバが生成する十分に長く予測不能なランダム値とし、利用者情報や時刻から導けない形にする", why:"サーバ生成の予測不能なランダム値が、ID の生成方法としての基本です。" },
+      { key:"d", text:"クライアントが任意に選んだ値を、サーバがそのままセッション ID として採用する", why:"任意の値をそのまま採用すると、攻撃者にも選んだ値を使わせることになり、固定の元になります。" } ] },
+  { id:"timeout-timeline", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"タイムアウトの時刻計算として正しいものを1つ選ぶ",
+    material:"架空ポータルのメモでは、アイドルタイムアウトを「最後の操作から15分」、絶対タイムアウトを「ログインから8時間」と定義します。利用者は9:00にログインし、9:24に最後の操作をして、その後は操作しませんでした。操作のたびにアイドル期限は伸びます。セッションが終わる時刻として正しいものを選びます。",
+    hint:"アイドル期限は最後の操作（9:24）から数え、絶対期限はログイン（9:00）から数えます。2つの期限のうち、先に来る方を考えます。",
+    explanation:"正解は a です。アイドル期限は9:24の15分後で9:39、絶対期限は9:00の8時間後で17:00です。先に来る9:39にセッションは終わります。b は絶対期限だけを見たもので、c はアイドル期限をログイン直後から数えたもので、d は絶対期限を最後の操作から数えたもので、いずれも定義と一致しません。",
+    choices:[
+      { key:"a", text:"9:39（9:24 の15分後、アイドル期限が先に来る）", why:"9:24 + 15分 = 9:39 で、ログインから8時間の17:00より先に来ます。" },
+      { key:"b", text:"17:00（ログインから8時間）", why:"17:00 は絶対期限ですが、アイドル期限の9:39が先です。操作がない期間も数えます。" },
+      { key:"c", text:"9:15（ログインから15分）", why:"アイドル期限はログイン直後ではなく、最後の操作から数えます。9:24の操作で伸びています。" },
+      { key:"d", text:"17:24（最後の操作から8時間）", why:"絶対期限は最後の操作からではなく、ログインから数えます。この定義では17:00です。" } ] },
+  { id:"logout-invalidate-server", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"ログアウト時の処理として正しいものを1つ選ぶ",
+    material:"架空ポータルのログアウトボタンは、ブラウザ側のセッション Cookie を削除するだけの設計案です。誰かがすでにこのセッション ID の値をコピーして持っている場合を考え、ログアウト時の扱いとして正しいものを選びます。",
+    hint:"手元のブラウザで Cookie を消すことと、サーバ側のセッション記録が消えることは別のことです。コピーされた値がその後も使えるか考えます。",
+    explanation:"正解は b です。ログアウト時はサーバ側のセッション記録を無効化し、その ID では再利用できないようにします。a のように Cookie 削除だけでサーバ側も消えるわけではなく、コピーされた ID はタイムアウトまで有効なままになりえます。c も同じ見落としで、d のように画面が消えることとサーバ側の記録は別です。",
+    choices:[
+      { key:"a", text:"ブラウザの Cookie を削除すれば、サーバ側のセッションも自動で無効化される", why:"Cookie 削除は手元のブラウザの話です。サーバ側の記録を無効化しなければ、コピーされた ID が残ります。" },
+      { key:"b", text:"サーバ側のセッション記録を無効化し、その ID では再利用できないようにする", why:"ログアウト時はサーバ側でも無効化します。コピーされた ID も再利用できなくなります。" },
+      { key:"c", text:"タイムアウトまでコピーされた ID が使えても、ログアウトしたので問題ない", why:"ログアウト後も使える ID が残れば、コピーした側がそのまま操作できてしまいます。" },
+      { key:"d", text:"ブラウザを閉じれば、サーバ側のセッション記録もすべて消える", why:"ブラウザを閉じることとサーバ側の記録は別です。サーバ側の無効化が別に必要です。" } ] },
+  { id:"cookie-attributes-reading", multiple:true, accept:["a","b","c"], reject:["a,b","a,b,c,d"],
+    prompt:"Cookie 属性の読み方として正しいものをすべて選ぶ",
+    material:"架空ポータルがレスポンスで返す Set-Cookie の例は「session_id=…; Path=/portal; HttpOnly; Secure; SameSite=Lax」です。各属性の意味の読み方として正しいものをすべて選びます。属性が付けば「絶対に安全」という言い方になっていないかも見ます。",
+    hint:"HttpOnly は読み取り側の制限、Secure は送る経路の制限、SameSite は他サイト発のリクエストで送るかどうかの制御です。3つは役割が違います。",
+    explanation:"正解は a、b、c です。a は HttpOnly の読み取り制限、b は Secure の HTTPS 限定、c は SameSite=Lax の原則的な制限です。d は HttpOnly が XSS 自体を防ぐという取り違えで、e は Secure が盗難を絶対に防ぐという過剰な言い方です。f は Lax を他サイト発リクエストでも必ず送るという逆の読み方で、Lax は原則として送らない方向の属性です。",
+    choices:[
+      { key:"a", text:"HttpOnly は、JavaScript から Cookie を読み取れないようにし、スクリプトによる読み取りを抑える", why:"HttpOnly は JavaScript からの読み取り制限です。ただし XSS 自体を防ぐ属性ではありません。" },
+      { key:"b", text:"Secure は、HTTPS 接続でのみ Cookie を送る設計にする", why:"Secure は送信経路を HTTPS に限定する属性です。送信させる側の制限であり、盗難を絶対に防ぐ言い方にはなりません。" },
+      { key:"c", text:"SameSite=Lax は、他サイトから発せられた POST などでは原則として Cookie が送られないようにする", why:"Lax は他サイト発の POST では原則送らない方向です。トップレベルへの GET 遷移などの例外がありうる点は Strict と区別します。" },
+      { key:"d", text:"HttpOnly を付ければ、XSS 自体が発生しなくなる", why:"HttpOnly は読み取りを抑えますが、ページにスクリプトが入り込むこと自体は防ぎません。" },
+      { key:"e", text:"Secure を付ければ、Cookie が盗まれることは絶対にない", why:"Secure は送信経路の制限です。端末側で盗まれる可能性まで絶対に防ぐとはいえません。" },
+      { key:"f", text:"SameSite=Lax は、他サイトから発せられたリクエストでも必ず Cookie が送られる", why:"Lax は原則として送らない方向の属性です。常に送るという読み方は逆です。" } ] },
+  { id:"samesite-cross-site-post", multiple:false, accept:["d"], reject:["a","b"],
+    prompt:"SameSite=Strict の Cookie が他サイトの POST でどう扱われるか正しいものを1つ選ぶ",
+    material:"架空ポータルのセッション Cookie には SameSite=Strict が付いています。教材の定義では、Strict は「他のサイトから発せられたリクエストでは Cookie を送らない」です。ログイン中の利用者が、他のサイトにあるフォームからポータルへ POST する場面を考えます。この POST で Cookie がどう扱われるか、正しいものを選びます。",
+    hint:"Strict の定義（他サイト発では送らない）をそのまま場面に当てはめます。HttpOnly や数などの別の属性の役割と混ぜないようにします。",
+    explanation:"正解は d です。定義どおり、Strict の Cookie は他のサイトから発せられた POST では送られません。a は定義の逆で、b は HttpOnly の役割の取り違えです。c のように SameSite だけで対策がすべて完了するとは断定しません。",
+    choices:[
+      { key:"a", text:"Strict でも、他サイトからの POST であれば必ず Cookie は送られる", why:"Strict は他サイト発のリクエストでは送らないと定義されます。定義の逆です。" },
+      { key:"b", text:"HttpOnly が付いていれば、他サイトからの POST でも Cookie は送られない", why:"HttpOnly は JavaScript からの読み取り制限です。送信するかどうかの制御は SameSite の側です。" },
+      { key:"c", text:"SameSite があれば、CSRF 対策は Cookie 属性だけですべて完了する", why:"SameSite は送信を抑える一つの制御です。これだけで対策がすべて完了するとは断定しません。" },
+      { key:"d", text:"Strict の定義により、この他サイト発の POST には Cookie は付かない", why:"Strict は他サイト発のリクエストでは Cookie を送らないと定義されます。" } ] },
+  { id:"server-side-session-data", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"Cookie に置く情報と権限判定の設計として正しいものを1つ選ぶ",
+    material:"架空ポータルの設計案では、利用者の role（権限）を署名なしの Cookie に保存し、サーバはその値をそのまま信用して管理画面の表示を切り替えます。ブラウザが送り返す Cookie の値は書き換えられうることを前提に、設計として正しいものを選びます。",
+    hint:"Cookie の値はクライアント側で作り直せます。権限の判定を、その値そのものに頼ってよいか考えます。",
+    explanation:"正解は a です。権限などの状態はサーバ側で管理するセッションに置き、Cookie にはセッションを見分ける ID だけを置きます。b の「ブラウザが送るので書き換えられない」は前提と反し、c の Base64 化は暗号化ではなく、d の HttpOnly は改ざんを防ぐ属性ではありません。",
+    choices:[
+      { key:"a", text:"権限などの状態はサーバ側のセッションで管理し、Cookie にはセッションを見分ける ID だけを置く", why:"サーバ側で状態を持てば、Cookie の値を書き換えても権限は変わりません。" },
+      { key:"b", text:"ブラウザが送り返す Cookie の値は書き換えられないので、role をそのまま信用してよい", why:"Cookie の値はクライアント側で書き換えられうるため、そのまま信用できません。" },
+      { key:"c", text:"role を Base64 化して保存すれば、暗号化されて改ざんも読解もできない", why:"Base64 は符号化であり暗号化ではありません。元の値を復元でき、保護にはなりません。" },
+      { key:"d", text:"HttpOnly を付ければ、Cookie の role は書き換えられなくなる", why:"HttpOnly は JavaScript からの読み取り制限であり、値の改ざんを防ぐ属性ではありません。" } ] },
+  { id:"session-design-review", multiple:true, accept:["a","b","c"], reject:["a,b","a,b,c,d"],
+    prompt:"セッション管理の設計見直しとして正しいものをすべて選ぶ",
+    material:"架空ポータルの設計見直しで、教材の資料の原則に合うものをすべて選びます。ログイン、ログアウト、Cookie の範囲と置き場所を含めて考えます。「付けたので大丈夫」という言い方になっていないかも見ます。",
+    hint:"再生成、サーバ側無効化、URL への付与なしと範囲限定が資料の原則です。Cookie を消すことだけで済ませる案や、属性だけで十分とする案に注意します。",
+    explanation:"正解は a、b、c です。a は認証状態が変わるタイミングでの再生成と古い ID の無効化、b はログアウト時のサーバ側無効化、c は URL への付与なしと範囲の限定です。d は Cookie 削除だけで済ませる見落とし、e はタイムアウトを無期限でよいとするもので、f は属性だけで他の対策が不要とする過剰な言い方です。",
+    choices:[
+      { key:"a", text:"ログインや権限が変わるタイミングでセッション ID を再生成し、古い ID を使えなくする", why:"認証状態が変わるタイミングでの再生成と古い ID の無効化が原則です。" },
+      { key:"b", text:"ログアウト時はサーバ側のセッションを無効化する", why:"ログアウト時はサーバ側でも無効化します。Cookie 削除だけでは不十分です。" },
+      { key:"c", text:"セッション ID を URL クエリに付けず、Cookie の Path や Domain は必要な範囲に絞る", why:"URL に付けると履歴やログに残ります。Cookie の範囲も必要な範囲に絞ります。" },
+      { key:"d", text:"ブラウザの Cookie を削除できるので、サーバ側のセッション無効化は不要である", why:"Cookie 削除は手元のブラウザの話です。コピーされた ID への対策としてサーバ側無効化が必要です。" },
+      { key:"e", text:"タイムアウトを無期限にすれば、利用者には便利で安全でもある", why:"無期限では、放置されたセッションが長く残ります。アイドルと絶対の期限で区切るのが原則です。" },
+      { key:"f", text:"HttpOnly と Secure を付ければ、再生成や無効化などの他の対策は不要である", why:"属性は読み取りや経路の制限です。再生成や無効化の代わりにはなりません。" } ] }
+];
+/* TASKS:END */
+
+// Fictional snippets (all times and memo values are invented for this lesson; timeouts are stated assumptions).
+const CASES = [
+  { label:"1", scene:"ログイン時のセッション ID の扱い", assumption:"ログイン前に発行された ID がある", result:"古い ID を無効化し、新しい ID に置き換える" },
+  { label:"2", scene:"セッション ID の生成方法", assumption:"利用者 ID とログイン時刻から導く案", result:"予測不能なサーバ生成ランダム値にする" },
+  { label:"3", scene:"タイムアウトの時刻計算", assumption:"アイドル15分、絶対8時間、9:00 ログイン、9:24 最終操作", result:"9:39（アイドル期限が先）" },
+  { label:"4", scene:"ログアウト時の処理", assumption:"Cookie を削除するだけの案", result:"サーバ側セッションも無効化する" },
+  { label:"5", scene:"Set-Cookie の属性の読み取り", assumption:"HttpOnly、Secure、SameSite=Lax", result:"読み取り制限・HTTPS 限定・他サイト発 POST の原則制限" },
+  { label:"6", scene:"他サイトからのフォーム POST", assumption:"SameSite=Strict", result:"その POST には Cookie は付かない" },
+  { label:"7", scene:"Cookie に置く情報", assumption:"role を署名なし Cookie に置く案", result:"権限はサーバ側で管理し、Cookie は ID だけにする" },
+  { label:"8", scene:"設計見直しの選択", assumption:"再生成・無効化・範囲限定と URL 付与なし", result:"資料の原則に合うものだけを選ぶ" }
+];
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+// Timeout checks under the stated assumptions (idle 15 minutes from last operation,
+// absolute 8 hours from login). Minutes since midnight, no timezone involved.
+{
+  const loginMin = 9 * 60;
+  const lastOpMin = 9 * 60 + 24;
+  const idleExpiry = lastOpMin + 15;
+  const absoluteExpiry = loginMin + 8 * 60;
+  console.assert(idleExpiry === 9 * 60 + 39, "idle expiry is 9:39");
+  console.assert(absoluteExpiry === 17 * 60, "absolute expiry is 17:00");
+  console.assert(idleExpiry < absoluteExpiry, "idle expiry comes first");
+  console.assert((9 * 60 + 15) === 9 * 60 + 15 && (9 * 60 + 15) < lastOpMin, "9:15 from login is not the idle expiry");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+(function renderData(){
+  const head = el("tr", {},
+    el("th", {}, "題"),
+    el("th", {}, "設計メモ（架空）"),
+    el("th", {}, "想定"),
+    el("th", {}, "結果"));
+  const body = CASES.map(e => el("tr", {},
+    el("td", {}, e.label),
+    el("td", {}, e.scene),
+    el("td", {}, e.assumption),
+    el("td", {}, e.result)));
+  $("dataTable").append(el("caption", {}, "8題の設計メモと結果の一覧"), el("thead", {}, head), el("tbody", {}, ...body));
+})();
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "あてはまるものをすべて選ぶ" : "1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "対象節: "), task.material),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

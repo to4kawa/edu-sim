@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>自治体インシデントの深刻度判定</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  details.guide ul{display:block;list-style:disc;margin:4px 0 8px;padding-left:18px}
+  details.guide li{border:none;background:none;padding:2px 0;border-radius:0}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>自治体インシデントの深刻度判定 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>はじめに（できるようになること・進め方・解く順番）</summary>
+      <ul>
+        <li>できるようになること: 架空の町の事象を点数表で深刻度1〜3に判定し、CSF RESPONDと800-61の段階、報告先を選べます。</li>
+        <li>進め方: 各問で最も適切なものを1つ選んで「回答」を押し、正誤と理由を確認します。</li>
+        <li>解く順番: 順不同です。どの問題から解いても構いません。</li>
+      </ul>
+    </details>
+    <details class="card guide">
+      <summary>入力の決まりと細かい説明</summary>
+      <ul>
+        <li>前提知識: sec-incident-scoping（架空の侵害インシデントの調査記録から、確認できた対象・期間・未確認事項を読み取る教材）を確認しておくと読み進めやすくなります。根拠は各問の状況と下の「深刻度の見方」だけにし、一般知識で補わないでください。</li>
+        <li>できるようになること（詳しく）: 架空の町「白浜町（仮称）」の事象を、本教材用の内部基準（業務影響・情報影響・範囲継続の3項目の合計点で深刻度1〜3を決める表）で判定します。あわせて、NIST CSF 2.0 RESPOND のカテゴリ、SP 800-61 Rev.2旧4段階での分類、庁内の暫定第1報の送り先と未確認事項の書き方を選べるようにします。</li>
+        <li>決まりの区別: 下の点数表と庁内報告ルートは本教材用の架空基準であり、NIST 公式の点数や特定の自治体の規程を表すものではありません。SP 800-61 Rev.2 の4段階は旧モデルで、現行の Rev.3 は CSF 2.0 の Govern／Identify／Protect／Detect／Respond／Recover で整理します。この教材で旧段階名を問う場合は Rev.2旧モデルでの分類として示します。外部機関への報告先や期限は、実際の自治体では適用される規程等で確認するもので、この教材の架空の庁内ルートで代替しません。</li>
+        <li>入力の決まり: 各問では状況が示されます。最も適切なものを1つ選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢の理由が1行表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。未選択のときは判定しません。</li>
+        <li>記録について: 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。町名・組織名はすべて架空で、特定の製品や自治体の手順を表すものではありません。</li>
+      </ul>
+    </details>
+    <section>
+      <h2>深刻度の見方（この教材での読み分け）</h2>
+      <div class="docsec">
+        <h3>§1 深刻度の点数表（本教材用の架空の内部基準）</h3>
+        <p><strong>業務影響（A）:</strong> なし 0点／一部署の業務に遅れ、または一部機能の停止 1点／住民窓口・基幹業務の停止、または複数部署の停止 3点。</p>
+        <p><strong>情報影響（B）:</strong> 兆候のみ、または情報への影響が確認できない 0点／内部での閲覧・侵害は確認できたが外部送信は未確認 1点／外部送信が記録や送信一覧で確認できた 3点。</p>
+        <p><strong>範囲継続（C）:</strong> 1台の端末のみで影響は継続していない 0点／共有サーバを含む2対象以上、または業務影響が数時間続く見込み 1点／基幹業務システムを含む、または業務停止が翌日以降まで続く見込み 2点。</p>
+        <p><strong>しきい:</strong> 合計4点以上は深刻度3（重大）、2〜3点は深刻度2（中）、0〜1点は深刻度1（軽微）。深刻度は対応が進んだことでは下げず、新しい証拠で点数が変わったら再分類して再報告します。外部送信が未確認の間は情報影響を1点として数え、「外部送信なし」と断定はしません。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 CSF 2.0 RESPOND の見方</h3>
+        <p><strong>RESPOND とは:</strong> NIST CSF 2.0 で、確認されたインシデントへの対応を扱う機能です。次の4カテゴリで読み分けます。</p>
+        <p><strong>RS.MA（対応の遂行）:</strong> 対応計画を実行し、役割分担どおりに対応を進める活動。</p>
+        <p><strong>RS.AN（分析）:</strong> 記録を調べ、影響や原因を特定する調査・分析の活動。</p>
+        <p><strong>RS.CO（報告と伝達）:</strong> 関係者へ通知し、情報を共有する報告・伝達の活動。</p>
+        <p><strong>RS.MI（緩和）:</strong> 事象の拡大を防いで封じ込み、入口や残存を取り除いて根絶する緩和の活動。</p>
+        <p><strong>復旧との区別:</strong> 正常な状態への復旧は RESPOND ではなく RECOVER の RC.RP です。RS.MI は封じ込めと根絶までです。</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 SP 800-61 の段階の見方</h3>
+        <p><strong>Rev.2旧4段階:</strong> 準備（発生前の備え）／検知・分析（発生した事象の評価）／封じ込め・根絶・回復（切り離して止める・取り除く・正常と確認して戻すを1段階にまとめたもの）／事後活動（対応が終わった後の振り返り）。</p>
+        <p><strong>現行との区別:</strong> Rev.2 の4段階は旧モデルです。現行の Rev.3 は CSF 2.0 の Govern／Identify／Protect／Detect／Respond／Recover で整理します。この教材で旧段階名を問う場合は、Rev.2旧モデルでの分類として明記します。CSF 2.0 では封じ込め・根絶は RESPOND の RS.MI、正常な状態への復旧は RECOVER の RC.RP です。</p>
+      </div>
+      <div class="docsec">
+        <h3>§4 報告先と報告の書き方（架空の町の内部ルール）</h3>
+        <p><strong>第1報:</strong> 深刻度を確認できた時点で、庁内CSIRT事務局（情報セキュリティ責任者）と危機管理担当へ直ちに送ります。深刻度3は首長ルートへエスカレーションします。原因の確定や復旧の完了を待ちません。</p>
+        <p><strong>書き方:</strong> 確認済みの事実、未確認の事項、対応中のこと、次回更新時刻を分けて書きます。外部送信なしは、記録で確認できた場合だけ断定します。</p>
+        <p><strong>住民向け公表:</strong> 決裁を受けた文面を危機管理担当が扱います。担当者個人がSNS等で速報を出しません。</p>
+        <p><strong>外部機関への報告:</strong> 報告先と期限は実際の自治体では適用される規程等で確認するもので、この教材の架空の庁内ルートで代替しません。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を1つ選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref" open><summary>早見表（点数表と報告先）</summary>
+      <p><strong>深刻度:</strong> A業務影響（なし0／一部署の遅れ等1／窓口・基幹停止等3）＋B情報影響（兆候のみ0／内部閲覧・送信未確認1／外部送信確認3）＋C範囲継続（1台のみ0／共有含む等1／基幹含む・翌日以降2）。合計4以上で深刻度3、2〜3で深刻度2、0〜1で深刻度1。</p>
+      <p><strong>再分類:</strong> 深刻度は対応で下げない。新しい証拠で点数が変わったら再分類し再報告する。</p>
+      <p><strong>CSF RESPOND:</strong> RS.MA遂行／RS.AN分析／RS.CO報告と伝達／RS.MI緩和（封じ込め・根絶まで。復旧はRECOVERのRC.RP）。</p>
+      <p><strong>800-61旧段階:</strong> Rev.2旧4段階（準備・検知分析・封じ込め根絶回復・事後活動）は旧モデル。現行Rev.3はCSF 2.0で整理する。</p>
+      <p><strong>報告先:</strong> 確認した時点でCSIRT事務局と危機管理担当へ直ちに。深刻度3は首長ルートへ。確認済み・未確認・次回更新時刻を分ける。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "major-external-and-outage",
+    "multiple": false,
+    "accept": [
+      "c"
+    ],
+    "reject": [
+      "a",
+      "b"
+    ],
+    "prompt": "次の事象の深刻度を点数表で判定する。最も適切なものを1つ選ぶ",
+    "material": [
+      "架空の町「白浜町（仮称）」で、基幹業務の端末を含む複数の対象で侵害が確認できた。住民窓口の受付は半日停止した",
+      "送信ファイルの一覧で、住民情報を含むファイルが外部へ送信されたことが確認できた。業務の停止は翌日以降まで続く見込みである",
+      "深刻度は、業務影響・情報影響・範囲継続の3項目の合計点（上で示した点数表）で決めます。対応が進んだことでは下げません"
+    ],
+    "hint": "住民窓口の停止、外部送信の確認、翌日以降も続く見込み、の3つをそれぞれ点数表の項目に当てはめます。封じ込めが済んだかどうかは点数には入りません。",
+    "explanation": "正解は c です。深刻度3（重大）です。業務影響は住民窓口の停止で3点、情報影響は外部送信の確認で3点、範囲継続は基幹業務システムを含み翌日以降まで続く見込みで2点、合計8点です。4点以上は深刻度3のため、切り離しなどの対応が進んでいてもこの深刻度になります。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "深刻度1（軽微）",
+        "why": "合計点は8点で、0〜1点の範囲ではありません。業務停止と外部送信の確認があります。"
+      },
+      {
+        "key": "b",
+        "text": "深刻度2（中）",
+        "why": "合計点は8点で、2〜3点の範囲を超えています。4点以上は深刻度3です。"
+      },
+      {
+        "key": "c",
+        "text": "深刻度3（重大）",
+        "why": "業務影響3点・情報影響3点・範囲継続2点の合計8点です。4点以上は深刻度3です。"
+      },
+      {
+        "key": "d",
+        "text": "対応が進むまで深刻度は判定しない",
+        "why": "深刻度は確認できた事実で決めます。対応の完了を待つものではありません。"
+      }
+    ]
+  },
+  {
+    "id": "minor-signal-only",
+    "multiple": false,
+    "accept": [
+      "a"
+    ],
+    "reject": [
+      "b",
+      "c"
+    ],
+    "prompt": "次の事象の深刻度を点数表で判定する。最も適切なものを1つ選ぶ",
+    "material": [
+      "架空の町「白浜町（仮称）」の職員1名が、不審なメールを開いたことが分かった",
+      "記録では、その端末でのマルウェア実行は確認できず、業務への影響はない。外部送信の兆候も確認できておらず、影響はその1台にとどまっている",
+      "深刻度は、業務影響・情報影響・範囲継続の3項目の合計点で決めます"
+    ],
+    "hint": "「開いた」という事実と、実行・業務影響・外部送信が確認できたかどうかを分けます。3項目それぞれが点数表のどの行に当たるかを見ます。",
+    "explanation": "正解は a です。深刻度1（軽微）です。業務影響はなしで0点、情報影響は兆候のみで影響が確認できないため0点、範囲継続は1台のみで継続していないため0点、合計0点です。未確認でも、自動で深刻度を上げる決まりは点数表にはありません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "深刻度1（軽微）",
+        "why": "業務影響0点・情報影響0点・範囲継続0点の合計0点です。0〜1点は深刻度1です。"
+      },
+      {
+        "key": "b",
+        "text": "深刻度2（中）",
+        "why": "合計点は0点で、2〜3点の範囲には入りません。"
+      },
+      {
+        "key": "c",
+        "text": "深刻度3（重大）",
+        "why": "業務停止も外部送信の確認もなく、合計点は0点です。"
+      },
+      {
+        "key": "d",
+        "text": "未確認なので自動的に深刻度2以上にする",
+        "why": "点数表にその決まりはありません。確認できた事実で点数を付け、0点は深刻度1です。"
+      }
+    ]
+  },
+  {
+    "id": "medium-internal-only",
+    "multiple": false,
+    "accept": [
+      "b"
+    ],
+    "reject": [
+      "a",
+      "c"
+    ],
+    "prompt": "次の事象の深刻度を点数表で判定する。最も適切なものを1つ選ぶ",
+    "material": [
+      "架空の町「白浜町（仮称）」で、共有ファイルサーバを含む2つの対象で侵害が確認できた。一部署の業務に遅れが出ている",
+      "内部での閲覧は確認できたが、外部送信はまだ確認できていない。業務への影響は当日中に解消する見込みである",
+      "深刻度は、業務影響・情報影響・範囲継続の3項目の合計点で決めます。外部送信が未確認の間は、情報影響を中間の点として数えます"
+    ],
+    "hint": "外部送信が未確認であることは、情報影響の真ん中の行に当たります。一部署の遅れと共有サーバを含むことも、それぞれの項目で点数にします。",
+    "explanation": "正解は b です。深刻度2（中）です。業務影響は一部署の業務の遅れで1点、情報影響は内部での閲覧を確認したが外部送信は未確認のため1点、範囲継続は共有サーバを含む2対象のため1点、合計3点です。外部送信が確認できていないため情報影響は3点にはならず、合計3点で深刻度2です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "深刻度1（軽微）",
+        "why": "合計点は3点で、0〜1点の範囲を超えています。侵害と業務の遅れが確認できています。"
+      },
+      {
+        "key": "b",
+        "text": "深刻度2（中）",
+        "why": "業務影響1点・情報影響1点・範囲継続1点の合計3点です。2〜3点は深刻度2です。"
+      },
+      {
+        "key": "c",
+        "text": "深刻度3（重大）",
+        "why": "外部送信は未確認のため情報影響は1点で、合計は3点です。4点以上ではありません。"
+      },
+      {
+        "key": "d",
+        "text": "外部送信が未確認なので判定を保留する",
+        "why": "未確認の間は情報影響を1点として数え、未確認であることを報告に書きます。判定自体は行います。"
+      }
+    ]
+  },
+  {
+    "id": "reclassified-after-external-evidence",
+    "multiple": false,
+    "accept": [
+      "d"
+    ],
+    "reject": [
+      "a",
+      "c"
+    ],
+    "prompt": "新しい証拠が出たあとの深刻度として最も適切なものを1つ選ぶ",
+    "material": [
+      "架空の町「白浜町（仮称）」の事象は、当初、業務影響1点（一部署の遅れ）・情報影響1点（内部での閲覧を確認、外部送信は未確認）・範囲継続1点（共有サーバを含む2対象）で、深刻度2として第1報を出していた",
+      "その後、送信ファイルの一覧で外部への送信が確認できた。切り離しなどの対応は進んでいる",
+      "深刻度は、新しく確認できた事実で再分類します。対応が進んだことでは下げません"
+    ],
+    "hint": "当初と後の違いは、情報影響の項目がどの行に移るかです。合計点を出し直し、しきいの境目を越えたかどうかを見ます。",
+    "explanation": "正解は d です。深刻度3（重大）へ上げます。外部送信が確認できたため情報影響は1点から3点になり、合計は1+3+1=5点です。4点以上は深刻度3のため再分類し、その結果を再報告します。封じ込めなどの対応が進んでも、深刻度を下げる理由にはなりません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "深刻度2のままにする",
+        "why": "合計点は5点になり、4点以上の範囲に入ります。深刻度2のままでは新しい事実に合いません。"
+      },
+      {
+        "key": "b",
+        "text": "深刻度1へ下げる",
+        "why": "外部送信の確認は情報影響を上げる事実であり、下げる根拠にはなりません。"
+      },
+      {
+        "key": "c",
+        "text": "再分類せず、次回の定期報告まで保留する",
+        "why": "新しい証拠が出たら再分類し、結果を報告します。定期報告まで保留する決まりはありません。"
+      },
+      {
+        "key": "d",
+        "text": "深刻度3へ上げて再報告する",
+        "why": "情報影響が3点になり合計5点です。4点以上は深刻度3で、再分類して再報告します。"
+      }
+    ]
+  },
+  {
+    "id": "csf-respond-reporting",
+    "multiple": false,
+    "accept": [
+      "c"
+    ],
+    "reject": [
+      "a",
+      "b"
+    ],
+    "prompt": "次の活動は CSF 2.0 RESPOND のどのカテゴリに当たるか。最も適切なものを1つ選ぶ",
+    "material": [
+      "架空の町「白浜町（仮称）」で、確認できた影響を首長、危機管理担当、関係部署へ通知し、住民向けの周知文面を準備して関係者で共有した",
+      "原因の特定はまだ調査中であり、広がりを止める処置もこれとは別に行っている"
+    ],
+    "hint": "RESPOND の4カテゴリのうち、関係者へ知らせて情報を共有する活動を扱うものを見ます。調査そのものや、封じ込め・根絶の処置とは区別します。",
+    "explanation": "正解は c です。RS.CO（報告と伝達）です。確認できた影響を関係者へ通知し、周知文面を準備して共有する活動だからです。RS.AN は調査・分析そのもの、RS.MI は広がりを止めて封じ込み、入口や残存を取り除いて根絶する緩和で、正常な状態への復旧は RECOVER の RC.RP、RS.MA は対応計画を実行する遂行として区別します。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "RS.MA（対応の遂行）",
+        "why": "対応計画を実行する活動ではなく、関係者へ通知し共有する活動です。"
+      },
+      {
+        "key": "b",
+        "text": "RS.AN（分析）",
+        "why": "記録を調べて影響や原因を特定する活動ではありません。結果を伝える活動です。"
+      },
+      {
+        "key": "c",
+        "text": "RS.CO（報告と伝達）",
+        "why": "関係者へ通知し、情報を共有する活動です。報告と伝達に当たります。"
+      },
+      {
+        "key": "d",
+        "text": "RS.MI（緩和）",
+        "why": "広がりを止めて封じ込んだり、入口や残存を取り除いて根絶したりする処置ではありません。伝達の活動です。"
+      }
+    ]
+  },
+  {
+    "id": "old-stage-containment-recovery",
+    "multiple": false,
+    "accept": [
+      "b"
+    ],
+    "reject": [
+      "c",
+      "d"
+    ],
+    "prompt": "次の活動は SP 800-61 Rev.2旧4段階のどれに当たるか。最も適切なものを1つ選ぶ",
+    "material": [
+      "架空の町「白浜町（仮称）」で、侵害が確認できた端末をネットワークから切り離して広がりを止め、侵入の入口と残った仕組みを確認して取り除いた",
+      "その後に、正常と確認した副本から業務を戻し、影響が残っていないか見守りながら再開した。まだ振り返りの会は開いていない",
+      "この問は Rev.2旧モデルでの分類です。現行の Rev.3 は CSF 2.0 の機能で整理します"
+    ],
+    "hint": "切り離して止めること、入口と残存を取り除くこと、正常と確認して戻すことの3つが、Rev.2旧モデルでは1つの段階にまとめられています。振り返りはまだ行っていません。",
+    "explanation": "正解は b です。封じ込め・根絶・回復（Rev.2旧モデル）です。切り離して広がりを止める封じ込め、入口と残存を取り除く根絶、正常と確認して戻す回復が1段階にまとめられています。準備は発生前の備え、検知・分析は発生した事象の評価、事後活動は対応が終わった後の振り返りです。CSF 2.0 ではこのうち封じ込め・根絶は RS.MI、正常な状態への復旧は RECOVER の RC.RP に分けます。現行の Rev.3 では旧4段階名では分類しません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "準備",
+        "why": "発生前の備えではなく、確認済みの侵害への処置と復旧です。"
+      },
+      {
+        "key": "b",
+        "text": "封じ込め・根絶・回復",
+        "why": "Rev.2旧モデルで、切り離して止めること、取り除くこと、戻すことを1段階にまとめたものです。"
+      },
+      {
+        "key": "c",
+        "text": "検知・分析",
+        "why": "異常かどうかを評価する段階は既に過ぎています。処置と復旧が中心です。"
+      },
+      {
+        "key": "d",
+        "text": "事後活動",
+        "why": "対応が終わった後の振り返りではありません。まだ振り返りの会は開いていません。"
+      }
+    ]
+  },
+  {
+    "id": "first-report-escalation",
+    "multiple": false,
+    "accept": [
+      "a"
+    ],
+    "reject": [
+      "b",
+      "c"
+    ],
+    "prompt": "次の場面で最も適切な報告行動を1つ選ぶ",
+    "material": [
+      "架空の町「白浜町（仮称）」で深刻度3（重大）を確認した。住民窓口の停止が続いており、原因はまだ確定していない",
+      "この町の報告ルールでは、第1報は庁内CSIRT事務局（情報セキュリティ責任者）と危機管理担当へ直ちに送り、深刻度3は首長ルートへエスカレーションすると定められています。原因の確定を待たないことになっています"
+    ],
+    "hint": "報告ルールで定められた送り先と時機に当てはまるものを探します。原因が未確定であることは、報告を遅らせる理由にはなりません。",
+    "explanation": "正解は a です。直ちに暫定第1報を送り、深刻度3として首長ルートへエスカレーションする行動です。報告ルールは、確認した時点でCSIRT事務局と危機管理担当へ送り、深刻度3は首長ルートへ上げると定めています。原因の確定や復旧の完了を待つと、窓口停止への対応が遅れます。担当者個人のSNSで速報を出すことも、決裁と危機管理担当の扱いとは別です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "直ちにCSIRT事務局と危機管理担当へ暫定第1報を送り、深刻度3として首長ルートへエスカレーションする",
+        "why": "報告ルールどおり、確認した時点で送り、深刻度3は首長ルートへ上げます。"
+      },
+      {
+        "key": "b",
+        "text": "原因が確定するまで影響部署内で記録をとどめ、報告しない",
+        "why": "原因の確定を待たずに第1報を出すのがルールです。影響部署だけに閉じると関係者へ伝わりません。"
+      },
+      {
+        "key": "c",
+        "text": "復旧が終わってからまとめて報告する",
+        "why": "復旧の完了を待つ決まりはありません。確認した事実で暫定報告を出します。"
+      },
+      {
+        "key": "d",
+        "text": "担当者が個人のSNSで住民へ速報を出す",
+        "why": "住民向けの公表は決裁を受けた文面を危機管理担当が扱います。個人の速報はルール外です。"
+      }
+    ]
+  },
+  {
+    "id": "report-with-unknowns-separated",
+    "multiple": false,
+    "accept": [
+      "d"
+    ],
+    "reject": [
+      "a",
+      "b"
+    ],
+    "prompt": "次の報告文として最も適切なものを1つ選ぶ",
+    "material": [
+      "架空の町「白浜町（仮称）」の事象では、内部での閲覧は確認できた。外部送信は送信一覧になく、一部の記録が欠けているため有無はまだ分からない。原因も調査中である",
+      "この町の報告ルールでは、確認済みの事実、未確認の事項、対応中のこと、次回更新時刻を分けて書き、外部送信なしは記録で確認できた場合だけ断定すると定められています"
+    ],
+    "hint": "「一覧にない」と「なかったと確認できた」は別です。未確認として分けて書くものと、断定したり省略したりするものを区別します。",
+    "explanation": "正解は d です。確認済み・未確認・次回更新時刻を分けて報告する文面です。外部送信は記録が欠けていて有無が分からないため未確認として残し、一覧にないことだけでは「なし」と断定しません。未確認事項を省略すると、読み手が確定した事実と取り違えます。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "「外部送信はありませんでした」と断定する",
+        "why": "記録が欠けており、外部送信の有無は確認できていません。断定できません。"
+      },
+      {
+        "key": "b",
+        "text": "未確認事項は混乱を避けるため省略する",
+        "why": "未確認の事項は分けて書くのがルールです。省略すると確定した事実と取り違えられます。"
+      },
+      {
+        "key": "c",
+        "text": "送信一覧にないため影響なしと結論する",
+        "why": "一覧にないことと、送信がなかったと確認できたことは別です。記録の欠落があります。"
+      },
+      {
+        "key": "d",
+        "text": "外部送信は未確認とし、確認できた閲覧と記録が欠けている範囲、次回更新時刻を分けて報告する",
+        "why": "確認済みと未確認を分け、次回更新時刻を示す書き方です。ルールに合います。"
+      }
+    ]
+  }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "当てはまるものをすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "状況: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

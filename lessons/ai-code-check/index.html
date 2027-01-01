@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI が書いたコードを確かめる</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--text);font-family:Consolas,Meiryo,monospace;overflow-wrap:anywhere;white-space:pre-wrap}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>AI が書いたコードを確かめる <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p><strong>できるようになること:</strong> AI が書いたコードを、頼んだ内容と比べて確かめる試し方を選べるようになります。境目の値、空の入力、条件のつなぎ方、頼んでいない変更、端数の扱いを見ます。</p>
+      <p><strong>進め方:</strong> 依頼とコードを読み、頼んだ内容と違う結果が出る試し方を3つの選択肢から1つ選んで「回答」を押します。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。</p>
+      <p><strong>解く順番:</strong> 順不同です。</p>
+      <details class="sub">
+        <summary>前提知識・記録について</summary>
+        <p><strong>前提知識:</strong> 関数に値を渡して戻り値を受け取ること、配列と文字列の基本。コードは JavaScript です。filter は条件に合う要素だけを残す、sort は並べ替える、reduce は要素を先頭から順に 1 つの値にまとめる、split は文字列を区切りで分けて配列にする、trim は文字列の前後の空白を取り除く、% は割り算の余り、という意味です。</p>
+        <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。依頼とコードはすべて架空で、特定の製品のコードではありません。</p>
+      </details>
+    </details>
+    <section>
+      <h2>問題（8問。依頼とコードを読み、頼んだ内容と違う結果が出る試し方を1つ選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>試し方の見分け方</summary>
+      <p><strong>境目と範囲:</strong> 「以上」「以下」「より」「未満」が、端の値をどちらに含めるかを確かめます。範囲の中・端・外の値をそれぞれ試します。</p>
+      <p><strong>空の入力:</strong> 空の配列や空の文字列、0 件のときの結果を、依頼の書き方と比べます。例外で止まるかどうかも見ます。</p>
+      <p><strong>頼んでいない変更:</strong> 「変えない」「そのまま」と書かれたものが、関数の中で変わっていないかを確かめます。渡した配列そのものが変わることもあります。</p>
+      <p><strong>端数:</strong> 切り捨て・四捨五入など、依頼の端数の扱いとコードの丸めの方法を比べます。</p>
+      <p><strong>順序:</strong> 依頼が順番を指定していれば、並べ替えの有無を見ます。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"judge-threshold", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"合否を返す関数の試し方を選ぶ",
+    material:["依頼: 0 から 100 の整数の点数 score を受け取り、80 点以上なら「合格」、80 点未満なら「不合格」を返す関数 judge(score) を作ってください。","","AI が書いたコード:","function judge(score){","  if (score > 80) return \"合格\";","  return \"不合格\";","}","","頼んだ内容と違う結果が出る試し方を1つ選んでください。"],
+    hint:"依頼の「以上」「未満」と、コードの不等号を見比べます。選択肢ごとに、依頼ならどちらか、コードならどちらかを書き出します。",
+    explanation:"正解は a（judge(80)）です。コードは「80 より大きい」で判定するため、80 点が「不合格」になります。依頼の「80 点以上」では「合格」のはずです。81 点と 79 点は、すぐ隣の値ですが依頼どおりの結果になります。",
+    choices:[
+      { key:"a", text:"judge(80) を呼ぶ", why:"「不合格」を返します。依頼では「合格」のはずなので、違いが出ます。" },
+      { key:"b", text:"judge(81) を呼ぶ", why:"「合格」を返し、依頼どおりです。81 は「80 より大きい」にも「80 以上」にも当てはまります。" },
+      { key:"c", text:"judge(79) を呼ぶ", why:"「不合格」を返し、依頼どおりです。79 は「80 より大きい」にも「80 以上」にも当てはまりません。" } ] },
+  { id:"total-empty-cart", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"合計金額を返す関数の試し方を選ぶ",
+    material:["依頼: 買い物カゴに入っている商品の価格の配列 prices を受け取り、合計金額を返す関数 total(prices) を作ってください。カゴに何も入っていないときは 0 を返してください。","","AI が書いたコード:","function total(prices){","  return prices.reduce((sum, p) => sum + p);","}","","頼んだ内容と違う結果が出る試し方を1つ選んでください。"],
+    hint:"このコードの reduce には初期値がありません。初期値がない reduce は、最初の要素を出発点にします。選択肢ごとに、最初の要素が何になるかを見ます。",
+    explanation:"正解は b（total([])）です。初期値のない reduce は最初の要素を出発点にしますが、空の配列には要素がないため、例外（TypeError）で止まります。依頼は 0 を返すことなので、違いが出ます。[0] は要素が 1 つあるので、0 を返せます。",
+    choices:[
+      { key:"a", text:"total([0]) を呼ぶ", why:"0 を返し、依頼どおりです。0 円の商品が 1 つあり、それが出発点になります。" },
+      { key:"b", text:"total([]) を呼ぶ", why:"例外（TypeError）で止まります。依頼の「0 を返す」と違います。" },
+      { key:"c", text:"total([300, 500]) を呼ぶ", why:"800 を返し、依頼どおりです。300 を出発点にして 500 を足します。" } ] },
+  { id:"greet-unrequested", multiple:false, accept:["c"], reject:["a","b"],
+    prompt:"関数を 1 つ追加してもらったコードの試し方を選ぶ",
+    material:["依頼: name の前後の空白を取り除く関数 trimName(name) を追加してください。既存の greet(name) は変えないでください。（␣ は半角スペース 1 つを表します）","","変更前のコード:","function greet(name){","  return \"こんにちは、\" + name + \"さん\";","}","","AI が書いたコード:","function trimName(name){","  return name.trim();","}","function greet(name){","  return \"こんにちは、\" + trimName(name) + \"さん\";","}","","頼んだ内容と違う結果が出る試し方を1つ選んでください。"],
+    hint:"依頼の文を 1 つずつ取り出し、それぞれが守られているかを見ます。選択肢ごとに、依頼どおりなら何が返るかを先に書き出します。",
+    explanation:"正解は c（greet(\"␣太郎␣\")）です。AI のコードでは greet が trimName を通すため、空白が消えて「こんにちは、太郎さん」を返します。変更前は「こんにちは、␣太郎␣さん」でした。greet(\"太郎\") は変更の前後で同じ結果になるため、これだけでは変更に気づけません。",
+    choices:[
+      { key:"a", text:"trimName(\"␣太郎␣\") を呼ぶ", why:"「太郎」を返し、依頼どおりです。追加された関数は正しく動いています。" },
+      { key:"b", text:"greet(\"太郎\") を呼ぶ", why:"「こんにちは、太郎さん」を返し、変更前と同じです。空白のない名前では違いが出ません。" },
+      { key:"c", text:"greet(\"␣太郎␣\") を呼ぶ", why:"「こんにちは、太郎さん」を返します。変更前は空白が残っていたので、「変えない」という依頼と違います。" } ] },
+  { id:"range-and-or", multiple:false, accept:["c"], reject:["a","b"],
+    prompt:"範囲を判定する関数の試し方を選ぶ",
+    material:["依頼: 整数 n を受け取り、10 以上 20 以下なら true、それ以外なら false を返す関数 inRange(n) を作ってください。","","AI が書いたコード:","function inRange(n){","  return n >= 10 || n <= 20;","}","","頼んだ内容と違う結果が出る試し方を1つ選んでください。"],
+    hint:"|| は「または」、&& は「かつ」です。選択肢の値を 2 つの条件に 1 つずつ当てはめ、最後につなぎ方を見ます。",
+    explanation:"正解は c（inRange(25)）です。|| は「または」なので、25 は「10 以上」だけを満たして true になります。依頼では範囲の外なので false のはずです。端の値の 10 と 20 は依頼どおりなので、端だけを試すとこの誤りは見つかりません。範囲の外の値も試します。",
+    choices:[
+      { key:"a", text:"inRange(10) を呼ぶ", why:"true を返し、依頼どおりです。10 は「10 以上 20 以下」に入ります。" },
+      { key:"b", text:"inRange(20) を呼ぶ", why:"true を返し、依頼どおりです。20 は「10 以上 20 以下」に入ります。" },
+      { key:"c", text:"inRange(25) を呼ぶ", why:"true を返します。25 は範囲の外なので、依頼では false のはずです。" } ] },
+  { id:"count-double-space", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"単語数を数える関数の試し方を選ぶ",
+    material:["依頼: 文章 text の単語数を返す関数 countWords(text) を作ってください。単語は半角スペースで区切りますが、スペースが 2 つ以上続くこともあります。空の文字列のときは 0 を返してください。（␣ は半角スペース 1 つを表します）","","AI が書いたコード:","function countWords(text){","  if (text === \"\") return 0;","  return text.split(\" \").length;","}","","頼んだ内容と違う結果が出る試し方を1つ選んでください。"],
+    hint:"split(\" \") は、半角スペース 1 つごとに文字列を分けます。分けたあとの要素を、中身が空のものも含めて書き出し、数を数えます。",
+    explanation:"正解は a（countWords(\"りんご␣␣みかん\")）です。スペース 1 つごとに分けるので、2 つのスペースの間に空の要素ができ、3 を返します。依頼では 2 のはずです。空の文字列は最初の if で 0 を返すので、依頼どおりです。",
+    choices:[
+      { key:"a", text:"countWords(\"りんご␣␣みかん\") を呼ぶ", why:"3 を返します。単語は 2 つなので、依頼と違います。" },
+      { key:"b", text:"countWords(\"\") を呼ぶ", why:"0 を返し、依頼どおりです。最初の if で空の文字列を扱っています。" },
+      { key:"c", text:"countWords(\"りんご␣みかん␣もも\") を呼ぶ", why:"3 を返し、依頼どおりです。スペースが 1 つずつなら正しく数えられます。" } ] },
+  { id:"max-mutates-input", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"最高価格を返す関数の試し方を選ぶ",
+    material:["依頼: 価格の配列 prices を受け取り、一番高い価格を返す関数 maxPrice(prices) を作ってください。prices の並びは、呼んだ側があとで使うので変えないでください。","","AI が書いたコード:","function maxPrice(prices){","  prices.sort((a, b) => b - a);","  return prices[0];","}","","頼んだ内容と違う結果が出る試し方を1つ選んでください。"],
+    hint:"このコードの sort は、配列を大きい順に並べ替えます。選択肢ごとに、呼ぶ前の p、呼んだあとの p、戻り値の 3 つを書き出します。",
+    explanation:"正解は b です。sort は渡された配列そのものを並べ替えるため、p は [300, 200, 100] に変わります。戻り値の 300 は正しいので、戻り値だけを見ると気づけません。もとから大きい順の配列では、並べ替えても見た目が変わらないので、やはり気づけません。",
+    choices:[
+      { key:"a", text:"p = [300, 200, 100] を渡し、あとで p の並びを見る", why:"p は [300, 200, 100] のままに見えます。もとから大きい順なので、違いが出ません。" },
+      { key:"b", text:"p = [100, 300, 200] を渡し、あとで p の並びを見る", why:"p は [300, 200, 100] に変わっています。並びを変えないという依頼に反します。" },
+      { key:"c", text:"p = [100, 300, 200] を渡し、戻り値が 300 かを見る", why:"300 を返し、依頼どおりです。戻り値だけでは、p の変化は分かりません。" } ] },
+  { id:"tax-rounding", multiple:false, accept:["c"], reject:["a","b"],
+    prompt:"税込み価格を返す関数の試し方を選ぶ",
+    material:["依頼: 整数の価格 price を受け取り、税率 10% を加えた税込み価格を返す関数 withTax(price) を作ってください。円未満は切り捨ててください。","","AI が書いたコード:","function withTax(price){","  return Math.round(price * 1.1);","}","","頼んだ内容と違う結果が出る試し方を1つ選んでください。"],
+    hint:"Math.round は四捨五入です。選択肢の価格を 1.1 倍し、依頼の端数の扱いとコードの端数の扱いで、それぞれ何円になるかを書き出します。",
+    explanation:"正解は c（withTax(1008)）です。1008 の 1.1 倍は 1108.8 なので、切り捨てなら 1108、四捨五入なら 1109 です。1001（1101.1）と 1003（1103.3）にも端数がありますが、0.5 より小さいので、どちらの扱いでも同じ結果になります。",
+    choices:[
+      { key:"a", text:"withTax(1001) を呼ぶ", why:"1101 を返し、依頼どおりです。1101.1 は、切り捨てでも四捨五入でも 1101 です。" },
+      { key:"b", text:"withTax(1003) を呼ぶ", why:"1103 を返し、依頼どおりです。1103.3 は、切り捨てでも四捨五入でも 1103 です。" },
+      { key:"c", text:"withTax(1008) を呼ぶ", why:"1109 を返します。1108.8 の切り捨ては 1108 なので、依頼と違います。" } ] },
+  { id:"evens-order", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"偶数を取り出す関数の試し方を選ぶ",
+    material:["依頼: 数の配列 nums から偶数だけを取り出して返す関数 evens(nums) を作ってください。取り出した数の並びは、元の配列の順番のままにしてください。","","AI が書いたコード:","function evens(nums){","  return nums.filter(n => n % 2 === 0).sort((a, b) => a - b);","}","","頼んだ内容と違う結果が出る試し方を1つ選んでください。"],
+    hint:"選択肢ごとに、偶数だけを元の順番で書き出します。次に、コードの sort で小さい順にしたものを書き、2 つを比べます。",
+    explanation:"正解は a（evens([3, 8, 5, 6])）です。偶数は元の順番で 8、6 ですが、sort で小さい順になるため [6, 8] を返します。[9, 2, 5, 4] の偶数は 2、4 の順で、もとから小さい順なので違いが出ません。[7, 8, 1] は偶数が 1 つだけなので、並びの違いは出ません。",
+    choices:[
+      { key:"a", text:"evens([3, 8, 5, 6]) を呼ぶ", why:"[6, 8] を返します。元の順番なら [8, 6] なので、依頼と違います。" },
+      { key:"b", text:"evens([9, 2, 5, 4]) を呼ぶ", why:"[2, 4] を返し、依頼どおりです。偶数だけを見ると、もとから小さい順です。" },
+      { key:"c", text:"evens([7, 8, 1]) を呼ぶ", why:"[8] を返し、依頼どおりです。偶数が 1 つなので、並びの違いは出ません。" } ] }
+];
+/* TASKS:END */
+
+const UI = { material:"", single:"試し方を1つ選ぶ", multi:"試し方を選ぶ" };
+
+/* shared:choice begin */
+// choice 型の共通部品。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。
+// 教材側で TASKS と UI = { material, single, multi } を先に定義する。
+function sameKeys(a, b){
+  return [...a].sort().join(",") === [...b].sort().join(",");
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? UI.multi : UI.single);
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, UI.material), [].concat(task.material).join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+/* shared:end */
+</script>
+</body>
+</html>

@@ -22,7 +22,7 @@
 
 <!-- lessons:start -->
 
-教材 402 本（日付は UTC）
+教材 442 本（日付は UTC）
 
 | 作成セッション | 担当 | 作成日 | 現在の版（更新日） | 解き直し | 修正セッション |
 | --- | --- | --- | --- | --- | --- |
@@ -428,5 +428,85 @@
 | `ses_py-intro-debug` | `lessons/py-intro-debug/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_py-intro-dict` | `lessons/py-intro-dict/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_py-intro-loop` | `lessons/py-intro-loop/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-800-63b-password` | `lessons/nist-800-63b-password/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-800-63b-password` |
+| `ses_nist-800-190-container` | `lessons/nist-800-190-container/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-pqc-algorithms` | `lessons/nist-pqc-algorithms/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-cnsa2-timeline` | `lessons/nist-cnsa2-timeline/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-cnsa2-timeline` |
+| `ses_nist-nvd-cve` | `lessons/nist-nvd-cve/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-800-160-sse` | `lessons/nist-800-160-sse/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-800-171-spray` | `lessons/nist-800-171-spray/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-800-171-spray` |
+| `ses_nist-hash-signature-pqc` | `lessons/nist-hash-signature-pqc/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-hash-signature-pqc` |
+| `ses_nist-800-207-terms` | `lessons/nist-800-207-terms/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-maturity-cmmi` | `lessons/nist-maturity-cmmi/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cvss-v4-vector` | `lessons/cvss-v4-vector/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cvss-v4-severity` | `lessons/cvss-v4-severity/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cvss-v4-metrics-map` | `lessons/cvss-v4-metrics-map/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cvss-v4-metrics-map` |
+| `ses_cvss-v3-vs-v4` | `lessons/cvss-v3-vs-v4/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cvss-v3-vs-v4` |
+| `ses_cvss-qualitative-terms` | `lessons/cvss-qualitative-terms/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cvss-qualitative-terms` |
+| `ses_cvss-threat-metrics` | `lessons/cvss-threat-metrics/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cvss-threat-metrics` |
+| `ses_cvss-environmental` | `lessons/cvss-environmental/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cvss-v2-legacy` | `lessons/cvss-v2-legacy/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cvss-v2-legacy` |
+| `ses_cvss-calculation-flow` | `lessons/cvss-calculation-flow/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cvss-calculation-flow` |
+| `ses_cvss-misuse-pitfalls` | `lessons/cvss-misuse-pitfalls/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ssvc-decision-tree` | `lessons/ssvc-decision-tree/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_kev-catalog-use` | `lessons/kev-catalog-use/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-kev-catalog-use` |
+| `ses_epss-basics` | `lessons/epss-basics/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-epss-basics` |
+| `ses_kev-vs-cvss` | `lessons/kev-vs-cvss/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_scap-oval-reading` | `lessons/scap-oval-reading/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cve-record-structure` | `lessons/cve-record-structure/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cwe-classification` | `lessons/cwe-classification/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cwe-top-weaknesses` | `lessons/cwe-top-weaknesses/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cwe-top-weaknesses` |
+| `ses_vex-document` | `lessons/vex-document/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_osv-advisory` | `lessons/osv-advisory/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-advisory-reading` | `lessons/cisa-advisory-reading/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-kev-fields` | `lessons/cisa-kev-fields/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-bod-series` | `lessons/cisa-bod-series/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cisa-bod-series` |
+| `ses_cisa-ransomware-guide` | `lessons/cisa-ransomware-guide/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-maturity-model` | `lessons/cisa-maturity-model/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-secure-by-design` | `lessons/cisa-secure-by-design/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-shields-up` | `lessons/cisa-shields-up/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-emergency-directive` | `lessons/cisa-emergency-directive/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-jcdc` | `lessons/cisa-jcdc/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cisa-jcdc` |
+| `ses_cisa-known-exploited-flow` | `lessons/cisa-known-exploited-flow/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 
 <!-- lessons:end -->
+| `ses_nist-800-63b-password` | `lessons/nist-800-63b-password/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-800-63b-password` |
+| `ses_nist-800-190-container` | `lessons/nist-800-190-container/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-pqc-algorithms` | `lessons/nist-pqc-algorithms/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-cnsa2-timeline` | `lessons/nist-cnsa2-timeline/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-cnsa2-timeline` |
+| `ses_nist-nvd-cve` | `lessons/nist-nvd-cve/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-800-160-sse` | `lessons/nist-800-160-sse/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-800-171-spray` | `lessons/nist-800-171-spray/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-800-171-spray` |
+| `ses_nist-hash-signature-pqc` | `lessons/nist-hash-signature-pqc/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-hash-signature-pqc` |
+| `ses_nist-800-207-terms` | `lessons/nist-800-207-terms/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-maturity-cmmi` | `lessons/nist-maturity-cmmi/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cvss-v4-vector` | `lessons/cvss-v4-vector/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cvss-v4-severity` | `lessons/cvss-v4-severity/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cvss-v4-metrics-map` | `lessons/cvss-v4-metrics-map/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cvss-v4-metrics-map` |
+| `ses_cvss-v3-vs-v4` | `lessons/cvss-v3-vs-v4/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cvss-v3-vs-v4` |
+| `ses_cvss-qualitative-terms` | `lessons/cvss-qualitative-terms/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cvss-qualitative-terms` |
+| `ses_cvss-threat-metrics` | `lessons/cvss-threat-metrics/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cvss-threat-metrics` |
+| `ses_cvss-environmental` | `lessons/cvss-environmental/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cvss-v2-legacy` | `lessons/cvss-v2-legacy/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cvss-v2-legacy` |
+| `ses_cvss-calculation-flow` | `lessons/cvss-calculation-flow/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cvss-calculation-flow` |
+| `ses_cvss-misuse-pitfalls` | `lessons/cvss-misuse-pitfalls/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ssvc-decision-tree` | `lessons/ssvc-decision-tree/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_kev-catalog-use` | `lessons/kev-catalog-use/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-kev-catalog-use` |
+| `ses_epss-basics` | `lessons/epss-basics/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-epss-basics` |
+| `ses_kev-vs-cvss` | `lessons/kev-vs-cvss/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_scap-oval-reading` | `lessons/scap-oval-reading/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cve-record-structure` | `lessons/cve-record-structure/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cwe-classification` | `lessons/cwe-classification/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cwe-top-weaknesses` | `lessons/cwe-top-weaknesses/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cwe-top-weaknesses` |
+| `ses_vex-document` | `lessons/vex-document/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_osv-advisory` | `lessons/osv-advisory/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-advisory-reading` | `lessons/cisa-advisory-reading/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-kev-fields` | `lessons/cisa-kev-fields/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-bod-series` | `lessons/cisa-bod-series/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cisa-bod-series` |
+| `ses_cisa-ransomware-guide` | `lessons/cisa-ransomware-guide/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-maturity-model` | `lessons/cisa-maturity-model/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-secure-by-design` | `lessons/cisa-secure-by-design/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-shields-up` | `lessons/cisa-shields-up/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-emergency-directive` | `lessons/cisa-emergency-directive/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cisa-jcdc` | `lessons/cisa-jcdc/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cisa-jcdc` |
+| `ses_cisa-known-exploited-flow` | `lessons/cisa-known-exploited-flow/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |

@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ハッシュベース署名とステート管理</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>ハッシュベース署名とステート管理 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p><strong>できるようになること:</strong> SLH-DSA・XMSS・LMSを、ステートレス／ステートフルと鍵の使用回数（上限・再利用禁止）から読み分けられます。</p>
+      <p><strong>進め方:</strong> 基準表を見て、各問で選択肢を選んで「回答」を押してください。不正解時は選んだ選択肢ごとの理由が出ます。</p>
+      <p><strong>解く順番:</strong> 順不同です。</p>
+    </details>
+    <details class="card guide">
+      <summary>前提知識・記録について</summary>
+      <p><strong>前提知識:</strong> NISTの暗号移行期限（sec-crypto-deadline）で扱った暗号の基礎を前提にします。ハッシュ関数の用語は本教材の基準表で定義します。特定の製品の細部は扱わず、組織・署名者・仮想マシンはすべて架空です。</p>
+      <p><strong>進め方（詳しく）:</strong> 単一選択では正しいものを1つ、複数選択ではあてはまるものをすべて選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出ます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>基準表（ハッシュベース署名の要点の要約）</h2>
+      <div class="docsec">
+        <h3>共通・SLH-DSA・XMSS・LMS・ステート管理</h3>
+        <p><strong>共通:</strong> ハッシュベース署名は、素因数分解や離散対数ではなく<strong>ハッシュ関数の安全性</strong>に頼る署名です。木（マークル木）の葉にある一回限り署名を組み合わせて使います。</p>
+        <p><strong>SLH-DSA（FIPS 205、SPHINCS+系）:</strong> <strong>ステートレス</strong>です。署名のたびに外部で使用回数を記録し続ける必要はなく、同じ秘密鍵で多数のメッセージに署名する運用に向きます。一方で<strong>署名長や署名生成の負担が大きくなる傾向</strong>があり、代償の検討が要ります。</p>
+        <p><strong>XMSS（RFC 8391）:</strong> <strong>ステートフル</strong>です。1回の署名で葉1つ分の一回限り鍵（WOTS+系）を使います。最大署名回数は樹の高さ h に対して <strong>2^h 回</strong>です（例: h=10 なら1024回）。</p>
+        <p><strong>LMS（RFC 8554）:</strong> <strong>ステートフル</strong>です。1回の署名で葉1つ分の一回限り鍵（LM-OTS）を使います。最大署名回数は樹の高さ h に対して <strong>2^h 回</strong>です。</p>
+        <p><strong>ステート管理の決まり:</strong> ステートフル方式では「次に使う一回限り鍵の番号」という状態を正確に管理し、同じ一回限り鍵を<strong>異なるメッセージに再利用しない</strong>ことが前提です。再利用すると開示する値が増えて安全性の前提が崩れます。仮想マシンのスナップショット復元などで状態が巻き戻ったり、鍵と状態が複製されたりすると再利用が起きうるため、状態を唯一の権威として管理します。</p>
+        <p><strong>上限に近づいたら:</strong> ステートフル方式では、上限（2^h 回）に近づく前に新しい鍵ペアへ切り替える計画が必要です。カウンタを0に戻して葉を再利用したり、同じ鍵のまま樹の高さを上げて葉を増やしたりはできません。</p>
+        <p><strong>SP 800-208:</strong> NIST SP 800-208 は、ステートフルなハッシュベース署名（XMSS / LMS）の利用に関する勧告です。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>用語の早見表</summary>
+      <p><strong>ステートレス（SLH-DSA）:</strong> 署名のたびに外部で使用回数を記録し続けなくてよい方式です。</p>
+      <p><strong>ステートフル（XMSS・LMS）:</strong> 使用済みの一回限り鍵の番号などの状態を管理する必要がある方式です。</p>
+      <p><strong>一回限り署名（OTS）:</strong> 1つのメッセージ向けに使う鍵です。異なるメッセージへの再利用は前提を崩します。</p>
+      <p><strong>樹の高さ h と最大署名回数:</strong> 葉が2^h 個あり、1署名で葉1つを使うため、上限は2^h 回です。</p>
+      <p><strong>状態の巻き戻り:</strong> スナップショット復元やバックアップ復元で使用済み番号が古い値に戻ることです。再利用の原因になります。</p>
+      <p><strong>SP 800-208:</strong> ステートフルなハッシュベース署名（XMSS / LMS）の利用に関する勧告です。</p>
+      </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"classify-statefulness", multiple:true, accept:["a","b"], reject:["a","a,b,c"],
+    prompt:"SLH-DSA、XMSS、LMS のステート性として正しいものをすべて選ぶ",
+    material:"基準表の「SLH-DSA」「XMSS」「LMS」の行を見て判断します。「ステートレス」とは、署名のたびに外部で使用回数を記録し続けなくてよいこと、「ステートフル」とは、使用済みの一回限り鍵の番号などの状態を管理する必要があることです。",
+    hint:"3つの方式のうちステートレスは1つだけです。残り2つはどちらもステートフルか、基準表で確認してください。",
+    explanation:"正解は a、b です。SLH-DSA はステートレスで、署名のたびに外部で使用回数を記録し続ける必要はありません（a）。XMSS と LMS はステートフルで、署名ごとに使う一回限り鍵の番号などの状態を管理する必要があります（b）。c と d は LMS と XMSS をステートレスとする誤りで、e は SLH-DSA までステートフルとする取り違えです。",
+    choices:[
+      { key:"a", text:"SLH-DSA はステートレスであり、同じ秘密鍵で署名するたびに外部で使用回数を記録し続ける必要はない", why:"SLH-DSA はステートレスで、署名ごとに外部で使用回数を記録し続ける必要はありません。" },
+      { key:"b", text:"XMSS と LMS はステートフルであり、署名のたびに使う一回限り鍵の番号などの状態を管理する必要がある", why:"XMSS と LMS はステートフル方式で、状態の管理が必要です。" },
+      { key:"c", text:"LMS はステートレスなので、署名回数を気にせず同じ鍵を使い続けられる", why:"LMS はステートフルです。署名回数と状態の管理を気にする必要があります。" },
+      { key:"d", text:"XMSS はステートレスであり、状態を戻しても一回限り鍵の再利用は問題にならない", why:"XMSS はステートフルで、状態を戻して一回限り鍵を再利用することは問題になります。" },
+      { key:"e", text:"SLH-DSA も XMSS と同じように、署名ごとに外部のカウンタを進めなければ使えない", why:"SLH-DSA はステートレスで、外部のカウンタを進める必要はありません。" } ] },
+  { id:"xmss-max-signatures", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"樹の高さ h=10 の XMSS の鍵ペアで、理論上署名できる最大回数を1つ選ぶ",
+    material:"架空の XMSS の設定では、樹の高さ（height）h は10です。基準表のとおり、1回の署名で木の葉1つ分の一回限り鍵を使い、最大署名回数は 2^h 回です。2^10 を計算します。",
+    hint:"高さそのもの（10）ではなく、葉の数（2の累乗）で上限が決まります。2^10 を電卓代わりに計算してください。",
+    explanation:"正解は b の1024回です。最大署名回数は 2^h = 2^10 = 1024 回です。a は高さ10そのものを回数と取り違えたもので、c の10000は累乗の計算の取り違え、d はステートレス方式と混同しています。ステートフル方式には葉の数で決まる上限があります。",
+    choices:[
+      { key:"a", text:"10回（樹の高さそのもの）", why:"上限は樹の高さではなく、葉の数 2^h で決まります。" },
+      { key:"b", text:"1024回（2^10回）", why:"最大署名回数は 2^h = 2^10 = 1024 回です。" },
+      { key:"c", text:"10000回", why:"2^10 は10000ではありません。葉の数として計算し直してください。" },
+      { key:"d", text:"上限はない（何回でも署名できる）", why:"XMSS はステートフル方式で、葉の数で決まる上限があります。" } ] },
+  { id:"one-time-key-reuse", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"一回限り鍵を異なる2つのメッセージに再利用してはいけない理由として正しいものを1つ選ぶ",
+    material:"基準表の「ステートフル方式の決まり」を見ます。一回限り署名は、1つのメッセージ向けに必要な値を開示する設計です。同じ一回限り鍵で異なるメッセージに署名すると、開示する値が増えます。",
+    hint:"考え方は「検証が通るか機械的に署名できるか」ではありません。一回限り署名の安全性が成り立つ前提が、2つ目の開示でどうなるかを確認してください。",
+    explanation:"正解は a です。一回限り署名は1つのメッセージ向けに値を開示する設計で、異なるメッセージに再利用すると開示する値が増え、安全性の前提が崩れます。b の検証できなくなるという話ではなく、c のハッシュの衝突の話でもなく、d のとおり機械的に署名自体が作れなくなるという前提でもありません。再利用は「作れてしまうが安全性が成り立たない」ために避けるものです。",
+    choices:[
+      { key:"a", text:"異なるメッセージへの署名で開示する値が増え、一回限り署名の安全性の前提が崩れるため", why:"一回限り署名は1つのメッセージ向けの設計で、再利用すると開示する値が増えて前提が崩れます。" },
+      { key:"b", text:"公開鍵が変わって、検証側が検証できなくなるため", why:"問題は検証可否ではなく安全性の前提です。再利用しても検証の可否とは別に、安全性が成り立ちません。" },
+      { key:"c", text:"ハッシュ関数の衝突が起きて、署名が自動的に無効になるため", why:"再利用で起きるのはハッシュの衝突ではなく、開示する値が増えることです。" },
+      { key:"d", text:"署名回数の上限を超えるので、2回目から署名自体が機械的に作れなくなるため", why:"機械的に作れてしまうこと自体が危険です。再利用を避けるのは安全性のためです。" } ] },
+  { id:"state-rollback-risk", multiple:true, accept:["a","b","e"], reject:["a,b","a,b,c,e"],
+    prompt:"ステートフル方式の署名者を仮想マシンで動かす運用として適切なものをすべて選ぶ",
+    material:"架空の組織は、XMSS の署名者を仮想マシンで動かしています。運用ミスで仮想マシンのスナップショットを数日前の状態に戻すことや、署名鍵と状態の組を複製することがありえます。基準表の「ステート管理の決まり」をもとに判断します。",
+    hint:"「使用済み番号」が巻き戻ると何が起きるか、「複数の複製」が同じ番号を使うと何が起きるかを考えます。SLH-DSA のようなステートレス方式と、ステートフル方式の違いも確認してください。",
+    explanation:"正解は a、b、e です。スナップショットを戻すと使用済み番号が巻き戻り、同じ一回限り鍵で別メッセージに署名し直すおそれがあります（a）。鍵と状態を一体で複製・復元しても、スナップショット復元では両方が古い値へ戻って使用済み番号が後退し、再利用が起きうるため、一体管理では巻き戻りを防げません。状態は単一の権威として巻き戻らない形で管理し、復旧時に使用済み番号を後退させず、後退を避けられない場合は新しい鍵ペアへ交換する必要があります（b）。ステートレスな SLH-DSA では、この種の外部状態の巻き戻りの問題は XMSS / LMS のような形では起きません（e）。c は検証が通ればよいとする誤りで、d は複製での番号重複を問題ないとする誤りです。",
+    choices:[
+      { key:"a", text:"スナップショットを戻すと使用済み番号が巻き戻り、同じ一回限り鍵で別メッセージに署名し直すおそれがある", why:"状態の巻き戻りは、同じ一回限り鍵の再利用を招きます。" },
+      { key:"b", text:"状態は署名鍵と一体の複製・復元で管理するのではなく、単一の権威として巻き戻らない形で管理し、復旧時に使用済み番号を後退させない。後退を避けられない場合は新しい鍵ペアへ交換する", why:"鍵と状態を一体で複製・復元しても両方が巻き戻り再利用が起きうるため防げません。状態は単一の権威として巻き戻らない形で管理し、後退を避けられない場合は新しい鍵ペアへ交換する必要があります。" },
+      { key:"c", text:"検証側が正しい公開鍵で検証できれば、一回限り鍵を再利用しても安全性は変わらない", why:"検証が通るかどうかとは別に、再利用すると安全性の前提が崩れます。" },
+      { key:"d", text:"複数の複製で同じ状態を共有して署名すれば、番号が重なっても問題ない", why:"複製で同じ番号が重なると、一回限り鍵の再利用が起きます。" },
+      { key:"e", text:"ステートレスな SLH-DSA であれば、外部状態の巻き戻りによる一回限り鍵の再利用という問題は起きない", why:"SLH-DSA はステートレスなので、外部状態の巻き戻りという問題は起きません。" } ] },
+  { id:"standards-mapping", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"標準化文書と方式の対応として正しいものを1つ選ぶ",
+    material:"基準表の各方式の行と「SP 800-208」の行を見ます。FIPS 205、RFC 8391、RFC 8554 がそれぞれどの方式の文書かを確認してください。",
+    hint:"3つの方式と3つの文書番号を1対1で対応させます。SLH-DSA（ステートレス）と XMSS・LMS（ステートフル）の並びも一緒に確認してください。",
+    explanation:"正解は a です。SLH-DSA は FIPS 205、XMSS は RFC 8391、LMS は RFC 8554 に対応します。b は SLH-DSA と XMSS の取り違え、c は XMSS と LMS の取り違え、d は FIPS 205 を ML-DSA とする誤りです（FIPS 204 が ML-DSA で、SLH-DSA の別名ではありません）。",
+    choices:[
+      { key:"a", text:"SLH-DSA は FIPS 205、XMSS は RFC 8391、LMS は RFC 8554 である", why:"SLH-DSA は FIPS 205、XMSS は RFC 8391、LMS は RFC 8554 です。" },
+      { key:"b", text:"SLH-DSA は RFC 8391、XMSS は FIPS 205、LMS は RFC 8554 である", why:"SLH-DSA と XMSS の文書の取り違えです。SLH-DSA は FIPS 205 です。" },
+      { key:"c", text:"SLH-DSA は FIPS 205、XMSS は RFC 8554、LMS は RFC 8391 である", why:"XMSS と LMS の取り違えです。XMSS は RFC 8391、LMS は RFC 8554 です。" },
+      { key:"d", text:"FIPS 205 は ML-DSA の標準であり、SLH-DSA はその別名である", why:"ML-DSA は FIPS 204 の方式で、SLH-DSA の別名ではありません。FIPS 205 は SLH-DSA です。" } ] },
+  { id:"slh-dsa-tradeoff", multiple:true, accept:["a","b","c"], reject:["a,b","a,b,c,d"],
+    prompt:"SLH-DSA の特徴として正しいものをすべて選ぶ",
+    material:"基準表の「SLH-DSA」の行を見ます。ステートレスという利点だけでなく、代償として何が挙げられているかも確認してください。",
+    hint:"「外部の状態管理が不要」という利点と、「負担が大きくなる傾向」という代償を、両方そろえて考えます。秘密鍵の保護が不要になるわけではないことにも注意してください。",
+    explanation:"正解は a、b、c です。SLH-DSA は外部で使用回数を厳密に管理しなくてよいため、状態の同期や巻き戻りによる再利用のような落とし穴を避けやすく（a）、同じ秘密鍵で多数のメッセージに署名する運用に向きます（b）。その一方で署名長や署名生成の負担が大きくなる傾向があり、代償の検討が必要です（c）。d は秘密鍵保護の不要という誤りで、e は常に短く速くなるという誤りです。",
+    choices:[
+      { key:"a", text:"外部で使用回数を厳密に管理しなくてよいため、状態の同期や巻き戻りによる一回限り鍵の再利用のような落とし穴を避けやすい", why:"SLH-DSA はステートレスで、状態管理に伴う落とし穴を避けやすくなります。" },
+      { key:"b", text:"同じ秘密鍵で多数のメッセージに署名する運用に向く", why:"SLH-DSA は同じ鍵での繰り返し署名を前提とするステートレス方式です。" },
+      { key:"c", text:"署名長や署名生成の負担が大きくなる傾向があり、小さい署名長が要る用途では代償を検討する", why:"ステートレス化には、署名長や署名生成の負担という代償があります。" },
+      { key:"d", text:"ステートレスなので、秘密鍵の保護や公開鍵の管理が不要になる", why:"ステートレスでも、秘密鍵の保護と公開鍵の管理は必要です。" },
+      { key:"e", text:"ステートレスなので、XMSS や LMS より常に署名が短く速くなる", why:"SLH-DSA は署名長や署名生成の負担が大きくなる傾向があり、常に短く速くなるとは限りません。" } ] },
+  { id:"choose-for-cloned-signers", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"状態を唯一に保てない環境で長期に署名し続ける場合に合う方式を1つ選ぶ",
+    material:"架空の組織では、署名ソフトウェアの仮想マシンが日常的に複製され、スナップショット復元も頻繁です。使用済み番号を単一の権威として確実に管理する仕組みはなく、登録した鍵で長期間にわたり多数の文書に署名する必要があります。基準表をもとに、方式の選定として合うものを選びます。",
+    hint:"前提は「状態を唯一に保てない」ことです。その状態でステートフル方式を使うと何が起きるか、基準表のステート管理の決まりで確認してください。",
+    explanation:"正解は a の SLH-DSA です。SLH-DSA はステートレスで、外部の使用回数管理を前提としません。したがって複製やスナップショット復元のある環境でも、状態の巻き戻りによる一回限り鍵の再利用という問題は起きません（公開鍵の配布や秘密鍵の保護は引き続き必要です）。b と c はステートフル方式で、状態を唯一に保てない前提では再利用の危険があります。d のような切り替えモードはありません。",
+    choices:[
+      { key:"a", text:"SLH-DSA（ステートレス方式で、外部の使用回数管理を前提としない）", why:"SLH-DSA はステートレスで、状態を唯一に保てない環境でも外部状態の巻き戻りの問題が起きません。" },
+      { key:"b", text:"XMSS（複製された状態のまま使い続ける）", why:"XMSS はステートフルで、複製や巻き戻りで一回限り鍵の再利用が起きうるため、前提に合いません。" },
+      { key:"c", text:"LMS（複製された状態のまま使い続ける）", why:"LMS もステートフルで、状態を唯一に保てない前提では再利用の危険があります。" },
+      { key:"d", text:"XMSS をステートレスモードに切り替えて使う", why:"XMSS にそのような切り替えはありません。ステートレスな方式は SLH-DSA です。" } ] },
+  { id:"rotation-before-exhaustion", multiple:true, accept:["a","b"], reject:["a","a,b,c"],
+    prompt:"XMSS / LMS の鍵の使用回数が上限に近づいたときの扱いとして適切なものをすべて選ぶ",
+    material:"架空の運用では、XMSS の鍵ペアの使用回数が上限（2^h 回）に近づいています。基準表の「ステート管理の決まり」と上限の考え方をもとに判断します。",
+    hint:"上限に達する前にすべきことと、「カウンタを戻す」「同じ鍵のまま木を大きくする」のような延命策が成り立つかを分けます。",
+    explanation:"正解は a、b です。上限前に新しい鍵ペアへ切り替える計画を立て（a）、使用回数を数えて残り回数を見積もる必要があります（b）。c のカウンタを0に戻すと葉の再利用になり、d の同じ鍵のまま樹の高さを上げることはできません（高さを変えれば別の鍵ペアで公開鍵も変わります）。e のとおり、検証が通るからといって上限を超えて使い続けてよいわけではありません。",
+    choices:[
+      { key:"a", text:"上限前に新しい鍵ペアへ切り替える計画を立てる", why:"上限に近づいたら、新しい鍵ペアへの切り替え計画が必要です。" },
+      { key:"b", text:"使用回数を数え、上限に届く前に交換できるよう残り回数を見積もる", why:"残り回数を見積もることで、上限前に交換できます。" },
+      { key:"c", text:"カウンタを0に戻せば、同じ木の葉を再利用して上限を延ばせる", why:"カウンタを戻すと葉の再利用になり、一回限り鍵の再利用が起きます。" },
+      { key:"d", text:"樹の高さを同じ鍵のまま途中で上げて、葉の数を増やせる", why:"樹の高さを変えれば別の鍵ペアになり、公開鍵も変わります。同じ鍵のまま延ばせません。" },
+      { key:"e", text:"検証が通る間は、上限を超えても使い続けてよい", why:"検証が通ることと安全性は別で、上限を超えて使い続けてはいけません。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "あてはまるものをすべて選ぶ" : "1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "対象節: "), task.material),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

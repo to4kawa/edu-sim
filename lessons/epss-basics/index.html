@@ -1,0 +1,735 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EPSS の読み取りと CVSS・KEV との併用</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p,details.guide li{margin:8px 0 0;color:var(--dim)}
+  details.guide ul{margin:0;padding-left:18px}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .cases{overflow-x:auto}
+  .cases p{margin:5px 0;min-width:0}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>EPSS の読み取りと CVSS・KEV との併用 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <ul>
+        <li><strong>できるようになること:</strong> EPSS（0.0〜1.0 の予測確率）を CVSS の深刻度・KEV の掲載有無と分けて読み、優先付けに併用できます。</li>
+        <li><strong>進め方:</strong> 各問で当てはまるものをすべて選んで「回答」を押します。選択を変えると判定は消えます。</li>
+        <li><strong>解く順番:</strong> 順不同です。再読み込みで最初に戻ります。</li>
+      </ul>
+    </details>
+    <details id="guide2" class="card guide">
+      <summary>前提知識・記録について</summary>
+      <p><strong>前提知識:</strong> 前提教材 sec-vuln-priority（脆弱性スキャン結果の深刻度を一覧から読み優先付けする教材）を確認しておくと読み進めやすくなります。本教材は深刻度の算定ではなく、EPSS の数値の読み取りと CVSS・KEV との併せ読みに限ります。根拠は各問の資料と§1〜§4の定義だけにし、一般知識で補わないでください。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>数値について:</strong> EPSS の算出方法や性能の統計は扱いません。製品名・組織名はすべて架空で、数値は教材で示した架空の値です。実際の製品のスコアやベンダーの実装、統計は扱いません。</p>
+    </details>
+    <section>
+      <h2>EPSS の見方（CVSS・KEV との違い）</h2>
+      <div class="docsec">
+        <h3>§1 EPSS とは何か</h3>
+        <p><strong>EPSS:</strong> CVE ごとに示される 0.0〜1.0 の予測確率です。公式には、スコア時点から次の30日間に実際に悪用活動が観測される確率の推定と説明されます。高いほど、その確率が高いことを示します。低いことは、悪用されないことの確定ではありません。</p>
+        <p><strong>CVE ごとの値:</strong> EPSS は CVE に対する値であり、公開環境か社内環境かで値が分かれるものではありません。公開範囲などの環境情報は EPSS には含まれません。</p>
+        <p><strong>値がない場合:</strong> EPSS には値が提供されない CVE があります。表では「—」で示し、0.000 とは区別します。値がないことは、予測確率が 0 であることが分かったことではありません。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 CVSS との違い</h3>
+        <p><strong>CVSS:</strong> 0.0〜10.0 の深刻度（影響の大きさの目安）です。EPSS の予測確率とは別軸であり、数値を換算することはできません（EPSS 0.920 を深刻度 9.2 と読まない／CVSS 7.8 を 10で割って EPSS にしない）。</p>
+        <p><strong>両軸を並べて読む:</strong> CVSS が高くても EPSS が低い場合（F2: 9.1／0.180）や、CVSS が中位でも EPSS が高い場合（F6: 5.3／0.910）があります。EPSS が高い順に並べれば CVSS が高い順にもなるとは限りません。</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 KEV との併用</h3>
+        <p><strong>既知悪用リスト（KEV 区分）:</strong> 実際に悪用されていることが確認されている区分としてこの教材では扱います。掲載の有無は EPSS の数値とは別に示されます。EPSS が高くても掲載がない場合（F4: 0.760）があり、EPSS が低くても掲載がある場合（F7: 0.020）があります。</p>
+        <p><strong>教材内の併用手順:</strong> ①KEV 掲載ありは EPSS によらず先に確認する。②KEV 掲載なしで EPSS 0.70 以上は次に確認候補にする。EPSS 0.70 という目安は教材の数え方であり、公式の対応基準として示すものではありません。</p>
+      </div>
+      <div class="docsec">
+        <h3>§4 優先付けで別に見る情報と時点</h3>
+        <p><strong>EPSS に含まれない情報:</strong> 公開範囲、資産の重要度、対象環境にその CVE が存在するかどうか、修正版の有無、緩和策の有無は、EPSS の数値そのものではありません。優先付けでは別に確認します。</p>
+        <p><strong>時点と数値の差:</strong> EPSS の順位付けは同じ時点の表の中で比べることを前提にします。日付が違う表示同士を混ぜません。EPSS の数値の差は予測確率の差であり、深刻度の差ではありません。</p>
+      </div>
+    </section>
+    <section>
+      <h2>架空の脆弱性8件（CVSS・EPSS・KEV 掲載区分）</h2>
+      <div class="docsec cases">
+        <p><strong>F1 公開Webサーバの遠隔実行:</strong> CVSS <span class="mono">9.8</span>／EPSS <span class="mono">0.920</span>／KEV 掲載あり<br>インターネット公開。CVSS・EPSS とも高く、KEV 区分への掲載もある</p>
+        <p><strong>F2 社内のみの権限昇格:</strong> CVSS <span class="mono">9.1</span>／EPSS <span class="mono">0.180</span>／KEV 掲載なし<br>社内のみ。CVSS は高いが EPSS は低い。KEV 掲載なし</p>
+        <p><strong>F3 閉域サーバの情報漏えい:</strong> CVSS <span class="mono">7.5</span>／EPSS <span class="mono">0.040</span>／KEV 掲載なし<br>閉じたネットワーク。CVSS は高い（7.0〜8.9）で EPSS は低い。KEV 掲載なし</p>
+        <p><strong>F4 公開APIサーバの認証回避:</strong> CVSS <span class="mono">8.8</span>／EPSS <span class="mono">0.760</span>／KEV 掲載なし<br>インターネット公開。EPSS は 0.70 以上だが KEV 掲載なし</p>
+        <p><strong>F5 社内アプリの入力処理の不具合:</strong> CVSS <span class="mono">6.1</span>／EPSS <span class="mono">0.640</span>／KEV 掲載なし<br>社内のみ。EPSS 0.640 は教材の目安 0.70 未満。KEV 掲載なし</p>
+        <p><strong>F6 公開ファイル共有サーバの不具合:</strong> CVSS <span class="mono">5.3</span>／EPSS <span class="mono">0.910</span>／KEV 掲載なし<br>インターネット公開。CVSS は中位だが EPSS は高い。KEV 掲載なし</p>
+        <p><strong>F7 閉域の制御サーバの不具合:</strong> CVSS <span class="mono">9.6</span>／EPSS <span class="mono">0.020</span>／KEV 掲載あり<br>閉じたネットワーク。EPSS は低いが KEV 掲載あり</p>
+        <p><strong>F8 新規報告の不具合:</strong> CVSS <span class="mono">7.8</span>／EPSS <span class="mono">—</span>／KEV 掲載なし<br>インターネット公開。EPSS は未提供（—）。KEV 掲載なし</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>EPSS の見方の早見表</summary>
+      <p><strong>EPSS:</strong> CVE ごとの 0.0〜1.0 の予測確率です。公式には、スコア時点から次の30日間に実際に悪用活動が観測される確率の推定と説明されます。深刻度へ換算しません。</p>
+      <p><strong>CVSS:</strong> 0.0〜10.0 の深刻度で、EPSS とは別軸です。CVSS が高くても EPSS が低い場合、その逆の場合があります。</p>
+      <p><strong>KEV:</strong> 実際に悪用が確認されている区分として扱います。掲載ありは EPSS によらず先に確認し、掲載なしで EPSS 0.70 以上（教材の目安）は次に確認候補にします。</p>
+      <p><strong>値がない場合:</strong> 「—」は未提供であり、0.000 と区別します。CVSS から換算しません。</p>
+      <p><strong>別に確認する情報:</strong> 公開範囲・資産の重要度・対象環境に存在するか・修正や緩和策の有無は EPSS には含まれません。同じ時点の表の中で比べます。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "epss-is-probability-not-severity",
+    "multiple": true,
+    "accept": [
+      "b",
+      "c",
+      "f"
+    ],
+    "reject": [
+      "b,c",
+      "b,c,d,f"
+    ],
+    "prompt": "EPSS の値の読み方として正しいものをすべて選ぶ",
+    "material": [
+      "EPSS は CVE ごとに示される 0.0〜1.0 の予測確率です。公式には、スコア時点から次の30日間に実際に悪用活動が観測される確率の推定と説明されます。深刻度（0.0〜10.0）とは別物で、10点満点へ換算しません。",
+      "EPSS は CVE に対する値であり、公開環境か社内環境かで値が分かれるものではありません。環境の情報は EPSS には含まれません。"
+    ],
+    "hint": "数値の範囲（0.0〜1.0 か 0.0〜10.0 か）と、何の確率かを見ます。公開・社内といった環境の違いは EPSS の中にあるかどうかも確認します。",
+    "explanation": "正解は b・c・f です。EPSS は 0.0〜1.0 の予測確率で、10点満点の深刻度ではありません。高いほど、スコア時点から次の30日間に実際に悪用活動が観測される予測確率が高くなります。同じ CVE の値は環境ごとに分かれず、環境情報は別に確認します。a は深刻度への換算、d は未悪用の確定、e は影響の大きさとの同一視で、いずれも誤りです。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "EPSS 0.920 は 10点満点に直すと深刻度 9.2 である",
+        "why": "EPSS は 0.0〜1.0 の予測確率であり、10点満点の深刻度へ換算しません。"
+      },
+      {
+        "key": "b",
+        "text": "EPSS 0.920 は 0.0〜1.0 の予測確率 0.920 として読み、深刻度 9.2 とは別である",
+        "why": "範囲と意味が CVSS の深刻度とは別です。"
+      },
+      {
+        "key": "c",
+        "text": "EPSS が高いほど、スコア時点から次の30日間に実際に悪用活動が観測される予測確率が高いと読む",
+        "why": "高い EPSS は、次の30日間に悪用活動が観測される予測確率が高いことを示します。"
+      },
+      {
+        "key": "d",
+        "text": "EPSS 0.040 は悪用されないことが確定した値である",
+        "why": "予測確率が低いことは、悪用されないことの確定ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "EPSS が大きいほど、影響の大きさ（CVSS）も最大になる",
+        "why": "EPSS は悪用の予測確率であり、影響の大きさそのものではありません。"
+      },
+      {
+        "key": "f",
+        "text": "EPSS は CVE ごとの値であり、同じ CVE の値が公開環境か社内環境かで変わるものではない",
+        "why": "環境ごとに値が分かれるものではありません。環境は別に確認します。"
+      }
+    ]
+  },
+  {
+    "id": "high-epss-not-yet-kev",
+    "multiple": true,
+    "accept": [
+      "b",
+      "d"
+    ],
+    "reject": [
+      "b",
+      "b,c,d"
+    ],
+    "prompt": "EPSS が 0.70 以上（教材の数え方の目安）で、既知悪用リスト（KEV 区分）への掲載がないものをすべて選ぶ",
+    "material": [
+      "EPSS が高いことは「悪用される予測確率が高い」ことを示しますが、それだけでは実際に悪用されたことが確認されたことにはなりません。",
+      "既知悪用リスト（KEV 区分）への掲載は、実際に悪用されていることが確認されている区分としてこの教材では扱います。掲載の有無は EPSS の数値とは別に示されます。"
+    ],
+    "hint": "「EPSS 0.70 以上」と「KEV 掲載なし」の2条件を両方見ます。数値が高いだけのものと、掲載があるものを分けます。",
+    "explanation": "正解は b・d です。F6 は EPSS 0.910 で掲載がなく、F4 は 0.760 で掲載がありません。F1 は EPSS 0.920 ですが掲載があるため対象外です。F2・F7・F5 は EPSS が 0.70 未満です。予測が高いことと、実際に悪用が確認されていることは別の区分です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "F2 社内のみの権限昇格（CVSS 9.1／EPSS 0.180／KEV 掲載なし）",
+        "why": "EPSS 0.180 は教材の目安 0.70 未満です。"
+      },
+      {
+        "key": "b",
+        "text": "F6 公開ファイル共有サーバの不具合（CVSS 5.3／EPSS 0.910／KEV 掲載なし）",
+        "why": "EPSS 0.910 で目安以上かつ掲載がないため対象です。予測が非常に高い区分です。"
+      },
+      {
+        "key": "c",
+        "text": "F1 公開Webサーバの遠隔実行（CVSS 9.8／EPSS 0.920／KEV 掲載あり）",
+        "why": "EPSS は高いですが掲載があるため対象外です。実際に確認されている区分です。"
+      },
+      {
+        "key": "d",
+        "text": "F4 公開APIサーバの認証回避（CVSS 8.8／EPSS 0.760／KEV 掲載なし）",
+        "why": "EPSS 0.760 で目安以上かつ掲載がないため対象です。"
+      },
+      {
+        "key": "e",
+        "text": "F7 閉域の制御サーバの不具合（CVSS 9.6／EPSS 0.020／KEV 掲載あり）",
+        "why": "EPSS は目安未満で、掲載もあります。対象外です。"
+      },
+      {
+        "key": "f",
+        "text": "F5 社内アプリの入力処理の不具合（CVSS 6.1／EPSS 0.640／KEV 掲載なし）",
+        "why": "EPSS 0.640 は教材の目安 0.70 未満です。"
+      }
+    ]
+  },
+  {
+    "id": "kev-listed-regardless-of-epss",
+    "multiple": true,
+    "accept": [
+      "b",
+      "e"
+    ],
+    "reject": [
+      "b",
+      "b,c,e"
+    ],
+    "prompt": "既知悪用リスト（KEV 区分）に掲載があるものをすべて選ぶ。EPSS の数値の高低によらない",
+    "material": [
+      "KEV 区分への掲載は、実際に悪用されていることが確認されている区分として扱います。EPSS は予測確率であり、掲載の有無は数値とは別に確認します。",
+      "EPSS が低くても掲載があるものは、予測が外れたとして確認対象から外しません。この教材では掲載の有無を先に確認します。"
+    ],
+    "hint": "EPSS の数値ではなく「KEV 掲載あり／なし」の列を見ます。数値が低い掲載ありのものも対象です。",
+    "explanation": "正解は b・e です。F7 は EPSS 0.020 と低くても掲載があり、F1 は EPSS 0.920 で掲載があります。F6・F4 は EPSS が高くても掲載がなく、F2・F8 は掲載がありません。実際に確認されている区分と、予測が高い区分は分けて読みます。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "F6 公開ファイル共有サーバの不具合（CVSS 5.3／EPSS 0.910／KEV 掲載なし）",
+        "why": "EPSS は高いですが掲載はありません。予測が高い区分です。"
+      },
+      {
+        "key": "b",
+        "text": "F7 閉域の制御サーバの不具合（CVSS 9.6／EPSS 0.020／KEV 掲載あり）",
+        "why": "EPSS が低くても掲載があります。実際に確認されている区分として対象です。"
+      },
+      {
+        "key": "c",
+        "text": "F4 公開APIサーバの認証回避（CVSS 8.8／EPSS 0.760／KEV 掲載なし）",
+        "why": "EPSS は高いですが掲載はありません。"
+      },
+      {
+        "key": "d",
+        "text": "F2 社内のみの権限昇格（CVSS 9.1／EPSS 0.180／KEV 掲載なし）",
+        "why": "掲載はありません。対象外です。"
+      },
+      {
+        "key": "e",
+        "text": "F1 公開Webサーバの遠隔実行（CVSS 9.8／EPSS 0.920／KEV 掲載あり）",
+        "why": "掲載があります。高く予測されていることとは別の理由で対象です。"
+      },
+      {
+        "key": "f",
+        "text": "F8 新規報告の不具合（CVSS 7.8／EPSS 値なし／KEV 掲載なし）",
+        "why": "掲載はありません。EPSS の値がないこととは別の確認が必要です。"
+      }
+    ]
+  },
+  {
+    "id": "cvss-and-epss-different-axes",
+    "multiple": true,
+    "accept": [
+      "b",
+      "d",
+      "f"
+    ],
+    "reject": [
+      "b,d",
+      "b,d,e,f"
+    ],
+    "prompt": "「CVSS の深刻度が高い（9.0 以上）のに EPSS が低い（0.70 未満）」ものと、「CVSS が 7.0 未満でも EPSS が高い（0.70 以上）」ものをすべて選ぶ",
+    "material": [
+      "CVSS は深刻度（影響の大きさの目安、0.0〜10.0）、EPSS は悪用される予測確率（0.0〜1.0）で、別々の軸です。両方の数値を並べて読みます。",
+      "この問の数え方では、CVSS 9.0 以上かつ EPSS 0.70 未満のものと、CVSS 7.0 未満かつ EPSS 0.70 以上のものを対象にします（0.70 は教材の目安です）。"
+    ],
+    "hint": "CVSS と EPSS の両方の数値を見て、高い・低いが食い違うものだけを集めます。両方高いもの、両方低いものは対象外です。",
+    "explanation": "正解は b・d・f です。F6 は CVSS 5.3 でも EPSS 0.910、F7 は CVSS 9.6 でも EPSS 0.020、F2 は CVSS 9.1 でも EPSS 0.180 です。F1 は両方高く、F3 は CVSS 7.5 で EPSS 0.040、F5 は EPSS 0.640 で教材の目安未満のため対象外です。深刻度と予測確率は同じ軸ではありません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "F1 公開Webサーバの遠隔実行（CVSS 9.8／EPSS 0.920）",
+        "why": "CVSS と EPSS の両方が高いため、食い違う条件には当たりません。"
+      },
+      {
+        "key": "b",
+        "text": "F6 公開ファイル共有サーバの不具合（CVSS 5.3／EPSS 0.910）",
+        "why": "CVSS は 7.0 未満でも EPSS は 0.70 以上です。対象です。"
+      },
+      {
+        "key": "c",
+        "text": "F3 閉域サーバの情報漏えい（CVSS 7.5／EPSS 0.040）",
+        "why": "CVSS は 9.0 未満で EPSS も低く、どちらにも当たりません。"
+      },
+      {
+        "key": "d",
+        "text": "F7 閉域の制御サーバの不具合（CVSS 9.6／EPSS 0.020）",
+        "why": "CVSS は 9.0 以上でも EPSS は 0.70 未満です。対象です。"
+      },
+      {
+        "key": "e",
+        "text": "F5 社内アプリの入力処理の不具合（CVSS 6.1／EPSS 0.640）",
+        "why": "CVSS は 7.0 未満ですが、EPSS 0.640 は 0.70 未満で目安に達しません。"
+      },
+      {
+        "key": "f",
+        "text": "F2 社内のみの権限昇格（CVSS 9.1／EPSS 0.180）",
+        "why": "CVSS は 9.0 以上でも EPSS は 0.70 未満です。対象です。"
+      }
+    ]
+  },
+  {
+    "id": "missing-epss-not-zero",
+    "multiple": true,
+    "accept": [
+      "b",
+      "d",
+      "f"
+    ],
+    "reject": [
+      "b,d",
+      "b,c,d,f"
+    ],
+    "prompt": "EPSS の値がない場合の読み方として正しいものをすべて選ぶ",
+    "material": [
+      "EPSS には値が提供されない CVE があります。表では値がない場合を「—」で示し、0.000 とは区別します。",
+      "値がないことは、予測確率が 0 であることが分かったことではありません。CVSS の値から EPSS を換算することもできません。"
+    ],
+    "hint": "「値がない」ことと「値が 0 である」ことを分けます。CVSS の数値で EPSS の代わりにできないかも確認します。",
+    "explanation": "正解は b・d・f です。F8 の「—」は未提供であり、0.000 と区別して扱います。値がない場合は提供状況と時点を確認し、CVSS など別軸と並べて読みます。予測確率 0 の確定ではありません。a は CVSS の換算、c は検討対象からの除外、e は未悪用の断定で、いずれも誤りです。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "F8 は CVSS 7.8 なので、10で割った 0.78 を EPSS として扱う",
+        "why": "CVSS から EPSS を換算することはできません。別軸の数値です。"
+      },
+      {
+        "key": "b",
+        "text": "F8 の EPSS「—」は未提供であり、0.000 とは区別して大小比較から分ける",
+        "why": "値がないことは、値が 0 であることとは区別します。"
+      },
+      {
+        "key": "c",
+        "text": "値がないものは一覧から除いて検討しない",
+        "why": "値がなくても、CVSS など別の軸で検討対象として読みます。"
+      },
+      {
+        "key": "d",
+        "text": "値がない場合は提供状況と表示時点を確認し、CVSS など別の軸と並べて読む",
+        "why": "EPSS の代わりを換算で作らず、別軸と並べて確認します。"
+      },
+      {
+        "key": "e",
+        "text": "F8 は新しい CVE なので、EPSS がなくても悪用されないことが分かる",
+        "why": "値がないことは、悪用されないことが分かることではありません。"
+      },
+      {
+        "key": "f",
+        "text": "EPSS の値がないことをもって、予測確率が 0 であることが確定したとは読まない",
+        "why": "未提供は予測確率 0 の確定ではありません。"
+      }
+    ]
+  },
+  {
+    "id": "context-not-in-epss",
+    "multiple": true,
+    "accept": [
+      "a",
+      "d",
+      "f"
+    ],
+    "reject": [
+      "a,d",
+      "a,b,d,f"
+    ],
+    "prompt": "優先付けで EPSS と併せて別に確認する情報として正しいものをすべて選ぶ",
+    "material": [
+      "EPSS は CVE ごとの予測確率であり、自組織の環境情報は含まれません。公開範囲、資産の重要度、対象環境にその CVE が存在するかどうかは別に確認します。",
+      "修正版の有無や緩和策の有無も、EPSS の数値そのものではありません。CVSS（深刻度）も EPSS とは別軸として並べて読みます。"
+    ],
+    "hint": "「EPSS の数値の中にあるか」「別に確認するか」を分けます。環境・修正・緩和策・深刻度を見ます。",
+    "explanation": "正解は a・d・f です。公開範囲や資産の重要度、修正・緩和策の有無は EPSS の数値には含まれず、別に確認します。存在確認も省略できません。b は環境ごとの値の分割、c は当てはまらない場合の同一順序、e は CVSS を含むという理解で、いずれも誤りです。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "公開範囲や資産の重要度など自組織の環境情報は EPSS の値には含まれず、優先付けでは別に確認する",
+        "why": "環境情報は EPSS の数値には含まれません。別に確認します。"
+      },
+      {
+        "key": "b",
+        "text": "同じ CVE でも公開環境用と社内環境用で EPSS が2つに分かれる",
+        "why": "EPSS は CVE ごとの値であり、環境ごとに分かれません。"
+      },
+      {
+        "key": "c",
+        "text": "EPSS が高い CVE は自組織の環境に当てはまらなくても、当てはまる場合と同じ対応順序にする",
+        "why": "対象環境に存在するかを確認せずに同じ順序にすることはできません。"
+      },
+      {
+        "key": "d",
+        "text": "修正版の有無や緩和策の有無は EPSS の数値そのものではなく、別に確認する情報である",
+        "why": "修正や緩和策の有無は数値の中には含まれません。別に確認します。"
+      },
+      {
+        "key": "e",
+        "text": "CVSS は EPSS の中に含まれているので、CVSS を別に見る必要はない",
+        "why": "CVSS は EPSS とは別軸です。並べて読みます。"
+      },
+      {
+        "key": "f",
+        "text": "EPSS は CVE ごとの予測であり、対象環境にその CVE が存在するかどうかを確認する作業を省略させない",
+        "why": "EPSS の値があっても、自組織に当てはまるかどうかは別に確認します。"
+      }
+    ]
+  },
+  {
+    "id": "kev-epss-combined-order",
+    "multiple": true,
+    "accept": [
+      "b",
+      "d",
+      "e",
+      "f"
+    ],
+    "reject": [
+      "b,d,e",
+      "b,c,d,e,f"
+    ],
+    "prompt": "この教材の優先付けの手順（①KEV 掲載ありは EPSS によらず先に確認する　②KEV 掲載なしで EPSS 0.70 以上は次に確認候補にする）に当たるものをすべて選ぶ",
+    "material": [
+      "手順①の根拠は、KEV 掲載が「実際に悪用が確認されている区分」であることです。EPSS の数値が低くても先に確認します。",
+      "手順②の根拠は、掲載はなくても EPSS が高い（悪用される予測が高い）ことです。0.70 は教材の数え方の目安であり、公式の対応基準として示すものではありません。"
+    ],
+    "hint": "まず掲載ありのものを集めます。残りの中から EPSS 0.70 以上のものを集めます。CVSS の高さだけではこの手順の①②にはなりません。",
+    "explanation": "正解は b・d・e・f です。F7 と F1 は掲載があるため手順①です。F6（0.910）と F4（0.760）は掲載がなくても EPSS が 0.70 以上のため手順②です。F5 は 0.640 で目安未満、F2 は CVSS 9.1 でも EPSS 0.180 で掲載がないため①②には当たりません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "F5 社内アプリの入力処理の不具合（CVSS 6.1／EPSS 0.640／KEV 掲載なし）",
+        "why": "掲載がなく、EPSS 0.640 は教材の目安 0.70 未満です。手順①②には当たりません。"
+      },
+      {
+        "key": "b",
+        "text": "F7 閉域の制御サーバの不具合（CVSS 9.6／EPSS 0.020／KEV 掲載あり）",
+        "why": "掲載があるため手順①です。EPSS が低くても先に確認します。"
+      },
+      {
+        "key": "c",
+        "text": "F2 社内のみの権限昇格（CVSS 9.1／EPSS 0.180／KEV 掲載なし）",
+        "why": "CVSS は高いですが掲載がなく EPSS も目安未満で、手順①②には当たりません。"
+      },
+      {
+        "key": "d",
+        "text": "F6 公開ファイル共有サーバの不具合（CVSS 5.3／EPSS 0.910／KEV 掲載なし）",
+        "why": "掲載はありませんが EPSS が目安以上のため、手順②の確認候補です。"
+      },
+      {
+        "key": "e",
+        "text": "F1 公開Webサーバの遠隔実行（CVSS 9.8／EPSS 0.920／KEV 掲載あり）",
+        "why": "掲載があるため手順①です。EPSS の高さとは別の理由で先に確認します。"
+      },
+      {
+        "key": "f",
+        "text": "F4 公開APIサーバの認証回避（CVSS 8.8／EPSS 0.760／KEV 掲載なし）",
+        "why": "掲載はありませんが EPSS が目安以上のため、手順②の確認候補です。"
+      }
+    ]
+  },
+  {
+    "id": "same-snapshot-comparison",
+    "multiple": true,
+    "accept": [
+      "a",
+      "d",
+      "e"
+    ],
+    "reject": [
+      "a,d",
+      "a,b,d,e"
+    ],
+    "prompt": "EPSS の数値同士の比べ方として正しいものをすべて選ぶ",
+    "material": [
+      "EPSS の順位付けは、同じ時点の表の中で比べることを前提にします。日付が違う表示同士を混ぜると、同じ条件での比較にはなりません。",
+      "EPSS の数値の差は予測確率の差です。深刻度の差（CVSS の差）と混ぜて読みません。"
+    ],
+    "hint": "「時点がそろっているか」「予測確率の差か深刻度の差か」を見ます。EPSS の順位が CVSS の順位も決めるかどうかも確認します。",
+    "explanation": "正解は a・d・e です。同じ時点の表の中では EPSS の大きさで予測確率の順に比べられます。0.910 と 0.760 の差は予測確率の差です。日付が違う表示は時点をそろえてから比べます。b は時点の混在、c は CVSS 順位との同一視、f は未悪用の確定で、いずれも誤りです。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "同じ時点の表の中では、EPSS が大きいものほど予測確率が高い順として比べられる",
+        "why": "同じ時点の表の中では、大きさの順が予測確率の順として比べられます。"
+      },
+      {
+        "key": "b",
+        "text": "先月の EPSS と今月の EPSS を混ぜて、CVE 同士の順位を決めてよい",
+        "why": "時点が違う表示同士を混ぜると、同じ条件での比較にはなりません。"
+      },
+      {
+        "key": "c",
+        "text": "EPSS が高い順に並べれば、CVSS が高い順にも必ずなる",
+        "why": "EPSS と CVSS は別軸であり、順位が一致するとは限りません。"
+      },
+      {
+        "key": "d",
+        "text": "0.910 と 0.760 の差は予測確率の差であり、深刻度 0.15 の差ではない",
+        "why": "EPSS の数値の差は予測確率の差であり、深刻度の差ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "日付が違う表示がある場合は、対象時点をそろえてから比べる",
+        "why": "比較する場合は時点をそろえる必要があります。"
+      },
+      {
+        "key": "f",
+        "text": "EPSS 0.020 は 0.180 より低いので、悪用されないことが確定している",
+        "why": "予測確率が低くても、悪用されないことの確定ではありません。"
+      }
+    ]
+  }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "当てはまるものをすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "資料: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("guide2").open = false;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

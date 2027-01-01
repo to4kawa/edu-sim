@@ -1,0 +1,404 @@
+schema: sim-spec/v1
+id: scap-oval-reading
+version: "1.0.0"
+case_sensitive: false
+title: SCAP と OVAL の読み取り
+tool: 架空の SCAP データストリーム（XCCDF benchmark / profile / rule、OVAL definition / criteria / test / object / state、 CPE 適用条件）の読み取り
+audience: sec-vuln-remediation を終えた学習者
+language: ja
+summary: >
+  架空の SCAP データストリーム（XCCDF benchmark と profile、OVAL definition 群、CPE 適用条件、
+  OCIL 質問票）について、profile の継承と rule の選び方、CPE による適用判定、OVAL の
+  criteria（AND / OR / negate）と extend_definition の評価、test の object / state と版比較、
+  rule から OVAL への参照解決、XCCDF Value から OVAL 変数への受け渡しを読み取る choice 型の教材。
+  全8問（すべて複数選択）。製品名・ホスト名・ID・版・日付はいずれも架空であり、XML 抜粋は
+  属性などを簡略化した要約表記で示す。判定は各問の問題文と教材内の定義だけから行い、
+  特定製品のスキャナの挙動には依存しない。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - XCCDF・OVAL・CPE・OCIL・ARF と CVE 参照の役割を区別し、検査条件・対象識別・質問票・結果報告を取り違えない
+  - XCCDF profile の extends を読み、継承される rule 選択と値設定、上書きされる値を判定できる
+  - CPE の名前と適用条件（AND / NOT、ワイルドカード）を読み、対象ホストに適用できるかを判定できる
+  - OVAL definition の criteria 樹（AND / OR / negate）を、test 結果から順に評価できる
+  - OVAL test の object / state を読み、版の数値区切り比較（等号は less_than にならない、文字列順ではない）で判定できる
+  - extend_definition による再利用を読み、参照先が成立しない場合は使う側も成立しないことを判定できる
+  - XCCDF rule の check 参照が、ファイルと定義 ID の両方でデータストリーム内に解決できるか判定できる
+  - XCCDF Value から OVAL 変数へ渡るしきい値を profile の設定から求め、state の成立を判定できる
+
+prerequisites:
+  - sec-vuln-remediation（脆弱性対応の確認。対策後の再スキャンで解消・残存を判定する教材。本教材はその入力となる検査定義（SCAP / OVAL）の読み方を扱い、再スキャン結果の判定自体は繰り返さない）
+  - 根拠は教材内の抜粋・表と各問の定義だけにすること（一般知識で補ったり、特定製品の出力を断定したりしない）
+  - XML は namespace などを省略した簡略表記であり、ID・ファイル名・演算子の対応を読み取ることに集中する
+
+sources:
+  - title: "The Technical Specification for the Security Content Automation Protocol (SCAP): SCAP Version 1.3"
+    url: "https://doi.org/10.6028/NIST.SP.800-126r3"
+    version: "NIST SP 800-126 Rev. 3（SCAP Version 1.3）"
+    date: "2018"
+    note: "資料に記載された参考文献の書誌情報とDOIに基づく。SCAP を構成する XCCDF・OVAL・CPE・OCIL・ARF などの役割の根拠とする。本教材の架空データストリームの定義・簡略表記は教材内の定義に従い、特定製品の挙動には依存しない。"
+  - title: "Common Platform Enumeration v2.3"
+    url: "https://csrc.nist.gov/pubs/ir/7695/final"
+    version: "Common Platform Enumeration v2.3（NIST IR 7695）"
+    date: "資料に日付の記載なし"
+    note: "資料に記載された参照URLに基づく。CPE 名の表記など、適用判定の根拠とする。版・日付はURL先の文書で確認すること。"
+
+scap_basis:
+  stream:
+    id: "sample-ds-2026-01"
+    included_files:
+      - { file: "benchmark.xml", kind: "XCCDF", contains: ["profile:base", "profile:production", "profile:audit", "R_tls", "R_patch", "R_logging", "R_audit_only", "R_manual", "R_old", "R_none", "R_external"] }
+      - { file: "oval.xml", kind: "OVAL", contains: ["oval:sample.test:def:1001", "oval:sample.test:def:1002", "oval:sample.test:def:2000"] }
+      - { file: "ocil.xml", kind: "OCIL", contains: ["Q900"] }
+    not_included_files: ["other.xml"]
+  profiles:
+    - { id: "base", extends: null, selects: ["R_tls", "R_patch"], values: { tls_min: "1.2" } }
+    - { id: "production", extends: "base", selects_added: ["R_logging"], selects_total: ["R_tls", "R_patch", "R_logging"], values: { tls_min: "1.3" } }
+    - { id: "audit", extends: null, selects: ["R_patch", "R_audit_only"], values: {} }
+  benchmark_default_values: { tls_min: "1.0" }
+  extend_rule: "extends する profile は継承元の rule 選択と値設定を引き継ぎ、自分の rule 選択を追加し、自分の値設定で上書きする"
+  platform:
+    cpe_pattern: "cpe:2.3:o:sample:exampleos:5.2:*:*:*:*:*:*:*"
+    applicability: "ExampleOS 5.2 かつ examplight が入っている かつ appliance mode でない"
+    wildcard_rule: "CPE pattern の * はその欄の値が何でもよいことを表す"
+  hosts:
+    - { id: "web01", os_version: "5.2", cpe_update: "*", examplight_version: "2.4.0", appliance_mode: false, pid_exists: true, patched_marker_exists: false, tls_config: "1.0" }
+    - { id: "web02", os_version: "5.1", cpe_update: "*", examplight_version: "2.3.9", appliance_mode: false, pid_exists: false, patched_marker_exists: false, tls_config: "1.1" }
+    - { id: "web03", os_version: "5.2", cpe_update: "*", examplight_version: "2.4.1", appliance_mode: false, pid_exists: true, patched_marker_exists: true, tls_config: "1.2" }
+    - { id: "web04", os_version: "5.2", cpe_update: "*", examplight_version: "2.10.0", appliance_mode: true, pid_exists: true, patched_marker_exists: false, tls_config: "1.3" }
+    - { id: "web05", os_version: "5.2", cpe_update: "*", examplight_version: null, appliance_mode: false, pid_exists: false, patched_marker_exists: false, tls_config: "1.4" }
+    - { id: "web06", os_version: "5.2", cpe_update: "sp1", examplight_version: "2.4.0", appliance_mode: false, pid_exists: false, patched_marker_exists: true, tls_config: null }
+  definitions:
+    - { id: "oval:sample.test:def:2000", short: "D2000", class: "inventory", expression: "T_os_5_2" }
+    - { id: "oval:sample.test:def:1001", short: "D1001", class: "vulnerability", expression: "AND(OR(T_pkg_lt,T_pid_exists),NOT(T_patched_marker))" }
+    - { id: "oval:sample.test:def:1002", short: "D1002", class: "vulnerability", expression: "AND(extend_definition(D2000),T110)" }
+  tests:
+    - { id: "T_pkg_lt", object: "package examplight", state_field: "version", operation: "less_than", value: "2.4.1" }
+    - { id: "T110", kind: "rpminfo_test", object: "package examplight", state_field: "version", operation: "less_than", value: "2.4.1" }
+    - { id: "T_pid_exists", object: "file /var/run/examplight.pid", state_field: "existence", operation: "equals", value: "exists" }
+    - { id: "T_patched_marker", object: "file /var/lib/examplight/patched.marker", state_field: "existence", operation: "equals", value: "exists" }
+  rules:
+    - { id: "R_tls", check_kind: "OVAL", file: "oval.xml", definition: "oval:sample.test:def:1002" }
+    - { id: "R_patch", check_kind: "OVAL", file: "oval.xml", definition: "oval:sample.test:def:1001" }
+    - { id: "R_manual", check_kind: "OCIL", file: "ocil.xml", questionnaire: "Q900" }
+    - { id: "R_old", check_kind: "OVAL", file: "oval.xml", definition: "oval:sample.test:def:1999" }
+    - { id: "R_none", check_kind: null, file: null, definition: null }
+    - { id: "R_external", check_kind: "OVAL", file: "other.xml", definition: "oval:sample.test:def:1002" }
+  variable_binding:
+    xccdf_value: { id: "tls_min", benchmark_default: "1.0", production_effective: "1.3" }
+    export_name: "var:tls_min"
+    oval_state: { field: "tls_config", operation: "less_than", operand: "var:tls_min" }
+  notes:
+    - "ホスト名・製品名（ExampleOS、examplight）・ID（sample.test 配下）・ファイル名・版はすべて架空です"
+    - "XML 抜粋は namespace や属性の一部を省略した要約表記であり、特定製品の出力形式を表すものではありません"
+    - "版比較は数値区切りで行います（2.4.0 は 2.4.1 未満、2.10.0 は 2.4.1 より大きい）"
+    - "パッケージや設定値がないホストでは、その object は集まらないものとして state が成立しないと定義します"
+
+input_rules:
+  - "choice 型。すべての問で複数選択（multiple: true）であり、条件に当たるものをすべて選んで「回答」ボタンを押す"
+  - "同じホスト・同じ定義が別の問に出ることがあるが、問ごとの条件が違うため選ぶかどうかが変わる"
+  - "未選択のときは判定しない。選択を書き直したら、その問題の判定は消える"
+  - "複数選択の accept は key をカンマで区切った文字列（例: \"b,d,f\"）で、順不同で比べる"
+  - "根拠は教材内の抜粋・表・各問の定義だけにする。一般知識や特定製品の仕様で内容を補わない"
+  - "選択中の表示は正誤を示唆しない中立の色にする"
+  - "教材に出てくるホスト名・製品名・ID・版はすべて架空であり、XML は簡略表記である"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    below_header: role=status の読み上げ領域を1か所だけ置き、直近の判定結果を書く
+    left: guidance（折りたたみ可・初回は開いた状態、冒頭はできるようになること・進め方・解く順番のみ）/ 前提知識と用語の閉じた details / 読み方の前提（SCAP の全体像・OVAL の読み方・読み取る順序）/ 問題8問（対象と根拠・選択肢・回答ボタン・判定・選んだ選択肢の理由・ヒント・解答を見る・解説）
+    right: task checklist（達成状況の反映）+ 読み取りの早見表（折りたたみ）
+  style: dark palette, no external assets
+  feedback: >
+    choice 型。各問の容器に data-task、選べる要素に data-choice（複数選択はチェックボックス）、
+    判定結果の要素に data-result を付け、「回答」ボタンで判定し「○ 正解」/「✕ 不正解」を文字でも出す。
+    不正解のときは選んだ選択肢ごとに choices[].why を1行ずつ出す。未選択では判定せず、選択を書き直すと判定は消える。
+    選択中の色は正誤を示唆しない中立色にする。
+    正解と解説は、正解したあとか「解答を見る」を押したときに出す。解答を見てから達成した問題は
+    「解答後」として達成数とタスク一覧で区別する。リセットで選択・判定・ヒントの開閉を最初に戻す。
+    進捗は保存しない。
+
+verification_notes:
+  - "第1問（nodeで検算）: 役割の分類では XCCDF（構成）・OVAL（検査条件）・CPE（対象識別）・OCIL（質問票）が条件を定義・識別する側、CVE参照（番号・説明の参照）と ARF（結果の報告）は検査条件を定義しない側であり、正解は a,b,c,f の4件"
+  - "第2問（nodeで検算）: production の rule 集合は base の {R_tls,R_patch} への追加 {R_logging} の和集合で {R_tls,R_patch,R_logging}、tls_min は継承値1.2を自分の設定1.3で上書きするため、正解は a,b,e の3件"
+  - "第3問（nodeで検算）: 適用条件（OS 5.2 かつ examplight あり かつ appliance でない）を hosts に適用すると web01・web03・web06 が残り（web06 は update 欄が pattern の * に合う）、選択肢の並びでは b,d,f の3件"
+  - "第4問（nodeで検算）: AND(OR(T_pkg_lt,T_pid_exists),NOT(T_patched_marker)) を各ホストの test 結果で評価すると web01・web02・web04 が成立し、選択肢の並びでは a,c,e の3件"
+  - "第5問（nodeで検算）: 数値区切りで版を比べ examplight < 2.4.1（なしは不成立）を満たすのは web01（2.4.0）・web02（2.3.9）・web06（2.4.0）で、2.4.1 は等号、2.10.0 は数値区切りで大きいため不成立。選択肢の並びでは c,e,f の3件"
+  - "第6問（nodeで検算）: AND(extend_definition(D2000 の OS 5.2),T110 の版条件）を評価すると web01・web06 が成立し、選択肢の並びでは b,d の2件"
+  - "第7問（nodeで検算）: stream 内 oval.xml の定義集合 {D1001,D1002,D2000} と参照（ファイル,ID）の組を突き合わせると R_patch（oval.xml/D1001）と R_tls（oval.xml/D1002）だけが解決でき、選択肢の並びでは b,e の2件"
+  - "第8問（nodeで検算）: production の tls_min 有効値は1.3であり tls_config < 1.3（なしは不成立）を満たすのは web01（1.0）・web02（1.1）・web03（1.2）で、1.3 は等号のため不成立。選択肢の並びでは b,e,f の3件"
+  - "全問（nodeで検算）: accept / reject は教材の JavaScript とは別に、scap_basis の hosts / profiles / definitions / rules / variable_binding から条件を適用して導き、HTML の判定と一致させる"
+
+tasks:
+  - id: scap-component-roles
+    type: choice
+    multiple: true
+    prompt: "SCAPまわりの形式について、正しい役割の説明をすべて選ぶ"
+    material:
+      - "XCCDF・OVAL・CPE・CVE参照・ARF・OCILの役割を区別します。名前が出てくることと、ホストを調べる条件になることは別です。"
+      - "「検査条件を定義する」「対象を識別する」「質問票にする」「結果をまとめる」のどれに当たるかで読みます。"
+    hint: "各形式が条件を書く側か、名付ける側か、結果をまとめる側かを見ます。CVE参照は番号と説明への参照です。"
+    explanation: "正解は a、b、c、f です。a は XCCDF が benchmark・profile・rule・value で構成を表すこと、b は OVAL が機械状態を調べる条件を表すこと、c は CPE が対象を識別すること、f は OCIL が質問票を表すことです。d は CVE参照だけでは検査条件になりません。e は ARF が結果をまとめる報告であり、検査条件を定義する入力ではありません。"
+    choices:
+      - key: "a"
+        text: "XCCDF の benchmark は profile・rule・value で検査項目の構成と適用範囲を表す"
+        why: "XCCDF は検査項目と設定値の構成を表す形式です。"
+      - key: "b"
+        text: "OVAL の definition は criteria・test・object・state で機械状態を調べる条件を表す"
+        why: "OVAL は何を集めて何と比較するかで検査条件を表す形式です。"
+      - key: "c"
+        text: "CPE は対象 OS・製品・版を識別し、適用判定に使う"
+        why: "CPE は対象プラットフォームを名前で表し、適用できるかを判定するために使います。"
+      - key: "d"
+        text: "CVE参照があれば、その番号だけでホスト上の条件を自動検査できる"
+        why: "CVE参照は脆弱性の番号・説明・参照先であり、ホストを調べる条件そのものではありません。"
+      - key: "e"
+        text: "ARF は検査条件を定義する入力ファイルである"
+        why: "ARF は結果をまとめる報告の形式であり、検査条件を定義する入力ではありません。"
+      - key: "f"
+        text: "OCIL は自動検査だけでは調べられない項目を質問票として表す"
+        why: "OCIL は人の回答が必要な確認項目を質問票として表す形式です。"
+    accept:
+      - "a,b,c,f"
+    reject:
+      - "a,b,c"
+      - "a,b,c,d,f"
+  - id: profile-inheritance-reading
+    type: choice
+    multiple: true
+    prompt: "production profileで選ばれるruleと値の読み方として正しいものをすべて選ぶ"
+    material:
+      - "benchmark の既定値 tls_min は 1.0 です。base profile は R_tls と R_patch を選び、tls_min=1.2 を設定します。"
+      - "production profile は base を extends し、R_logging を追加で選び、tls_min=1.3 を設定します。audit profile は base を extends せず、R_patch と R_audit_only を選びます。"
+      - "extends する profile は、継承元の rule 選択と値設定を引き継ぎ、自分の rule 選択を追加し、自分の値設定で継承元の値を上書きする読み方をします。"
+    hint: "production は base の rule を引き継いだうえで R_logging を足すか、置き換えるかを見ます。値も継承と上書きを分けます。"
+    explanation: "正解は a、b、e です。production は base を継承するため R_tls が選ばれ、自分の選択として R_logging も選ばれます。tls_min は継承した 1.2 ではなく自分の設定 1.3 で上書きされます。c の R_audit_only は audit profile だけの選択です。f の audit は base を継承しません。"
+    choices:
+      - key: "a"
+        text: "production profile では R_tls が選ばれる"
+        why: "production は base を継承するため、base が選んだ R_tls が含まれます。"
+      - key: "b"
+        text: "production profile では R_logging が選ばれる"
+        why: "production が追加で選んだ rule として R_logging が含まれます。"
+      - key: "c"
+        text: "production profile では R_audit_only が選ばれる"
+        why: "R_audit_only は audit profile が選ぶ rule であり、production の継承元にも追加にも含まれていません。"
+      - key: "d"
+        text: "production profile の tls_min は継承した 1.2 のままである"
+        why: "production 自身が tls_min=1.3 を設定しており、継承値は上書きされます。"
+      - key: "e"
+        text: "production profile の tls_min は 1.3 である"
+        why: "自分の値設定が優先されるため、production の tls_min は 1.3 です。"
+      - key: "f"
+        text: "audit profile は base profile を継承する"
+        why: "audit profile は base を extends しないと書かれています。"
+    accept:
+      - "a,b,e"
+    reject:
+      - "a,b"
+      - "a,b,e,f"
+  - id: cpe-applicability-reading
+    type: choice
+    multiple: true
+    prompt: "CPE適用条件に合うホストをすべて選ぶ"
+    material:
+      - "benchmark の platform pattern は cpe:2.3:o:sample:exampleos:5.2:*:*:*:*:*:*:* です。適用条件（簡略表記）は「ExampleOS 5.2 かつ examplight が入っている かつ appliance mode でない」です。"
+      - "pattern の * は、その欄の値が何でもよいことを表します。版の欄（5.2）は対象ホストの版と一致しなければなりません。"
+    hint: "OS の版、製品の有無、appliance mode でないことの3条件をすべて確かめます。update の欄は * です。"
+    explanation: "正解は b、d、f です。b の web01 と f の web03 は3条件をすべて満たします。d の web06 は update が sp1 ですが pattern のその欄は *（何でもよい）ため合います。a の web04 は appliance mode のため NOT の条件で外れます。c の web05 は examplight が入っていません。e の web02 は OS が 5.1 で版が合いません。"
+    choices:
+      - key: "a"
+        text: "web04（ExampleOS 5.2、examplight 2.10.0 あり、appliance mode、update=*）"
+        why: "appliance mode のため「appliance mode でない」という NOT の条件を満たしません。"
+      - key: "b"
+        text: "web01（ExampleOS 5.2、examplight 2.4.0 あり、通常モード、update=*）"
+        why: "OS 5.2・製品あり・通常モードで3条件をすべて満たします。"
+      - key: "c"
+        text: "web05（ExampleOS 5.2、examplight なし、通常モード、update=*）"
+        why: "examplight が入っていないため適用条件を満たしません。"
+      - key: "d"
+        text: "web06（ExampleOS 5.2、examplight 2.4.0 あり、通常モード、update=sp1）"
+        why: "update 欄の pattern は * で何でもよいため、sp1 でも合います。"
+      - key: "e"
+        text: "web02（ExampleOS 5.1、examplight 2.3.9 あり、通常モード、update=*）"
+        why: "OS の版が 5.1 で pattern の 5.2 と合わないため対象外です。"
+      - key: "f"
+        text: "web03（ExampleOS 5.2、examplight 2.4.1 あり、通常モード、update=*）"
+        why: "OS 5.2・製品あり・通常モードで3条件をすべて満たします。"
+    accept:
+      - "b,d,f"
+    reject:
+      - "b,d"
+      - "a,b,d,f"
+  - id: oval-criteria-evaluation
+    type: choice
+    multiple: true
+    prompt: "OVAL definitionのcriteriaで条件が成立するホストをすべて選ぶ"
+    material:
+      - "definition D1001 の criteria は operator=AND です。子1は operator=OR の criteria で、T_pkg_lt（examplight が 2.4.1 未満）と T_pid_exists（pid ファイルがある）を持ちます。子2は negate=true の criteria で T_patched_marker（修正済みマーカーがある）を持ちます。"
+      - "negate=true はその子 criteria の結果を反転します。T_pkg_lt はパッケージがない場合は成立しません。AND の両方が真のときだけ definition が成立します。"
+    hint: "まず OR の中を真にできるか、次に NOT の結果が真か（マーカーがないか）を見ます。片方だけでは成立しません。"
+    explanation: "正解は a、c、e です。a の web01 は T_pkg_lt が真でマーカーもなく成立します。c の web02 は T_pkg_lt が真でマーカーもありません。e の web04 は pid がありマーカーもありません。b の web03 と f の web06 はマーカーがあるため negate の側が偽になります。d の web05 は OR の両方が偽です。"
+    choices:
+      - key: "a"
+        text: "web01（T_pkg_lt=真、T_pid_exists=真、T_patched_marker=偽）"
+        why: "OR が真で、マーカーがないため negate の側も真になり、AND が成立します。"
+      - key: "b"
+        text: "web03（T_pkg_lt=偽、T_pid_exists=真、T_patched_marker=真）"
+        why: "OR は真ですがマーカーがあるため negate の側が偽になり、AND が成立しません。"
+      - key: "c"
+        text: "web02（T_pkg_lt=真、T_pid_exists=偽、T_patched_marker=偽）"
+        why: "OR が真で、マーカーがないため negate の側も真になり、AND が成立します。"
+      - key: "d"
+        text: "web05（T_pkg_lt=偽、T_pid_exists=偽、T_patched_marker=偽）"
+        why: "OR の両方が偽のため AND が成立しません。"
+      - key: "e"
+        text: "web04（T_pkg_lt=偽、T_pid_exists=真、T_patched_marker=偽）"
+        why: "pid により OR が真で、マーカーがないため negate の側も真になり、AND が成立します。"
+      - key: "f"
+        text: "web06（T_pkg_lt=真、T_pid_exists=偽、T_patched_marker=真）"
+        why: "OR は真ですがマーカーがあるため negate の側が偽になり、AND が成立しません。"
+    accept:
+      - "a,c,e"
+    reject:
+      - "a,c"
+      - "a,c,e,f"
+  - id: oval-object-state-version
+    type: choice
+    multiple: true
+    prompt: "rpminfo_testのobject/stateが成立するホストをすべて選ぶ"
+    material:
+      - "test T110 は rpminfo_test です。object は package examplight で、state は version に operation=less_than、value=2.4.1 を指定します。"
+      - "版は数値区切りで比べます（2.10.0 は 2.4.1 より大きい値です。文字列の前後ではありません）。等しい場合は less_than になりません。パッケージがないホストでは object が集まらず、state は成立しません。"
+    hint: "各ホストの版を数値区切りで 2.4.1 と比べて、厳密に小さいかだけを見ます。等しい版は入りません。"
+    explanation: "正解は c、e、f です。c の web01（2.4.0）、e の web02（2.3.9）、f の web06（2.4.0）はいずれも 2.4.1 未満です。b の web03（2.4.1）は等しいため less_than になりません。a の web04（2.10.0）は数値区切りでは 2.4.1 より大きく、文字列順で比べる取り違えに注意します。d の web05 はパッケージがありません。"
+    choices:
+      - key: "a"
+        text: "web04（examplight 2.10.0）"
+        why: "数値区切りでは 2.10.0 は 2.4.1 より大きく、less_than を満たしません。"
+      - key: "b"
+        text: "web03（examplight 2.4.1）"
+        why: "2.4.1 は指定値と等しいため、less_than（厳密に小さい）にはなりません。"
+      - key: "c"
+        text: "web01（examplight 2.4.0）"
+        why: "2.4.0 は 2.4.1 未満であり、state が成立します。"
+      - key: "d"
+        text: "web05（examplight なし）"
+        why: "パッケージがないため object が集まらず、state は成立しません。"
+      - key: "e"
+        text: "web02（examplight 2.3.9）"
+        why: "2.3.9 は 2.4.1 未満であり、state が成立します。"
+      - key: "f"
+        text: "web06（examplight 2.4.0）"
+        why: "2.4.0 は 2.4.1 未満であり、state が成立します。"
+    accept:
+      - "c,e,f"
+    reject:
+      - "c,e"
+      - "a,c,e,f"
+  - id: extend-definition-reuse
+    type: choice
+    multiple: true
+    prompt: "extend_definitionを使うdefinitionで条件が成立するホストをすべて選ぶ"
+    material:
+      - "definition D2000（inventory）は T_os_5_2（ExampleOS 5.2 か）を調べます。definition D1002 の criteria は AND で、extend_definition（参照先 D2000）と T110（examplight が 2.4.1 未満）を持ちます。"
+      - "extend_definition は参照先 definition の criteria 結果をその位置で使うものです。参照先が成立しなければ、使う側の AND は成立しません。"
+    hint: "OS の条件と版の条件の両方が必要です。版だけが合っても、OS の側が外れれば成立しません。"
+    explanation: "正解は b と d です。b の web06 と d の web01 は OS 5.2 で、かつ版が 2.4.1 未満のため両条件を満たします。a の web02 は版が合いますが OS が 5.1 で参照先が成立しません。c の web04 は版が 2.10.0 で T110 が成立しません。e の web05 はパッケージがなく、f の web03 は版が 2.4.1 で等しいため成立しません。"
+    choices:
+      - key: "a"
+        text: "web02（ExampleOS 5.1、examplight 2.3.9）"
+        why: "版は合いますが OS が 5.1 で extend 先の D2000 が成立しないため、AND が成立しません。"
+      - key: "b"
+        text: "web06（ExampleOS 5.2、examplight 2.4.0）"
+        why: "OS 5.2 で D2000 が成立し、版も 2.4.1 未満のため AND が成立します。"
+      - key: "c"
+        text: "web04（ExampleOS 5.2、examplight 2.10.0）"
+        why: "OS は合いますが版が 2.4.1 未満でないため T110 が成立しません。"
+      - key: "d"
+        text: "web01（ExampleOS 5.2、examplight 2.4.0）"
+        why: "OS 5.2 で D2000 が成立し、版も 2.4.1 未満のため AND が成立します。"
+      - key: "e"
+        text: "web05（ExampleOS 5.2、examplight なし）"
+        why: "OS は合いますがパッケージがないため T110 が成立しません。"
+      - key: "f"
+        text: "web03（ExampleOS 5.2、examplight 2.4.1）"
+        why: "OS は合いますが版が 2.4.1 と等しいため less_than の T110 が成立しません。"
+    accept:
+      - "b,d"
+    reject:
+      - "b"
+      - "a,b,d"
+  - id: rule-check-reference-resolution
+    type: choice
+    multiple: true
+    prompt: "ruleの自動チェック参照がデータストリーム内で解決できるものをすべて選ぶ"
+    material:
+      - "データストリーム内には benchmark.xml、oval.xml、ocil.xml が含まれます。oval.xml には D1001、D1002、D2000 があり、ocil.xml には質問票 Q900 があります。other.xml はストリームの外にあります。"
+      - "自動チェックとして解決できるのは、参照先ファイルがストリーム内にあり、定義 ID もそのファイルにある場合です。OCIL 質問票だけの check は、この問の OVAL による自動チェックには数えません。"
+    hint: "ファイルがストリーム内にあるか、ID がそのファイルにあるかを組で確かめます。ID だけ合ってもファイルが外れれば解決しません。"
+    explanation: "正解は b と e です。b の R_patch は oval.xml の D1001、e の R_tls は oval.xml の D1002 を参照しており、ファイルと ID がそろいます。a の R_old は D1999 が oval.xml にありません。d の R_external は参照ファイル other.xml がストリーム外です。c は OCIL 質問票のみ、f は check 自体がありません。"
+    choices:
+      - key: "a"
+        text: "R_old（参照: oval.xml / D1999）"
+        why: "ファイルはストリーム内ですが、D1999 は oval.xml に含まれていないため解決できません。"
+      - key: "b"
+        text: "R_patch（参照: oval.xml / D1001）"
+        why: "oval.xml がストリーム内にあり、D1001 もそのファイルにあるため解決できます。"
+      - key: "c"
+        text: "R_manual（参照: ocil.xml / Q900 の質問票）"
+        why: "質問票の参照であり、OVAL による自動チェックとしては解決しません。"
+      - key: "d"
+        text: "R_external（参照: other.xml / D1002）"
+        why: "other.xml はデータストリームの外にあるため、ID が合っても解決できません。"
+      - key: "e"
+        text: "R_tls（参照: oval.xml / D1002）"
+        why: "oval.xml がストリーム内にあり、D1002 もそのファイルにあるため解決できます。"
+      - key: "f"
+        text: "R_none（check 要素なし）"
+        why: "参照すべき check がないため自動チェックとして解決できません。"
+    accept:
+      - "b,e"
+    reject:
+      - "b"
+      - "a,b,e"
+  - id: variable-binding-effective-value
+    type: choice
+    multiple: true
+    prompt: "production profile適用時にOVAL変数のしきい値でstateが成立するホストをすべて選ぶ"
+    material:
+      - "XCCDF Value tls_min の benchmark 既定値は 1.0 で、production profile は tls_min=1.3 を設定します。rule R_tls は check-export により、Value tls_min を OVAL 外部変数 var:tls_min として渡します（簡略表記）。"
+      - "OVAL の state は設定値が var:tls_min より小さいこと（less_than）を求めます。設定値がないホストでは state は成立しません。"
+    hint: "まず profile で決まる有効値（production は 1.3）を求めてから、各ホストの設定値がそれより厳密に小さいかを見ます。"
+    explanation: "正解は b、e、f です。有効なしきい値は production の設定 1.3 です。b の web01（1.0）、e の web03（1.2）、f の web02（1.1）はいずれも 1.3 未満です。a の web04（1.3）は等しいため less_than になりません。d の web05（1.4）はしきい値以上です。c の web06 は設定値がありません。"
+    choices:
+      - key: "a"
+        text: "web04（tls_config=1.3）"
+        why: "有効なしきい値 1.3 と等しいため、less_than（厳密に小さい）にはなりません。"
+      - key: "b"
+        text: "web01（tls_config=1.0）"
+        why: "production の有効値 1.3 より厳密に小さいため state が成立します。"
+      - key: "c"
+        text: "web06（tls_config なし）"
+        why: "設定値がないため object が集まらず、state は成立しません。"
+      - key: "d"
+        text: "web05（tls_config=1.4）"
+        why: "1.4 は有効なしきい値 1.3 以上であり、less_than を満たしません。"
+      - key: "e"
+        text: "web03（tls_config=1.2）"
+        why: "1.2 は production の有効値 1.3 より厳密に小さいため state が成立します。"
+      - key: "f"
+        text: "web02（tls_config=1.1）"
+        why: "1.1 は production の有効値 1.3 より厳密に小さいため state が成立します。"
+    accept:
+      - "b,e,f"
+    reject:
+      - "b,e"
+      - "a,b,e,f"

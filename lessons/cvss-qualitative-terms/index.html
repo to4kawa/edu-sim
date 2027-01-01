@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CVSS の質的表現の判定</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  details.guide ul{margin:8px 0 0;gap:2px}
+  details.guide li{border:none;background:none;padding:0;color:var(--dim)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:var(--accent);background:#12233d;box-shadow:inset 0 0 0 1px var(--accent)}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:var(--accent);font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:var(--accent);width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>CVSS の質的表現の判定 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>はじめに（できるようになること・進め方・解く順番）</summary>
+      <ul>
+        <li><strong>できるようになること:</strong> 場面文から、攻撃の複雑さ・必要権限・利用者参加の3つの質的表現を判定できるようになります。</li>
+        <li><strong>進め方:</strong> 各問で選択肢を1つ、またはあてはまるものをすべて選んで「回答」ボタンを押します。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。</li>
+        <li><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</li>
+      </ul>
+    </details>
+    <details id="guide2" class="card guide">
+      <summary>前提知識・記録について</summary>
+      <p><strong>前提知識:</strong> 脆弱性スキャン結果の優先付け（sec-vuln-priority）が前提です。あの教材は深刻度と公開係数から優先度を数値で並べましたが、この教材はその材料になる質的表現の側を扱います。扱うのは CVSS の基本指標のうち、攻撃の複雑さ（AC: Low / High）、必要権限（PR: None / Low / High）、利用者参加（UI: None / Passive / Active）の3項目だけです。基礎スコアの計算はしません。判定の根拠は各場面の記述と右の判定基準表だけにし、製品名や一般知識で補わないでください。</p>
+      <p><strong>詰まったとき:</strong> 「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。教材に出てくるサービス名・ホスト名はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details id="ref" class="card ref" open><summary>判定基準の早見表</summary>
+      <p><strong>攻撃の複雑さ（AC）:</strong> セキュリティ強化機構の回避や標的固有秘密の入手を要せず再現できるなら Low。ASLRなどの強化機構を回避する必要があるか、偵察では得られず追加の攻撃・突破を要する標的固有秘密を入手する必要があるなら High。手間の主観や試行回数・時間の長さでは決まらない。競合に勝つことや特定の配置・実行条件は AC ではなく AT:P として別に扱い、特定の設定はその存在を前提として評価する</p>
+      <p><strong>必要権限（PR）:</strong> 悪用前に必要な権限で判定する。不要なら None、基本的な利用者権限（一般アカウント・読み取り専用など）なら Low、高い権限（管理者など）なら High。悪用後に得られる権限は入れない。ネットワークから届くことは別軸</p>
+      <p><strong>利用者参加（UI）:</strong> 攻撃者だけで完結するなら None。限定的で非自発的な相互作用（保存済み悪性コンテンツの通常閲覧で意図せず発動するなど）が必要なら Passive。具体的・意識的な相互作用（特定リンクのクリック、承認操作など）又は保護機構を潜る操作が必要なら Active。参加者の権限の高さは基準ではない</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"ac-reliable-low", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"攻撃の複雑さ（AC）の判定として適切なものを1つ選ぶ",
+    material:"架空の公開サービス portal.example.test（架空）で、認証不要のエンドポイントに細工したリクエストを送ると、事前情報なしにほぼ毎回同じ結果が再現します。セキュリティ強化機構の回避や標的固有秘密の入手は不要です。",
+    hint:"セキュリティ強化機構の回避や標的固有秘密の入手が必要か、同じ攻撃が繰り返し確実に再現できるかを見ます。",
+    explanation:"正解は b です。セキュリティ強化機構の回避や標的固有秘密の入手を要せず、細工したリクエストでほぼ毎回再現できるため AC:Low です。a と c は、細工や技術的な手間があることと、セキュリティ強化機構の回避・標的固有秘密の入手の要否を取り違えています。リクエストを細工する行為自体は通常の攻撃手順であり、AC は力量や手間の大きさでは決まりません。",
+    choices:[
+      { key:"a", text:"AC:High — リクエストを細工する必要があるため", why:"細工自体は通常の攻撃手順で、強化機構の回避や標的固有秘密の入手がなければ Low 側です。" },
+      { key:"b", text:"AC:Low — セキュリティ強化機構の回避や標的固有秘密の入手を要せず、同じ攻撃が確実に再現できるため", why:"強化機構の回避や標的固有秘密の入手を要せず再現性が高いため、AC:Low になります。" },
+      { key:"c", text:"AC:High — 技術的な手間がかかる攻撃だから", why:"AC は手間の主観ではなく、強化機構の回避や標的固有秘密の入手の要否で決まります。" },
+      { key:"d", text:"判定できない — AC は攻撃者の力量で決まるため", why:"AC は力量ではなく、強化機構の回避・標的固有秘密の入手の要否と再現性で判定します。" } ] },
+  { id:"ac-guess-high", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"攻撃の複雑さ（AC）の判定として適切なものを1つ選ぶ",
+    material:"架空のサービスでは、悪用にはメモリ配置をランダム化するセキュリティ強化機構（ASLR）を回避する必要があります。回避に必要な内部アドレスは標的ごとに異なり、公開情報や偵察だけでは得られません。別の情報漏えいの不具合を突くなど、追加の攻撃・突破によって初めてそのアドレスを入手できます。",
+    hint:"試行回数や時間ではなく、セキュリティ強化機構の回避が必要かどうか、標的固有の秘密の入手が必要かどうかを見ます。",
+    explanation:"正解は b です。ASLRというセキュリティ強化機構を回避する必要があり、回避に必要な標的固有の内部アドレスは偵察では得られず、追加の攻撃・突破で初めて入手できるため AC:High です。a は試行回数で考えた取り違えであり、c は困難さを必要権限（PR）の軸と取り違えています。知識があっても強化機構の回避や標的固有秘密の入手が要る限り High のままです。なお、競合に勝つことは AC の理由ではなく AT:P として別に扱い、試行回数や時間の長さも AC を決めません。",
+    choices:[
+      { key:"a", text:"AC:Low — 攻撃を何度も試行できるため", why:"試行回数ではなく、強化機構の回避や標的固有秘密の入手の要否が AC を決めます。" },
+      { key:"b", text:"AC:High — ASLRの回避と、偵察では得られない標的固有秘密の入手が必要なため", why:"セキュリティ強化機構を回避し、偵察では得られない標的固有秘密を入手する必要があるため、AC:High になります。" },
+      { key:"c", text:"PR:High — 条件が難しいため必要権限も高い", why:"難しさは AC の軸で、必要権限（PR）とは別です。" },
+      { key:"d", text:"AC:Low — 攻撃者が知識を持てばその分低くなるため", why:"知識そのものではなく、強化機構の回避や標的固有秘密の入手が要るかどうかで決まります。" } ] },
+  { id:"pr-basic-user-low", multiple:false, accept:["a"], reject:["b","d"],
+    prompt:"必要権限（PR）の判定として適切なものを1つ選ぶ",
+    material:"架空のポータルでは、脆弱な機能を使う前に一般利用者アカウントでログインする必要があります。読み取り専用のアカウントでも使えますが、管理者権限は不要で、未ログインでは機能に届きません。なお、悪用に成功すると権限が広がる可能性がありますが、それは悪用の結果です。",
+    hint:"判定は「悪用前に何が必要か」だけです。悪用後に得られる権限は入れません。",
+    explanation:"正解は a です。悪用前に基本的な利用者権限（一般アカウント）が必要なため PR:Low です。b は、ログインが必要な場面を None と取り違えています。d は悪用後に得られる権限を判定に入れており、PR は悪用前に必要な権限で決まります。",
+    choices:[
+      { key:"a", text:"PR:Low — 悪用前に基本的な利用者権限が必要なため", why:"一般アカウントなど基本権限が悪用前に必要なため、PR:Low になります。" },
+      { key:"b", text:"PR:None — ログインが必要でも基本権限だから", why:"悪用前にアカウントが必要なら None にはなりません。" },
+      { key:"c", text:"PR:High — ログインが必要なため一律に高い権限", why:"一般ユーザーは基本権限であり、High にはなりません。" },
+      { key:"d", text:"PR:High — 悪用後に管理者権限が得られるため", why:"PR は悪用前に必要な権限で決まり、悪用後の獲得権限は入れません。" } ] },
+  { id:"pr-admin-first-high", multiple:false, accept:["c"], reject:["a","b"],
+    prompt:"必要権限（PR）の判定として適切なものを1つ選ぶ",
+    material:"架空の管理コンソールでは、脆弱な設定変更機能は管理者アカウントでログインしたセッションからしか呼べません。一般アカウントや未ログインでは機能に届かず、一般アカウントを持っていても悪用できません。",
+    hint:"「ログインが必要」の中でも、どの水準の権限が必要かを見分けます。到達できることと権限は別軸です。",
+    explanation:"正解は c です。悪用前に管理者権限が必要なため PR:High です。a はログインの有無だけで考えた取り違えであり、b はネットワークから届くことと必要権限を取り違えています。届くことと、悪用に必要な権限の水準は別々に判定します。",
+    choices:[
+      { key:"a", text:"PR:Low — ログインが必要なため", why:"必要なのは基本権限ではなく管理者権限で、Low にはなりません。" },
+      { key:"b", text:"PR:None — ネットワークから接続できるため", why:"到達可能性と必要権限は別軸で、接続できても権限は必要です。" },
+      { key:"c", text:"PR:High — 悪用前に高い権限（管理者）が必要なため", why:"管理者権限が悪用前に必要なため、PR:High になります。" },
+      { key:"d", text:"判定できない — 管理者も攻撃者になり得るため", why:"攻撃者が管理者として振る舞う場面として判定でき、その場合の必要権限は High です。" } ] },
+  { id:"ui-victim-click-passive", multiple:false, accept:["b"], reject:["a","d"],
+    prompt:"利用者参加（UI）の判定として適切なものを1つ選ぶ",
+    material:"架空のメールサービスでは、細工したリンクを被害者がクリックしてページを開くことで悪用が成立します。クリックする被害者に特別な権限は要りません。攻撃者だけで完結させることはできません。",
+    hint:"権限の高低ではなく、相互作用が具体的・意識的かどうかを見ます。被害者が特定のリンクをクリックする必要があるか考えてください。",
+    explanation:"正解は b です。特定の悪性リンクをクリックするかどうかは、被害者が意識的に決定する相互作用のため UI:Active です。一般の利用者でも Active になり、参加者の権限の高さは判定基準ではありません。a は被害者の参加が必要な点を落としています。d は Passive と取り違えており、Passive は保存済みの悪性コンテンツを通常閲覧するだけで意図せず発動するような、限定的で非自発的な相互作用の場合です。c は必要権限（PR）と利用者参加（UI）を混同しています。",
+    choices:[
+      { key:"a", text:"UI:None — 攻撃者がリンクを送れば完結するため", why:"被害者がクリックして初めて成立するため、参加なしにはなりません。" },
+      { key:"b", text:"UI:Active — 特定のリンクをクリックする意識的な決定が必要なため", why:"特定のリンクを確認してクリックするか意識的に決める必要があるため、UI:Active になります。" },
+      { key:"c", text:"PR:Low — 被害者がログインしているため", why:"被害者のログイン状態は PR の話で、UI の判定とは別軸です。" },
+      { key:"d", text:"UI:Passive — 通常の閲覧の一部として自動的に発動するため", why:"クリックは意識的な決定のため Active で、Passive は通常閲覧で意図せず発動する場合です。" } ] },
+  { id:"ui-admin-acts-active", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"利用者参加（UI）の判定として適切なものを1つ選ぶ",
+    material:"架空の社内ワークフローでは、攻撃者が作った申請を管理者が承認ボタンを押すことで悪用が成立します。承認という具体的・意識的な操作を行わなければ成立しません。",
+    hint:"承認ボタンを押すという具体的・意識的な操作が必要かを見ます。権限の高さ自体は UI の基準ではありません。",
+    explanation:"正解は b です。管理者が承認という具体的・意識的な操作を行う必要があるため UI:Active です。権限が高いこと自体は理由ではありません。a は Passive と取り違えており、Passive は保存済みコンテンツの通常閲覧のように限定的・非自発的な相互作用の場合です。c は管理者の承認が必要な点を落としています。d は利用者参加の軸と攻撃の複雑さ（AC）を混同しています。",
+    choices:[
+      { key:"a", text:"UI:Passive — 他の人の操作が必要なため", why:"Passive は限定的・非自発的な相互作用で、承認という意識的な操作とは異なります。" },
+      { key:"b", text:"UI:Active — 管理者が承認という具体的・意識的な操作を行う必要があるため", why:"承認という具体的・意識的な操作が必要なため、UI:Active になります。" },
+      { key:"c", text:"UI:None — 攻撃者が申請を作れば完結するため", why:"管理者の承認操作が必要なため、参加なしにはなりません。" },
+      { key:"d", text:"AC:High — 管理者が関係する困難な攻撃だから", why:"管理者が関係すること自体は AC の理由ではなく、承認操作の要否は UI で判定します。" } ] },
+  { id:"ac-high-conditions", multiple:true, accept:["a","f"], reject:["a,c,d,f","a"],
+    prompt:"AC:High に当たる条件をすべて選ぶ",
+    material:"次の条件のうち、セキュリティ強化機構の回避が必要か、標的固有秘密の入手が必要かという点で AC:High になるものをすべて選んでください。画面の判定基準表に従います。",
+    hint:"AC:High の決め手はセキュリティ強化機構の回避と標的固有秘密の入手です。競合や特定の配置・実行条件は AC とは別に扱います。再現性が高いものは Low 側です。",
+    explanation:"正解は a、f です。a はセキュリティ強化機構の回避が必要で、f は偵察では得られず追加の攻撃・突破を要する標的固有秘密の入手が必要で、いずれも公式 CVSS v4.0 の AC:High です。c の競合に勝つことと d の特定の配置・実行条件は AT:P として別に扱い（特定の設定はその設定を前提として評価し、Base 評価に影響させません）、AC:High ではありません。b と e は再現性が高く、強化機構の回避や標的固有秘密の入手を要しないため Low 側になります。攻撃手順に手間がかかること自体は High の理由にはなりません。",
+    choices:[
+      { key:"a", text:"ASLRなどのセキュリティ強化機構を回避する必要がある", why:"セキュリティ強化機構を回避する必要があるため、AC:High になります。" },
+      { key:"b", text:"細工したリクエストを繰り返し送ればほぼ毎回成功する", why:"セキュリティ強化機構の回避や標的固有秘密の入手を要せず再現性が高いため、Low 側です。" },
+      { key:"c", text:"短い時間内に競合状態に勝つ必要がある", why:"競合に勝つことは AT:P の要件で、AC:High の理由にはなりません。" },
+      { key:"d", text:"特定の配置・実行条件がそろった環境でのみ悪用が成立する", why:"特定の配置・実行条件は AT:P で扱われ、設定は前提として評価するため、AC:High にはなりません。" },
+      { key:"e", text:"公開されている手順どおりに送れば成功する", why:"強化機構の回避や標的固有秘密の入手を要せず再現できるため、Low 側です。" },
+      { key:"f", text: "偵察では得られず、別の不具合を突くなどの追加の攻撃・突破で初めて得られる標的固有の秘密（内部アドレスなど）を入手する必要がある", why:"偵察では得られない標的固有秘密の入手が必要なため、AC:High になります。" } ] },
+  { id:"none-none-cases", multiple:true, accept:["a","d"], reject:["a","a,c,d"],
+    prompt:"PR:None かつ UI:None に当たるケースをすべて選ぶ",
+    material:"次のケースのうち、悪用前に権限を必要とせず（PR:None）、攻撃者以外の人の参加も不要な（UI:None）ものをすべて選んでください。2つの軸の両方で None になるケースだけが対象です。",
+    hint:"片方だけ None のケースに注意してください。権限の要否と参加者の要否を、それぞれのケースで確かめます。",
+    explanation:"正解は a、d です。どちらもログイン不要で攻撃者だけで完結するため、PR:None かつ UI:None です。b は一般アカウントが必要で PR:Low、c は被害者が特定リンクをクリックする意識的な決定が必要で UI:Active、e は承認という具体的・意識的な操作が必要で UI:Active です。f はログイン不要で PR は None でも、管理者が画面を開くという他者の参加が必要なため UI:None は満たしません（画面を開くこと自体は通常閲覧などの UI:P になり得て、権限の高さでは決まりません）。",
+    choices:[
+      { key:"a", text:"ログイン不要の公開エンドポイントに細工したリクエストを送れば成立する", why:"権限も他者の参加も不要なため、両軸とも None になります。" },
+      { key:"b", text:"一般アカウントでログインしてから細工した操作を行う", why:"基本権限が必要なため PR:Low で、両軸 None にはなりません。" },
+      { key:"c", text:"被害者がメール内のリンクをクリックして初めて成立する", why:"被害者が特定のリンクをクリックする意識的な決定が必要なため UI:Active で、両軸 None にはなりません。" },
+      { key:"d", text:"ログイン不要で、攻撃者が直接入力を送って成立する画面の不具合", why:"権限も他者の参加も不要なため、両軸とも None になります。" },
+      { key:"e", text:"管理者の承認操作があって初めて成立する", why:"承認という具体的・意識的な操作が必要なため UI:Active で、両軸 None にはなりません。" },
+      { key:"f", text: "ログイン不要だが、成立には管理者が画面を開く必要がある", why:"PR は None でも管理者が画面を開くという他者の参加が必要で、UI:None を満たしません（画面を開くこと自体は UI:P になり得ます）。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection, every reject is wrong,
+// and (for multiple-choice) no other subset of the choices is accepted.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const subsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    const mine = (task.multiple ? subset : subset.slice(-1));
+    if (subset.length === (task.multiple ? subset.length : 1) && sameKeys(mine, task.accept)) subsets.push(subset.join(","));
+  }
+  console.assert(subsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "あてはまるものをすべて選ぶ" : "1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "場面: "), task.material),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("guide2").open = false;
+  $("ref").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

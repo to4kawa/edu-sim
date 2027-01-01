@@ -1,0 +1,778 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SSVC決定木の読み取り</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p,details.guide li{margin:8px 0 0;color:var(--dim)}
+  details.guide ul{margin:0;padding-left:18px}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .cases{overflow-x:auto}
+  .cases p{margin:5px 0;min-width:0}
+  .tablescroll{overflow-x:auto}
+  table{border-collapse:collapse;font-size:11.5px;margin:6px 0;min-width:520px}
+  th,td{border:1px solid var(--line);padding:3px 7px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:var(--text);font-weight:600}
+  td{color:var(--dim)}
+  td.dec{color:var(--text);font-weight:600}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>SSVC決定木の読み取り <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <ul>
+        <li><strong>できるようになること:</strong> CISA公式SSVCの36行表を使い、架空の脆弱性8件の区分を判定できます。</li>
+        <li><strong>進め方:</strong> 各問で当てはまるものをすべて選んで「回答」を押します。選択を変えると判定は消えます。</li>
+        <li><strong>解く順番:</strong> 順不同です。再読み込みで最初に戻ります。</li>
+      </ul>
+    </details>
+    <details id="guide2" class="card guide">
+      <summary>前提知識・記録について</summary>
+      <p><strong>前提知識:</strong> 前提教材 sec-vuln-priority（脆弱性スキャン結果の深刻度・公開範囲・対処コストから優先度を付ける教材）を確認しておくと読み進めやすくなります。本教材は数値の優先度スコアではなく、SSVCの決定木の読み取りに限ります。根拠は各問の資料と§1〜§3の定義・36行表だけにし、一般知識で補わないでください。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>範囲について:</strong> 本教材は CISA Stakeholder-Specific Vulnerability Categorization Guide（2022年11月）の CISA の木と、その36行表だけを扱います。実際のSSVCには関係者ごとの決定木があり、入力の付け方は版や役割によって確認するものが違いますが、公式ツールの全経路や実際の製品の悪用状況・統計は扱いません。</p>
+      <p><strong>CISAの木で使うときの注意:</strong> Exploitation には unknown という値はなく、不明なときは過去の情報などから最も合理的な仮定を置きます。対象の範囲（scope）の決め方は、複数の関連システムを1つの脆弱性として見るかどうかを含め、Technical Impact などの入力に影響します。Mitigation Status（修正・回避策の有無や難しさ）は脆弱性管理のために追跡しますが、CISA の木では区分を変えません。</p>
+    </details>
+    <section>
+      <h2>決定木の見方（4つの入力と区分）</h2>
+      <div class="docsec">
+        <h3>§1 4つの入力と Mission &amp; Well-being の決め方</h3>
+        <p><strong>Exploitation:</strong> none（積極的な悪用の証拠も公開PoCもない）／poc（公開PoCがある、またはよく知られた悪用方法がある）／active（実際に悪用されたという信頼できる証拠があり、信頼できる情報源から公開されている）</p>
+        <p><strong>Automatable:</strong> no（偵察・兵器化・配送・悪用の一通りを確実に自動化できない。有効な障壁が1つあれば no）／yes（一通りを確実に自動化できる。未認証の遠隔コード実行などは yes になりやすい）</p>
+        <p><strong>Technical Impact:</strong> partial（限定的な制御や情報露出にとどまる。サービス拒否もこの形）／total（ソフトウェアを完全に制御できる、または全情報が完全に開示される）</p>
+        <p><strong>Mission Prevalence:</strong> Minimal（ミッション必須機能の支援にも必須にも当たらない）／Support（2つ以上の主体のミッション必須機能を支援するだけ）／Essential（ミッション必須機能を構成する能力を直接提供する）</p>
+        <p><strong>Public Well-Being Impact:</strong> Minimal（すべての側面で影響が閾値未満）／Material（身体的苦痛・負傷や職業上の安全の危険、環境への重大な外部性、複数の人の破産につながる損失、カウンセリングや治療を要する広範な心理的害悪のいずれか）／Irreversible（複数の死亡やサイバーフィジカルシステムの喪失、極端な環境への外部性、社会システムの不安定化や崩壊のいずれか）</p>
+        <p><strong>Mission &amp; Well-being の決め方:</strong> Mission Prevalence と Public Well-Being Impact を次の表で合わせます。</p>
+        <div class="tablescroll"><table>
+          <tr><th>Mission Prevalence ＼ Public Well-Being Impact</th><th>Minimal</th><th>Material</th><th>Irreversible</th></tr>
+          <tr><th>Minimal</th><td>low</td><td>medium</td><td>high</td></tr>
+          <tr><th>Support</th><td>medium</td><td>medium</td><td>high</td></tr>
+          <tr><th>Essential</th><td>high</td><td>high</td><td>high</td></tr>
+        </table></div>
+      </div>
+      <div class="docsec">
+        <h3>§2 CISA公式の36行表</h3>
+        <p>ケースの4つの値（Exploitation・Automatable・Technical Impact・Mission &amp; Well-being）がそろう行を1行だけ見つけ、その Decision を読みます。</p>
+        <div class="tablescroll"><table>
+          <tr><th>#</th><th>Exploitation</th><th>Automatable</th><th>Technical Impact</th><th>Mission &amp; Well-being</th><th>Decision</th></tr>
+          <tr><td>1</td><td>none</td><td>no</td><td>partial</td><td>low</td><td class="dec">Track</td></tr>
+          <tr><td>2</td><td>none</td><td>no</td><td>partial</td><td>medium</td><td class="dec">Track</td></tr>
+          <tr><td>3</td><td>none</td><td>no</td><td>partial</td><td>high</td><td class="dec">Track</td></tr>
+          <tr><td>4</td><td>none</td><td>no</td><td>total</td><td>low</td><td class="dec">Track</td></tr>
+          <tr><td>5</td><td>none</td><td>no</td><td>total</td><td>medium</td><td class="dec">Track</td></tr>
+          <tr><td>6</td><td>none</td><td>no</td><td>total</td><td>high</td><td class="dec">Track*</td></tr>
+          <tr><td>7</td><td>none</td><td>yes</td><td>partial</td><td>low</td><td class="dec">Track</td></tr>
+          <tr><td>8</td><td>none</td><td>yes</td><td>partial</td><td>medium</td><td class="dec">Track</td></tr>
+          <tr><td>9</td><td>none</td><td>yes</td><td>partial</td><td>high</td><td class="dec">Attend</td></tr>
+          <tr><td>10</td><td>none</td><td>yes</td><td>total</td><td>low</td><td class="dec">Track</td></tr>
+          <tr><td>11</td><td>none</td><td>yes</td><td>total</td><td>medium</td><td class="dec">Track</td></tr>
+          <tr><td>12</td><td>none</td><td>yes</td><td>total</td><td>high</td><td class="dec">Attend</td></tr>
+          <tr><td>13</td><td>poc</td><td>no</td><td>partial</td><td>low</td><td class="dec">Track</td></tr>
+          <tr><td>14</td><td>poc</td><td>no</td><td>partial</td><td>medium</td><td class="dec">Track</td></tr>
+          <tr><td>15</td><td>poc</td><td>no</td><td>partial</td><td>high</td><td class="dec">Track*</td></tr>
+          <tr><td>16</td><td>poc</td><td>no</td><td>total</td><td>low</td><td class="dec">Track</td></tr>
+          <tr><td>17</td><td>poc</td><td>no</td><td>total</td><td>medium</td><td class="dec">Track*</td></tr>
+          <tr><td>18</td><td>poc</td><td>no</td><td>total</td><td>high</td><td class="dec">Attend</td></tr>
+          <tr><td>19</td><td>poc</td><td>yes</td><td>partial</td><td>low</td><td class="dec">Track</td></tr>
+          <tr><td>20</td><td>poc</td><td>yes</td><td>partial</td><td>medium</td><td class="dec">Track</td></tr>
+          <tr><td>21</td><td>poc</td><td>yes</td><td>partial</td><td>high</td><td class="dec">Attend</td></tr>
+          <tr><td>22</td><td>poc</td><td>yes</td><td>total</td><td>low</td><td class="dec">Track</td></tr>
+          <tr><td>23</td><td>poc</td><td>yes</td><td>total</td><td>medium</td><td class="dec">Track*</td></tr>
+          <tr><td>24</td><td>poc</td><td>yes</td><td>total</td><td>high</td><td class="dec">Attend</td></tr>
+          <tr><td>25</td><td>active</td><td>no</td><td>partial</td><td>low</td><td class="dec">Track</td></tr>
+          <tr><td>26</td><td>active</td><td>no</td><td>partial</td><td>medium</td><td class="dec">Track</td></tr>
+          <tr><td>27</td><td>active</td><td>no</td><td>partial</td><td>high</td><td class="dec">Attend</td></tr>
+          <tr><td>28</td><td>active</td><td>no</td><td>total</td><td>low</td><td class="dec">Track</td></tr>
+          <tr><td>29</td><td>active</td><td>no</td><td>total</td><td>medium</td><td class="dec">Attend</td></tr>
+          <tr><td>30</td><td>active</td><td>no</td><td>total</td><td>high</td><td class="dec">Act</td></tr>
+          <tr><td>31</td><td>active</td><td>yes</td><td>partial</td><td>low</td><td class="dec">Attend</td></tr>
+          <tr><td>32</td><td>active</td><td>yes</td><td>partial</td><td>medium</td><td class="dec">Attend</td></tr>
+          <tr><td>33</td><td>active</td><td>yes</td><td>partial</td><td>high</td><td class="dec">Act</td></tr>
+          <tr><td>34</td><td>active</td><td>yes</td><td>total</td><td>low</td><td class="dec">Attend</td></tr>
+          <tr><td>35</td><td>active</td><td>yes</td><td>total</td><td>medium</td><td class="dec">Act</td></tr>
+          <tr><td>36</td><td>active</td><td>yes</td><td>total</td><td>high</td><td class="dec">Act</td></tr>
+        </table></div>
+      </div>
+      <div class="docsec">
+        <h3>§3 読み方の注意</h3>
+        <p><strong>区分の意味:</strong> Act は指導層の関与が必要で、できるだけ早く対処する区分です。Attend は監督層の関与が必要で、通常の更新期間より早く対処する区分です。Track* は通常の更新期間で対処しますが、変化をより近く監視する区分です。Track は今すぐの対応は不要で、通常の更新期間で対処し、新情報が出れば見直す区分です。</p>
+        <p><strong>深刻度スコアとは別です:</strong> Act などの区分は基礎スコアや深刻度ラベルそのものではありません。運用する組織の文脈に合わせて対応の優先区分を決める読み物です。同じ脆弱性でも、組織における Mission Prevalence や Public Well-Being Impact が変われば Mission &amp; Well-being が変わり、区分も変わりうるため Stakeholder-Specific と呼ばれます。</p>
+        <p><strong>Exploitation は時点の状態です:</strong> 分析時点の記録であり、time-stamp を付けます。none の記録があっても将来の保証ではなく、poc や active の情報が出れば入力を見直し、区分も変わりうるものとして読みます。</p>
+        <p><strong>Mitigation Status は区分を変えません:</strong> 修正・回避策の有無や難しさは脆弱性管理のために追跡しますが、CISA の木では区分を変えません。区分は4つの入力がそろう行で決まります。</p>
+      </div>
+    </section>
+    <section>
+      <h2>架空のケース8件（記録値と注記）</h2>
+      <div class="docsec cases">
+        <p><strong>V1 公開注文Webアプリの遠隔実行:</strong> <span class="mono">Exploitation=active／Automatable=yes／Technical Impact=total／Mission Prevalence=Essential／Public Well-Being Impact=Material→Mission &amp; Well-being=high</span><br>信頼できる情報源で実際に悪用されたことが確認されている。未認証の遠隔実行が可能で、偵察から悪用までの手順を自動化できる。悪用で注文システム全体を制御できる。この構成要素はミッション必須機能を直接提供する。金銭的損失が複数の人の破産につながりうる。</p>
+        <p><strong>V2 倉庫ゲート制御サーバの遠隔停止:</strong> <span class="mono">Exploitation=active／Automatable=no／Technical Impact=total／Mission Prevalence=Essential／Public Well-Being Impact=Irreversible→Mission &amp; Well-being=high</span><br>信頼できる情報源で実際に悪用されたことが確認されている。探索や列挙ができず、各対象への指示に人の判断が要るため、手順を一通り自動化できない。悪用でゲート制御サーバ全体を制御できる。この構成要素はミッション必須機能を直接提供する。サイバーフィジカルシステムが失われうる。</p>
+        <p><strong>V3 社内文書共有サービスの権限回避:</strong> <span class="mono">Exploitation=poc／Automatable=yes／Technical Impact=total／Mission Prevalence=Essential／Public Well-Being Impact=Minimal→Mission &amp; Well-being=high</span><br>公開された概念実証（PoC）が存在する。偵察から悪用までを自動化できる。悪用で共有サービス全体を制御できる。この構成要素はミッション必須機能を直接提供する。人への影響はすべての側面で閾値未満と記録されている。実際に悪用されているとの記録はない。</p>
+        <p><strong>V4 店舗端末管理コンソールの認証回避:</strong> <span class="mono">Exploitation=active／Automatable=yes／Technical Impact=partial／Mission Prevalence=Minimal／Public Well-Being Impact=Minimal→Mission &amp; Well-being=low</span><br>信頼できる情報源で実際に悪用されたことが確認されている。手順を自動化できる。影響は一部の管理機能の制御にとどまる。この構成要素はミッション必須機能でも、その重要な支援でもない。影響はすべての側面で閾値未満と記録されている。</p>
+        <p><strong>V5 自動搬送台車の経路管理サーバの不具合:</strong> <span class="mono">Exploitation=poc／Automatable=no／Technical Impact=total／Mission Prevalence=Support／Public Well-Being Impact=Material→Mission &amp; Well-being=medium</span><br>公開された概念実証（PoC）が存在する。対象ネットワークへの先行アクセスが要り、各対象への指示に人の判断が要るため、手順を自動化できない。悪用で経路管理サーバ全体を制御できる。この構成要素は2つ以上の主体のミッション必須機能を支援する。身体への苦痛や職業上の安全の危険が生じうる。</p>
+        <p><strong>V6 現場計測ゲートウェイの遠隔読取の不具合:</strong> <span class="mono">Exploitation=none／Automatable=no／Technical Impact=total／Mission Prevalence=Minimal／Public Well-Being Impact=Irreversible→Mission &amp; Well-being=high</span><br>悪用された証拠も公開PoCも記録にない。通常はインターネットに接続されないため手順を自動化できない。記録の読み取り範囲は全情報の開示にあたる。この構成要素はミッション必須機能でも、その重要な支援でもない。サイバーフィジカルシステムが失われうる。</p>
+        <p><strong>V7 旧バックアップ確認ツールの設定不備:</strong> <span class="mono">Exploitation=none／Automatable=no／Technical Impact=partial／Mission Prevalence=Minimal／Public Well-Being Impact=Minimal→Mission &amp; Well-being=low</span><br>悪用された証拠も公開PoCも記録にない。ログインが要るため手順を自動化できない。影響は確認結果の一部への限定的な情報露出にとどまる。この構成要素はミッション必須機能でも、その重要な支援でもない。影響はすべての側面で閾値未満と記録されている。</p>
+        <p><strong>V8 社内チャット転送プラグインの表示改ざん:</strong> <span class="mono">Exploitation=poc／Automatable=no／Technical Impact=partial／Mission Prevalence=Support／Public Well-Being Impact=Minimal→Mission &amp; Well-being=medium</span><br>公開された概念実証（PoC）が存在する。対象を探索・列挙できず手順を自動化できない。影響は表示の一部にとどまる。この構成要素は2つ以上の主体のミッション必須機能を支援する。影響はすべての側面で閾値未満と記録されている。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>決定木の早見表</summary>
+      <p><strong>読み方:</strong> まず Mission Prevalence と Public Well-Being Impact を§1の表で Mission &amp; Well-being に合わせ、次に§2の36行表で4つの値がそろう行を1行見つけて Decision を読みます。</p>
+      <p><strong>9マスの表:</strong> Minimal は low／medium／high、Support は medium／medium／high、Essential は high／high／high（左から Minimal／Material／Irreversible）です。</p>
+      <p><strong>Automatable の効き方:</strong> 行によって変わり、active／partial／low では no→Track・yes→Attend と変わりますが、active／total／high ではどちらも Act です。値だけで決めつけず行を確認します。</p>
+      <p><strong>区分:</strong> Act（できるだけ早く）・Attend（通常より早く）・Track*（近く監視しながら通常期間で）・Track（今すぐ不要で通常期間で、見直す）。深刻度スコアそのものではありません。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "act-cases",
+    "multiple": true,
+    "accept": [
+      "b",
+      "d"
+    ],
+    "reject": [
+      "b",
+      "b,d,e"
+    ],
+    "prompt": "CISA公式SSVCの36行表で Act になるものをすべて選ぶ",
+    "material": [
+      "36行表で、Exploitation・Automatable・Technical Impact・Mission & Well-being の4列がそろう行を1行だけ見ます。",
+      "Mission & Well-being は、Mission Prevalence と Public Well-Being Impact を§1の9マスの表で合わせた値です。"
+    ],
+    "hint": "active の2件を見ます。Automatable=no でも Technical Impact=total と Mission & Well-being=high がそろえば Act になる行があります。",
+    "explanation": "正解は b・d です。b の V1 は active／yes／total／high で Act、d の V2 は active／no／total／high で Act です。a の V3 と f の V4 は Attend、e の V5 は Track*、c の V8 は Track です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "V3 社内文書共有サービスの権限回避（Exploitation=poc／Automatable=yes／Technical Impact=total／Mission Prevalence=Essential／Public Well-Being Impact=Minimal→Mission & Well-being=high）",
+        "why": "poc／yes／total／high は Attend です。Act ではありません。"
+      },
+      {
+        "key": "b",
+        "text": "V1 公開注文Webアプリの遠隔実行（Exploitation=active／Automatable=yes／Technical Impact=total／Mission Prevalence=Essential／Public Well-Being Impact=Material→Mission & Well-being=high）",
+        "why": "active／yes／total／high の行は Act です。"
+      },
+      {
+        "key": "c",
+        "text": "V8 社内チャット転送プラグインの表示改ざん（Exploitation=poc／Automatable=no／Technical Impact=partial／Mission Prevalence=Support／Public Well-Being Impact=Minimal→Mission & Well-being=medium）",
+        "why": "poc／no／partial／medium は Track です。Act ではありません。"
+      },
+      {
+        "key": "d",
+        "text": "V2 倉庫ゲート制御サーバの遠隔停止（Exploitation=active／Automatable=no／Technical Impact=total／Mission Prevalence=Essential／Public Well-Being Impact=Irreversible→Mission & Well-being=high）",
+        "why": "Automatable=no でも active／total／high の行は Act です。"
+      },
+      {
+        "key": "e",
+        "text": "V5 自動搬送台車の経路管理サーバの不具合（Exploitation=poc／Automatable=no／Technical Impact=total／Mission Prevalence=Support／Public Well-Being Impact=Material→Mission & Well-being=medium）",
+        "why": "poc／no／total／medium は Track* です。Act ではありません。"
+      },
+      {
+        "key": "f",
+        "text": "V4 店舗端末管理コンソールの認証回避（Exploitation=active／Automatable=yes／Technical Impact=partial／Mission Prevalence=Minimal／Public Well-Being Impact=Minimal→Mission & Well-being=low）",
+        "why": "active／yes／partial／low は Attend です。Act ではありません。"
+      }
+    ]
+  },
+  {
+    "id": "attend-cases",
+    "multiple": true,
+    "accept": [
+      "a",
+      "b"
+    ],
+    "reject": [
+      "a",
+      "a,b,c"
+    ],
+    "prompt": "CISA公式SSVCの36行表で Attend になるものをすべて選ぶ",
+    "material": [
+      "Attend になる行は、Exploitation や Mission & Well-being によって複数あります。そろう行を1行ずつ確認します。",
+      "Technical Impact=partial の行でも、active／yes／low の組み合わせでは Attend になります。"
+    ],
+    "hint": "poc で total と high がそろうものと、active で partial でも yes と low がそろうものを見ます。",
+    "explanation": "正解は a・b です。a の V4 は active／yes／partial／low で Attend、b の V3 は poc／yes／total／high で Attend です。c の V1 は Act、d の V6 と f の V5 は Track*、e の V7 は Track です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "V4 店舗端末管理コンソールの認証回避（Exploitation=active／Automatable=yes／Technical Impact=partial／Mission Prevalence=Minimal／Public Well-Being Impact=Minimal→Mission & Well-being=low）",
+        "why": "active／yes／partial／low の行は Attend です。Mission & Well-being=low でもこの行で決まります。"
+      },
+      {
+        "key": "b",
+        "text": "V3 社内文書共有サービスの権限回避（Exploitation=poc／Automatable=yes／Technical Impact=total／Mission Prevalence=Essential／Public Well-Being Impact=Minimal→Mission & Well-being=high）",
+        "why": "poc／yes／total／high の行は Attend です。"
+      },
+      {
+        "key": "c",
+        "text": "V1 公開注文Webアプリの遠隔実行（Exploitation=active／Automatable=yes／Technical Impact=total／Mission Prevalence=Essential／Public Well-Being Impact=Material→Mission & Well-being=high）",
+        "why": "active／yes／total／high は Act です。Attend ではありません。"
+      },
+      {
+        "key": "d",
+        "text": "V6 現場計測ゲートウェイの遠隔読取の不具合（Exploitation=none／Automatable=no／Technical Impact=total／Mission Prevalence=Minimal／Public Well-Being Impact=Irreversible→Mission & Well-being=high）",
+        "why": "none／no／total／high は Track* です。Attend ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "V7 旧バックアップ確認ツールの設定不備（Exploitation=none／Automatable=no／Technical Impact=partial／Mission Prevalence=Minimal／Public Well-Being Impact=Minimal→Mission & Well-being=low）",
+        "why": "none／no／partial／low は Track です。"
+      },
+      {
+        "key": "f",
+        "text": "V5 自動搬送台車の経路管理サーバの不具合（Exploitation=poc／Automatable=no／Technical Impact=total／Mission Prevalence=Support／Public Well-Being Impact=Material→Mission & Well-being=medium）",
+        "why": "poc／no／total／medium は Track* です。"
+      }
+    ]
+  },
+  {
+    "id": "track-star-cases",
+    "multiple": true,
+    "accept": [
+      "a",
+      "d"
+    ],
+    "reject": [
+      "a",
+      "a,c,d"
+    ],
+    "prompt": "CISA公式SSVCの36行表で Track* になるものをすべて選ぶ",
+    "material": [
+      "Track* になる行は36行表に複数あります。Exploitation=none の行と Exploitation=poc の行の両方にあります。",
+      "同じ Track* でも、該当する行（値の組み合わせ）はケースごとに違います。"
+    ],
+    "hint": "none で total と high がそろうものと、poc で total でも medium のものを見ます。同じ Track* でも理由が違う点に注意してください。",
+    "explanation": "正解は a・d です。a の V6 は none／no／total／high で Track*、d の V5 は poc／no／total／medium で Track* です。b の V2 は Act、c の V7 は Track、e の V3 と f の V4 は Attend です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "V6 現場計測ゲートウェイの遠隔読取の不具合（Exploitation=none／Automatable=no／Technical Impact=total／Mission Prevalence=Minimal／Public Well-Being Impact=Irreversible→Mission & Well-being=high）",
+        "why": "none／no／total／high の行は Track* です。Technical Impact=total でもこの行で決まります。"
+      },
+      {
+        "key": "b",
+        "text": "V2 倉庫ゲート制御サーバの遠隔停止（Exploitation=active／Automatable=no／Technical Impact=total／Mission Prevalence=Essential／Public Well-Being Impact=Irreversible→Mission & Well-being=high）",
+        "why": "active／no／total／high は Act です。"
+      },
+      {
+        "key": "c",
+        "text": "V7 旧バックアップ確認ツールの設定不備（Exploitation=none／Automatable=no／Technical Impact=partial／Mission Prevalence=Minimal／Public Well-Being Impact=Minimal→Mission & Well-being=low）",
+        "why": "none／no／partial／low は Track です。"
+      },
+      {
+        "key": "d",
+        "text": "V5 自動搬送台車の経路管理サーバの不具合（Exploitation=poc／Automatable=no／Technical Impact=total／Mission Prevalence=Support／Public Well-Being Impact=Material→Mission & Well-being=medium）",
+        "why": "poc／no／total／medium の行は Track* です。"
+      },
+      {
+        "key": "e",
+        "text": "V3 社内文書共有サービスの権限回避（Exploitation=poc／Automatable=yes／Technical Impact=total／Mission Prevalence=Essential／Public Well-Being Impact=Minimal→Mission & Well-being=high）",
+        "why": "poc／yes／total／high は Attend です。"
+      },
+      {
+        "key": "f",
+        "text": "V4 店舗端末管理コンソールの認証回避（Exploitation=active／Automatable=yes／Technical Impact=partial／Mission Prevalence=Minimal／Public Well-Being Impact=Minimal→Mission & Well-being=low）",
+        "why": "active／yes／partial／low は Attend です。"
+      }
+    ]
+  },
+  {
+    "id": "track-case",
+    "multiple": true,
+    "accept": [
+      "b",
+      "c"
+    ],
+    "reject": [
+      "b",
+      "b,c,d"
+    ],
+    "prompt": "CISA公式SSVCの36行表で Track（今すぐの対応は不要で通常の更新期間で対処し追跡する区分）になるものをすべて選ぶ",
+    "material": [
+      "Track は36行表の多くの行にあります。Exploitation の値だけで決まるわけではありません。そろう行を1行ずつ確認します。",
+      "poc の行でも Track になるものがあります。partial の行でも、組み合わせによっては Track になります。"
+    ],
+    "hint": "none／no／partial／low のものと、poc／no／partial／medium のものを見ます。",
+    "explanation": "正解は b・c です。b の V8 は poc／no／partial／medium で Track、c の V7 は none／no／partial／low で Track です。d の V6 と f の V5 は Track*、e の V3 は Attend、a の V1 は Act です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "V1 公開注文Webアプリの遠隔実行（Exploitation=active／Automatable=yes／Technical Impact=total／Mission Prevalence=Essential／Public Well-Being Impact=Material→Mission & Well-being=high）",
+        "why": "active／yes／total／high は Act です。"
+      },
+      {
+        "key": "b",
+        "text": "V8 社内チャット転送プラグインの表示改ざん（Exploitation=poc／Automatable=no／Technical Impact=partial／Mission Prevalence=Support／Public Well-Being Impact=Minimal→Mission & Well-being=medium）",
+        "why": "poc／no／partial／medium の行は Track です。Exploitation=poc でもこの行で決まります。"
+      },
+      {
+        "key": "c",
+        "text": "V7 旧バックアップ確認ツールの設定不備（Exploitation=none／Automatable=no／Technical Impact=partial／Mission Prevalence=Minimal／Public Well-Being Impact=Minimal→Mission & Well-being=low）",
+        "why": "none／no／partial／low の行は Track です。"
+      },
+      {
+        "key": "d",
+        "text": "V6 現場計測ゲートウェイの遠隔読取の不具合（Exploitation=none／Automatable=no／Technical Impact=total／Mission Prevalence=Minimal／Public Well-Being Impact=Irreversible→Mission & Well-being=high）",
+        "why": "none／no／total／high は Track* です。Track ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "V3 社内文書共有サービスの権限回避（Exploitation=poc／Automatable=yes／Technical Impact=total／Mission Prevalence=Essential／Public Well-Being Impact=Minimal→Mission & Well-being=high）",
+        "why": "poc／yes／total／high は Attend です。"
+      },
+      {
+        "key": "f",
+        "text": "V5 自動搬送台車の経路管理サーバの不具合（Exploitation=poc／Automatable=no／Technical Impact=total／Mission Prevalence=Support／Public Well-Being Impact=Material→Mission & Well-being=medium）",
+        "why": "poc／no／total／medium は Track* です。"
+      }
+    ]
+  },
+  {
+    "id": "active-safety-branch",
+    "multiple": true,
+    "accept": [
+      "a"
+    ],
+    "reject": [
+      "a,b",
+      "a,e"
+    ],
+    "prompt": "Exploitation=active、Automatable=yes、Technical Impact=partial、Mission & Well-being=low の条件にそろうものをすべて選ぶ",
+    "material": [
+      "この問の条件は4つの値がすべてそろうことです。区分が同じでも、そろう行が違えば条件には当てはまりません。",
+      "Act になる別の行（total／high の行）や、Attend でも poc の行は、この条件には当てはまりません。"
+    ],
+    "hint": "区分が Attend かどうかだけでなく、4つの値がそろう行かどうかを見ます。partial と low の行を先に確認してください。",
+    "explanation": "正解は a です。a の V4 は active／yes／partial／low のため Attend です。b の V1 は Act で total／high の行、c の V2 は Act で no／total／high の行、d の V3 は Attend ですが poc／yes／total／high の行です。e の V7 は partial／low ですが none／no の行で Track、f の V8 は poc／no／partial／medium で Track です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "V4 店舗端末管理コンソールの認証回避（Exploitation=active／Automatable=yes／Technical Impact=partial／Mission Prevalence=Minimal／Public Well-Being Impact=Minimal→Mission & Well-being=low）",
+        "why": "active／yes／partial／low がそろうため、この条件に当てはまります。区分は Attend です。"
+      },
+      {
+        "key": "b",
+        "text": "V1 公開注文Webアプリの遠隔実行（Exploitation=active／Automatable=yes／Technical Impact=total／Mission Prevalence=Essential／Public Well-Being Impact=Material→Mission & Well-being=high）",
+        "why": "Act ではありますが、Technical Impact=total、Mission & Well-being=high の行です。partial／low の条件には当てはまりません。"
+      },
+      {
+        "key": "c",
+        "text": "V2 倉庫ゲート制御サーバの遠隔停止（Exploitation=active／Automatable=no／Technical Impact=total／Mission Prevalence=Essential／Public Well-Being Impact=Irreversible→Mission & Well-being=high）",
+        "why": "Act ではありますが、Automatable=no、Technical Impact=total、Mission & Well-being=high の行です。"
+      },
+      {
+        "key": "d",
+        "text": "V3 社内文書共有サービスの権限回避（Exploitation=poc／Automatable=yes／Technical Impact=total／Mission Prevalence=Essential／Public Well-Being Impact=Minimal→Mission & Well-being=high）",
+        "why": "Attend ではありますが、Exploitation=poc、Technical Impact=total、Mission & Well-being=high の行です。active／partial／low ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "V7 旧バックアップ確認ツールの設定不備（Exploitation=none／Automatable=no／Technical Impact=partial／Mission Prevalence=Minimal／Public Well-Being Impact=Minimal→Mission & Well-being=low）",
+        "why": "partial／low はそろいますが Exploitation=none、Automatable=no の行のため Track です。"
+      },
+      {
+        "key": "f",
+        "text": "V8 社内チャット転送プラグインの表示改ざん（Exploitation=poc／Automatable=no／Technical Impact=partial／Mission Prevalence=Support／Public Well-Being Impact=Minimal→Mission & Well-being=medium）",
+        "why": "poc／no／partial／medium の行のため Track です。条件に当てはまりません。"
+      }
+    ]
+  },
+  {
+    "id": "none-safety-branch",
+    "multiple": true,
+    "accept": [
+      "a"
+    ],
+    "reject": [
+      "a,b",
+      "a,c"
+    ],
+    "prompt": "Mission Prevalence=Minimal でも Public Well-Being Impact=Irreversible のため Mission & Well-being=high になるものをすべて選ぶ",
+    "material": [
+      "Mission & Well-being は§1の9マスの表で決まります。Minimal の行は Minimal→low、Material→medium、Irreversible→high です。",
+      "high になる組み合わせは他にもあります（Essential の行など）。この問では組み合わせまで含めて条件に合うものを選びます。"
+    ],
+    "hint": "Mission Prevalence の印が Minimal であるものを先に絞ります。その中で Public Well-Being Impact が Irreversible のものだけが対象です。",
+    "explanation": "正解は a です。a の V6 は Minimal／Irreversible のため Mission & Well-being=high になります。b の V3 は Essential／Minimal、f の V1 は Essential／Material のためどちらも high ですが、Mission Prevalence が Minimal ではありません。c の V4 と e の V7 は Minimal／Minimal で low、d の V8 は Support／Minimal で medium です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "V6 現場計測ゲートウェイの遠隔読取の不具合（Exploitation=none／Automatable=no／Technical Impact=total／Mission Prevalence=Minimal／Public Well-Being Impact=Irreversible→Mission & Well-being=high）",
+        "why": "Minimal／Irreversible のため Mission & Well-being=high になります。"
+      },
+      {
+        "key": "b",
+        "text": "V3 社内文書共有サービスの権限回避（Exploitation=poc／Automatable=yes／Technical Impact=total／Mission Prevalence=Essential／Public Well-Being Impact=Minimal→Mission & Well-being=high）",
+        "why": "high ではありますが Essential／Minimal の組み合わせです。Mission Prevalence=Minimal ではありません。"
+      },
+      {
+        "key": "c",
+        "text": "V4 店舗端末管理コンソールの認証回避（Exploitation=active／Automatable=yes／Technical Impact=partial／Mission Prevalence=Minimal／Public Well-Being Impact=Minimal→Mission & Well-being=low）",
+        "why": "Minimal／Minimal のため Mission & Well-being=low です。high にはなりません。"
+      },
+      {
+        "key": "d",
+        "text": "V8 社内チャット転送プラグインの表示改ざん（Exploitation=poc／Automatable=no／Technical Impact=partial／Mission Prevalence=Support／Public Well-Being Impact=Minimal→Mission & Well-being=medium）",
+        "why": "Support／Minimal のため Mission & Well-being=medium です。Mission Prevalence=Minimal ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "V7 旧バックアップ確認ツールの設定不備（Exploitation=none／Automatable=no／Technical Impact=partial／Mission Prevalence=Minimal／Public Well-Being Impact=Minimal→Mission & Well-being=low）",
+        "why": "Mission Prevalence=Minimal ですが Public Well-Being Impact=Minimal のため low です。"
+      },
+      {
+        "key": "f",
+        "text": "V1 公開注文Webアプリの遠隔実行（Exploitation=active／Automatable=yes／Technical Impact=total／Mission Prevalence=Essential／Public Well-Being Impact=Material→Mission & Well-being=high）",
+        "why": "high ではありますが Essential／Material の組み合わせです。Mission Prevalence=Minimal ではありません。"
+      }
+    ]
+  },
+  {
+    "id": "utility-in-poc-branch",
+    "multiple": true,
+    "accept": [
+      "a",
+      "b",
+      "c"
+    ],
+    "reject": [
+      "a,b",
+      "a,b,c,d"
+    ],
+    "prompt": "Automatable の効き方について、36行表に沿って正しいものをすべて選ぶ",
+    "material": [
+      "Automatable は36行表の列の1つです。値が変わると区分が変わる行もあれば、変わらない行もあります。行ごとに確認します。",
+      "例: active／partial／low では Automatable=no が Track、yes が Attend です。一方 active／total／high では no でも yes でも Act です。"
+    ],
+    "hint": "Automatable の印を見る前に、他の3つの値がそろう行を確認します。yes なら常に上がる、no なら常に下がる、と決めつけていないか見ます。",
+    "explanation": "正解は a・b・c です。a の V4 は active／yes／partial／low のため Attend、b の V3 は poc／yes／total／high のため Attend、c の V5 は poc／no／total／medium のため Track* です。d は none の行では yes でも最大 Attend のため誤り、e は V4 が Attend のため誤り、f は V2 が active／no／total／high で Act のため誤りです。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "V4（active／Automatable=yes／partial／Mission & Well-being=low）は、Automatable=yes のため Attend になる",
+        "why": "active／yes／partial／low の行は Attend です。Automatable=no の同じ組み合わせは Track になります。"
+      },
+      {
+        "key": "b",
+        "text": "V3（poc／Automatable=yes／total／Mission & Well-being=high）は Attend になる",
+        "why": "poc／yes／total／high の行は Attend です。"
+      },
+      {
+        "key": "c",
+        "text": "V5（poc／Automatable=no／total／Mission & Well-being=medium）は Track* になる",
+        "why": "poc／no／total／medium の行は Track* です。"
+      },
+      {
+        "key": "d",
+        "text": "Automatable=yes なら、Exploitation=none でも常に Act になる",
+        "why": "none／yes の行は high でも Attend で、他は Track です。常に Act にはなりません。"
+      },
+      {
+        "key": "e",
+        "text": "Mission & Well-being=low なら、Exploitation=active でも Track になる",
+        "why": "V4 は active／yes／partial／low のため Attend です。low でも Track とは限りません。"
+      },
+      {
+        "key": "f",
+        "text": "Automatable=no なら、Exploitation=active でも Act にはならない",
+        "why": "V2 は active／no／total／high のため Act です。Automatable=no でも Act になる行があります。"
+      }
+    ]
+  },
+  {
+    "id": "ssvc-reading-principles",
+    "multiple": true,
+    "accept": [
+      "a",
+      "b",
+      "c"
+    ],
+    "reject": [
+      "a,b",
+      "a,b,c,e"
+    ],
+    "prompt": "SSVC の決定木の読み方として正しいものをすべて選ぶ",
+    "material": [
+      "SSVC は Stakeholder-Specific と呼ばれ、運用する組織の文脈に合わせて対応の優先区分を決める読み方ができます。この教材の区分（Act など）は、CVSS の基礎スコアや深刻度ラベルそのものではありません。",
+      "Exploitation の記録は分析時点の状態であり、time-stamp を付けます。none の記録も、poc や active の情報が出れば見直します。区分はその時点の入力で決まります。"
+    ],
+    "hint": "「スコアそのものかどうか」「文脈で変わるかどうか」「入力が変われば見直すかどうか」の3点を見ます。Technical Impact や Exploitation や Mitigation Status だけで決まるかのような強い文は誤りです。",
+    "explanation": "正解は a・b・c です。同じ脆弱性でも運用する組織における Mission Prevalence や Public Well-Being Impact が変われば Mission & Well-being が変わり、区分も変わりうるため Stakeholder-Specific と呼ばれます。区分はスコアや深刻度ラベルそのものではなく、入力から決まる対応区分であり、Exploitation=none の記録は将来の保証ではないため情報の変化で見直します。d は V5 が total でも Track*、V3 が total でも Attend のため誤り、e は V4 が active でも Attend のため誤り、f は Mitigation Status が CISA の木では区分を変えないため誤りです。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "同じ脆弱性でも、運用する組織の文脈（Mission Prevalence や Public Well-Being Impact の値）で区分が変わりうるため、Stakeholder-Specific と呼ばれる",
+        "why": "SSVC は関係者や運用の文脈に合わせて対応区分を読む考え方です。"
+      },
+      {
+        "key": "b",
+        "text": "Act などの区分は、CVSS の基礎スコアや深刻度ラベルそのものではなく、この決定木の入力から決まる対応区分である",
+        "why": "この教材の区分はスコアの読み替えではなく、4つの入力から決まる区分として読みます。"
+      },
+      {
+        "key": "c",
+        "text": "Exploitation=none の記録は将来も悪用されない保証ではなく、poc や active の情報が出れば入力を見直し、区分も変わりうる",
+        "why": "Exploitation は分析時点の状態です。情報が変われば行も変わります。"
+      },
+      {
+        "key": "d",
+        "text": "Technical Impact=total なら、Automatable や Mission & Well-being に関係なく常に Act になる",
+        "why": "V5 は total でも poc／no／medium のため Track*、V3 は total でも poc／yes／high のため Attend です。常に Act ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "Exploitation=active なら、常に Act になる",
+        "why": "V4 は active でも yes／partial／low のため Attend です。常に Act ではありません。"
+      },
+      {
+        "key": "f",
+        "text": "Mitigation Status（修正・回避策の有無）がそろえば、この決定木の区分も変わる",
+        "why": "CISA の木では Mitigation Status は区分を変えません。情報として追跡するもので、優先区分は4つの入力で決まります。"
+      }
+    ]
+  }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "当てはまるものをすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "資料: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("guide2").open = false;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

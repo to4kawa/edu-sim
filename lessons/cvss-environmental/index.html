@@ -1,0 +1,766 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CVSSの環境別指標（Environmental metrics）の読み取り</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>CVSSの環境別指標（Environmental metrics）の読み取り <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p><strong>できるようになること:</strong> CVSS v3.1のEnvironmental metricsを読み、Modified Base MetricsとSecurity Requirementの記録から有効な値を判断します。</p>
+      <p><strong>進め方:</strong> 各問で記録を読み、当てはまるものを選んで「回答」を押します。</p>
+      <p><strong>解く順番:</strong> 順不同です。</p>
+    </details>
+    <details id="prereq" class="card guide">
+      <summary>前提知識・記録について</summary>
+      <p><strong>前提知識:</strong> 前提教材 sec-vuln-priority（脆弱性スキャン結果の優先付け。教材で決めた簡易式でスコアを計算する教材）を終えていることを前提にします。本教材はその次に、CVSSのBase指標を計算し直さず、与えられた記録の環境調整（Environmental metrics）を読む問題です。Baseの略号とModifiedの対応は下の資料で示します。根拠は各問の資料だけにし、一般知識で補わないでください。</p>
+      <p><strong>CVSS v4.0との違い:</strong> 本教材の記録はCVSS v3.1表記です。CVSS v4.0では、時間で変わる要因はTemporalではなくThreat（Eだけ）となり、環境指標のModified側はMAV・MAC・MAT・MPR・MUI・MVC・MVI・MVA・MSC・MSI・MSAで、MS・MC・MI・MAの表記やScope（S）はありません（影響はVC・VI・VAとSC・SI・SAに分かれます）。UIの値もv4.0ではN・P・Aで、v3.1のRはありません。また要件（CR・IR・AR）のX（Not Defined）はv4.0ではHigh（H）と同効果ですが、v3.1ではMedium（M）と同効果です。各問は本教材のv3.1表と資料のとおりに読み、v4.0の読み方に置き換えないでください。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。システム名・ホスト名はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>Environmental metricsの読み方（CVSS v3.1・架空の記録）</h2>
+      <div class="docsec">
+        <h3>§1 位置づけ</h3>
+        <p><strong>Base metrics:</strong> 脆弱性自体を表す指標（AV・AC・PR・UI・S・C・I・A。本教材では計算し直さず、記録に与えられた値を読みます）。</p>
+        <p><strong>Environmental metrics:</strong> 特定の環境に合わせた調整で、<strong>Modified Base Metrics</strong> と <strong>Security Requirement（CR・IR・AR）</strong> の2種類からなります。時間の経過で変わる要因を扱うTemporal metricsとは別の区分です。</p>
+        <p><strong>数値スコア:</strong> 本教材では計算しません（Base Score・Environmental Scoreの数値は求めず、指標の読み取りだけを扱います）。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 Modified Base Metrics（Xの扱い）</h3>
+        <p><strong>対応:</strong> MAVはAV、MACはAC、MPRはPR、MUIはUI、MSはS、MCはC、MIはI、MAはAに対応します。</p>
+        <p><strong>X（Not Defined）:</strong> ModifiedがXのとき、有効な値は対応するBaseの値です。Xを別の具体値に固定して読むものではありません。</p>
+        <p><strong>具体値:</strong> Xではなく具体値が記録され、Baseと異なる場合だけが「環境調整」です。具体値でもBaseと同じ値の明示記録は、異なる調整には数えません。</p>
+        <p><strong>影響の強さ:</strong> C・I・Aの影響は H &gt; L &gt; N です。MC・MI・MAがBaseより弱いとは、HからLかNになる、またはLからNになることです。</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 Security Requirement（CR・IR・AR）</h3>
+        <p><strong>意味:</strong> CRは機密性（C）、IRは完全性（I）、ARは可用性（A）の重要度で、値はL・M・H・X（Not Defined）です。</p>
+        <p><strong>X:</strong> 要件XはHとは読みません。本教材のCVSS v3.1の読み方では、XはMediumとして扱います。</p>
+        <p><strong>効く条件:</strong> CR=Hが効くのは、有効なCの影響がNでないときです。影響自体がNの性質については、要件を上げても重み付けする影響はありません（IR・ARも同様です）。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <p class="note">第1問だけ正しいものを1つ、それ以外は当てはまるものすべてを選んでください。不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>読み方の早見表</summary>
+      <p><strong>Modified:</strong> MAV／MAC／MPR／MUI／MS／MC／MI／MA は AV／AC／PR／UI／S／C／I／A に対応します。</p>
+      <p><strong>X:</strong> ModifiedがXなら有効値はBaseの値。要件（CR・IR・AR）がXならMediumとして扱い、Hとは読みません。</p>
+      <p><strong>具体値:</strong> Modifiedが具体値でもBaseと同じなら異なる調整ではありません。影響（C・I・A）は H &gt; L &gt; N です。</p>
+      <p><strong>要件:</strong> CR=Hが効くのは有効なCがNでないときです。要件とModifiedは別の欄として、それぞれ確認します。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "effective-value-when-x",
+    "multiple": false,
+    "accept": [
+      "a"
+    ],
+    "reject": [
+      "b",
+      "c"
+    ],
+    "prompt": "MAV:X と MC:X の記録について、有効な値の組み合わせとして正しいものを1つ選ぶ",
+    "material": [
+      "記録 V01（予約受付サーバ app01）の抜粋です。Base AV=N・AC=L・PR=N・UI=N・S=U・C=H・I=L・A=N で、MAV=X・MAC=X・MPR=X・MUI=X・MS=X・MC=X・MI=X・MA=X と記録されています。",
+      "Modified metric が X（Not Defined）のとき、有効な値は対応する Base の値です。X は別の具体値に固定する記号ではありません。"
+    ],
+    "hint": "MAV の有効値は Base の AV を見ます。MC の有効値は Base の C を見ます。X の欄を具体値と読み替えないでください。",
+    "explanation": "正解は a です。MAV=X なので有効な AV は Base の AV=N のままです。MC=X なので有効な C は Base の C=H のままです。b の AV=A や c の C=N は、X を別の値に置き換えた読み方です。d のように読めないわけではなく、X の場合は Base の値で読めます。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "有効なAV=N／有効なC=H",
+        "why": "MAV=X・MC=X のため、それぞれ Base の AV=N・C=H を使います。正しい組み合わせです。"
+      },
+      {
+        "key": "b",
+        "text": "有効なAV=A／有効なC=H",
+        "why": "AV=A は MAV=X を具体値 A に置き換えた読み方です。X のときは Base の AV=N を使います。"
+      },
+      {
+        "key": "c",
+        "text": "有効なAV=N／有効なC=N",
+        "why": "C=N は MC=X を具体値 N に置き換えた読み方です。X のときは Base の C=H を使います。"
+      },
+      {
+        "key": "d",
+        "text": "MAV・MCがXのままでは有効値を読めず、計算できない",
+        "why": "X は未定義を表しますが、有効な値は対応する Base の値として読みます。読めないわけではありません。"
+      }
+    ]
+  },
+  {
+    "id": "modified-different-from-base",
+    "multiple": true,
+    "accept": [
+      "b",
+      "d",
+      "e"
+    ],
+    "reject": [
+      "b,d",
+      "a,b,d,e"
+    ],
+    "prompt": "Modified Base Metrics に、XではなくBaseと異なる具体値があるものをすべて選ぶ",
+    "material": [
+      "Modified metric が X のときは Base の値として読みます。X ではなく具体値で、しかも Base と異なる値が記録されているものだけが対象です。",
+      "具体値でも Base と同じ値の明示記録は、「異なる調整」には数えません。"
+    ],
+    "hint": "各記録で Modified の欄と対応する Base の欄を比べます。すべて X の記録と、同じ値を明示しただけの記録を除きます。",
+    "explanation": "正解は b・d・e です。b は Base AV=N に対して MAV=A、d は Base C=H に対して MC=L、e は Base PR=L に対して MPR=N と異なります。a・f は Modified がすべて X のため、環境調整はありません。c は MC=N ですが Base C=N と同じ値の明示記録です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "V01 予約受付サーバ app01（Base AV=N・AC=L・PR=N・UI=N・S=U・C=H・I=L・A=N／ModifiedはすべてX）",
+        "why": "Modified がすべて X のため、有効な値はすべて Base のままです。異なる調整はありません。"
+      },
+      {
+        "key": "b",
+        "text": "V02 顧客情報DB db01（Base AV=N／MAV=A、他のModifiedはX）",
+        "why": "MAV=A は具体値で、Base の AV=N と異なります。環境調整です。"
+      },
+      {
+        "key": "c",
+        "text": "V03 閉域バックアップサーバ backup01（Base C=N／MC=N、他のModifiedはX）",
+        "why": "MC=N は具体値ですが、Base の C=N と同じ値です。異なる調整には数えません。"
+      },
+      {
+        "key": "d",
+        "text": "V05 社内ファイル共有サーバ file01（Base C=H／MC=L、他のModifiedはX）",
+        "why": "MC=L は具体値で、Base の C=H と異なります。環境調整です。"
+      },
+      {
+        "key": "e",
+        "text": "V11 レプリカDB db02（Base PR=L／MPR=N、他のModifiedはX）",
+        "why": "MPR=N は具体値で、Base の PR=L と異なります。環境調整です。"
+      },
+      {
+        "key": "f",
+        "text": "V08 メール転送サーバ mail01（ModifiedはすべてX）",
+        "why": "Modified がすべて X のため、有効な値はすべて Base のままです。異なる調整はありません。"
+      }
+    ]
+  },
+  {
+    "id": "cr-high-with-conf-impact",
+    "multiple": true,
+    "accept": [
+      "a",
+      "d",
+      "f"
+    ],
+    "reject": [
+      "a,d",
+      "a,b,d,f"
+    ],
+    "prompt": "CR=H で、かつ有効な機密性（C）の影響がNではないものをすべて選ぶ",
+    "material": [
+      "CR は機密性（C）の重要度です。有効な C は、MC が X なら Base の C、MC が具体値ならその値です。",
+      "CR=H が効くのは、有効な C の影響が N ではないときです。影響自体が N のときは、CR の高さだけでは対象になりません。"
+    ],
+    "hint": "CR の欄だけでなく、有効な C の欄も見ます。MC が X の記録は Base の C で判断します。",
+    "explanation": "正解は a・d・f です。a・d は CR=H で、MC=X のため有効な C は Base の C=H です。f は CR=H で MC=H のため有効な C は H です。b・e は CR=H でも有効な C が N のため対象外です。c は有効な C が L ですが、CR=M のためこの条件には入りません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "V02 顧客情報DB db01（CR=H／Base C=H・MC=X）",
+        "why": "CR=H で、MC=X のため有効な C は Base の C=H です。対象です。"
+      },
+      {
+        "key": "b",
+        "text": "V03 閉域バックアップサーバ backup01（CR=H／Base C=N・MC=N）",
+        "why": "CR=H ですが、有効な C は N です。重み付けする機密性の影響がありません。"
+      },
+      {
+        "key": "c",
+        "text": "V05 社内ファイル共有サーバ file01（CR=M／Base C=H・MC=L）",
+        "why": "有効な C は L ですが、CR=M のため CR=H の条件には入りません。"
+      },
+      {
+        "key": "d",
+        "text": "V09 社内業務サーバ app02（CR=H／Base C=H・MC=X）",
+        "why": "CR=H で、MC=X のため有効な C は Base の C=H です。対象です。"
+      },
+      {
+        "key": "e",
+        "text": "V13 静的公開ページ用サーバ web03（CR=H／Base C=N・MC=X）",
+        "why": "CR=H ですが、MC=X のため有効な C は Base の C=N です。機密性の影響がありません。"
+      },
+      {
+        "key": "f",
+        "text": "V14 基幹連携サーバ app03（CR=H／Base C=H・MC=H）",
+        "why": "CR=H で、有効な C は MC=H の H です。対象です。"
+      }
+    ]
+  },
+  {
+    "id": "requirement-not-defined",
+    "multiple": true,
+    "accept": [
+      "b",
+      "d",
+      "f"
+    ],
+    "reject": [
+      "b,d",
+      "a,b,d,f"
+    ],
+    "prompt": "CR・IR・AR のいずれかがX（Not Defined）と記録されているものをすべて選ぶ",
+    "material": [
+      "CR（機密性）・IR（完全性）・AR（可用性）は、それぞれ L・M・H・X のいずれかで記録されます。",
+      "X は「要件が未定義」の記録です。本教材の CVSS v3.1 の読み方では X は Medium として扱いますが、X と記録されているかどうかは別の読み方です。X を H とは読みません。"
+    ],
+    "hint": "CR・IR・AR の3つの欄を見て、X が1つでもあるかどうかで判断します。数値の大小ではなく、記録の有無を見ます。",
+    "explanation": "正解は b・d・f です。b は CR=X、d は CR・IR・AR がすべて X、f は IR=X です。a はすべて M、c は L・H・H、e はすべて L で、X は含まれていません。X の要件は Medium として扱うため、未定義の記録を H の要件とは読みません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "V01 予約受付サーバ app01（CR=M・IR=M・AR=M）",
+        "why": "3つの要件がすべて M で、X は含まれていません。"
+      },
+      {
+        "key": "b",
+        "text": "V04 公開Webサーバ web01（CR=X・IR=H・AR=M）",
+        "why": "CR が X（Not Defined）と記録されています。対象です。"
+      },
+      {
+        "key": "c",
+        "text": "V06 設備制御サーバ ctrl01（CR=L・IR=H・AR=H）",
+        "why": "要件は L・H・H で、X は含まれていません。"
+      },
+      {
+        "key": "d",
+        "text": "V07 公開APIサーバ api01（CR=X・IR=X・AR=X）",
+        "why": "3つの要件がすべて X と記録されています。対象です。"
+      },
+      {
+        "key": "e",
+        "text": "V11 レプリカDB db02（CR=L・IR=L・AR=L）",
+        "why": "3つの要件がすべて L で、X は含まれていません。"
+      },
+      {
+        "key": "f",
+        "text": "V09 社内業務サーバ app02（CR=H・IR=X・AR=L）",
+        "why": "IR が X（Not Defined）と記録されています。対象です。"
+      }
+    ]
+  },
+  {
+    "id": "modified-scope-different",
+    "multiple": true,
+    "accept": [
+      "a",
+      "b",
+      "f"
+    ],
+    "reject": [
+      "a,b",
+      "a,b,c,f"
+    ],
+    "prompt": "MS が具体値で記録され、BaseのSと異なるものをすべて選ぶ",
+    "material": [
+      "MS は Modified Scope で、Base の S（Scope）に対応します。MS が X のときは有効なスコープは Base の S です。",
+      "MS が具体値（U・C）でも、Base の S と同じ値なら「異なる」には数えません。"
+    ],
+    "hint": "MS の欄と Base の S の欄を比べます。X の記録と、同じ値を明示しただけの記録を除きます。",
+    "explanation": "正解は a・b・f です。a は Base S=U に対して MS=C、b は Base S=C に対して MS=U、f は Base S=U に対して MS=C と異なります。c は MS=C ですが Base S=C と同じ値です。d・e は MS=X のため、有効なスコープは Base の S のままです。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "V06 設備制御サーバ ctrl01（Base S=U／MS=C）",
+        "why": "MS=C は具体値で、Base の S=U と異なります。対象です。"
+      },
+      {
+        "key": "b",
+        "text": "V09 社内業務サーバ app02（Base S=C／MS=U）",
+        "why": "MS=U は具体値で、Base の S=C と異なります。対象です。"
+      },
+      {
+        "key": "c",
+        "text": "V12 管理用踏み台サーバ jump01（Base S=C／MS=C）",
+        "why": "MS=C は具体値ですが、Base の S=C と同じ値です。異なる調整には数えません。"
+      },
+      {
+        "key": "d",
+        "text": "V01 予約受付サーバ app01（Base S=U／MS=X）",
+        "why": "MS=X のため、有効なスコープは Base の S=U です。具体値での変更はありません。"
+      },
+      {
+        "key": "e",
+        "text": "V16 顧客向けアプリサーバ app04（Base S=C／MS=X）",
+        "why": "MS=X のため、有効なスコープは Base の S=C です。具体値での変更はありません。"
+      },
+      {
+        "key": "f",
+        "text": "V17 帳票サーバ report01（Base S=U／MS=C）",
+        "why": "MS=C は具体値で、Base の S=U と異なります。対象です。"
+      }
+    ]
+  },
+  {
+    "id": "modified-impact-weaker",
+    "multiple": true,
+    "accept": [
+      "a",
+      "b",
+      "d"
+    ],
+    "reject": [
+      "a,b",
+      "a,b,c,d"
+    ],
+    "prompt": "MC・MI・MA のいずれかが、Baseより弱い影響として記録されているものをすべて選ぶ",
+    "material": [
+      "C・I・A の影響の強さは H > L > N です。MC は C、MI は I、MA は A に対応します。",
+      "弱い影響とは、H から L か N になる、または L から N になることです。X のときは Base の影響のままです。同じ値や、L から H のように強い影響への変更は対象にしません。"
+    ],
+    "hint": "MC・MI・MA のうち具体値がある欄を見て、対応する Base の影響と強さを比べます。1つでも弱くなっていれば対象です。",
+    "explanation": "正解は a・b・d です。a は Base C=H に対して MC=L、b は Base C=H に対して MC=N、d は Base A=H に対して MA=L と弱くなっています。c・e は Base と同じ値の明示記録です。f は Base I=L に対して MI=H と強い影響への変更のため対象外です。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "V05 社内ファイル共有サーバ file01（Base C=H／MC=L）",
+        "why": "MC=L は Base の C=H より弱い影響です。対象です。"
+      },
+      {
+        "key": "b",
+        "text": "V10 公開Webサーバ web02（Base C=H／MC=N）",
+        "why": "MC=N は Base の C=H より弱い影響です。対象です。"
+      },
+      {
+        "key": "c",
+        "text": "V14 基幹連携サーバ app03（Base C=H／MC=H）",
+        "why": "MC=H は Base の C=H と同じ値です。弱い影響にはなっていません。"
+      },
+      {
+        "key": "d",
+        "text": "V15 閉域センサ集約サーバ sensor01（Base A=H／MA=L）",
+        "why": "MA=L は Base の A=H より弱い影響です。対象です。"
+      },
+      {
+        "key": "e",
+        "text": "V03 閉域バックアップサーバ backup01（Base C=N／MC=N）",
+        "why": "MC=N は Base の C=N と同じ値です。弱い影響にはなっていません。"
+      },
+      {
+        "key": "f",
+        "text": "V18 連携ゲートウェイ gw01（Base I=L／MI=H）",
+        "why": "MI=H は Base の I=L より強い影響への変更です。弱い影響ではありません。"
+      }
+    ]
+  },
+  {
+    "id": "direction-up-single-change",
+    "multiple": true,
+    "accept": [
+      "a",
+      "d",
+      "f"
+    ],
+    "reject": [
+      "a,d",
+      "a,b,d,f"
+    ],
+    "prompt": "他の条件を同じにしたとき、Environmental Scoreを高める方向に働く変更をすべて選ぶ",
+    "material": [
+      "この問では数値スコアは計算しません。各選択肢は、他の指標をすべて同じに保ち、示された1つだけを変えた場合の比較です。",
+      "要件（CR・IR・AR）を上げる方向は、対応する性質への有効な影響があるときに効きます。影響を弱める変更や、到達経路を狭める変更はこの方向ではありません。"
+    ],
+    "hint": "変更の種類を分けます。要件を上げる変更、影響（MC・MI・MA）を変える変更、到達や利用者関与（MAV・MUI）を変える変更です。有効な影響が N の要件変更は先に除きます。",
+    "explanation": "正解は a・d・f です。a は有効な C の影響（H）がある状態で CR を M から H に上げるため高める方向です。d も有効な I の影響（L）がある状態で IR を上げるため高める方向です。f は MUI を R から N にする、つまり利用者関与が不要な配置への変更で、悪用のしやすさが高める方向です。b は MC を H から N に下げて影響を弱めます。c は MAV を N から A にして到達経路を狭めます。e は CR を上げますが有効な C が N のため、重み付けする影響がなく高める方向にはなりません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "CRをMからHに上げる（有効なCの影響はHで、他の条件は同じ）",
+        "why": "有効な C の影響がある状態で CR を上げるため、高める方向に働きます。"
+      },
+      {
+        "key": "b",
+        "text": "MCをHからNに下げる（Base C=Hに対する環境での記録変更で、他の条件は同じ）",
+        "why": "MC を下げる変更は機密性の影響を弱めるため、高める方向ではありません。"
+      },
+      {
+        "key": "c",
+        "text": "MAVをNからAにする（到達できる経路が狭まる変更で、他の条件は同じ）",
+        "why": "MAV を A にする変更は到達できる経路を狭めるため、高める方向ではありません。"
+      },
+      {
+        "key": "d",
+        "text": "IRをMからHに上げる（有効なIの影響はLで、他の条件は同じ）",
+        "why": "有効な I の影響がある状態で IR を上げるため、高める方向に働きます。"
+      },
+      {
+        "key": "e",
+        "text": "CRをMからHに上げる（有効なCの影響はNで、他の条件は同じ）",
+        "why": "有効な C が N のため、CR を上げても重み付けする機密性の影響がありません。高める方向にはなりません。"
+      },
+      {
+        "key": "f",
+        "text": "MUIをRからNにする（利用者関与が不要な配置への変更で、他の条件は同じ）",
+        "why": "利用者関与が不要になるため悪用のしやすさが高まり、高める方向に働きます。"
+      }
+    ]
+  },
+  {
+    "id": "both-modified-and-requirement-high",
+    "multiple": true,
+    "accept": [
+      "a",
+      "d",
+      "f"
+    ],
+    "reject": [
+      "a,d",
+      "a,b,d,f"
+    ],
+    "prompt": "Modified Base Metricsの変更と、Security RequirementのHの両方が記録されているものをすべて選ぶ",
+    "material": [
+      "条件は2つです。1つ目は、Modified metric が X ではなく Base と異なる具体値で記録されていること。2つ目は、CR・IR・AR のいずれかが H と記録されていることです。両方を満たすものだけが対象です。",
+      "Modified の変更だけ、または要件 H だけの記録は対象にしません。要件 X は H とは読みません。"
+    ],
+    "hint": "各記録について、Modified の変更があるかと、要件に H があるかをそれぞれ確かめます。どちらか一方だけでは足りません。",
+    "explanation": "正解は a・d・f です。a は MAV の変更と CR=H、d は MS の変更と IR=H・AR=H、f は MS の変更と CR=H がそろっています。b は MC の変更だけがあり要件に H はありません。c は要件に H はありますが Modified はすべて X です。e はどちらもありません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "V02 顧客情報DB db01（Base AV=N／MAV=A、CR=H・IR=M・AR=M）",
+        "why": "MAV が Base と異なる変更と、CR=H の両方があります。対象です。"
+      },
+      {
+        "key": "b",
+        "text": "V05 社内ファイル共有サーバ file01（Base C=H／MC=L、CR=M・IR=M・AR=M）",
+        "why": "MC の変更はありますが、要件に H はありません。両方の条件には入りません。"
+      },
+      {
+        "key": "c",
+        "text": "V16 顧客向けアプリサーバ app04（ModifiedはすべてX、CR=X・IR=H・AR=H）",
+        "why": "要件に H はありますが、Modified はすべて X です。変更はありません。"
+      },
+      {
+        "key": "d",
+        "text": "V06 設備制御サーバ ctrl01（Base S=U／MS=C、CR=L・IR=H・AR=H）",
+        "why": "MS が Base と異なる変更と、IR=H・AR=H の両方があります。対象です。"
+      },
+      {
+        "key": "e",
+        "text": "V01 予約受付サーバ app01（ModifiedはすべてX、CR=M・IR=M・AR=M）",
+        "why": "Modified の変更も要件 H もありません。"
+      },
+      {
+        "key": "f",
+        "text": "V09 社内業務サーバ app02（Base S=C／MS=U、CR=H・IR=X・AR=L）",
+        "why": "MS が Base と異なる変更と、CR=H の両方があります。対象です。"
+      }
+    ]
+  }
+];
+/* TASKS:END */
+
+// Records mirror spec.yaml cvss_basis.records (used only for the checks below).
+const RECORDS = [
+  {id:"V01",base_av:"N",base_ac:"L",base_pr:"N",base_ui:"N",base_s:"U",base_c:"H",base_i:"L",base_a:"N",cr:"M",ir:"M",ar:"M",mav:"X",mac:"X",mpr:"X",mui:"X",ms:"X",mc:"X",mi:"X",ma:"X"},
+  {id:"V02",base_av:"N",base_ac:"H",base_pr:"L",base_ui:"N",base_s:"U",base_c:"H",base_i:"H",base_a:"H",cr:"H",ir:"M",ar:"M",mav:"A",mac:"X",mpr:"X",mui:"X",ms:"X",mc:"X",mi:"X",ma:"X"},
+  {id:"V03",base_av:"L",base_ac:"L",base_pr:"H",base_ui:"N",base_s:"U",base_c:"N",base_i:"L",base_a:"H",cr:"H",ir:"L",ar:"X",mav:"X",mac:"X",mpr:"X",mui:"X",ms:"X",mc:"N",mi:"X",ma:"X"},
+  {id:"V04",base_av:"N",base_ac:"L",base_pr:"N",base_ui:"R",base_s:"C",base_c:"L",base_i:"L",base_a:"N",cr:"X",ir:"H",ar:"M",mav:"X",mac:"X",mpr:"X",mui:"N",ms:"X",mc:"X",mi:"X",ma:"X"},
+  {id:"V05",base_av:"A",base_ac:"L",base_pr:"L",base_ui:"N",base_s:"U",base_c:"H",base_i:"N",base_a:"L",cr:"M",ir:"M",ar:"M",mav:"X",mac:"X",mpr:"X",mui:"X",ms:"X",mc:"L",mi:"X",ma:"X"},
+  {id:"V06",base_av:"L",base_ac:"H",base_pr:"H",base_ui:"N",base_s:"U",base_c:"N",base_i:"H",base_a:"H",cr:"L",ir:"H",ar:"H",mav:"X",mac:"X",mpr:"X",mui:"X",ms:"C",mc:"X",mi:"X",ma:"X"},
+  {id:"V07",base_av:"N",base_ac:"H",base_pr:"N",base_ui:"N",base_s:"U",base_c:"L",base_i:"H",base_a:"L",cr:"X",ir:"X",ar:"X",mav:"X",mac:"L",mpr:"X",mui:"X",ms:"X",mc:"X",mi:"X",ma:"X"},
+  {id:"V08",base_av:"N",base_ac:"L",base_pr:"N",base_ui:"R",base_s:"U",base_c:"L",base_i:"H",base_a:"N",cr:"L",ir:"M",ar:"H",mav:"X",mac:"X",mpr:"X",mui:"X",ms:"X",mc:"X",mi:"X",ma:"X"},
+  {id:"V09",base_av:"A",base_ac:"L",base_pr:"L",base_ui:"N",base_s:"C",base_c:"H",base_i:"L",base_a:"L",cr:"H",ir:"X",ar:"L",mav:"X",mac:"X",mpr:"X",mui:"X",ms:"U",mc:"X",mi:"X",ma:"X"},
+  {id:"V10",base_av:"N",base_ac:"L",base_pr:"N",base_ui:"N",base_s:"U",base_c:"H",base_i:"H",base_a:"H",cr:"M",ir:"H",ar:"M",mav:"X",mac:"X",mpr:"X",mui:"X",ms:"X",mc:"N",mi:"X",ma:"X"},
+  {id:"V11",base_av:"L",base_ac:"L",base_pr:"L",base_ui:"R",base_s:"U",base_c:"H",base_i:"L",base_a:"N",cr:"L",ir:"L",ar:"L",mav:"X",mac:"X",mpr:"N",mui:"X",ms:"X",mc:"X",mi:"X",ma:"X"},
+  {id:"V12",base_av:"A",base_ac:"H",base_pr:"H",base_ui:"R",base_s:"C",base_c:"L",base_i:"H",base_a:"L",cr:"M",ir:"H",ar:"X",mav:"X",mac:"X",mpr:"X",mui:"X",ms:"C",mc:"X",mi:"X",ma:"X"},
+  {id:"V13",base_av:"N",base_ac:"L",base_pr:"N",base_ui:"N",base_s:"U",base_c:"N",base_i:"L",base_a:"L",cr:"H",ir:"M",ar:"M",mav:"X",mac:"X",mpr:"X",mui:"X",ms:"X",mc:"X",mi:"X",ma:"X"},
+  {id:"V14",base_av:"N",base_ac:"H",base_pr:"L",base_ui:"R",base_s:"U",base_c:"H",base_i:"H",base_a:"N",cr:"H",ir:"H",ar:"M",mav:"X",mac:"X",mpr:"X",mui:"X",ms:"X",mc:"H",mi:"X",ma:"X"},
+  {id:"V15",base_av:"P",base_ac:"H",base_pr:"H",base_ui:"R",base_s:"U",base_c:"N",base_i:"N",base_a:"H",cr:"M",ir:"M",ar:"H",mav:"X",mac:"X",mpr:"X",mui:"X",ms:"X",mc:"X",mi:"X",ma:"L"},
+  {id:"V16",base_av:"N",base_ac:"L",base_pr:"N",base_ui:"N",base_s:"C",base_c:"H",base_i:"H",base_a:"L",cr:"X",ir:"H",ar:"H",mav:"X",mac:"X",mpr:"X",mui:"X",ms:"X",mc:"X",mi:"X",ma:"X"},
+  {id:"V17",base_av:"A",base_ac:"L",base_pr:"L",base_ui:"R",base_s:"U",base_c:"L",base_i:"L",base_a:"H",cr:"M",ir:"X",ar:"M",mav:"X",mac:"H",mpr:"X",mui:"X",ms:"C",mc:"L",mi:"X",ma:"X"},
+  {id:"V18",base_av:"N",base_ac:"L",base_pr:"N",base_ui:"N",base_s:"U",base_c:"L",base_i:"L",base_a:"N",cr:"M",ir:"M",ar:"M",mav:"X",mac:"X",mpr:"X",mui:"X",ms:"X",mc:"X",mi:"H",ma:"X"}
+];
+const MOD_PAIRS = [["base_av","mav"],["base_ac","mac"],["base_pr","mpr"],["base_ui","mui"],["base_s","ms"],["base_c","mc"],["base_i","mi"],["base_a","ma"]];
+const IMPACT_RANK = {N:0, L:1, H:2};
+const effVal = (r, baseKey, modKey) => r[modKey] === "X" ? r[baseKey] : r[modKey];
+const hasModDiff = r => MOD_PAIRS.some(([b,m]) => r[m] !== "X" && r[m] !== r[b]);
+const predicates = {
+  "modified-different-from-base": r => hasModDiff(r),
+  "cr-high-with-conf-impact": r => r.cr === "H" && effVal(r,"base_c","mc") !== "N",
+  "requirement-not-defined": r => [r.cr,r.ir,r.ar].includes("X"),
+  "modified-scope-different": r => r.ms !== "X" && r.ms !== r.base_s,
+  "modified-impact-weaker": r => [["base_c","mc"],["base_i","mi"],["base_a","ma"]].some(([b,m]) => r[m] !== "X" && IMPACT_RANK[r[m]] < IMPACT_RANK[r[b]]),
+  "both-modified-and-requirement-high": r => hasModDiff(r) && [r.cr,r.ir,r.ar].includes("H")
+};
+const CHOICE_RECORD = {
+  "modified-different-from-base": {a:"V01",b:"V02",c:"V03",d:"V05",e:"V11",f:"V08"},
+  "cr-high-with-conf-impact": {a:"V02",b:"V03",c:"V05",d:"V09",e:"V13",f:"V14"},
+  "requirement-not-defined": {a:"V01",b:"V04",c:"V06",d:"V07",e:"V11",f:"V09"},
+  "modified-scope-different": {a:"V06",b:"V09",c:"V12",d:"V01",e:"V16",f:"V17"},
+  "modified-impact-weaker": {a:"V05",b:"V10",c:"V14",d:"V15",e:"V03",f:"V18"},
+  "both-modified-and-requirement-high": {a:"V02",b:"V05",c:"V16",d:"V06",e:"V01",f:"V09"}
+};
+const DIRECTION_UP = {a:true,b:false,c:false,d:true,e:false,f:true};
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+{
+  const byId = Object.fromEntries(RECORDS.map(r => [r.id, r]));
+  const v01 = byId.V01;
+  console.assert(effVal(v01,"base_av","mav") === "N" && effVal(v01,"base_c","mc") === "H", "V01: X falls back to Base values");
+  const t1 = TASKS.find(t => t.id === "effective-value-when-x");
+  console.assert(sameKeys(t1.accept, ["a"]) && !t1.multiple, "task1: single correct choice a");
+  for (const [taskId, pred] of Object.entries(predicates)){
+    const task = TASKS.find(t => t.id === taskId);
+    const expected = Object.entries(CHOICE_RECORD[taskId]).filter(([k, rid]) => pred(byId[rid])).map(([k]) => k);
+    console.assert(sameKeys(expected, task.accept), taskId + ": accept matches records " + expected.join(","));
+    for (const [k, rid] of Object.entries(CHOICE_RECORD[taskId])){
+      console.assert(task.choices.find(c => c.key === k).text.startsWith(rid + " "), taskId + ": choice " + k + " shows " + rid);
+    }
+  }
+  const t7 = TASKS.find(t => t.id === "direction-up-single-change");
+  const upKeys = Object.entries(DIRECTION_UP).filter(([, v]) => v).map(([k]) => k);
+  console.assert(sameKeys(upKeys, t7.accept), "task7: direction-up keys match accept");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "当てはまるものをすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "資料: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("prereq").open = false;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

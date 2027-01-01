@@ -54,7 +54,7 @@
 | `ses_ml-confusion` | `lessons/ml-confusion/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_ml-error-metrics` | `lessons/ml-error-metrics/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_fe-os-scheduling` | `lessons/fe-os-scheduling/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-fe-os-scheduling` |
-| `ses_net-ipv6` | `lessons/net-ipv6/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
+| `ses_net-ipv6` | `lessons/net-ipv6/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_py-pandas-filter` | `lessons/py-pandas-filter/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_sec-acl` | `lessons/sec-acl/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-sec-acl` |
 | `ses_sec-log-correlation` | `lessons/sec-log-correlation/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-sec-log-correlation` |
@@ -72,7 +72,7 @@
 | `ses_agent-policy` | `lessons/agent-policy/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_net-routing` | `lessons/net-routing/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_net-vlan` | `lessons/net-vlan/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-net-vlan` |
-| `ses_net-dns` | `lessons/net-dns/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-net-dns` |
+| `ses_net-dns` | `lessons/net-dns/` | 2026-12-31 | v1.0.2（2027-01-01） | 済 | `ses_fix-net-dns` |
 | `ses_sec-password-risk` | `lessons/sec-password-risk/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_cloud-healthcheck` | `lessons/cloud-healthcheck/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-cloud-healthcheck` |
 | `ses_data-join` | `lessons/data-join/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-data-join` |
@@ -98,9 +98,9 @@
 | `ses_agent-run-metrics` | `lessons/agent-run-metrics/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_cloud-backup` | `lessons/cloud-backup/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_intro-datetime` | `lessons/intro-datetime/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-intro-datetime` |
-| `ses_intro-encoding` | `lessons/intro-encoding/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
+| `ses_intro-encoding` | `lessons/intro-encoding/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_py-pandas-clean` | `lessons/py-pandas-clean/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-py-pandas-clean` |
-| `ses_net-dhcp-nat` | `lessons/net-dhcp-nat/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
+| `ses_net-dhcp-nat` | `lessons/net-dhcp-nat/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_sec-web-log` | `lessons/sec-web-log/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_cloud-iam-policy` | `lessons/cloud-iam-policy/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-cloud-iam-policy` |
 | `ses_ml-overfit-curve` | `lessons/ml-overfit-curve/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
@@ -139,9 +139,9 @@
 | `ses_llm-structured-output` | `lessons/llm-structured-output/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-llm-structured-output` |
 | `ses_pro-alert-tuning` | `lessons/pro-alert-tuning/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_pro-backup-restore-drill` | `lessons/pro-backup-restore-drill/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
-| `ses_net-ndp` | `lessons/net-ndp/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
+| `ses_net-ndp` | `lessons/net-ndp/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_sec-certificate-check` | `lessons/sec-certificate-check/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
-| `ses_cloud-logging-basics` | `lessons/cloud-logging-basics/` | 2026-12-31 | v1.0.1（2026-12-31） | 済 | - |
+| `ses_cloud-logging-basics` | `lessons/cloud-logging-basics/` | 2026-12-31 | v1.0.2（2027-01-01） | 済 | - |
 | `ses_data-ab-test` | `lessons/data-ab-test/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_ml-ensemble-basics` | `lessons/ml-ensemble-basics/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_llm-cost-compare` | `lessons/llm-cost-compare/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
@@ -257,7 +257,7 @@
 | `ses_intro-program-flow` | `lessons/intro-program-flow/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_intro-simulation` | `lessons/intro-simulation/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_intro-info-design` | `lessons/intro-info-design/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
-| `ses_intro-copyright-privacy` | `lessons/intro-copyright-privacy/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
+| `ses_intro-copyright-privacy` | `lessons/intro-copyright-privacy/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_intro-ai-society` | `lessons/intro-ai-society/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_intro-image-pixels` | `lessons/intro-image-pixels/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_intro-sound-digital` | `lessons/intro-sound-digital/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
@@ -343,12 +343,12 @@
 | `ses_aigov-incident-reporting` | `lessons/aigov-incident-reporting/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_gov-guideline-map` | `lessons/gov-guideline-map/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_gov-project-lifecycle` | `lessons/gov-project-lifecycle/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
-| `ses_gov-security-by-design` | `lessons/gov-security-by-design/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | `ses_fix-gov-security-by-design` |
-| `ses_gov-cloud-by-default` | `lessons/gov-cloud-by-default/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-security-by-design` | `lessons/gov-security-by-design/` | 2027-01-01 | v1.0.2（2027-01-01） | 済 | `ses_fix-gov-security-by-design` |
+| `ses_gov-cloud-by-default` | `lessons/gov-cloud-by-default/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_gov-zero-trust` | `lessons/gov-zero-trust/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
-| `ses_gov-data-interop` | `lessons/gov-data-interop/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-data-interop` | `lessons/gov-data-interop/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_gov-identity-assurance` | `lessons/gov-identity-assurance/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
-| `ses_gov-service-design` | `lessons/gov-service-design/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_gov-service-design` | `lessons/gov-service-design/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_net-wifi-internet` | `lessons/net-wifi-internet/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_net-address-name` | `lessons/net-address-name/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_net-cant-connect` | `lessons/net-cant-connect/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | `ses_fix-net-cant-connect` |
@@ -389,7 +389,7 @@
 | `ses_fe-dev-process` | `lessons/fe-dev-process/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_fe-service-management` | `lessons/fe-service-management/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_fe-law-contract` | `lessons/fe-law-contract/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
-| `ses_sec-crypto-deadline` | `lessons/sec-crypto-deadline/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-sec-crypto-deadline` |
+| `ses_sec-crypto-deadline` | `lessons/sec-crypto-deadline/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | `ses_fix-sec-crypto-deadline` |
 | PR（opencode 以外） | `lessons/debug-error-message/` | - | v1.0.0（2027-01-01） | 済 | - |
 | PR（opencode 以外） | `lessons/debug-stack-trace/` | - | v1.0.0（2027-01-01） | 済 | - |
 | PR（opencode 以外） | `lessons/debug-reproduce/` | - | v1.0.0（2027-01-01） | 済 | - |
@@ -413,13 +413,13 @@
 | `ses_nist-csf-functions` | `lessons/nist-csf-functions/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-csf-functions` |
 | `ses_nist-csf-tier` | `lessons/nist-csf-tier/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_nist-rmf-steps` | `lessons/nist-rmf-steps/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
-| `ses_nist-security-categorization` | `lessons/nist-security-categorization/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-security-categorization` |
-| `ses_nist-800-53-family` | `lessons/nist-800-53-family/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-800-53-family` |
-| `ses_nist-ssdf-practice` | `lessons/nist-ssdf-practice/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
-| `ses_nist-ai-rmf` | `lessons/nist-ai-rmf/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
-| `ses_nist-800-88-disposal` | `lessons/nist-800-88-disposal/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
-| `ses_nist-fips-140-level` | `lessons/nist-fips-140-level/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
-| `ses_nist-800-61-phase` | `lessons/nist-800-61-phase/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-800-61-phase` |
+| `ses_nist-security-categorization` | `lessons/nist-security-categorization/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | `ses_fix-nist-security-categorization` |
+| `ses_nist-800-53-family` | `lessons/nist-800-53-family/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | `ses_fix-nist-800-53-family` |
+| `ses_nist-ssdf-practice` | `lessons/nist-ssdf-practice/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
+| `ses_nist-ai-rmf` | `lessons/nist-ai-rmf/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
+| `ses_nist-800-88-disposal` | `lessons/nist-800-88-disposal/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
+| `ses_nist-fips-140-level` | `lessons/nist-fips-140-level/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
+| `ses_nist-800-61-phase` | `lessons/nist-800-61-phase/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | `ses_fix-nist-800-61-phase` |
 | `ses_py-intro-print` | `lessons/py-intro-print/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_py-intro-input` | `lessons/py-intro-input/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_py-intro-if` | `lessons/py-intro-if/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |

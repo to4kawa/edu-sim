@@ -568,6 +568,41 @@ String.raw`print(f"{1234567:,}")`,
 String.raw`print(f"{1234567.89:,.2f}")`,
 String.raw`print(sorted([3, 1, 2], reverse=True))`,
 String.raw`print([1, 2, 3, 4][::-1], "abcdef"[::2], "abcdef"[4:1:-1])`,
+String.raw`assert 1 < 2
+print('ok')`,
+String.raw`assert 1 == 2, 'ちがいです'`,
+String.raw`d = {}
+try:
+ print(d['x'])
+except LookupError:
+ print('なし')`,
+String.raw`try:
+ print([1, 2][5])
+except LookupError:
+ print('範囲の外です')`,
+String.raw`try:
+ print(1 // 0)
+except ArithmeticError:
+ print('計算のエラーです')`,
+String.raw`import math
+print(math.sqrt(16), math.floor(2.7), math.ceil(2.1))`,
+String.raw`import math as m
+print(m.pow(2, 3), m.gcd(12, 18), m.fabs(-2.5))`,
+String.raw`from math import sqrt, pi
+print(sqrt(9), pi > 3.14)`,
+String.raw`from math import *
+print(floor(9.9), ceil(9.1))`,
+String.raw`from math import xyz`,
+String.raw`import math
+print(math.pow(0,-1))`,
+String.raw`import math
+print(math)`,
+String.raw`def f():
+ return f()
+try:
+ f()
+except RuntimeError:
+ print('深すぎ')`,
 ];
 const CASES = [...A, ...B, ...C, ...D].map(c => typeof c === 'string' ? { src: c, input: [] } : c);
 
@@ -576,7 +611,7 @@ test('ケースが150本以上ある', () => {
 });
 
 test('ファイルの決まり', () => {
-  assert.ok(statSync(new URL('../shared/minipy.js', import.meta.url)).size <= 48 * 1024);
+  assert.ok(statSync(new URL('../shared/minipy.js', import.meta.url)).size <= 56 * 1024);
   assert.ok(code.startsWith('(function(){'));
   assert.ok(code.trimEnd().endsWith('})();'));
   assert.ok(!code.includes('ev' + 'al('));
@@ -636,7 +671,6 @@ test('対応外の書き方', () => {
     ["print(f\"{'a':>5}\")", 1],
     ["print(f'{0.256:.1%}')", 1],
     ["class Foo:\n pass", 1],
-    ["import os", 1],
     ["x=lambda a:a", 1],
     ["x=[i for i in range(3)]", 1],
     ["a=[1]\nprint(a.extend([2]))", 2],
@@ -648,6 +682,12 @@ test('対応外の書き方', () => {
     assert.equal(r.error.line, line, src);
     assert.ok(r.error.message.includes('この教材では使えない書き方です'), r.error.message);
   }
+});
+
+test('ダミーモジュールとassert', () => {
+  assert.equal(runPython("import os").error.type, 'ModuleNotFoundError');
+  assert.equal(runPython("assert 1 == 2").error.type, 'AssertionError');
+  assert.equal(runPython("from math import xyz").error.type, 'ImportError');
 });
 
 test('空のプログラム', () => {

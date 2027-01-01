@@ -70,6 +70,7 @@ fi
 
 node scripts/check-catalog.mjs || { echo "batch $B: catalog check failed"; exit 1; }
 n=$(for id in $ids; do grep -q "\"id\":\"$id\"" catalog.jsonl && echo $id; done | wc -l)
+node scripts/session-table.mjs || echo "batch $B: session table needs a look"
 git add -A
 git commit -qm "Add batch $B: $n lessons
 

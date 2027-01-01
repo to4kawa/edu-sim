@@ -368,6 +368,12 @@ function checkLesson(item, html, where) {
     error(where, specPath + " を読み込めません: " + e.message);
   }
 
+  if (spec && spec.external_standard) {
+    const list = Array.isArray(spec.sources) ? spec.sources : [];
+    const ok = list.length && list.every(s => s && s.version && /^https?:\/\//.test(s.url) && /^\d{4}-\d{2}-\d{2}/.test(String(s.checked)));
+    if (!ok) error(where, specPath + " は external_standard: true なので、sources の各項目に url、version、checked(YYYY-MM-DD) を書いてください");
+  }
+
   const elements = htmlElements(html);
   const versions = elements.filter(el => el.attrs.has("data-version"));
   const htmlVersions = versions.map(el => el.attrs.get("data-version"));

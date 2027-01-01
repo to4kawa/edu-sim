@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>リリース判定: 基準と不具合・テスト結果の照合</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  /* 狭い画面では、案内 → 判定基準 → 問題の順に並べる */
+  @media(max-width:800px){main{grid-template-columns:minmax(0,1fr)}.col{display:contents}#guide{order:-2}#criteria{order:-1}}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>リリース判定: 基準と不具合・テスト結果の照合 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p><strong>できるようになること:</strong> 架空のリリース候補について、判定基準 A〜E を不具合の状態とテスト結果に当てはめ、リリースしてよいか、満たさない基準はどれかを判定できます。</p>
+      <p><strong>進め方:</strong> 判定材料を「判定基準」の欄と照らし、選択肢を1つ選んで「回答」ボタンを押します。正誤が出て、不正解のときは選んだ選択肢の理由が表示されます。</p>
+      <p><strong>解く順番:</strong> 順不同です。</p>
+      <details class="ref">
+        <summary>前提知識・記録について</summary>
+        <p><strong>前提知識:</strong> 前提教材 「不具合の分析: 混入・検出・すり抜け」（不具合の記録を条件で絞って数え、割合を計算する）。判定は「判定基準」の欄だけで行い、一般的な常識で補いません。</p>
+        <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。製品名・版・不具合番号・数値はすべて架空です。</p>
+      </details>
+    </details>
+    <section>
+      <h2>問題（8問。判定材料を読み、選択肢を1つ選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section id="criteria">
+      <h2>判定基準（架空の社内規程 KR-7）</h2>
+      <div class="ref">
+        <p><strong>不具合の区分:</strong> 重大＝支払い・個人情報・データ消失など利用者に実害が出る、または主要機能が使えない。中程度＝回避策はあるが、主要機能の一部が使いにくい。軽微＝表示の崩れや文言の誤り。</p>
+        <p><strong>数える対象:</strong> 不具合は「未解決」のものだけ数えます。「修正済み」は数えません。</p>
+        <p><strong>A</strong> 未解決の重大な不具合が0件。</p>
+        <p><strong>B</strong> 必須テスト（ログイン・支払い・データ保存）の3件がすべて「合格」。未実施は合格に数えません。</p>
+        <p><strong>C</strong> 未解決の中程度の不具合が2件以下。</p>
+        <p><strong>D</strong> 未実施のテストが全体の10%以下。</p>
+        <p><strong>E</strong> 合格率が90%以上。合格率は合格÷（合格＋不合格）。未実施は分母に入れません。</p>
+        <p><strong>結論:</strong> A〜Eをすべて満たすときだけリリースしてよい。軽微な不具合は判定の対象外です。</p>
+      </div>
+    </section>
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>判定の見方の早見表</summary>
+      <p><strong>数の確かめ:</strong> 件数は一覧の状態（未解決・修正済み）と区分（重大・中程度・軽微）で数えます。割合は割る数（全体、または合格＋不合格）を確かめてから計算します。</p>
+      <p><strong>必須テスト:</strong> 3件のどれか1つでも「合格」でなければ、基準Bは満たしません。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"notes-release-all-pass", multiple:false, accept:["b"], reject:["a","c","d"],
+    prompt:"まどかノート v3.2 のリリース可否を判定する",
+    material:["リリース候補: 架空のアプリ「まどかノート」v3.2","不具合: BUG-201 重大・修正済み / BUG-205 中程度・未解決 / BUG-207 軽微・未解決 / BUG-208 軽微・未解決","テスト結果: 全120件（合格106・不合格6・未実施8）","必須テスト: ログイン 合格 / 支払い 合格 / データ保存 合格","質問: 判定基準 A〜E に照らすと、結論はどれですか。満たさない基準がある場合は、それをすべて挙げた選択肢を選びます。"],
+    hint:"5つの基準を A から順に、材料の数字と照らします。割合は、何で割るかを基準の欄で確かめます。",
+    explanation:"正解は b（リリースしてよい）です。重大の BUG-201 は修正済みなので、未解決の重大は0件です。未解決の中程度は1件、必須テストは3件とも合格、未実施は8÷120で約6.7%、合格率は106÷112で約94.6%です。軽微は判定の対象外です。",
+    choices:[
+      { key:"a", text:"リリースしない（満たさない基準: A）", why:"重大の BUG-201 は修正済みです。未解決の重大は0件なので、基準Aは満たします。" },
+      { key:"b", text:"リリースしてよい", why:"未解決の重大0件、中程度1件、必須テストはすべて合格、未実施 約6.7%、合格率 約94.6%で、すべて満たします。" },
+      { key:"c", text:"リリースしない（満たさない基準: C）", why:"未解決の中程度は BUG-205 の1件です。2件以下なので、基準Cは満たします。" },
+      { key:"d", text:"リリースしない（満たさない基準: E）", why:"合格率の分母に未実施は入れません。106÷112で約94.6%なので、基準Eは満たします。" } ] },
+  { id:"hakobi-unexecuted-over", multiple:false, accept:["d"], reject:["a","b","c"],
+    prompt:"はこびアプリ v1.4 のリリース可否を判定する",
+    material:["リリース候補: 架空のアプリ「はこびアプリ」v1.4","不具合: BUG-301 中程度・未解決 / BUG-302 中程度・未解決 / BUG-303 軽微・未解決","テスト結果: 全80件（合格65・不合格6・未実施9）","必須テスト: ログイン 合格 / 支払い 合格 / データ保存 合格","質問: 判定基準 A〜E に照らすと、結論はどれですか。満たさない基準がある場合は、それをすべて挙げた選択肢を選びます。"],
+    hint:"テスト結果から出す割合は2つあり、割る数がそれぞれ違います。",
+    explanation:"正解は d です。未実施は9÷80で11.25%となり、10%以下の基準Dを満たしません。合格率は65÷71で約91.5%なので、基準Eは満たします。未解決の中程度は2件で、基準Cも満たします。",
+    choices:[
+      { key:"a", text:"リリースしてよい", why:"未実施は9÷80で11.25%です。10%以下の基準Dを満たしません。" },
+      { key:"b", text:"リリースしない（満たさない基準: C）", why:"未解決の中程度は2件で、2件以下の基準Cは満たします。満たさない基準は別にあります。" },
+      { key:"c", text:"リリースしない（満たさない基準: D・E）", why:"基準Eは満たします。合格率の分母に未実施は入れず、65÷71で約91.5%です。" },
+      { key:"d", text:"リリースしない（満たさない基準: D）", why:"未実施は11.25%で基準Dだけを満たしません。合格率は約91.5%で基準Eは満たします。" } ] },
+  { id:"kazoku-medium-over", multiple:false, accept:["c"], reject:["a","b","d"],
+    prompt:"かぞくカレンダー v2.0 のリリース可否を判定する",
+    material:["リリース候補: 架空のアプリ「かぞくカレンダー」v2.0","不具合: BUG-401 中程度・未解決 / BUG-402 中程度・未解決 / BUG-403 中程度・未解決 / BUG-404 中程度・修正済み / BUG-405 軽微・未解決","テスト結果: 全200件（合格160・不合格15・未実施25）","必須テスト: ログイン 合格 / 支払い 合格 / データ保存 合格","質問: 判定基準 A〜E に照らすと、結論はどれですか。満たさない基準がある場合は、それをすべて挙げた選択肢を選びます。"],
+    hint:"満たさない基準が1つ見つかっても、そこで止めずに E まで確かめます。",
+    explanation:"正解は c です。未解決の中程度は BUG-401〜403 の3件で、2件以下の基準Cを満たしません。未実施は25÷200で12.5%となり、基準Dも満たしません。合格率は160÷175で約91.4%なので、基準Eは満たします。",
+    choices:[
+      { key:"a", text:"リリースしない（満たさない基準: C）", why:"基準Cのほかにもあります。未実施は25÷200で12.5%となり、基準Dも満たしません。" },
+      { key:"b", text:"リリースしない（満たさない基準: D）", why:"基準Dのほかにもあります。未解決の中程度が3件あり、基準Cも満たしません。" },
+      { key:"c", text:"リリースしない（満たさない基準: C・D）", why:"未解決の中程度が3件、未実施が12.5%で、この2つの基準を満たしません。" },
+      { key:"d", text:"リリースしない（満たさない基準: C・D・E）", why:"基準Eは満たします。合格率の分母に未実施は入れず、160÷175で約91.4%です。" } ] },
+  { id:"himawari-payment-test-fail", multiple:false, accept:["a"], reject:["b","c","d"],
+    prompt:"ひまわり予約 v5.1 のリリース可否を判定する",
+    material:["リリース候補: 架空のアプリ「ひまわり予約」v5.1","不具合: BUG-501 中程度・未解決 / BUG-502 軽微・修正済み","テスト結果: 全50件（合格46・不合格2・未実施2）","必須テスト: ログイン 合格 / 支払い 不合格 / データ保存 合格","質問: 判定基準 A〜E に照らすと、結論はどれですか。満たさない基準がある場合は、それをすべて挙げた選択肢を選びます。"],
+    hint:"不具合の一覧で見る基準と、テスト結果で見る基準を分けて確かめます。",
+    explanation:"正解は a です。支払いの必須テストが不合格なので、基準Bを満たしません。不具合の一覧に未解決の重大はなく、基準Aは満たします。合格率は46÷48で約95.8%、未実施は2÷50で4%、未解決の中程度は1件で、ほかの基準も満たします。",
+    choices:[
+      { key:"a", text:"リリースしない（満たさない基準: B）", why:"支払いの必須テストが不合格です。ほかの4つの基準はすべて満たします。" },
+      { key:"b", text:"リリースしない（満たさない基準: A・B）", why:"基準Aは不具合の一覧で見ます。未解決の重大は0件なので、基準Aは満たします。" },
+      { key:"c", text:"リリースしない（満たさない基準: D）", why:"未実施は2÷50で4%です。10%以下なので、基準Dは満たします。" },
+      { key:"d", text:"リリースしてよい", why:"全体の合格率は約95.8%でも、必須テストの支払いが不合格なので、基準Bを満たしません。" } ] },
+  { id:"midori-critical-open", multiple:false, accept:["c"], reject:["a","b","d"],
+    prompt:"みどりメモ v0.9 のリリース可否を判定する",
+    material:["リリース候補: 架空のアプリ「みどりメモ」v0.9","不具合: BUG-601 未解決（支払い金額が二重に計上される） / BUG-602 未解決（設定画面の文言に誤りがある） / BUG-603 修正済み（保存したメモが消える）","不具合の区分はまだ付いていません。判定基準の「不具合の区分」で決めます。","テスト結果: 全100件（合格95・不合格3・未実施2）","必須テスト: ログイン 合格 / 支払い 合格 / データ保存 合格","質問: 判定基準 A〜E に照らすと、結論はどれですか。満たさない基準がある場合は、それをすべて挙げた選択肢を選びます。"],
+    hint:"3件それぞれに区分を付けてから、状態の欄を見て、数えるものを決めます。",
+    explanation:"正解は c です。BUG-601 は支払いで利用者に実害が出るので重大で、未解決です。0件の基準Aを満たしません。BUG-602 は文言の誤りで軽微、BUG-603 は重大ですが修正済みなので、どちらも数えません。必須テストは3件とも合格で、基準Bは満たします。",
+    choices:[
+      { key:"a", text:"リリースしてよい", why:"BUG-601 は支払いで実害が出る重大な不具合で、未解決です。基準Aを満たしません。" },
+      { key:"b", text:"リリースしない（満たさない基準: B）", why:"基準Bは必須テストの結果で見ます。3件とも合格なので、基準Bは満たします。" },
+      { key:"c", text:"リリースしない（満たさない基準: A）", why:"BUG-601 が未解決の重大にあたり、0件の基準Aを満たしません。" },
+      { key:"d", text:"リリースしない（満たさない基準: A・B）", why:"基準Bは満たします。支払いの不具合があっても、必須テストの結果は3件とも合格です。" } ] },
+  { id:"toru-pass-rate-low", multiple:false, accept:["a"], reject:["b","c","d"],
+    prompt:"とおるナビ v2.3 のリリース可否を判定する",
+    material:["リリース候補: 架空のアプリ「とおるナビ」v2.3","不具合: BUG-701 中程度・未解決 / BUG-702 軽微・未解決","テスト結果: 全100件（合格80・不合格10・未実施10）","必須テスト: ログイン 合格 / 支払い 合格 / データ保存 合格","質問: 判定基準 A〜E に照らすと、結論はどれですか。満たさない基準がある場合は、それをすべて挙げた選択肢を選びます。"],
+    hint:"「以上」「以下」は、ちょうどの値を含みます。割る数にも気をつけて、2つの割合を出します。",
+    explanation:"正解は a です。合格率は80÷90で約88.9%となり、90%以上の基準Eを満たしません。未実施は10÷100でちょうど10%なので、10%以下の基準Dは満たします。",
+    choices:[
+      { key:"a", text:"リリースしない（満たさない基準: E）", why:"合格率は80÷90で約88.9%となり、90%に届きません。未実施はちょうど10%で基準Dは満たします。" },
+      { key:"b", text:"リリースしない（満たさない基準: D）", why:"未実施はちょうど10%で、基準Dは満たします。合格率のほうが80÷90で約88.9%と、90%に届きません。" },
+      { key:"c", text:"リリースしない（満たさない基準: D・E）", why:"基準Dは満たします。「10%以下」は、ちょうど10%を含みます。" },
+      { key:"d", text:"リリースしてよい", why:"合格率は80÷90で約88.9%です。90%以上の基準Eを満たしません。" } ] },
+  { id:"tsubomi-counting-rules", multiple:false, accept:["d"], reject:["a","b","c"],
+    prompt:"つぼみ写真 v1.0 のリリース可否を判定する",
+    material:["リリース候補: 架空のアプリ「つぼみ写真」v1.0","不具合: BUG-801 重大・修正済み / BUG-802 重大・修正済み / BUG-803 中程度・未解決 / BUG-804 中程度・未解決 / BUG-805〜809 軽微・未解決（5件）","テスト結果: 全150件（合格142・不合格3・未実施5）","必須テスト: ログイン 合格 / 支払い 合格 / データ保存 合格","質問: 判定基準 A〜E に照らすと、結論はどれですか。満たさない基準がある場合は、それをすべて挙げた選択肢を選びます。"],
+    hint:"不具合は、区分と状態の両方を見て、どの基準で数えるものかを1件ずつ決めます。",
+    explanation:"正解は d（リリースしてよい）です。重大の2件は修正済みなので数えません。未解決の中程度は2件で、2件以下の基準Cを満たします。未実施は5÷150で約3.3%、合格率は142÷145で約97.9%です。軽微は何件あっても判定の対象外です。",
+    choices:[
+      { key:"a", text:"リリースしない（満たさない基準: A）", why:"重大の2件はどちらも修正済みです。未解決の重大は0件なので、基準Aは満たします。" },
+      { key:"b", text:"リリースしない（満たさない基準: C）", why:"未解決の中程度は2件です。「2件以下」は2件を含むので、基準Cは満たします。" },
+      { key:"c", text:"リリースしない（軽微な不具合が5件あるため）", why:"軽微な不具合は判定の対象外です。5件あっても、リリースを止める理由にはなりません。" },
+      { key:"d", text:"リリースしてよい", why:"数えるのは未解決の中程度2件だけで、A〜Eをすべて満たします。" } ] },
+  { id:"sora-required-unexecuted", multiple:false, accept:["b"], reject:["a","c","d"],
+    prompt:"そらタイマー v4.2 のリリース可否を判定する",
+    material:["リリース候補: 架空のアプリ「そらタイマー」v4.2","不具合: BUG-901 中程度・未解決 / BUG-902 中程度・未解決 / BUG-903 中程度・修正済み","テスト結果: 全40件（合格32・不合格4・未実施4）","必須テスト: ログイン 合格 / 支払い 未実施 / データ保存 合格","質問: 判定基準 A〜E に照らすと、結論はどれですか。満たさない基準がある場合は、それをすべて挙げた選択肢を選びます。"],
+    hint:"未実施のテストが、B・D・E の3つの基準でそれぞれどう扱われるかを確かめます。",
+    explanation:"正解は b です。支払いの必須テストは未実施で、合格に数えないので、基準Bを満たしません。合格率は32÷36で約88.9%となり、基準Eも満たしません。未実施は4÷40でちょうど10%なので、基準Dは満たします。未解決の中程度は2件で、基準Cも満たします。",
+    choices:[
+      { key:"a", text:"リリースしない（満たさない基準: B）", why:"基準Bのほかにもあります。合格率は32÷36で約88.9%となり、基準Eも満たしません。" },
+      { key:"b", text:"リリースしない（満たさない基準: B・E）", why:"支払いの必須テストが未実施で、合格率も約88.9%です。この2つの基準を満たしません。" },
+      { key:"c", text:"リリースしない（満たさない基準: E）", why:"基準Eのほかにもあります。支払いの必須テストが未実施で、合格に数えないので、基準Bも満たしません。" },
+      { key:"d", text:"リリースしない（満たさない基準: B・D・E）", why:"基準Dは満たします。未実施は4÷40でちょうど10%で、「10%以下」に含まれます。" } ] }
+];
+/* TASKS:END */
+
+const UI = {"material":"判定材料: ","single":"判定を1つ選ぶ","multi":"判定を選ぶ"};
+
+/* shared:choice begin */
+// choice 型の共通部品。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。
+// 教材側で TASKS と UI = { material, single, multi } を先に定義する。
+function sameKeys(a, b){
+  return [...a].sort().join(",") === [...b].sort().join(",");
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? UI.multi : UI.single);
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, UI.material), [].concat(task.material).join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+/* shared:end */
+</script>
+</body>
+</html>

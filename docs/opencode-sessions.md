@@ -22,7 +22,7 @@
 
 <!-- lessons:start -->
 
-教材 482 本（日付は UTC）
+教材 491 本（日付は UTC）
 
 | 作成セッション | 担当 | 作成日 | 現在の版（更新日） | 解き直し | 修正セッション |
 | --- | --- | --- | --- | --- | --- |
@@ -508,6 +508,15 @@
 | `ses_ipa-iot-office` | `lessons/ipa-iot-office/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | PR（opencode 以外） | `lessons/gov-invoice-reading/` | - | v1.0.0（2027-01-01） | - | - |
 | `ses_ipa-myjvn-api` | `lessons/ipa-myjvn-api/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| PR（opencode 以外） | `lessons/sw-impact-analysis/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/sw-refactoring/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/sw-module-split/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/sw-regression-select/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/sw-defect-analysis/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/sw-release-judgment/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/req-ambiguous/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/req-conflict/` | - | v1.0.0（2027-01-01） | - | - |
+| PR（opencode 以外） | `lessons/req-acceptance/` | - | v1.0.0（2027-01-01） | - | - |
 
 <!-- lessons:end -->
 | `ses_nist-800-63b-password` | `lessons/nist-800-63b-password/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-800-63b-password` |

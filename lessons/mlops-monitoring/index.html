@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>予測ドリフトの監視</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f0883e;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 6px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 12px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:var(--panel2);border:1px solid var(--line);border-radius:5px;color:var(--text);padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>予測ドリフトの監視 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> モデル運用中の監視として、基準期間と監視期間で入力分布（申込チャネルの比率・平均年齢）と予測の分布（予測率・平均予測確率）のずれを計算し、符号付きのずれ・TVD・最大絶対差・標準化したずれ・相対変化を区別して読めるようになります。</p>
+      <p><strong>前提知識:</strong> 前教材「予測確率の較正」（ml-calibration）と「アラートしきい値の見直し」（pro-alert-tuning）を確認しておくと読み進めやすくなります。本教材で扱うドリフトのずれは<strong>同じ指標を期間同士で比べる差（監視期間−基準期間）</strong>で、実際の結果（ラベル）は使いません。較正のずれは同じ期間で平均予測確率と実績率を比べるもので、ラベルが必要です。アラートのしきい値を決め直すのは pro-alert-tuning までで、本教材はその前に置く指標の計算までを扱います。</p>
+      <p><strong>この教材の定義:</strong> 比率は件数÷1000です（両期間とも1000件）。符号付きのずれは「監視期間−基準期間」で、正なら増え、負なら減ったことを示します。チャネルの TVD は絶対ずれの合計÷2、最大絶対差は絶対ずれの最大値です。平均年齢の標準化したずれは（監視の平均−基準の平均）÷基準の標準偏差です。予測率は「予測確率が0.5以上の件数÷1000」で、相対変化は差÷基準期間の予測率です。各問題にも定義を示します。</p>
+      <p><strong>進め方:</strong> 下の表（チャネル別件数・年齢・予測の集計）を見ながら、各問の入力欄に答えだけを書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位や % は書かないでください（比率やずれは小数で、平均年齢の差は歳の数値だけを書きます）。同じ値は同じ扱いです（例: 0.5と0.50、-5と-5.0、0.7と0.70は同じ値として判定します）。すべての答えは整数か小数で正確に表せます（丸めは不要です）。</p>
+      <p><strong>解く順番:</strong> 順不同です。ただし4問目で求めた生の平均の差を5問目で使い、6問目で求めた予測率の差を7問目で使うので、4問目→5問目、6問目→7問目の順がおすすめです。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>データ（基準期間と監視期間）</h2>
+      <p class="note">架空のチケット予約サービス「チケットぽっぽ」の購入予測モデルです。基準期間はベースラインとして記録した1000件、監視期間は直近1週間の1000件です。比率は表には書いていないので、件数÷1000で求めます。監視期間の実際の結果（ラベル）はまだ揃っていないため、実績率は使いません。</p>
+      <div class="tablewrap"><table id="channelTable"></table></div>
+      <div class="tablewrap"><table id="ageTable"></table></div>
+      <div class="tablewrap"><table id="predTable"></table></div>
+    </section>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>定義と式の早見表</summary>
+      <p class="mono">比率 = 件数 ÷ 1000（基準期間・監視期間とも全体1000件）</p>
+      <p class="mono">ドリフトの符号付きのずれ = 監視期間の指標 − 基準期間の指標</p>
+      <p class="mono">TVD = Σ|監視期間の比率−基準期間の比率| ÷ 2</p>
+      <p class="mono">最大絶対差 = max |監視期間の比率−基準期間の比率|</p>
+      <p class="mono">標準化した平均のずれ =（監視期間の平均−基準期間の平均）÷基準期間の標準偏差</p>
+      <p class="mono">予測率 = 予測確率が0.5以上の件数 ÷ 全体の件数</p>
+      <p class="mono">予測率の相対変化 =（監視期間の予測率−基準期間の予測率）÷基準期間の予測率</p>
+      <p class="mono">較正のずれ（別物）= 同じ期間で 平均予測確率 − 実績率（実際の結果が必要。ml-calibration）</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"channel-mobile-diff", placeholder:"小数を入力（監視期間−基準期間の比率の差）",
+    prompt:"申込チャネルがモバイルアプリの比率について、符号付きのずれ（監視期間の比率−基準期間の比率）を求める。基準期間は300件、監視期間は360件で、どちらの期間も全体は1000件である",
+    hint:"各期間で比率を件数÷1000で求め、監視期間から基準期間を引く順序です。引く前後で符号が変わります。",
+    wrong:"符号を逆にした -0.06 や、監視期間の比率そのものと取り違えていませんか。この教材のずれは監視期間−基準期間です。",
+    explanation:"基準期間の比率は300÷1000=0.30、監視期間の比率は360÷1000=0.36です。ずれは0.36−0.30=0.06で、正なのでモバイルアプリの入力は増えています。-0.06 は基準期間−監視期間の符号で、この教材の定義とは逆です。",
+    accept:["0.06"], reject:["-0.06","0.36"] },
+  { id:"channel-tvd", placeholder:"小数を入力（TVD）",
+    prompt:"申込チャネル全体の分布について、TVD（Total Variation Distance）を求める。定義は TVD = Σ|監視期間の比率−基準期間の比率| ÷ 2 とする。チャネルの件数は表のとおりで、どちらの期間も全体は1000件である",
+    hint:"チャネルごとに比率の差を取り、符号を外して全部足し、最後に2で割ります。符号付きの差をそのまま足すと相殺してしまいます。",
+    wrong:"絶対ずれの合計0.24（2で割っていない）や、最大の絶対ずれ0.10と取り違えていませんか。TVD は合計を2で割った値です。",
+    explanation:"各チャネルの比率の差（監視−基準）は Web が0.30−0.40=-0.10、モバイルアプリが0.36−0.30=0.06、電話が0.18−0.20=-0.02、店頭が0.16−0.10=0.06です。絶対値を足すと0.10+0.06+0.02+0.06=0.24で、TVD はその半分の0.12です。比率がちょうど0.12分だけ別のチャネルへ移った、と読めます。",
+    accept:["0.12"], reject:["0.24","0.1"] },
+  { id:"channel-max-abs-diff", placeholder:"小数を入力（最大の絶対ずれ）",
+    prompt:"申込チャネルについて、各カテゴリの絶対ずれ |監視期間の比率−基準期間の比率| のうち最大のものを求める（TVD ではない）",
+    hint:"カテゴリごとに絶対ずれを求め、最も大きいものを1つ選びます。平均も合計もせず、選ぶだけです。",
+    wrong:"TVD の0.12や、Web の符号付きのずれ -0.10（符号なしではない）と取り違えていませんか。最大の絶対ずれは0以上の値です。",
+    explanation:"絶対ずれは Web が0.10、モバイルアプリが0.06、電話が0.02、店頭が0.06です。最大は Web の0.10です。0.12 は全部の絶対ずれを足して2で割った TVD で、ここで求める最大値ではありません。",
+    accept:["0.1"], reject:["0.12","-0.1"] },
+  { id:"age-mean-diff", placeholder:"数値を入力（年の差）",
+    prompt:"申込者の平均年齢について、生の平均のずれ（監視期間の平均年齢−基準期間の平均年齢）を求める。基準期間の平均は40歳、監視期間の平均は35歳である。単位は書かない",
+    hint:"監視期間の平均から基準期間の平均を引く順序です。標準偏差では割らず、歳のままの差を求めます。",
+    wrong:"絶対値の5や、標準偏差で割った -0.5 と取り違えていませんか。ここで求めるのは歳のままの符号付きの差です。",
+    explanation:"ずれは35−40=-5です。負なので監視期間の申込者は平均で5歳若くなっています。-0.5 はこの差を基準期間の標準偏差10で割った標準化したずれで、単位は歳ではありません（次の問）。",
+    accept:["-5"], reject:["5","-0.5"] },
+  { id:"age-standardized-diff", placeholder:"小数を入力（標準化したずれ）",
+    prompt:"平均年齢の標準化したずれを求める。定義は（監視期間の平均年齢−基準期間の平均年齢）÷基準期間の標準偏差とする。基準期間の平均は40歳、監視期間の平均は35歳、基準期間の標準偏差は10歳である",
+    hint:"まず生の平均の差を求め、それを基準期間の標準偏差10で割ります。監視期間の標準偏差は表にありません。",
+    wrong:"生の平均の差 -5（割っていない）や、その絶対値の0.5と取り違えていませんか。標準化したずれは基準の標準偏差で割った値で、符号も持ちます。",
+    explanation:"生の平均の差は35−40=-5です。これを基準期間の標準偏差10で割ると -5÷10=-0.5です。基準期間のばらつき（標準偏差）1つ分に対して平均が半分だけ下がった、という読み方ができます。-5 は歳単位のままの差です。",
+    accept:["-0.5"], reject:["-5","0.5"] },
+  { id:"prediction-rate-diff", placeholder:"小数を入力（予測率の差）",
+    prompt:"予測率について、符号付きのずれ（監視期間の予測率−基準期間の予測率）を求める。予測率は予測確率が0.5以上の件数÷全体の件数とし、基準期間は200件、監視期間は340件が0.5以上で、どちらの期間も全体は1000件である",
+    hint:"各期間で予測率を件数÷1000で求め、監視期間から基準期間を引く順序です。実際の結果（実績率）は使わず、予測だけで計算します。",
+    wrong:"監視期間の予測率0.34そのものや、基準期間の予測率0.20と取り違えていませんか。求めるのは予測率同士の差です。較正のずれ（平均予測確率と実績率の差）とは別です。",
+    explanation:"基準期間の予測率は200÷1000=0.20、監視期間の予測率は340÷1000=0.34です。ずれは0.34−0.20=0.14で、陽性予測の割合が増えています。これは実際の結果との差である較正のずれではなく、期間同士で予測の出方が変わったことを示す予測ドリフトです。",
+    accept:["0.14"], reject:["0.34","0.2"] },
+  { id:"prediction-rate-relative", placeholder:"小数を入力（相対変化）",
+    prompt:"予測率の相対変化を求める。定義は（監視期間の予測率−基準期間の予測率）÷基準期間の予測率とする。基準期間の予測率は0.20、監視期間の予測率は0.34である。% は書かない",
+    hint:"分子は予測率の差で、分母は基準期間の予測率0.20です。監視期間の予測率0.34で割るのではありません。",
+    wrong:"予測率の差0.14そのものや、監視期間÷基準期間の比1.7と取り違えていませんか。相対変化は差を基準で割った値です。",
+    explanation:"(0.34−0.20)÷0.20 = 0.14÷0.20 = 0.70です。基準に比べて予測率が70%増えた、という読み方をします。1.7 は監視期間の予測率を基準で割った比で、増えた分だけではありません。差0.14と相対変化0.70は分母が違うため区別します。",
+    accept:["0.7"], reject:["0.14","1.7"] },
+  { id:"mean-predicted-prob-diff", placeholder:"小数を入力（平均予測確率の差）",
+    prompt:"平均予測確率について、期間同士のずれ（監視期間の平均予測確率−基準期間の平均予測確率）を求める。基準期間の平均予測確率は0.18、監視期間は0.26である",
+    hint:"監視期間の平均予測確率から基準期間の平均予測確率を引く順序です。しきい値0.5で切った予測率の差ではありません。",
+    wrong:"監視期間の平均予測確率0.26そのものや、予測率の差0.14と取り違えていませんか。ここで求めるのは平均予測確率同士の差で、実績率を使う較正のずれではありません。",
+    explanation:"平均予測確率のずれは0.26−0.18=0.08です。0.14 はしきい値0.5で陽性予測にした割合（予測率）の差で、平均予測確率の差とは切り方が違います。同じ期間で平均予測確率と実績率を比べる差が較正のずれですが、ここでは実績率を使わず期間同士を比べています。",
+    accept:["0.08"], reject:["0.26","0.14"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 0.3）。単位や % は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Channel counts per 1000 in each period, age summary, and prediction summary.
+const CHANNELS = [
+  { channel:"Web", refN:400, curN:300 },
+  { channel:"モバイルアプリ", refN:300, curN:360 },
+  { channel:"電話", refN:200, curN:180 },
+  { channel:"店頭", refN:100, curN:160 }
+];
+const AGE = { refMean:40, refSd:10, curMean:35 };
+const PREDICT = [
+  { period:"基準期間", total:1000, positiveN:200, meanPred:0.18 },
+  { period:"監視期間", total:1000, positiveN:340, meanPred:0.26 }
+];
+const RATE = (n, total) => n / total;
+const channelDiffs = () => CHANNELS.map(c => RATE(c.curN, 1000) - RATE(c.refN, 1000));
+
+// Independent arithmetic self-checks for the answers above (tolerance for binary floats).
+{
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  console.assert(CHANNELS.reduce((s, c) => s + c.refN, 0) === 1000, "channel reference total");
+  console.assert(CHANNELS.reduce((s, c) => s + c.curN, 0) === 1000, "channel current total");
+  const d = channelDiffs();
+  console.assert(near(d[1], 0.06), "mobile signed diff");
+  console.assert(near(d.reduce((s, x) => s + Math.abs(x), 0), 0.24), "abs diff sum (reject for TVD)");
+  console.assert(near(d.reduce((s, x) => s + Math.abs(x), 0) / 2, 0.12), "TVD");
+  console.assert(near(Math.max(...d.map(Math.abs)), 0.1), "max abs diff");
+  console.assert(near(AGE.curMean - AGE.refMean, -5), "age mean diff");
+  console.assert(near((AGE.curMean - AGE.refMean) / AGE.refSd, -0.5), "age standardized diff");
+  const predRate = p => RATE(p.positiveN, p.total);
+  const predDiff = predRate(PREDICT[1]) - predRate(PREDICT[0]);
+  console.assert(near(predRate(PREDICT[0]), 0.2) && near(predRate(PREDICT[1]), 0.34), "prediction rates");
+  console.assert(near(predDiff, 0.14), "prediction rate diff");
+  console.assert(near(predDiff / predRate(PREDICT[0]), 0.7), "prediction rate relative change");
+  console.assert(near(predRate(PREDICT[1]) / predRate(PREDICT[0]), 1.7), "prediction rate ratio (reject)");
+  console.assert(near(PREDICT[1].meanPred - PREDICT[0].meanPred, 0.08), "mean predicted prob diff");
+}
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 20, 20.0, 020 and 0.05, 0.050 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+(function renderDatasets(){
+  const chHead = el("tr", {},
+    el("th", {}, "申込チャネル"), el("th", { className:"num" }, "基準期間の件数"),
+    el("th", { className:"num" }, "監視期間の件数"));
+  const chRows = CHANNELS.map(c => el("tr", {},
+    el("td", {}, c.channel), el("td", { className:"num" }, String(c.refN)),
+    el("td", { className:"num" }, String(c.curN))));
+  $("channelTable").append(
+    el("caption", {}, "入力チャネル別件数（各期間とも全体1000件、比率は計算で求める）"),
+    el("thead", {}, chHead),
+    el("tbody", {}, ...chRows));
+  const ageRows = [
+    ["基準期間の平均年齢", AGE.refMean.toFixed(1)],
+    ["基準期間の年齢の標準偏差", AGE.refSd.toFixed(1)],
+    ["監視期間の平均年齢", AGE.curMean.toFixed(1)]
+  ].map(([item, value]) => el("tr", {},
+    el("td", {}, item), el("td", { className:"num" }, value)));
+  $("ageTable").append(
+    el("caption", {}, "年齢の集計（歳）"),
+    el("thead", {}, el("tr", {}, el("th", {}, "項目"), el("th", { className:"num" }, "値"))),
+    el("tbody", {}, ...ageRows));
+  const prHead = el("tr", {},
+    el("th", {}, "期間"), el("th", { className:"num" }, "全体の件数"),
+    el("th", { className:"num" }, "予測確率0.5以上の件数"), el("th", { className:"num" }, "平均予測確率"));
+  const prRows = PREDICT.map(p => el("tr", {},
+    el("td", {}, p.period), el("td", { className:"num" }, String(p.total)),
+    el("td", { className:"num" }, String(p.positiveN)), el("td", { className:"num" }, p.meanPred.toFixed(2))));
+  $("predTable").append(
+    el("caption", {}, "予測の集計（予測率は件数÷全体の件数で求める）"),
+    el("thead", {}, prHead),
+    el("tbody", {}, ...prRows));
+})();
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

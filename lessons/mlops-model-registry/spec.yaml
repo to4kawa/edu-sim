@@ -1,0 +1,228 @@
+schema: sim-spec/v1
+id: mlops-model-registry
+version: "1.0.0"
+case_sensitive: true
+title: モデル登録と版管理
+tool: 架空のモデル登録コマンド modelreg（教材内の簡易実行環境、実在のサービス名は出さない）
+audience: モデル選択とクラウド CLI の基本操作を終えた人（MLエンジニア/MLOps 入門）
+language: ja
+summary: >
+  架空のモデル登録コマンド modelreg で、モデルに版を付けて登録し、版の一覧・詳細・比較を
+  確認し、エイリアスを設定し、固定参照とエイリアス参照で「参照している版」を解決し、
+  古い版をアーカイブする 1 枚 HTML の教材。実在のサービス名・コマンド名は出さない。
+  モデル選択（ml-model-selection）とは別に、登録と版管理そのものを扱う。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - register で新しいモデル版を登録でき、版番号は既存の最大版 +1 で自動的に決まり、既存の版は上書きされないことを説明できる
+  - list-versions でモデルの全版（metric・dataset・code・登録日・アーカイブ状態）を版順に確認できる
+  - describe で指定した版の内容（metric 値・dataset・code・その版を指すエイリアス）を表示できる
+  - compare で2つの版の同じ metric の値と差（版B − 版A）を読み取れる
+  - set-alias でエイリアス（名前付きポインタ）を任意の版に向けて付け替えでき、付け替えで旧版は消えないことを確認できる
+  - resolve-consumer で参照者ごとに、実際に使われる版が決まることを確認できる（版に固定して参照するものは、版番号が固定される）
+  - archive で使わなくなった版をアーカイブでき、アーカイブ版は履歴として残るがエイリアスの付け先にはできないことを説明できる
+  - resolve でエイリアスが指す版を解決でき、登録しただけではエイリアスも固定参照も動かないこと（切り替えには set-alias が必要）を区別できる
+
+prerequisites:
+  - ml-model-selection: 検証指標の読み方（val-f1 は大きいほど良く、val-rmse は小さいほど良い）。本教材では各モデルの metric はその検証指標1つで表す
+  - cloud-cli-sandbox: コマンド名と --オプション 値 の形で操作し、JSON 出力と現在の状態表で結果を確認する進め方
+  - コマンド・オプション名・モデル名・参照者名の値は大文字小文字を区別する（case_sensitive: true）
+
+dataset:
+  models:
+    - name: churn-risk
+      metric_key: val-f1
+      metric_note: "大きいほど良い（分類の検証 F1）"
+      versions:
+        - { version: 1, metric: "0.78", dataset: "ds-2026-09", code: "a41c07", created: "2026-09-18", archived: false }
+        - { version: 2, metric: "0.83", dataset: "ds-2026-10", code: "b72d15", created: "2026-10-21", archived: false }
+      aliases: { production: 2 }
+    - name: demand-forecast
+      metric_key: val-rmse
+      metric_note: "小さいほど良い（回帰の検証 RMSE）"
+      versions:
+        - { version: 1, metric: "14.2", dataset: "ds-2026-09", code: "d03aa8", created: "2026-09-25", archived: false }
+        - { version: 2, metric: "12.4", dataset: "ds-2026-10", code: "e58b30", created: "2026-10-27", archived: false }
+      aliases: { production: 2 }
+    - name: fraud-screen
+      metric_key: val-f1
+      metric_note: "大きいほど良い（分類の検証 F1）"
+      versions:
+        - { version: 1, metric: "0.81", dataset: "ds-2026-10", code: "f19c62", created: "2026-10-05", archived: false }
+        - { version: 2, metric: "0.85", dataset: "ds-2026-11", code: "07d4e9", created: "2026-11-12", archived: false }
+      aliases: {}
+  consumers:
+    - { name: "batch-scorer", model: "churn-risk", ref_type: version, ref: "2", note: "版2に固定して参照する。新しい版を登録しても、エイリアスを動かしても参照先は版2のまま" }
+    - { name: "nightly-report", model: "demand-forecast", ref_type: alias, ref: "production", note: "production エイリアス経由で参照する。解決される版はエイリアスの向き先で決まる" }
+    - { name: "screening-job", model: "fraud-screen", ref_type: alias, ref: "production", note: "production エイリアス経由で参照する。初期状態では未設定で、参照を解決できない" }
+  notes:
+    - "新規登録の版番号は、そのモデルの既存の最大版 +1（新モデルなら1）で決定的に付く。登録日は教材内の固定日 2026-12-31 で表示する（リセットで戻る）"
+    - "タスクの対象はモデル・版ごとに分けているため解く順番に影響しない。churn-risk の版1・版2はどのタスクでも書き換わらず、fraud-screen の版1のアーカイブと production エイリアスの設定（版2へ）は前後どちらでも成立する。demand-forecast はどのタスクでも変更されない"
+    - "登録しただけではエイリアスは動かない。churn-risk の production は版3を登録した後も版2を指す"
+
+cli_subset:
+  - "modelreg register --name <モデル名> --metric <key>=<数値> --dataset <ds-YYYY-MM> --code <16進6桁>（版番号は指定せず、既存の最大版 +1 が自動で付く。新モデルなら版1。同じモデルでは既存版と同じ metric key でなければならない。まったく同じ内容の再登録はエラー）"
+  - "modelreg list-versions --name <モデル名>（版番号順に全版を表示する。アーカイブ済みの版も履歴として含む）"
+  - "modelreg describe --name <モデル名> --version <版番号>（その版の metric・dataset・code・登録日・アーカイブ状態と、その版を指すエイリアスを表示する）"
+  - "modelreg compare --name <モデル名> --version-a <版A> --version-b <版B>（同じ metric の値と差「版B − 版A」を表示する。差は小数第3位までに丸める）"
+  - "modelreg set-alias --name <モデル名> --alias <エイリアス名> --version <版番号>（エイリアスの向き先をその版に付け替える。アーカイブ済みの版には設定できない）"
+  - "modelreg archive --name <モデル名> --version <版番号>（その版をアーカイブする。すでにアーカイブ済みの場合と、いずれかのエイリアスが指している版はエラー。履歴は消えない）"
+  - "modelreg resolve --name <モデル名> --alias <エイリアス名> | --version <版番号>（エイリアスなら指す版を、版番号ならその版そのものを表示する）"
+  - "modelreg resolve-consumer --consumer <参照者名>（参照者が実際に参照する版を、固定参照ならその版番号を、エイリアス参照なら現在の向き先を表示する。エイリアス未設定の参照者はエラー）"
+  - "クォート: シングルクォート '…' とダブルクォート \"…\" が使える（閉じられていない引用符はエラー）。空行と # で始まる行は読み飛ばす"
+  - "エラー表示: 未対応の操作・オプション、存在しないモデル・版・参照者、metric key の不一致、日付やコードの形式違い、同一内容の再登録、アーカイブ条件の違反は赤いエラー行に出し、クラッシュしない。複数行の実行は途中のエラーで止まり、前の行は適用済み"
+
+judging:
+  type: command
+  semantics: >
+    実行した各行の結果（JSON 出力と実行後の登録状態）を全タスクと照らす。list-versions・
+    describe・compare・resolve-consumer・resolve の5タスクは、初期状態で参照コマンドを
+    実行した JSON 出力と完全一致し、かつタスク文で指定されたオプション
+    （--version、--version-a / --version-b、--alias、--consumer）を使っているときに達成する。
+    register・set-alias・archive の3タスクは、操作の種類と実行後の状態（登録された版の内容、
+    エイリアスの向き先、アーカイブ状態）が条件を満たすときに達成する。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    対象をモデル・版ごとに分けているため、どの順番で解いても各タスクの条件は変わらない。
+    churn-risk の版1・版2は register のタスクでも上書きされず、batch-scorer の固定参照も
+    版3の登録では動かない。fraud-screen の版1のアーカイブと production エイリアス設定
+    （版2へ）は互いに影響しない。demand-forecast は変更されないため、その一覧と
+    エイリアス解決の期待結果は常に同じである。
+
+input_rules:
+  - "コマンドは modelreg … の形で書く（1行に1コマンド。複数行は上から順に実行）"
+  - "コマンド・オプション名・モデル名・参照者名・metric key・dataset・code の値は大文字小文字を区別する（case_sensitive: true）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ 現在の登録内容（モデルと版の表、参照者の表）/ コマンド入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / JSON 出力（pre）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ コマンドの早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉と、ワールド（登録内容と
+    参照者）をすべて初期状態に戻す。
+
+verification_notes:
+  - "版番号（nodeで検算）: churn-risk の既存の最大版は2なので、新規登録で付く版は最大+1の3。demand-forecast と fraud-screen の最大版も2で、次は3になる"
+  - "比較の差（nodeで検算）: churn-risk の val-f1 は版1が0.78、版2が0.83で、版2−版1は0.05（浮動小数点の素の差は0.049999…になるため、出力は小数第3位までに丸めて0.05とする）。第4問の accept はこの出力と一致する"
+  - "一覧とエイリアス解決（nodeで検算）: demand-forecast の版は1（val-rmse 14.2）と2（12.4）で、production エイリアスは版2を指す。第2問・第8問の accept はこの内容で一致する"
+  - "固定参照（nodeで検算）: batch-scorer は churn-risk 版2に固定して参照するため、解決結果は常に版2（val-f1 0.83、ds-2026-10、code b72d15）。版3（val-f1 0.86）を登録しても production エイリアスも固定参照も版2のままであり、第6問は登録タスクの前後で結果が変わらない"
+  - "fraud-screen（nodeで検算）: production エイリアスは初期未設定。版2（val-f1 0.85）へ set-alias でき、版1（0.81）の archive とは互いに影響しない（版1はどのエイリアスからも指されていない）。第5問・第7問は順不同で達成できる"
+  - "順不同の確認（nodeで検算）: 全8問の accept を初期状態から1問ずつ適用しても、他のタスクの期待結果（describe・compare・list・resolve の出力）は変わらないことを、対象のモデル・版が重ならないことで担保した"
+  - "全問（nodeで検算）: accept / reject は教材の JavaScript とは別に、上記の版・指標・エイリアス・参照の定義から判定し、HTML の判定と一致させる"
+
+tasks:
+  - id: register-churn-next-version
+    type: command
+    prompt: "register で churn-risk の新しい版を登録する（metric は val-f1=0.86、dataset は ds-2026-11、code は c9e41f）。版番号は指定しない"
+    hint: "形は modelreg register --name churn-risk --metric val-f1=0.86 --dataset ds-2026-11 --code c9e41f です。版番号は登録時に決まるため --version は付けません。同じモデルでは、既存の版と同じ metric key（val-f1）を使う必要があります。"
+    required_markers: []
+    accept:
+      - "modelreg register --name churn-risk --metric val-f1=0.86 --dataset ds-2026-11 --code c9e41f"
+      - "modelreg register --code c9e41f --dataset ds-2026-11 --metric val-f1=0.86 --name churn-risk"
+    reject:
+      - "modelreg register --name churn-risk --metric val-f1=0.83 --dataset ds-2026-11 --code c9e41f"
+      - "modelreg register --name fraud-screen --metric val-f1=0.86 --dataset ds-2026-11 --code c9e41f"
+    reference_query: "modelreg register --name churn-risk --metric val-f1=0.86 --dataset ds-2026-11 --code c9e41f"
+    explanation: "churn-risk の版3が val-f1 0.86、dataset ds-2026-11、code c9e41f で登録されます。版番号は既存の最大版（2）に1を足した3が自動で付き、版1・版2は上書きされません。登録しただけでは production エイリアスは版2のまま動きません（切り替えには set-alias が必要）。metric の 0.83 は版2の値であり、新しい版の内容として登録したことにはなりません。"
+  - id: list-demand-versions
+    type: command
+    prompt: "list-versions で demand-forecast の版の一覧を表示する（版1と版2の両方）"
+    hint: "modelreg list-versions --name demand-forecast の形です。版番号順に、metric・dataset・code・登録日・アーカイブ状態が並びます。"
+    required_markers: []
+    accept:
+      - "modelreg list-versions --name demand-forecast"
+      - 'modelreg list-versions --name "demand-forecast"'
+    reject:
+      - "modelreg list-versions --name churn-risk"
+      - "modelreg list-versions --name fraud-screen"
+    reference_query: "modelreg list-versions --name demand-forecast"
+    explanation: "版1（val-rmse 14.2、ds-2026-09、code d03aa8）と版2（val-rmse 12.4、ds-2026-10、code e58b30）の2件が版順に出ます。churn-risk や fraud-screen の一覧は、表示されるモデルと版の内容が別物です。"
+  - id: describe-churn-version-2
+    type: command
+    prompt: "describe で churn-risk の版2の内容を表示する（--name churn-risk --version 2）"
+    hint: "対象の版は --version で指定します。modelreg describe --name churn-risk --version 2 の形です。出力には、その版を指すエイリアス（production）も含まれます。"
+    required_markers: [version]
+    accept:
+      - "modelreg describe --name churn-risk --version 2"
+      - "modelreg describe --version 2 --name churn-risk"
+    reject:
+      - "modelreg describe --name churn-risk --version 1"
+      - "modelreg describe --name demand-forecast --version 2"
+    reference_query: "modelreg describe --name churn-risk --version 2"
+    explanation: "版2の内容は val-f1 0.83、dataset ds-2026-10、code b72d15、登録日 2026-10-21 で、production エイリアスがこの版を指しています。版1は val-f1 0.78、ds-2026-09、code a41c07 で別物です。新しい版3を登録しても版2の内容は変わりません（版は不変）。"
+  - id: compare-churn-v1-v2
+    type: command
+    prompt: "compare で churn-risk の版1と版2を比べ、val-f1 の差（版2 − 版1）を表示する（--version-a 1 --version-b 2）"
+    hint: "modelreg compare --name churn-risk --version-a 1 --version-b 2 の形です。差は「版B − 版A」で、版1と版2を入れ替えると符号が逆になります。"
+    required_markers: [version_a, version_b]
+    accept:
+      - "modelreg compare --name churn-risk --version-a 1 --version-b 2"
+      - "modelreg compare --version-b 2 --name churn-risk --version-a 1"
+    reject:
+      - "modelreg compare --name churn-risk --version-a 2 --version-b 1"
+      - "modelreg compare --name demand-forecast --version-a 1 --version-b 2"
+    reference_query: "modelreg compare --name churn-risk --version-a 1 --version-b 2"
+    explanation: "val-f1 は版1が0.78、版2が0.83で、差（版2 − 版1）は0.05です。版の順を入れ替えると差は −0.05 になり、向きが逆になります。demand-forecast は metric が val-rmse で、比べる指標そのものが別物です。"
+  - id: set-fraud-production-alias-v2
+    type: command
+    prompt: "set-alias で fraud-screen の production エイリアスを版2に向ける（初期状態では production は未設定）"
+    hint: "エイリアス名は --alias production、向き先は --version 2 です。modelreg set-alias --name fraud-screen --alias production --version 2 の形です。設定後に参照者の表で screening-job が版2を参照するようになることを確認できます。"
+    required_markers: [alias]
+    accept:
+      - "modelreg set-alias --name fraud-screen --alias production --version 2"
+      - "modelreg set-alias --version 2 --alias production --name fraud-screen"
+    reject:
+      - "modelreg set-alias --name fraud-screen --alias production --version 1"
+      - "modelreg set-alias --name churn-risk --alias production --version 1"
+    reference_query: "modelreg set-alias --name fraud-screen --alias production --version 2"
+    explanation: "fraud-screen の production が版2（val-f1 0.85）を指すようになります。これで production エイリアス経由で参照する screening-job も版2を参照するようになります。版1（val-f1 0.81）を指す設定は、向き先が題意と違います。エイリアスはポインタなので、付け替えても旧版は消えません。"
+  - id: resolve-pinned-consumer-batch-scorer
+    type: command
+    prompt: "resolve-consumer で batch-scorer が実際に参照する churn-risk の版を確認する（batch-scorer は版2に固定して参照している）"
+    hint: "modelreg resolve-consumer --consumer batch-scorer の形です。固定参照ではエイリアスの向き先ではなく、固定された版番号そのものが解決されます。"
+    required_markers: [consumer]
+    accept:
+      - "modelreg resolve-consumer --consumer batch-scorer"
+      - 'modelreg resolve-consumer --consumer "batch-scorer"'
+    reject:
+      - "modelreg resolve-consumer --consumer nightly-report"
+      - "modelreg resolve --name churn-risk --alias production"
+    reference_query: "modelreg resolve-consumer --consumer batch-scorer"
+    explanation: "batch-scorer が参照する版は版2（val-f1 0.83、ds-2026-10、code b72d15）です。batch-scorer は版2に固定して参照するため、新しい版3を登録したり production エイリアスを動かしたりしても参照先は変わりません。nightly-report は demand-forecast をエイリアス経由で参照する別の参照者であり、resolve --alias production は参照者ではなくエイリアスそのものの解決です。"
+  - id: archive-fraud-version-1
+    type: command
+    prompt: "archive で fraud-screen の版1をアーカイブする"
+    hint: "modelreg archive --name fraud-screen --version 1 の形です。アーカイブしても版は消えず、一覧や describe でも履歴として残ります。production エイリアスが指している版はアーカイブできませんが、fraud-screen の版1を指すエイリアスはありません。"
+    required_markers: []
+    accept:
+      - "modelreg archive --name fraud-screen --version 1"
+      - "modelreg archive --version 1 --name fraud-screen"
+    reject:
+      - "modelreg archive --name fraud-screen --version 2"
+      - "modelreg archive --name churn-risk --version 1"
+    reference_query: "modelreg archive --name fraud-screen --version 1"
+    explanation: "fraud-screen の版1がアーカイブ済みになります。アーカイブは削除ではなく、履歴として残したまま「これからは使わない」印を付ける操作です。アーカイブ済みの版には set-alias でエイリアスを設定できません。版2（production の向き先）をアーカイブする操作や、churn-risk の版1をアーカイブする操作は、対象が題意と違います。"
+  - id: resolve-demand-production-alias
+    type: command
+    prompt: "resolve で demand-forecast の production エイリアスが指す版を確認する（--alias production）"
+    hint: "modelreg resolve --name demand-forecast --alias production の形です。版番号ではなくエイリアス名で指定すると、現在そのエイリアスが指している版が解決されます。"
+    required_markers: [alias]
+    accept:
+      - "modelreg resolve --name demand-forecast --alias production"
+      - "modelreg resolve --alias production --name demand-forecast"
+    reject:
+      - "modelreg resolve --name demand-forecast --version 1"
+      - "modelreg resolve --name churn-risk --alias production"
+    reference_query: "modelreg resolve --name demand-forecast --alias production"
+    explanation: "production エイリアスが指す版は版2で、val-rmse 12.4、dataset ds-2026-10、code e58b30 です。エイリアス経由で参照する nightly-report も、この版2を使うことになります。--version 1 で版1を直接指定した解決は、エイリアスが指す版の確認にはなりません。churn-risk の production は別のモデルです。"

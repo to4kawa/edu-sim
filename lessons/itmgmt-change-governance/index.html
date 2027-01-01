@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>変更管理の体制設計</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>変更管理の体制設計 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空の住民ポータル運営会社「みなと情報サービス」の変更管理体制案（§1 役割分担と職務分離・§2 CABの構成と議長・§3 変更区分と標準変更・§4 緊急変更・§5 代理承認・権限委譲・利益相反・§6 決定の記録と例外承認・§7 閉鎖と事後レビュー）から、体制設計の不足を見つけられます。</p>
+      <p><strong>前提知識:</strong> 変更手順のレビュー（pro-change-review）で1件の変更手順書の見方と、変更時間枠の調整（pro-change-window）で1件の変更の時間枠の調整を確認しておくと読み進めやすくなります。この教材は1件の手順や時間枠ではなく、常設の体制（誰が・どの権限で・どの会議で決めるか）を対象にします。体制設計の見方は右側の「早見表」にもまとめています。</p>
+      <p><strong>進め方:</strong> 下部の変更管理体制案（§1〜§7 と決まり G1〜G7）が対象です。各問では対象の節が示されます。複数選択では問題のある記述をすべて、単一選択では正しいものを1つ選んで「回答」ボタンを押してください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。体制案の名称・数値はすべて架空で、特定の製品や組織の変更管理体制ではありません。</p>
+    </details>
+    <section>
+      <h2>変更管理体制案（架空）みなと情報サービスの住民ポータルなどへの変更管理</h2>
+      <div class="docsec">
+        <h3>§1 役割分担と職務分離</h3>
+        <p>体制案の役割表では、変更申請者・実施者・事前確認者（検証担当）・承認者はすべて開発部の <strong>山田さん</strong> である。変更管理者（CABの事務局）は名指しされておらず、その都度誰かが事務局をするとされている。記録管理者は実施者本人である。</p>
+        <p>体制案の記述: 「小規模な組織なので同じ人が兼ねても確認は取れている。変更管理者は指名せず、その都度誰かが事務局をする」</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 CABの構成と議長</h3>
+        <p>CABの名簿上の委員は <strong>7人</strong> で、開発部 <strong>3人</strong>、サービスオーナー <strong>1人</strong>、業務担当 <strong>1人</strong>、運用担当 <strong>1人</strong>、セキュリティ担当 <strong>1人</strong> である。体制案では、採決する委員は開発部3人だけで、残りの4人は参考出席として採決に参加しない。議長は提案者である山田さんが務め、自分の変更の審議を進行し、採決にも参加する。定足数は委員の過半数とする決まりがある。</p>
+        <p>体制案の記述: 「セキュリティ担当が反対しても、記録せず多数で押し切ればよい。議長1人で成立する」</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 変更区分と標準変更</h3>
+        <p>標準変更・通常変更・緊急変更の区分とリスク評価は、申請者が自己判定し、分類の根拠を書かなくてよいとされている。標準変更として事前承認するリストへの追加・削除も、申請者だけで決めてよいとされている。</p>
+        <p>体制案の記述: 「CABの審議を避けるため、影響の大きい変更でも標準変更に下げてよい」</p>
+      </div>
+      <div class="docsec">
+        <h3>§4 緊急変更</h3>
+        <p>緊急と宣言すれば、承認もCABの審議も記録もなく実施できるとされている。緊急の理由と実施範囲を残すかは書かれておらず、事後レビューと通常の手続きへの追認は任意で、期限も決められていない。緊急かどうかを宣言できる権限者も限定されていない。</p>
+      </div>
+      <div class="docsec">
+        <h3>§5 代理承認・権限委譲・利益相反</h3>
+        <p>承認者が不在のときは、実施者が代理承認するとされている。代理承認者は事前に指名されておらず、権限委譲の範囲・期間・上限も決められていない。自分の申請した変更の採決に、申請者本人が参加できるとされている。利益相反の申告先も決められていない。</p>
+      </div>
+      <div class="docsec">
+        <h3>§6 決定の記録と例外承認</h3>
+        <p>承認は口頭やチャットだけで足り、決定の理由・条件・反対意見・実施結果を記録に残さなくてよいとされている。規程に合わない例外実施のリスク受容は実施者本人が行い、期限なしで続けられ、再審査の時期も決められていない。記録の保管責任者と保管期間も決められていない。</p>
+      </div>
+      <div class="docsec">
+        <h3>§7 閉鎖と事後レビュー</h3>
+        <p>実施者が「終わった」と言えば変更を閉鎖できるとされている。事後レビューを行う担当者と期限は決められていない。失敗や繰り返しの異常が見つかっても、変更区分の基準・標準変更リスト・CABの体制を見直す仕組みは書かれていない。</p>
+      </div>
+      <div class="docsec">
+        <h3>体制の決まり G1〜G7</h3>
+        <p><strong>G1</strong> 職務分離: 申請者・実施者・検証者・承認者を同じ人にしない。変更管理者を指名し、役割と権限を記録する。</p>
+        <p><strong>G2</strong> CAB構成: サービスオーナー・業務・運用・セキュリティ・開発を採決委員に含める。議長は申請・実施から分離し、提案者の自分の変更を採決しない。定足数は委員の過半数とし、理由・条件・反対意見を記録する。</p>
+        <p><strong>G3</strong> 変更区分: 区分とリスクは基準表で判定し判定根拠を残す。申請者の自己判定だけで決めない。標準変更リストの追加・削除・見直しは変更管理者が行う。</p>
+        <p><strong>G4</strong> 緊急変更: 緊急権限者と緊急の条件を限定し、理由と実施範囲を記録する。事後レビューと通常手続きへの追認期限を決める。</p>
+        <p><strong>G5</strong> 代理と利益相反: 代理承認者と権限委譲の範囲・期間・上限を事前に決める。利害関係者は自分の変更の審議・採決に参加しない。</p>
+        <p><strong>G6</strong> 記録と例外: 決定理由・条件・反対意見・実施結果を記録し、保管責任者と期間を決める。例外のリスク受容は権限者が期限付きで行い再審査する。</p>
+        <p><strong>G7</strong> 閉鎖と事後レビュー: 実施者でない担当が確認結果を見て閉鎖する。事後レビューの担当と期限を決め、失敗を体制見直しにつなげる。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>体制設計の見方の早見表</summary>
+      <p><strong>職務分離:</strong> 申請者・実施者・検証者・承認者を分け、変更管理者を指名して役割と権限を記録します。</p>
+      <p><strong>CAB構成:</strong> サービスオーナー・業務・運用・セキュリティ・開発を採決委員に含め、議長を提案者から分けます。定足数は委員の過半数です。</p>
+      <p><strong>変更区分:</strong> 基準表と判定根拠で区分し、申請者以外の者が確認します。標準変更リストの管理は変更管理者が行います。</p>
+      <p><strong>緊急変更:</strong> 権限者と条件を限定し、理由・範囲を記録して、事後レビューと追認期限を決めます。</p>
+      <p><strong>代理と利益相反:</strong> 代理承認者と委譲の範囲・期間・上限を事前に決め、利害関係者は自分の変更の審議・採決から外します。</p>
+      <p><strong>記録と例外:</strong> 理由・条件・反対・結果を記録し、例外は権限者が期限付きで受容して再審査します。</p>
+      <p><strong>閉鎖と事後レビュー:</strong> 実施者でない担当が確認して閉鎖し、事後レビューと体制見直しの担当・期限を決めます。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"role-separation", multiple:true, accept:["a","b","c"], reject:["a,b","a,b,c,d"],
+    prompt:"§1 の役割分担について、問題のある記述をすべて選ぶ",
+    material:"§1 役割分担と職務分離。役割表では申請者・実施者・検証者・承認者すべてが開発部の山田さんです。変更管理者は名指しされておらず、記録管理者は実施者本人です。",
+    hint:"同じ名前が何役を兼ねているか数えます。申請する人・作業する人・確かめる人・承認する人が分かれているか比べ、変更管理者が指名されているか探します。",
+    explanation:"正解（問題のある記述）は a、b、c です。申請・実施・検証・承認を同じ人が兼ねれば、別の人の確認が働きません。変更管理者が指名されていなければ、区分の確認や記録の管理を引き受ける人がいません。記録管理者が実施者本人だけでは、記録を独立に確かめる人がいません。d の承認者を分けること、e の変更管理者を指名して記録すること、f の検証者を分けることは正しい記述です。",
+    choices:[
+      { key:"a", text:"申請・実施・承認・検証を同じ山田さんが兼ねても、確認は取れている", why:"同じ人が兼ねれば別の人の確認が働かず、職務の分離になっていません。" },
+      { key:"b", text:"変更管理者は指名せず、その都度誰かが事務局をすればよい", why:"変更管理者が指名されていなければ、区分の確認や記録の管理を引き受ける人がいません。" },
+      { key:"c", text:"記録管理者は実施者本人だから、第三者が記録を確認しなくてよい", why:"記録管理者が実施者だけでは、記録を独立に確かめる人がいません。" },
+      { key:"d", text:"承認者は申請者・実施者とは別の人が行う", why:"承認者を別の人が行うという正しい記述です。" },
+      { key:"e", text:"変更管理者を指名し、役割と権限を記録に残す", why:"変更管理者を指名して役割と権限を記録するという正しい記述です。" },
+      { key:"f", text:"検証は実施者以外の者が行い、結果を記録に残す", why:"検証を実施者以外の者が行うという正しい記述です。" } ] },
+  { id:"cab-composition-and-chair", multiple:true, accept:["a","b","c"], reject:["a,b","a,b,c,d"],
+    prompt:"§2 のCABの構成と議長について、問題のある記述をすべて選ぶ",
+    material:"§2 CABの構成と議長。名簿上の委員は7人（開発部3人、サービスオーナー1人、業務担当1人、運用担当1人、セキュリティ担当1人）です。案では採決は開発部3人だけで、残りの4人は参考出席です。議長は提案者の山田さんで、自分の変更の審議を進行し採決にも参加します。",
+    hint:"採決できる人と、参考出席の人を分けます。議長が誰の変更を進行しているか、反対した人の意見が記録に残るか探します。",
+    explanation:"正解（問題のある記述）は a、b、c です。採決を開発部3人だけにすれば、業務・運用・セキュリティの判断が決定に反映されません。提案者が自分の変更を進行して採決に参加すれば、独立した審議になりません。反対意見を記録しなければ、反対の理由が後に検証できません。d の採決委員に各担当を含めること、e の議長を分離して交代すること、f の理由・条件・反対を記録することは正しい記述です。",
+    choices:[
+      { key:"a", text:"採決委員は開発部3人だけでよく、サービスオーナー・運用・セキュリティは採決しなくてよい", why:"採決を開発部だけで決めれば、業務・運用・セキュリティの判断が反映されません。" },
+      { key:"b", text:"議長が自分の変更の審議を進行し、採決にも参加してよい", why:"提案者が自分の変更を進行して採決に参加すれば、独立した審議になりません。" },
+      { key:"c", text:"セキュリティ担当が反対しても、記録せず多数で押し切ればよい", why:"反対意見とその理由を記録しなければ、記録から検証できません。" },
+      { key:"d", text:"サービスオーナー・業務・運用・セキュリティを採決委員に含める", why:"各担当を採決委員に含めるという正しい記述です。" },
+      { key:"e", text:"議長は申請・実施と分け、自分の変更では議長を交代する", why:"議長を分離して交代するという正しい記述です。" },
+      { key:"f", text:"決定の理由・条件・反対意見を記録に残す", why:"理由・条件・反対意見を記録するという正しい記述です。" } ] },
+  { id:"change-classification-authority", multiple:true, accept:["a","b","c"], reject:["a,b","b,c,d"],
+    prompt:"§3 の変更区分について、問題のある記述をすべて選ぶ",
+    material:"§3 変更区分と標準変更。区分とリスク評価は申請者の自己判定だけで決め、根拠を書かなくてよいとされています。影響の大きい変更でも標準変更に下げてよく、標準変更リストの追加・削除も申請者だけで決めてよいとされています。",
+    hint:"誰が区分を決めているか、決めた根拠が残るか数えます。標準変更のリストを直せる人が申請者だけかどうか探します。",
+    explanation:"正解（問題のある記述）は a、b、c です。自己判定だけで根拠がなければ、区分を下げた理由を後から確かめられません。影響の大きい変更を標準に下げれば、CABの審議を避けられます。標準リストを申請者だけで直せれば、事前承認の範囲を自分で広げられます。d の基準表と根拠の記録、e の申請者以外の確認、f の標準リストの定期的な見直しは正しい記述です。",
+    choices:[
+      { key:"a", text:"区分とリスク評価は申請者の自己判定だけで決め、根拠を書かなくてよい", why:"判定根拠がなければ、区分を下げた理由を後から確かめられません。" },
+      { key:"b", text:"CABの審議を避けるため、影響の大きい変更でも標準変更に下げてよい", why:"影響の大きい変更を標準に下げれば、CABの審議を避けることになります。" },
+      { key:"c", text:"標準変更リストへの追加・削除を申請者だけで決めてよい", why:"申請者だけでリストを直せれば、事前承認の範囲を自分で広げられます。" },
+      { key:"d", text:"区分は基準表で判定し、判定根拠を記録に残す", why:"基準表で判定して根拠を残すという正しい記述です。" },
+      { key:"e", text:"変更管理者など申請者以外の者が区分と根拠を確認する", why:"申請者以外の者が確認するという正しい記述です。" },
+      { key:"f", text:"標準変更リストを定期的に見直し、問題があれば外す", why:"標準リストを定期的に見直すという正しい記述です。" } ] },
+  { id:"emergency-change-governance", multiple:true, accept:["a","b","c"], reject:["a","a,b,c,e"],
+    prompt:"§4 の緊急変更について、問題のある記述をすべて選ぶ",
+    material:"§4 緊急変更。緊急と宣言すれば承認もCABの審議も記録もなく実施できるとされています。緊急の理由と実施範囲を残すかは書かれておらず、事後レビューと追認は任意で期限も決められていません。",
+    hint:"緊急と宣言できる人が限定されているか探します。緊急の後に、通常の手続きで追認する期限があるか数えます。",
+    explanation:"正解（問題のある記述）は a、b、c です。緊急を理由に承認と記録をなくせば、必要な変更でも後から検証できません。理由と範囲が残らなければ、緊急だったかどうかを確かめられません。追認の期限がなければ、緊急のまま通常の審査に戻らないことがあります。d の権限者と条件の限定、e の事後レビューと追認期限、f の繰り返し時の見直しは正しい記述です。",
+    choices:[
+      { key:"a", text:"緊急と宣言すれば、承認も記録もなく実施してよい", why:"緊急でも理由と記録がなければ、後から検証できません。" },
+      { key:"b", text:"緊急の理由と実施範囲を残さなくてよい", why:"理由と範囲が残らなければ、緊急だったかどうか確かめられません。" },
+      { key:"c", text:"事後レビューと通常手続きへの追認は任意で、期限も決めなくてよい", why:"追認の期限がなければ、緊急のまま通常の審査に戻らないことがあります。" },
+      { key:"d", text:"緊急権限者と緊急の条件を限定し、理由を記録する", why:"権限者と条件を限定して理由を記録するという正しい記述です。" },
+      { key:"e", text:"終わった後に事後レビューを行い、追認の期限を決める", why:"事後レビューと追認期限を決めるという正しい記述です。" },
+      { key:"f", text:"緊急変更が繰り返される場合は区分と体制を見直す", why:"繰り返される場合は区分と体制を見直すという正しい記述です。" } ] },
+  { id:"delegation-and-conflict", multiple:true, accept:["a","b","c"], reject:["a,b","a,c,d"],
+    prompt:"§5 の代理・委譲・利益相反について、問題のある記述をすべて選ぶ",
+    material:"§5 代理承認・権限委譲・利益相反。承認者が不在のときは実施者が代理承認するとされています。代理者は事前に指名されておらず、権限委譲の範囲・期間・上限も決められていません。自分の申請した変更の採決に本人も参加できるとされています。",
+    hint:"不在のときに誰が承認するか数えます。権限を渡す範囲と期間が決まっているか、自分の変更に自分が採決に入れるか探します。",
+    explanation:"正解（問題のある記述）は a、b、c です。実施者が代理で承認すれば、申請・実施・承認が同じ人に戻ります。代理者と委譲の範囲・期間・上限がなければ、だれがどこまで決められるか分かりません。自分の変更の採決に参加できれば、利害のある審議になります。d の代理者の指名と記録、e の利害関係者の除外、f の申告先と記録方法は正しい記述です。",
+    choices:[
+      { key:"a", text:"承認者が不在のときは実施者が代理承認してよい", why:"実施者が代理で承認すれば、申請・実施・承認が同じ人に戻ってしまいます。" },
+      { key:"b", text:"代理承認者・委譲範囲・期間・上限を決めなくてよい", why:"範囲・期間・上限がなければ、だれがどこまで決められるか分かりません。" },
+      { key:"c", text:"自分の申請した変更の採決に参加してよい", why:"自分の変更の採決に参加できれば、利害のある審議になります。" },
+      { key:"d", text:"代理承認者を事前に指名し、委譲範囲・期間・上限を記録する", why:"代理者を指名して範囲・期間・上限を記録するという正しい記述です。" },
+      { key:"e", text:"利害関係者は自分の変更の審議と採決から外れる", why:"利害関係者を審議と採決から外すという正しい記述です。" },
+      { key:"f", text:"利益相反の申告先と記録への残し方を決める", why:"申告先と記録方法を決めるという正しい記述です。" } ] },
+  { id:"records-and-exceptions", multiple:true, accept:["a","b","c"], reject:["a,c","a,b,c,d"],
+    prompt:"§6 の記録と例外承認について、問題のある記述をすべて選ぶ",
+    material:"§6 決定の記録と例外承認。承認は口頭やチャットだけで足り、理由・条件・反対意見・実施結果を残さなくてよいとされています。例外実施のリスク受容は実施者本人が行い、期限なしで続けられ、再審査の時期も決められていません。",
+    hint:"決定した理由と条件がどこに残るか探します。例外を認めた人と、その期限・再審査があるか数えます。",
+    explanation:"正解（問題のある記述）は a、b、c です。口頭やチャットだけでは、決定の根拠や条件を後から確かめられません。理由・条件・反対・結果が残らなければ、判断の検証ができません。例外のリスクを実施者本人だけが受容し期限がなければ、例外が恒常化します。d の記録と保管責任者・期間、e の期限付きの受容と再審査、f の恒常化の確認は正しい記述です。",
+    choices:[
+      { key:"a", text:"承認は口頭やチャットだけで、記録に残さなくてよい", why:"口頭やチャットだけでは、決定の根拠や条件を後から確かめられません。" },
+      { key:"b", text:"決定理由・条件・反対意見・実施結果を残さなくてよい", why:"理由・条件・反対・結果が残らなければ、判断を検証できません。" },
+      { key:"c", text:"例外実施のリスク受容は実施者本人が行い、期限なしで続けられる", why:"実施者本人だけの受容で期限がなければ、例外が恒常化します。" },
+      { key:"d", text:"決定記録を残し、保管責任者と保管期間を決める", why:"記録を残して保管責任者と期間を決めるという正しい記述です。" },
+      { key:"e", text:"例外は権限者が期限付きでリスクを受容し、再審査する", why:"権限者が期限付きで受容して再審査するという正しい記述です。" },
+      { key:"f", text:"記録を見直して、例外が恒常化していないか確認する", why:"例外の恒常化を確認するという正しい記述です。" } ] },
+  { id:"closure-and-post-review", multiple:true, accept:["a","b","c"], reject:["a,b","a,b,c,f"],
+    prompt:"§7 の閉鎖と事後レビューについて、問題のある記述をすべて選ぶ",
+    material:"§7 閉鎖と事後レビュー。実施者が「終わった」と言えば変更を閉鎖できるとされています。事後レビューを行う担当者と期限は決められていません。失敗や繰り返しの異常を、区分基準・標準変更リスト・CAB体制の見直しに反映する仕組みも書かれていません。",
+    hint:"閉鎖を決める人が実施者かどうか数えます。事後レビューの担当者と期限があるか、失敗した結果が次の体制見直しに戻るか探します。",
+    explanation:"正解（問題のある記述）は a、b、c です。実施者本人の申告だけで閉鎖すれば、結果を確認したことになりません。担当者と期限がなければ、事後レビューは行われないことがあります。失敗を体制見直しに戻さなければ、同じ区分やリストのまま繰り返されます。d の実施者でない担当による閉鎖、e の担当者と期限を決めること、f の見直しにつなげることは正しい記述です。",
+    choices:[
+      { key:"a", text:"実施者本人が「終わった」と言えば、閉鎖してよい", why:"実施者本人の申告だけで閉鎖すれば、結果を確認したことになりません。" },
+      { key:"b", text:"事後レビューの担当者と期限を決めなくてよい", why:"担当者と期限がなければ、事後レビューが行われないことがあります。" },
+      { key:"c", text:"失敗や繰り返しの異常を区分・標準リスト・体制の見直しに反映しなくてよい", why:"失敗を体制見直しに戻さなければ、同じ区分やリストのまま繰り返されます。" },
+      { key:"d", text:"実施者でない担当が確認結果を見て閉鎖する", why:"実施者でない担当が確認して閉鎖するという正しい記述です。" },
+      { key:"e", text:"事後レビューは担当者と期限を決めて行う", why:"担当者と期限を決めて事後レビューを行うという正しい記述です。" },
+      { key:"f", text:"失敗パターンを区分見直しや標準リストから外す判断につなげる", why:"失敗を見直しにつなげるという正しい記述です。" } ] },
+  { id:"cab-quorum-majority", multiple:false, accept:["c"], reject:["a","b"],
+    prompt:"§2 のCAB名簿と定足数の決まりから、定足数（最低出席人数）として正しい値を選ぶ",
+    material:"§2 CABの構成。名簿上の委員は7人（開発部3人、サービスオーナー1人、業務担当1人、運用担当1人、セキュリティ担当1人）です。決まりでは定足数は委員の過半数とします。案の記述には「議長1人で成立する」とあります。",
+    hint:"7人の半分は3.5人です。過半数は半数を超える最小の整数で、半分未満の3人や議長1人と取り違えないようにします。",
+    explanation:"正解は c の4人です。7÷2=3.5で、過半数は3.5を超える最小の整数4人です。a の1人は案の記述で、b の3人は半分3.5人未満、d の7人は全員出席です。",
+    choices:[
+      { key:"a", text:"1人", why:"1人は議長1人という案の記述で、委員7人の過半数ではありません。" },
+      { key:"b", text:"3人", why:"3人は7人の半分3.5人未満で、過半数ではありません。" },
+      { key:"c", text:"4人", why:"7人の半分3.5を超える最小の整数4人で、正しい定足数です。" },
+      { key:"d", text:"7人", why:"7人は全員の出席で、過半数の最低人数ではありません。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "あてはまるものをすべて選ぶ" : "1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "対象節: "), task.material),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

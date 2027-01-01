@@ -120,7 +120,9 @@ function checkSelfContained(html, where) {
     /\bimportScripts\s*\(/,
     /<script\b[^>]*\btype\s*=\s*["']?module\b/i
   ];
-  if (imports.some(re => re.test(html))) report("import を使用しています");
+  // 共有部品（shared/minipy.js など）のコードは教材自身の読み込みではないため除く。
+  const scanned = html.replace(/\/\* shared:[a-z]+ begin \*\/[\s\S]*?\/\* shared:end \*\//g, "");
+  if (imports.some(re => re.test(scanned))) report("import を使用しています");
 
   const styles = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)].map(m => m[1]);
   styles.push(...[...html.matchAll(/\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map(m => m[1] ?? m[2]));

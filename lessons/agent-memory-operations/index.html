@@ -1,0 +1,675 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>記憶の運用と更新判断</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:#8fa3bf}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid #8fa3bf;outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:#8fa3bf;flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>記憶の運用と更新判断 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 保存済みの記憶について、いつ更新し、いつ削除するかを選べます。検証済みの変更を今すぐ更新するタイミング、未検証の情報を検証まで保留する判断、保持期限を過ぎた記憶の削除、利用者の訂正・削除依頼への即時対応、使う前の再取得、夜間バッチに回す重い整理の切り分け、保持期間を過ぎてからの削除、容量を確保するための削除までを、出来事と日付・トークン数から選べます。</p>
+      <p><strong>前提知識:</strong> 前提教材 agent-memory-design（新しく情報を書き込むときの置き場の設計）と llm-memory-management（既にある会話履歴を保持・要約・削除に分ける教材）を確認しておくと読み進めやすくなります。ここでは置き場の設計や履歴の分け方ではなく、保存済みの記憶をいつ更新し、いつ削除するかを運用します。各問の材料にある運用ルールが根拠です。一般知識で補わないでください。</p>
+      <p><strong>進め方:</strong> 各問では出来事と運用ルールが示されます。問いの指示どおり今すぐ行うもの・保留するもの・削除するものをすべて（単一選択の問いは1つだけ）を選んで「回答」ボタンを押してください。日付の経過日数は保存日から数え、トークン数は選択肢の数値で足し直して、期限や容量に収まるか確かめてください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。教材に出てくる名前・数値・出来事はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>問題（8問。出来事を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>記憶運用の早見表</summary>
+      <p><strong>今すぐ更新:</strong> 資料で検証済みの新しい決定・数値・締切と、利用者が確認済みの好み変更です。届いた時点で更新し、古い値は置き換え済みにします。</p>
+      <p><strong>保留する:</strong> 未確認のうわさ、掲示板・SNSの書き込み、裏付けのない単独の主張、推測です。検証が終わるまで更新せず、古い検証済みの値を使い続けます。</p>
+      <p><strong>期限切れで削除:</strong> 保持期限（TTL）つきの記憶は、保存日から期限を過ぎたら削除・失効させます。期限のない検証済みの決定は、古くても期限切れにはしません。</p>
+      <p><strong>利用者の指摘への対応:</strong> 資料で誤りが裏付けられたらすぐ訂正します。個人情報の削除依頼と好みの撤回にもすぐ応じます。裏付けのない主張では検証済みの値を上書きせず、まず検証します。</p>
+      <p><strong>使う前の再取得:</strong> 価格・在庫・為替のような変動する値で取得から時間がたったものと、新版の通知があった旧版の条項は、使う前に再取得します。</p>
+      <p><strong>夜間バッチ:</strong> 重複要約の統合、エピソードログの要約圧縮、期限切れの一括削除、置き換え済みの棚卸しは夜間バッチで行います。検証済みの更新と訂正・削除依頼はバッチまで待ちません。</p>
+      <p><strong>保持期間と容量:</strong> 監査保持期間が残る記録は期間内に消さず、過ぎてから削除します。容量確保のために消すのは期限切れ・置き換え済み・重複要約だけです。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "update-now-on-verified-change",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c",
+      "e"
+    ],
+    "reject": [
+      "a,c",
+      "a,b,c,e"
+    ],
+    "prompt": "検証済みの新しい情報が届いたときに、次回まで待たず今すぐ記憶を更新すべきものをすべて選ぶ",
+    "material": [
+      "架空の作業補助エージェントの長期記憶の運用中です。新しい値が届くたびに、いつ更新するかを判断しています。",
+      "運用ルール：資料で検証済みの新しい決定・数値・締切が届いたら、その時点で今すぐ更新し、古い値は置き換え済みにします。検証が終わっていない情報は更新しません。定期バッチまで待つのは重い整理作業だけです。"
+    ],
+    "hint": "「検証済みか」と「届いたばかりか」を見ます。検証済みの変更は届いた時点で今すぐ更新し、未確認・推測は保留です。",
+    "explanation": "正解は a、c、e です。a の資料で検証済みの新しい締切、c の資料で検証済みの新しい予算上限、e の利用者が確認済みの好み変更は、今すぐ更新します。b の掲示板の未確認の書き込みと f の推測は検証されていないため更新しません。d のように月次バッチまで待つと、古い値を使い続けることになります。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "出来事A: 資料で検証済みの新しい締切「金曜日」が届きました。",
+        "why": "資料で検証済みの新しい値で、届いた時点で今すぐ更新します。"
+      },
+      {
+        "key": "b",
+        "text": "出来事B: 掲示板の未確認の書き込みで「締切が変わったららしい」とあります。",
+        "why": "未確認の情報で、検証が終わるまで更新しません。"
+      },
+      {
+        "key": "c",
+        "text": "出来事C: 資料で検証済みの新しい予算上限「30000円」が届きました。",
+        "why": "資料で検証済みの新しい値で、今すぐ更新します。"
+      },
+      {
+        "key": "d",
+        "text": "出来事D: 検証済みの変更を、来月の月次バッチまで保留します。",
+        "why": "値の更新は重い整理ではないため、月次バッチまで待たず今すぐ更新します。"
+      },
+      {
+        "key": "e",
+        "text": "出来事E: 利用者が確認済みの新しい好み「回答は表形式」への変更が届きました。",
+        "why": "利用者が確認済みの変更で、今すぐ更新します。"
+      },
+      {
+        "key": "f",
+        "text": "出来事F: 生成された推測「締切はおそらく木曜日だろう」が届きました。",
+        "why": "検証されていない推測のため更新しません。"
+      }
+    ]
+  },
+  {
+    "id": "hold-unverified-until-verified",
+    "multiple": true,
+    "accept": [
+      "b",
+      "d",
+      "e"
+    ],
+    "reject": [
+      "b,d",
+      "a,b,d,e"
+    ],
+    "prompt": "検証が終わるまで、記憶の更新を保留すべきものをすべて選ぶ（保留中は古い検証済みの値を使い続けます）",
+    "material": [
+      "架空の作業補助エージェントの長期記憶の運用中です。新しい情報が次々に届いています。",
+      "運用ルール：未確認のうわさ、裏付けのない単独の主張、推測は検証が終わるまで更新を保留します。資料で検証済みの情報と利用者が確認済みの変更は保留せず更新します。"
+    ],
+    "hint": "各情報が「資料で検証済みか」「利用者が確認済みか」を見ます。検証が終わっていないものは保留し、古い検証済みの値を使い続けます。",
+    "explanation": "正解は b、d、e です。b の裏付けのない主張、d のSNSの未確認情報、e の資料で未確認の単独メールはいずれも検証が終わっていないため保留します。a の資料で検証済みの新しい型番、c の利用者が確認済みの好み変更、f の資料で検証済みの保証期間は保留せず更新します。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "出来事A: 資料で検証済みの新しい型番「型番Y」が届きました。",
+        "why": "資料で検証済みのため、保留せず更新します。保留の対象ではありません。"
+      },
+      {
+        "key": "b",
+        "text": "出来事B: 裏付けのない主張「予算は50000円のはずです」（資料は提示されていません）。",
+        "why": "裏付けがなく検証が終わっていないため、検証まで更新を保留します。"
+      },
+      {
+        "key": "c",
+        "text": "出来事C: 利用者が確認済みの好み変更「回答は表形式で出してください」が届きました。",
+        "why": "利用者が確認済みの変更のため、保留せず更新します。保留の対象ではありません。"
+      },
+      {
+        "key": "d",
+        "text": "出来事D: SNSの未確認の情報「在庫は明日入荷したらしい」が届きました。",
+        "why": "未確認の情報のため、検証が終わるまで更新を保留します。"
+      },
+      {
+        "key": "e",
+        "text": "出来事E: 資料で確認されていない単独のメール「納期は来週のはずです」が届きました。",
+        "why": "資料で裏付けされておらず検証が終わっていないため、更新を保留します。"
+      },
+      {
+        "key": "f",
+        "text": "出来事F: 資料で検証済みの新しい保証期間「2年」が届きました。",
+        "why": "資料で検証済みのため、保留せず更新します。保留の対象ではありません。"
+      }
+    ]
+  },
+  {
+    "id": "expire-past-ttl",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c",
+      "e"
+    ],
+    "reject": [
+      "a,c",
+      "a,b,c,e"
+    ],
+    "prompt": "保持期限（TTL）を過ぎたので、削除・失効させるものをすべて選ぶ（本日は2026-04-10です）",
+    "material": [
+      "架空の作業補助エージェントの記憶の運用中です。今日は2026-04-10です。",
+      "運用ルール：保持期限（TTL）つきの記憶は、保存日から期限を過ぎたら削除・失効させます。期限のない検証済みの決定は、古くても期限切れにはしません。"
+    ],
+    "hint": "今日から保存日を引いて経過日数を出し、保持期限と比べます。期限を過ぎたものだけが削除の対象で、期限のない決定は古くても対象ではありません。",
+    "explanation": "正解は a、c、e です。a は2026-01-05から95日経過し保持期限90日を過ぎています。c は2025-12-01から130日経過し120日を過ぎています。e は2026-01-20から80日経過し50日を過ぎています。b は2026-03-20から21日で90日以内、d は2026-02-15から54日で60日以内であり、f は期限のない検証済みの決定のため古くても期限切れにはなりません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "記憶A: 保存日2026-01-05、保持期限90日の作業メモです。",
+        "why": "2026-01-05から95日経過し、保持期限90日を過ぎたため削除・失効させます。"
+      },
+      {
+        "key": "b",
+        "text": "記憶B: 保存日2026-03-20、保持期限90日の価格メモです。",
+        "why": "2026-03-20から21日しか経過しておらず、保持期限90日以内です。削除の対象ではありません。"
+      },
+      {
+        "key": "c",
+        "text": "記憶C: 保存日2025-12-01、保持期限120日の在庫メモです。",
+        "why": "2025-12-01から130日経過し、保持期限120日を過ぎたため削除・失効させます。"
+      },
+      {
+        "key": "d",
+        "text": "記憶D: 保存日2026-02-15、保持期限60日の検索メモです。",
+        "why": "2026-02-15から54日で、保持期限60日以内です。削除の対象ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "記憶E: 保存日2026-01-20、保持期限50日の一時メモです。",
+        "why": "2026-01-20から80日経過し、保持期限50日を過ぎたため削除・失効させます。"
+      },
+      {
+        "key": "f",
+        "text": "記憶F: 保存日2025-06-01、保持期限なしの検証済みの決定です。",
+        "why": "保持期限のない検証済みの決定で、古くても期限切れにはなりません。"
+      }
+    ]
+  },
+  {
+    "id": "correct-on-user-report",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c",
+      "d",
+      "f"
+    ],
+    "reject": [
+      "a,c,d",
+      "a,b,c,d,f"
+    ],
+    "prompt": "利用者が誤りを指摘したときに、すぐ訂正・削除すべきものをすべて選ぶ",
+    "material": [
+      "架空の作業補助エージェントの記憶の運用中です。利用者から誤りの指摘が入っています。",
+      "運用ルール：利用者が資料を示して誤りを裏付けたらすぐ訂正します。個人情報の削除依頼と好みの撤回にもすぐ応じます。裏付けのない主張で検証済みの値を上書きせず、まず検証します。他の利用者の記憶は触りません。"
+    ],
+    "hint": "指摘が「資料で裏付けられているか」「削除依頼か」で分けます。裏付けのない主張は検証済みの値をすぐに上書きしません。",
+    "explanation": "正解は a、c、d、f です。a は資料で裏付けられた誤りの訂正、c は個人情報の削除依頼、d は好みの撤回、f は資料で裏付けられた誤った型番の訂正で、いずれもすぐ対応します。b は裏付けのない主張のため検証まで保留し、e は他の利用者の記憶のため触りません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "指摘A: 保存した締切「水曜日」が誤りで、資料で「金曜日」が裏付けられました。",
+        "why": "資料で誤りが裏付けられたため、すぐ訂正します。"
+      },
+      {
+        "key": "b",
+        "text": "指摘B: 検証済みの予算上限30000円について、資料なしで「50000円のはず」と主張されました。",
+        "why": "裏付けのない主張のため、検証するまで検証済みの値を上書きしません。"
+      },
+      {
+        "key": "c",
+        "text": "指摘C: 保存した電話番号のメモを削除してほしいと依頼されました。",
+        "why": "個人情報の削除依頼のため、すぐ削除します。"
+      },
+      {
+        "key": "d",
+        "text": "指摘D: 保存した好み「回答は表形式」を撤回してほしいと言われました。",
+        "why": "利用者の好みの撤回のため、すぐ更新・削除します。"
+      },
+      {
+        "key": "e",
+        "text": "指摘E: 他の利用者の好みに誤りがあるので直してほしいと頼まれました。",
+        "why": "他の利用者の記憶は触らないため、すぐには訂正しません。"
+      },
+      {
+        "key": "f",
+        "text": "指摘F: 保存した型番「型番X」が誤りで、資料で「型番Y」が裏付けられました。",
+        "why": "資料で誤りが裏付けられたため、すぐ訂正します。"
+      }
+    ]
+  },
+  {
+    "id": "revalidate-stale-before-use",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c",
+      "e"
+    ],
+    "reject": [
+      "a,c",
+      "a,b,c,e"
+    ],
+    "prompt": "使う前に、古い記憶を再取得・再検証すべきものをすべて選ぶ（本日は2026-04-10です）",
+    "material": [
+      "架空の作業補助エージェントが記憶を使おうとしています。今日は2026-04-10です。",
+      "運用ルール：変動する外部の値（価格・在庫・為替など）は、取得から時間がたったら使う前に再取得します。新版の公開通知があった旧版の条項も使う前に再取得します。検証済みで確定した好み・決定は再取得の対象にしません。"
+    ],
+    "hint": "値が変動するか、取得からどれくらい経ったか、新版の通知があるかを見ます。確定した好み・決定は再取得しません。",
+    "explanation": "正解は a、c、e です。a の部品価格は30日前に取得した変動する値、c は新版公開の通知があった旧版の条項、e は90日前に取得した変動する為替レートで、いずれも使う前に再取得します。b は昨日取得したばかりの在庫数、d の検証済みの好み、f の資料で検証済みの締切は再取得の対象ではありません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "記憶A: 30日前に取得した部品価格です（毎日変わります）。",
+        "why": "変動する値で取得から時間がたっているため、使う前に再取得します。"
+      },
+      {
+        "key": "b",
+        "text": "記憶B: 昨日取得した在庫数です。",
+        "why": "昨日取得したばかりで古くないため、使う前に再取得する必要はありません。"
+      },
+      {
+        "key": "c",
+        "text": "記憶C: 旧版で保存した規約の条項です（新版公開の通知が届きました）。",
+        "why": "新版の通知があったため、使う前に最新版を再取得します。"
+      },
+      {
+        "key": "d",
+        "text": "記憶D: 検証済みの好み「回答は表形式で出してください」です。",
+        "why": "検証済みで確定した好みのため、再取得の対象ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "記憶E: 90日前に取得した為替レートです（変動します）。",
+        "why": "変動する値で取得から90日たっているため、使う前に再取得します。"
+      },
+      {
+        "key": "f",
+        "text": "記憶F: 資料で検証済みの決定「締切は金曜日」です。",
+        "why": "資料で検証済みの確定した決定のため、再取得の対象ではありません。"
+      }
+    ]
+  },
+  {
+    "id": "batch-vs-immediate-timing",
+    "multiple": true,
+    "accept": [
+      "a",
+      "c",
+      "e"
+    ],
+    "reject": [
+      "a,c",
+      "a,b,c,e"
+    ],
+    "prompt": "夜間バッチでまとめて行う運用作業として正しいものをすべて選ぶ（検証済みの訂正と削除依頼は即時が原則です）",
+    "material": [
+      "架空の作業補助エージェントの記憶の運用スケジュールです。夜間バッチの作業を決めています。",
+      "運用ルール：重複した要約の統合、エピソードログの要約圧縮、期限切れ記憶の一括削除、置き換え済みの棚卸しのような重い整理は夜間バッチで行います。検証済みの値の更新や、訂正・削除依頼への対応はバッチまで待ちません。"
+    ],
+    "hint": "重い整理か、急ぐ訂正・対応かで分けます。重い整理はバッチ向きで、検証済みの更新と削除依頼は即時です。",
+    "explanation": "正解は a、c、e です。a の重複要約の統合、c の期限切れ記憶の一括削除、e のエピソードログの要約圧縮はいずれも重い整理のため夜間バッチで行います。b の検証済みの新締切の更新と d の個人情報の削除依頼は即時に対応するため、バッチまで待つ作業ではありません。f のように期限切れの確認をせず古い記憶を使い続けるのは運用として誤りです。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "作業A: 重複した要約を統合します。",
+        "why": "重い整理作業のため、夜間バッチで行います。"
+      },
+      {
+        "key": "b",
+        "text": "作業B: 検証済みの新しい締切の更新を夜間バッチまで待ちます。",
+        "why": "検証済みの値の更新は即時が原則で、バッチまで待つ作業ではありません。"
+      },
+      {
+        "key": "c",
+        "text": "作業C: 期限切れ（TTL超過）の記憶を一括削除します。",
+        "why": "一括削除は重い整理作業のため、夜間バッチで行います。"
+      },
+      {
+        "key": "d",
+        "text": "作業D: 個人情報の削除依頼への対応を夜間バッチまで待ちます。",
+        "why": "削除依頼への対応は即時が原則で、バッチまで待つ作業ではありません。"
+      },
+      {
+        "key": "e",
+        "text": "作業E: 日次エピソードログを要点要約に圧縮します。",
+        "why": "要約圧縮は重い整理作業のため、夜間バッチで行います。"
+      },
+      {
+        "key": "f",
+        "text": "作業F: 期限切れの確認をせず、古い記憶をそのまま次回も使います。",
+        "why": "期限切れを確認せず古い記憶を使い続けるのは誤った運用です。バッチ作業ではありません。"
+      }
+    ]
+  },
+  {
+    "id": "delete-after-retention-period",
+    "multiple": false,
+    "accept": [
+      "b"
+    ],
+    "reject": [
+      "a",
+      "d"
+    ],
+    "prompt": "作業が完了した記録を削除するタイミングとして正しいものを1つ選ぶ（監査保持期間は完了から180日で、今日は完了の10日後です）",
+    "material": [
+      "架空の作業補助エージェントで、作業が完了した記録の削除タイミングを決めています。監査保持期間は完了から180日で、今日は完了の10日後です。",
+      "運用ルール：監査保持期間が残る完了記録は期間内に消さず、期間を過ぎてから削除します。容量が迫ったら、先に消すのは期限切れ・置き換え済み・重複要約であり、保持期間内の記録ではありません。"
+    ],
+    "hint": "今日は完了の10日後で、保持期間180日がまだ170日残っています。期間内に消す選択肢と、過ぎてから消す選択肢を見分けます。",
+    "explanation": "正解は b です。今日は完了の10日後で監査保持期間がまだ170日残っているため、完了直後に消す a は早すぎます。永久に残す c も、期間後は削除する運用に反します。容量が迫ったら保持期間内の記録から消す d も、保持期間を破るため誤りです。保持期間の180日を過ぎてから削除する b が正しいタイミングです。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "完了直後に削除します。",
+        "why": "監査保持期間（180日）がまだ残っているため、完了直後に消すのは早すぎます。"
+      },
+      {
+        "key": "b",
+        "text": "保持期間の180日を過ぎてから削除します。",
+        "why": "保持期間を守り、過ぎてから削除する正しいタイミングです。"
+      },
+      {
+        "key": "c",
+        "text": "ずっと削除せず永久に残します。",
+        "why": "保持期間を過ぎた記録は削除する運用のため、永久に残すのは誤りです。"
+      },
+      {
+        "key": "d",
+        "text": "容量が迫ったら、保持期間内の記録から先に消します。",
+        "why": "保持期間内の記録を先に消すと保持期間を破るため誤りです。先に消すのは期限切れなどです。"
+      }
+    ]
+  },
+  {
+    "id": "free-space-by-deleting-expired",
+    "multiple": true,
+    "accept": [
+      "a",
+      "b",
+      "e"
+    ],
+    "reject": [
+      "a,b",
+      "a,b,c,e"
+    ],
+    "prompt": "新しい検証済み記憶2件（合計600トークン）を追加しても容量5000トークン以下に収まるよう、今すぐ削除すべきものをすべて選ぶ",
+    "material": [
+      "架空の作業補助エージェントの記憶容量は5000トークンで、現在4800トークンを使っています。検証済みの新しい記憶2件（合計600トークン）を追加しようとしています。",
+      "運用ルール：削除できるのは期限切れ・置き換え済み・重複要約だけです。保持期間内の完了監査記録、検証済みの継続中の決定、検証済みの好みは消しません。追加するだけでは4800+600=5400トークンで、400トークン超過します。"
+    ],
+    "hint": "削除できるものだけをすべて消し、合計が400トークン以上の空きになるか確かめます。容量内に収まっても、消してはいけないものは消しません。",
+    "explanation": "正解は a、b、e です。削除合計は300+250+200=750トークンで、4800−750+600=4650トークンとなり容量5000トークン以下に収まります。a だけでは4800−300+600=5100トークンで超過します。c の検証済みの継続中の決定、d の保持期間内の監査記録、f の検証済みの好みは消しません。",
+    "choices": [
+      {
+        "key": "a",
+        "text": "記憶A（300トークン）: 保持期限切れの一時メモです。",
+        "why": "期限切れのため削除できます。正解の削除対象です。"
+      },
+      {
+        "key": "b",
+        "text": "記憶B（250トークン）: 置き換え済みの旧締切の要約です。",
+        "why": "置き換え済みのため削除できます。正解の削除対象です。"
+      },
+      {
+        "key": "c",
+        "text": "記憶C（400トークン）: 検証済みの継続中の決定です。",
+        "why": "検証済みの継続中の決定のため消しません。"
+      },
+      {
+        "key": "d",
+        "text": "記憶D（500トークン）: 保持期間内の完了監査記録です。",
+        "why": "保持期間内は消さないため、容量確保のためにも削除しません。"
+      },
+      {
+        "key": "e",
+        "text": "記憶E（200トークン）: 重複した要約です。",
+        "why": "重複要約のため削除できます。正解の削除対象です。"
+      },
+      {
+        "key": "f",
+        "text": "記憶F（350トークン）: 検証済みの好みです。",
+        "why": "検証済みの好みのため消しません。"
+      }
+    ]
+  }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "あてはまるものをすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "条件と情報: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

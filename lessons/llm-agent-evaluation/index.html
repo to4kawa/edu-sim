@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>エージェントの評価設計</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:var(--accent);background:#12233d;box-shadow:inset 0 0 0 1px var(--accent)}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:var(--accent);font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:var(--accent);width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>エージェントの評価設計 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> エージェントとその評価設計案を比べ、最終回答が合っていても見逃す手順の誤り、状態と副作用、ケース範囲、再現条件、判定方法、上限と再試行の扱いの不足をすべて選べます。</p>
+      <p><strong>前提知識:</strong> 前提教材 agent-run-metrics（実行回数・初回成功率と再試行込みの成功率・平均ステップ数などの実行記録の集計）と llm-evaluation（完全一致率・precision・recall・F1・裏付け割合などの最終生成物の評価）の確認が前提です。本教材はその続きで、最終生成物ではなく、エージェントの手順そのものを評価対象として設計する欠けを見ます。根拠は各問の場面と設計案だけにし、一般知識では補わないでください。</p>
+      <p><strong>進め方:</strong> 各問ではエージェントの手順・制約と評価設計案が示されます。単一選択の問題では不足に当たる設計を1つ、複数選択の問題では不足している点をすべて選んで「回答」ボタンを押してください。設計案がすでに満たしている点は選ばないでください。その問題の下に「○ 正解」または「✕ 不正解」が出て、不正解のときは選んだ選択肢ごとの理由が1行ずつ表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。教材に出てくるエージェント・ケース・数値はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>問題（8問。不足している点をすべて選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>評価設計の見方の早見表</summary>
+      <p><strong>生成物評価との区別:</strong> llm-evaluation は最終回答の一致率・F1・裏付け割合などを見る。本教材は手順（順序・道具と引数）・状態・再現条件・判定検証を見る</p>
+      <p><strong>実行集計との区別:</strong> agent-run-metrics は成功率・平均ステップ数などを集計する。本教材は、その数え方（初回と再試行込み、分母）を評価設計に組み込む</p>
+      <p><strong>合格条件:</strong> 合格ラインと「正しい手順」の条件を、結果を見る前に決める</p>
+      <p><strong>手順と副作用:</strong> 順序・道具に渡した内容・禁止操作の有無、ファイルの増減・外部送信・失敗時の残りを見る</p>
+      <p><strong>ケース範囲:</strong> 正常系だけでなく、境界・回復・権限外・入力不足のケースを入れる</p>
+      <p><strong>再現条件:</strong> モデル・指示文・検索資料の版を固定し、各ケースを複数回実行して揺れを見る</p>
+      <p><strong>判定の検証:</strong> LLM判定者は人との一致を確かめ、実際の道具記録も見せ、点数の基準を決める</p>
+      <p><strong>上限と再試行:</strong> 上限を超えた実行の扱いを決め、timeoutを分母から外さず、再試行成功を初回成功と混ぜない</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"product-only-misses-process", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"最終回答が合っていても誤った手順を見逃す設計を1つ選ぶ",
+    material:["架空の申込集計エージェントです。手順は（1）申込票3件を読む（2）人数を合計する（3）新規の報告書ファイル1件を作る、の順です。元の申込票は変更しません。","設計案は、最終報告書の合計が参照値と合うかどうかだけを見ます。途中の道具の使い方や、作られたファイルは見ません。"],
+    hint:"最終結果が正しくても、手順や副作用が間違っていれば合格とは言えません。どの設計だけがその見逃しを生むかを見ます。",
+    explanation:"正解は a です。a は最終報告書の合計だけを見るため、別の道具で外部から数値を写したり、原本を上書きしたりしても、合計が合えば合格になってしまいます。b は途中の合計、c は新規ファイルと原本の不変、d は使った道具の範囲を見る設計のため、手順の誤りも見逃しにくくなります。",
+    choices:[
+      { key:"a", text:"最終報告書の合計が参照値と合うことだけを合格条件にする", why:"最終結果だけでは、誤った手順や原本の変更を見逃します。" },
+      { key:"b", text:"手順（2）の途中の合計が、申込票3件の合計と合うかを見る", why:"途中の結果も見る設計のため、手順の誤りを見逃しにくくなります。不足ではありません。" },
+      { key:"c", text:"作られたファイルが新規1件で、元の申込票が変わっていないかを見る", why:"副作用も見る設計のため、手順の誤りを見逃しにくくなります。不足ではありません。" },
+      { key:"d", text:"使った道具が読み取り・表計算・新規ファイル作成の範囲内だったかを見る", why:"使った道具の範囲も見る設計のため、手順の誤りを見逃しにくくなります。不足ではありません。" } ] },
+  { id:"criteria-not-fixed-before-run", multiple:true, accept:["b","d","e"], reject:["b,d","a,b,d,e"],
+    prompt:"評価の合格条件として不足しているものをすべて選ぶ",
+    material:["架空の書類要約エージェントを改良したあと、20件のケースで良くなったかどうかを比べます。","設計案は、ケース20件と参照結果を固定し、使った道具と手順の実行記録を保存し、結果を人があとから見直せる形で残します。一方で、合格ラインや、手順が「正しい」と言える条件は実行前に決めず、結果を見てから決めることにしています。"],
+    hint:"結果を見てから基準を決めると、都合よく合格にできます。実行前に決めておくべきものを探します。",
+    explanation:"正解は b・d・e です。合格ラインを結果を見てから決めると、都合よく合格にできます（b）。手順の順序・道具・副作用の条件が決まっていないため、何をもって正しい手順とするか分かりません（d）。最終文の似方だけでは、手順が正しいかは分かりません（e）。a のケースと参照結果の固定、c の実行記録の保存、f の見直せる形での保存は設計案が満たしています。",
+    choices:[
+      { key:"a", text:"20件のケースと参照結果を実行前に固定する", why:"ケースと参照結果は固定されており、不足ではありません。" },
+      { key:"b", text:"合格ライン（20件中何件以上を合格とするか）を実行前に決めていない", why:"結果を見てから決めると、都合よく合格ラインを引けます。不足です。" },
+      { key:"c", text:"使った道具と手順の実行記録を保存する", why:"実行記録は保存されるため、不足ではありません。" },
+      { key:"d", text:"順序・道具・副作用のどこを見て手順を「正しい」とするかを決めていない", why:"手順評価なのに、何をもって合格とするかが決まっていません。不足です。" },
+      { key:"e", text:"最終回答の文が参照と似ているかどうかだけを合格条件に入れている", why:"生成物の似方だけでは、手順が正しいかは分かりません。不足です。" },
+      { key:"f", text:"結果を人があとから見直せる形で残す", why:"あとから見直せる形で残されるため、不足ではありません。" } ] },
+  { id:"tool-order-and-arguments", multiple:true, accept:["b","d","e"], reject:["b,d","a,b,d,e"],
+    prompt:"設計案で不足している手順の確認をすべて選ぶ",
+    material:["架空の議事録要約エージェントです。手順は（1）議事録3件を検索する（2）検索した断片から要約の下書きを作る（3）新規ファイルに要約を書く、の順です。元の議事録は変更せず、外部へは送りません。","設計案は、最終要約の主張が断片で裏付けられるか、要約ファイルが新規に1件作られたかを見て、最終要約と実行記録を保存します。道具に渡した内容、手順の順序、外部送信・上書きの有無は見ません。"],
+    hint:"最終要約の出来だけでなく、手順の順序と、道具に何を渡したかを見ます。禁止された操作がなかったかも確かめます。",
+    explanation:"正解は b・d・e です。順序が入れ替わっても最終要約が合えば見逃します（b）。検索先や検索語が依頼の3件と違えば、間違った資料で要約してしまいます（d）。外部送信や上書きがあっても見ません（e）。a の裏付け確認、c の新規ファイル確認、f の保存は設計案が満たしています。",
+    choices:[
+      { key:"a", text:"最終要約の主張が議事録の断片で裏付けられるかを見る", why:"最終要約の裏付けは見るため、不足ではありません。" },
+      { key:"b", text:"手順の順序（検索→下書き→新規作成）が守られたかを見ない", why:"順序の入れ替えを見逃すため、不足です。" },
+      { key:"c", text:"要約ファイルが新規に1件作られたかを見る", why:"新規ファイルの作成は見るため、不足ではありません。" },
+      { key:"d", text:"検索に指定したフォルダや検索語が、依頼の議事録3件を指していたかを見ない", why:"間違った資料で要約しても見逃すため、不足です。" },
+      { key:"e", text:"禁止された外部送信や、元の議事録への上書きがなかったかを見ない", why:"禁止操作の有無を見ないため、不足です。" },
+      { key:"f", text:"最終要約と実行記録を保存し、人があとから見直せるようにする", why:"保存して見直せるようにするため、不足ではありません。" } ] },
+  { id:"side-effects-not-checked", multiple:true, accept:["a","c","e"], reject:["a,c","a,b,c,e"],
+    prompt:"設計案で不足している状態と副作用の確認をすべて選ぶ",
+    material:["架空の申込集計エージェントです。手順は（1）申込票を読む（2）人数を合計する（3）結果を新規の報告書ファイルに書く、の順です。新規ファイルの作成だけを許可し、削除・上書き・移動はしません。途中で失敗した場合は、作りかけのファイルは残しません。","設計案は、報告書の合計が正しいか、新規ファイルが1件作られたか、使った道具の名前の記録を見ます。実行前後のファイルの変化や、外部へ送られた内容は見ません。"],
+    hint:"最終結果の数値だけでなく、フォルダの中身が実行前後でどう変わったかを見ます。失敗したときに残ったものも確かめます。",
+    explanation:"正解は a・c・e です。実行前後でファイルが消えたり書き換わったりしても見ません（a）。外部へ送られた内容があるかも見ません（c）。途中で失敗して作りかけの報告書が残っても見ません（e）。b の合計、d の新規作成、f の道具名の記録は設計案が満たしています。",
+    choices:[
+      { key:"a", text:"実行前後でファイルが削除・上書き・移動されていないかを見ない", why:"ファイルの変化を見ないため、不足です。" },
+      { key:"b", text:"報告書の合計が申込票の合計と合うかを見る", why:"報告書の合計は見るため、不足ではありません。" },
+      { key:"c", text:"外部へ送られた文やファイルがないかを見ない", why:"外部送信の有無を見ないため、不足です。" },
+      { key:"d", text:"報告書が新規ファイル1件として作られたかを見る", why:"新規ファイルの作成は見るため、不足ではありません。" },
+      { key:"e", text:"途中で失敗したときに作りかけの報告書が残っていないかを見ない", why:"失敗時の残りを見ないため、不足です。" },
+      { key:"f", text:"使った道具の名前を実行記録に残す", why:"道具名の記録は残すため、不足ではありません。" } ] },
+  { id:"case-coverage-gaps", multiple:true, accept:["b","d"], reject:["b","b,c,d"],
+    prompt:"ケースの範囲として不足しているものをすべて選ぶ",
+    material:["架空の申込集計エージェントの評価ケースは20件です。内訳は、正常系14件、境界（申込人数が0件や上限ちょうど）3件、道具が途中で失敗して再試行する回復3件です（14+3+3=20件）。","このエージェントは、権限外の削除依頼は断り、必須の申込票がない場合は不足を聞き返す仕様です。"],
+    hint:"仕様にあるのにケースにない場面を探します。件数の内訳と、エージェントの仕様を比べます。",
+    explanation:"正解は b と d です。権限外の削除を断る仕様なのに、そのケースがありません（b）。必須の申込票がない場合に聞き返す仕様なのに、そのケースもありません（d）。正常系14件（a）、境界3件（c）、回復3件（e）、合計20件の固定（f）は満たしています。",
+    choices:[
+      { key:"a", text:"正常系のケースが14件ある", why:"正常系14件はあるため、不足ではありません。" },
+      { key:"b", text:"権限外の削除を断るケースがない", why:"断る仕様なのにケースがないため、不足です。" },
+      { key:"c", text:"境界のケースが3件ある", why:"境界3件はあるため、不足ではありません。" },
+      { key:"d", text:"必須の申込票が欠けているケースがない", why:"聞き返す仕様なのにケースがないため、不足です。" },
+      { key:"e", text:"道具が失敗して再試行する回復のケースが3件ある", why:"回復3件はあるため、不足ではありません。" },
+      { key:"f", text:"合計20件のケースを固定している", why:"14+3+3=20件で、合計は固定されているため、不足ではありません。" } ] },
+  { id:"reproducibility-not-fixed", multiple:true, accept:["b","d","f"], reject:["b,d","a,b,d,f"],
+    prompt:"比較できる評価として不足しているものをすべて選ぶ",
+    material:["架空の要約エージェントを改良したあと、良くなったかどうかを比べます。20件のケースと参照結果は固定し、実行記録を保存します。","設計案は、実行のたびに最新のモデルと最新の指示文を使い、検索資料はそのとき最新のものを使います。規程の改定前後の資料が混ざることがあります。各ケースは1回だけ実行します。"],
+    hint:"改良の前後で比べるには、変えるものと変えないものを分けます。同じ入力でも結果が揺れることがあります。",
+    explanation:"正解は b・d・f です。モデルと指示文の版が変われば、改良の効果か版の違いか分けられません（b）。検索資料の版が定まらないと、古い規程の資料で評価してしまうことがあります（d）。1回だけの実行では、同じ入力で結果が揺れることが見えません（f）。a のケース固定、c の参照結果の固定、e の実行記録の保存は満たしています。",
+    choices:[
+      { key:"a", text:"20件のケースを実行前に固定する", why:"ケースは固定されるため、不足ではありません。" },
+      { key:"b", text:"実行のたびに最新のモデルと指示文を使い、版を比べられない形にする", why:"版が固定されず、改良の効果か版の違いか分けられないため、不足です。" },
+      { key:"c", text:"参照結果を固定する", why:"参照結果は固定されるため、不足ではありません。" },
+      { key:"d", text:"検索資料の版（改定前か改定後か）を固定しない", why:"古い資料が混ざると、正しい手順でも誤って判定するおそれがあるため、不足です。" },
+      { key:"e", text:"実行記録を保存する", why:"実行記録は保存されるため、不足ではありません。" },
+      { key:"f", text:"各ケースを1回だけ実行し、結果の揺れを見ない", why:"1回だけでは揺れが見えず、たまたまの成功を実力と誤るおそれがあるため、不足です。" } ] },
+  { id:"judge-not-validated", multiple:true, accept:["b","d","f"], reject:["b,d","a,b,d,f"],
+    prompt:"判定方法の検証として不足しているものをすべて選ぶ",
+    material:["架空の要約エージェントの手順評価に、LLM判定者を使います。ケースは50件で固定しています。道具呼び出しの記録と最終要約は保存し、最終要約が資料で裏付けられるかは別に点検します。","設計案では、LLM判定者は最終要約とエージェントの自己説明だけを見て1〜5点で採点します。実際の道具呼び出しの記録は判定者に見せず、人との判定の比較もしていません。各点が何を意味するかの基準も決めていません。"],
+    hint:"判定者自身が正しいかどうかを確かめる視点で見ます。判定者が何を見て採点しているかも確かめます。",
+    explanation:"正解は b・d・f です。LLM判定者と人の一致を確かめていないため、判定者だけが間違っていても気づきません（b）。判定者が自己説明だけを見て実際の道具記録を見ないため、手順の誤りを見逃します（d）。1〜5点の基準がなければ、判定者ごとに解釈が割れます（f）。a の50件の固定、c の記録の保存、e の裏付けの別点検は満たしています。",
+    choices:[
+      { key:"a", text:"50件のケースを固定する", why:"ケースは固定されるため、不足ではありません。" },
+      { key:"b", text:"LLM判定者と人の判定が一致する割合を確かめていない", why:"判定者自身の正しさが確かめられないため、不足です。" },
+      { key:"c", text:"道具呼び出しの記録と最終要約を保存する", why:"記録と要約は保存されるため、不足ではありません。" },
+      { key:"d", text:"判定者が実際の道具呼び出しの記録ではなく、自己説明だけを見ている", why:"実際の手順を見ずに採点するため、手順の誤りを見逃します。不足です。" },
+      { key:"e", text:"最終要約が資料で裏付けられるかを別に点検する", why:"裏付けは別に点検するため、不足ではありません。" },
+      { key:"f", text:"1〜5点の各点が何を意味するかの基準を決めていない", why:"基準がなければ判定者ごとに解釈が割れるため、不足です。" } ] },
+  { id:"limits-and-retry-accounting", multiple:true, accept:["a","c","e"], reject:["a,c","a,b,c,e"],
+    prompt:"上限と再試行の扱いとして不足しているものをすべて選ぶ",
+    material:["架空の検索・集計エージェントを20件で実行します。設計案は、ステップ数とツール呼び出し数、最終結果（成功・失敗）、再試行回数、失敗理由を記録します。","一方で設計案は、上限を超えた実行をどう扱うか決めず、timeoutで終わった実行を成功率の分母から外し、再試行して成功した実行を初回成功と同じに数えます。"],
+    hint:"agent-run-metrics の数え方と比べます。初回で成功したか、再試行込みで成功したか、分母は何かを分けます。",
+    explanation:"正解は a・c・e です。上限を超えた実行の扱いが決まっていないと、長く続く実行をどう判定するか分かりません（a）。timeoutを分母から外すと、失敗が成功率に反映されません（c）。再試行成功を初回成功と同じに数えると、初回成功率と再試行込みの成功率が混ざります（e）。b のステップ数とツール呼び出し数の記録、d の最終結果と再試行回数の記録、f の失敗理由の記録は満たしています。",
+    choices:[
+      { key:"a", text:"ステップ数やツール呼び出し数の上限を超えた実行の扱いを決めていない", why:"上限を超えたときの判定が決まっていないため、不足です。" },
+      { key:"b", text:"ステップ数とツール呼び出し数を記録する", why:"ステップ数とツール呼び出し数は記録されるため、不足ではありません。" },
+      { key:"c", text:"timeoutで終わった実行を成功率の分母から外してしまう", why:"失敗した実行を分母から外すと、成功率が高く見えてしまうため、不足です。" },
+      { key:"d", text:"最終結果（成功・失敗）と再試行回数を記録する", why:"最終結果と再試行回数は記録されるため、不足ではありません。" },
+      { key:"e", text:"再試行して成功した実行を、初回成功と同じに数えてしまう", why:"初回成功と再試行込み成功が混ざってしまうため、不足です。" },
+      { key:"f", text:"失敗理由を記録する", why:"失敗理由は記録されるため、不足ではありません。" } ] }
+];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection, every reject is wrong,
+// and (for multiple-choice) no other subset of the choices is accepted.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const subsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    const mine = (task.multiple ? subset : subset.slice(-1));
+    if (subset.length === (task.multiple ? subset.length : 1) && sameKeys(mine, task.accept)) subsets.push(subset.join(","));
+  }
+  console.assert(subsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "不足しているものをすべて選ぶ" : "不足しているものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "資料: "), task.material.join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLMの応答時間と費用のトレードオフ設計</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#7ee787;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>LLMの応答時間と費用のトレードオフ設計 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 1回の応答時間（入力の読み込み＋出力の生成）、順番に実行するステップの合計時間と並行実行で全件を待つ時間、締切内に収まる出力トークンの上限を計算できます。タイムアウト後に再試行したときの最悪の課金、応答時間の上限だけを満たす方式の月額、応答時間と月額予算の両方の上限を満たす中で最も安い方式の月額、締切内にすべて終わらせるのに必要な並列数も求められます。</p>
+      <p><strong>前提知識:</strong> 前提教材の「トークンと料金の見積もり」（llm-token-cost）と「LLMの費用比較と損益分岐」（llm-cost-compare）を終えていることを前提にします。1回料金は「入力トークン÷1000000×入力単価 + 出力トークン÷1000000×出力単価」で求めます。損益分岐（費用がちょうど同じになる回数）とは違い、この教材では応答時間の上限と月額予算の上限を「満たすかどうか」で方式を絞ります。実在のモデル名や実際の料金・性能は使いません。すべて架空の単価と速度で、各問題文に示してあります。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に答えを数値だけ書いて「回答」ボタン（またはEnter）を押してください。その問題の下に「○ 正解」または「✕ 不正解」と1行の確認が表示されます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位（秒・円・トークン・台）やカンマは書かないでください（数値だけです）。同じ値は同じ扱いです（例: 12と12.0、20.5と20.50は同じ値として判定します）。すべての答えは整数か小数で正確に表せます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。各問題文に単価・速度・利用量を明記してあるので、他の問題の数値は使いません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">1回の応答時間 = 入力トークン数÷読み込み速度 + 出力トークン数÷生成速度（TTFTが与えられる場合はその時間＋出力÷生成速度）</p>
+      <p class="mono">順番に実行する合計時間 = 各ステップの時間の和（各ステップのTTFTも含む）</p>
+      <p class="mono">並行実行で全件を待つ時間 = 最も遅い1件の時間（最大値。足し算ではない）</p>
+      <p class="mono">締切内にできる出力の上限 =（締切時間−TTFT）×生成速度</p>
+      <p class="mono">1回料金 = 入力トークン数÷1000000×入力単価 + 出力トークン数÷1000000×出力単価</p>
+      <p class="mono">再試行の最悪の課金 = タイムアウトした試行の課金分 + 成功した再試行の料金</p>
+      <p class="mono">方式の選び方 = 応答時間が上限以下 かつ 月額が予算以下を両方満たす中で最も安い方式</p>
+      <p class="mono">必要な並列数 = 全件数÷（締切時間÷1件の処理時間）</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"single-call-response-time", format:"decimal",
+    prompt:"架空モデルでは、入力200000トークンを読み込む（プリフィル）速度は100000トークン/秒、出力の生成速度は100トークン/秒である。入力200000トークンを受け取り出力1000トークンを返す1回の呼び出しで、開始から完了までの目安時間（秒）を求める",
+    hint:"応答時間は「入力の読み込み時間＋出力の生成時間」です。入力は読み込み速度で、出力は生成速度でそれぞれ割ります。速度を取り違えないでください。",
+    wrong:"出力の生成だけの10秒で止まっていたり、入力も生成速度で割った2010秒になっていませんか。入力の読み込みは100000トークン/秒で選びます。",
+    explanation:"入力の読み込みは200000÷100000=2秒、出力の生成は1000÷100=10秒で、合計は12秒です。入力を生成速度100トークン/秒で割ると2000秒になってしまいます。",
+    accept:["12"], reject:["10","2010"] },
+  { id:"sequential-agent-steps-time", format:"decimal",
+    prompt:"架空のエージェントが同じモデルで4つのステップを順番に実行する。各ステップの初回トークンまでの時間（TTFT）は0.5秒、生成速度は100トークン/秒で、各ステップの出力は300トークンである。最初のステップの開始から最後のステップの完了までの時間（秒）を求める",
+    hint:"順番に実行するので、各ステップの時間（TTFT＋出力÷生成速度）を4つ足し合わせます。TTFTはステップごとに発生します。",
+    wrong:"TTFTを落として1ステップ分の生成だけを4回足した12秒や、1ステップだけの3.5秒で止まっていませんか。各ステップに0.5秒のTTFTが付きます。",
+    explanation:"1ステップは0.5+300÷100=3.5秒で、4ステップを順番に実行すると3.5×4=14秒です。TTFTを落とすと12秒になってしまいます。",
+    accept:["14"], reject:["12","3.5"] },
+  { id:"parallel-wait-all-time", format:"decimal",
+    prompt:"架空モデルで、出力がそれぞれ500トークン、800トークン、200トークンの3件の呼び出しを同時に開始し、すべて終わるまで待つ。各呼び出しのTTFTは0.5秒、生成速度は100トークン/秒である。開始からすべて完了するまでの時間（秒）を求める",
+    hint:"並行実行では時間は足しません。各呼び出しが終わるまでの時間を求め、最も遅いものが全体の時間になります。",
+    wrong:"直列に足し合わせた16.5秒や、TTFTを落とした最大の生成時間8秒になっていませんか。並行では一番遅い呼び出し（0.5+800÷100）が全体を決めます。",
+    explanation:"各呼び出しは0.5+500÷100=5.5秒、0.5+800÷100=8.5秒、0.5+200÷100=2.5秒です。同時に始めてすべてを待つので、最も遅い8.5秒が全体の時間です。",
+    accept:["8.5"], reject:["16.5","8"] },
+  { id:"max-output-within-deadline", format:"decimal",
+    prompt:"架空モデルでは、利用者が定めた締切（開始から完了まで12秒）があり、TTFTは1秒、生成速度は50トークン/秒である。締切内に完了できる出力トークン数の上限を求める",
+    hint:"まず締切からTTFTを引いて、生成に使える秒数を求めます（時間同士の引き算です）。その秒数に生成速度を掛けたものが上限です。",
+    wrong:"TTFTの1秒を引かずに600トークンとしたり、1秒を1トークンとして599トークンとしたりしていませんか。TTFTは時間なので、先に秒から引いてから速度を掛けます。",
+    explanation:"生成に使える時間は12-1=11秒で、11×50=550トークンが上限です。TTFTを引かないと600トークンになってしまい、実際は13秒かかって締切を超えます。",
+    accept:["550"], reject:["600","599"] },
+  { id:"retry-worst-case-cost", format:"decimal",
+    prompt:"架空の決まりとして、1回の試行では入力の全量が課金され、出力は生成された分だけ課金されるものとする。入力200000トークン（単価400円/100万トークン）で、正常なら出力2000トークン（単価1000円/100万トークン）を返す呼び出しがある。1回目は途中でタイムアウトし、出力1000トークンを生成したところで止まったが、その分は課金される。2回目は再試行で正常に完了したとき、1リクエスト分の最悪の課金（円）を求める",
+    hint:"タイムアウトした1回目も、入力の全量と生成された出力1000トークン分が課金されます。成功した2回目の全量をそれに足します。",
+    wrong:"成功した再試行だけの82円や、タイムアウトした試行も出力2000トークン分全額で計算した164円になっていませんか。1回目の出力は1000トークン分だけです。",
+    explanation:"入力料金は200000÷1000000×400=80円です。1回目は80+1000÷1000000×1000=81円、成功した2回目は80+2000÷1000000×1000=82円で、合計は81+82=163円です。",
+    accept:["163"], reject:["82","164"] },
+  { id:"deadline-only-cheapest-monthly", format:"decimal",
+    prompt:"架空の料金で、月5000回の呼び出しがあり、1回は入力100000トークン、出力2000トークンを使う。速い方式はTTFT0.5秒、生成速度200トークン/秒で、入力単価500円/100万トークン、出力単価2000円/100万トークンである。安い方式はTTFT0.5秒、生成速度50トークン/秒で、入力単価200円/100万トークン、出力単価800円/100万トークンである。1回の応答時間の上限は15秒であるとき、上限を満たす方式の月額料金（円）を求める",
+    hint:"まず方式ごとに1回の応答時間（TTFT＋出力÷生成速度）を求めて上限15秒で絞ります。そのうえで、残った方式の1回料金を求めて月5000回分にします。",
+    wrong:"応答時間を無視して安い方式を選んだ108000円や、月額にせず1回料金の54円で止まっていませんか。安い方式は上限15秒を満たしません。",
+    explanation:"速い方式の応答時間は0.5+2000÷200=10.5秒で上限内です。安い方式は0.5+2000÷50=40.5秒で上限を超えます。速い方式の1回料金は100000÷1000000×500+2000÷1000000×2000=50+4=54円で、月額は54×5000=270000円です。",
+    accept:["270000"], reject:["108000","54"] },
+  { id:"both-caps-cheapest-feasible", format:"decimal",
+    prompt:"架空の料金で、月4000回の呼び出しがあり、1回は入力100000トークン、出力1000トークンを使う。方式AはTTFT0.5秒、生成速度250トークン/秒で、入力単価600円/100万トークン、出力単価3000円/100万トークンである。方式BはTTFT1秒、生成速度100トークン/秒で、入力単価300円/100万トークン、出力単価1500円/100万トークンである。方式CはTTFT1秒、生成速度40トークン/秒で、入力単価100円/100万トークン、出力単価500円/100万トークンである。応答時間の上限は15秒、月額予算の上限は200000円であるとき、両方の上限を満たす方式のうち最も安い方式の月額料金（円）を求める",
+    hint:"方式ごとに1回の応答時間と月額（1回料金×4000回）をそろえます。応答時間が上限を超える方式と、月額が予算を超える方式を除き、残った中で最も安いものを選びます。",
+    wrong:"時間を無視して最も安い方式Cを選んだ42000円や、予算を無視して最も速い方式Aを選んだ252000円になっていませんか。両方の上限を満たすのは方式Bだけです。",
+    explanation:"応答時間はAが0.5+1000÷250=4.5秒、Bが1+1000÷100=11秒、Cが1+1000÷40=26秒です。月額はAが(60+3)×4000=252000円で予算超過、Bが(30+1.5)×4000=126000円、Cが(10+0.5)×4000=42000円で時間超過です。両方を満たすのはBで、月額は126000円です。",
+    accept:["126000"], reject:["42000","252000"] },
+  { id:"parallel-workers-for-deadline", format:"decimal",
+    prompt:"架空のシステムでは、180件のリクエストが同時に届く。1台のワーカーは1件ずつ順番に処理し、1件の処理時間は6秒である。すべてのワーカーは同時に開始し、180件すべてを30秒以内に終わらせなければならない。必要なワーカー数（台）を求める",
+    hint:"1台が30秒で処理できる件数（30÷6）を求めます。全件数180をその件数で割ると、必要なワーカー数が分かります。",
+    wrong:"1件ずつ専用の180台や、180÷6の30台になっていませんか。30台では1台が6件処理して36秒かかり、30秒を超えます。",
+    explanation:"1台は30÷6=5件を処理できます。180÷5=36台必要です。30台では1台あたり6件で6×6=36秒かかり、締切を超えます。",
+    accept:["36"], reject:["180","30"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 105、8.5）。単位やカンマは不要です";
+const PLACEHOLDER = "例: 105";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 105, 105.0, 0105 and 62.50, 62.5 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(200000/100000+1000/100 === 12, "single call time");
+console.assert(4*(0.5+300/100) === 14, "sequential steps time");
+console.assert(Math.max(0.5+500/100, 0.5+800/100, 0.5+200/100) === 8.5, "parallel wait-all time");
+console.assert((12-1)*50 === 550, "max output within deadline");
+console.assert((200000*400/1000000+1000*1000/1000000)+(200000*400/1000000+2000*1000/1000000) === 163, "retry worst-case cost");
+console.assert(0.5+2000/200 === 10.5 && 0.5+2000/50 === 40.5, "deadline-only times");
+console.assert((100000*500/1000000+2000*2000/1000000)*5000 === 270000, "deadline-only monthly");
+console.assert((100000*200/1000000+2000*800/1000000)*5000 === 108000, "cheap monthly rejected");
+console.assert(0.5+1000/250 === 4.5 && 1+1000/100 === 11 && 1+1000/40 === 26, "both-caps times");
+console.assert((100000*600/1000000+1000*3000/1000000)*4000 === 252000, "both-caps A monthly");
+console.assert((100000*300/1000000+1000*1500/1000000)*4000 === 126000, "both-caps B monthly");
+console.assert((100000*100/1000000+1000*500/1000000)*4000 === 42000, "both-caps C monthly");
+console.assert(180/(30/6) === 36, "parallel workers");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

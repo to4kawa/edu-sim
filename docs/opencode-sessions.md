@@ -430,3 +430,13 @@
 | `ses_py-intro-loop` | `lessons/py-intro-loop/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 
 <!-- lessons:end -->
+| `ses_nist-800-63b-password` | `lessons/nist-800-63b-password/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-800-63b-password` |
+| `ses_nist-800-190-container` | `lessons/nist-800-190-container/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-pqc-algorithms` | `lessons/nist-pqc-algorithms/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-cnsa2-timeline` | `lessons/nist-cnsa2-timeline/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-cnsa2-timeline` |
+| `ses_nist-nvd-cve` | `lessons/nist-nvd-cve/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-800-160-sse` | `lessons/nist-800-160-sse/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-800-171-spray` | `lessons/nist-800-171-spray/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-800-171-spray` |
+| `ses_nist-hash-signature-pqc` | `lessons/nist-hash-signature-pqc/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-hash-signature-pqc` |
+| `ses_nist-800-207-terms` | `lessons/nist-800-207-terms/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_nist-maturity-cmmi` | `lessons/nist-maturity-cmmi/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |

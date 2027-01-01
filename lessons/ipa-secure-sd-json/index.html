@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web アプリの JSON 入力を安全に読む（パースの注意）</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 2px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 10px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Web アプリの JSON 入力を安全に読む（パースの注意） <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>はじめに</summary>
+      <p><strong>できるようになること:</strong> JSONを読めることと正しく使えることの違い、重複や特殊キー、大きな数、想定外項目の扱いを見分けられます。</p>
+      <p><strong>進め方:</strong> 資料を見て選択肢を選び、「回答」を押します。不正解時は選んだ選択肢ごとの理由が表示されます。</p>
+      <p><strong>解く順番:</strong> 順不同です。再読み込みで最初に戻ります。</p>
+    </details>
+    <details class="card">
+      <summary>前提知識と読み方の決まり</summary>
+      <p><strong>前提知識:</strong> 前教材「テスト戦略の設計」（sw-testing-strategy）で層ごとの配分を設計しました。本教材はその続きとして、テスト対象になりうる入力である JSON の読み方の注意を確認します。</p>
+      <p><strong>読み方の決まり:</strong> 単一選択では正しいものを1つ、複数選択ではあてはまるものをすべて選んで「回答」ボタンを押してください。未選択のときは判定しません。選択を書き直すと、その問題の判定は消えます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。選択中の表示は、正誤を示唆しない中立の色です。</p>
+      <p><strong>前提:</strong> JSON の基本形（オブジェクト・配列・文字列・数値・true・false・null）は資料で示します。数値の精度や重複キーの結果など、node の JSON.parse で検算した結果は各問題文に前提として書いています。他の処理系でも同じになるとは断定しません。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>資料（規則と8題の一覧）</h2>
+      <div class="docsec">
+        <h3>JSON とパースの規則（要点）</h3>
+        <p><strong>読めることと正しいこと:</strong> JSON として読め<wbr>ても、型・必須項目・範囲・長さが仕様どおりとは限りません。文字列 \"10\" は文字列のまま残ります。</p>
+        <p><strong>厳密な形:</strong> 文字列は二重引用符で囲みます。末尾カンマ・単一引用符・引用符なしのキー・コメントは厳密な JSON の形ではありません。</p>
+        <p><strong>重複する名前:</strong> 同じ名前が重複すると、検査する側と使う側で見る値がずれる恐れがあります。node では後ろの値が残りました。重複は拒否するのが安全側です。</p>
+        <p><strong>特殊なキーとマージ:</strong> __proto__ を含む入力は、パースだけでは自身のプロパティとして読まれます。再帰的なマージで既存オブジェクトへコピーする形では影響が広がるため、マージ前に特殊なキーを拒否・除外します。</p>
+        <p><strong>数値:</strong> この環境の倍精度数値では、大きな整数の精度落ちと Infinity が起きます。有限・整数・範囲を確かめ、厳密な値の表し方を仕様で決めます。</p>
+        <p><strong>表示と想定外項目:</strong> JSON の文字列はデータのままです。表示先に合わせてエスケープします。更新では許可リストにある項目だけを反映し、権限はサーバ側で確かめます。</p>
+        <p><strong>大きさと失敗:</strong> 本文サイズ・文字列長・入れ子の深さに上限を決めます。読めない入力は空で続行せず、全体を拒否して何も反映しません。</p>
+      </div>
+      <div class="tablewrap"><table id="dataTable"></table></div>
+      <p class="note">JSON の例とコード片はすべて架空です。node の JSON.parse で検算した結果は各問題文に前提として書いています。</p>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>用語の早見表</summary>
+      <p><strong>パース:</strong> JSON の文字列を、オブジェクトや配列などのデータとして読み取ること。読めること自体は中身の正しさを保証しません。</p>
+      <p><strong>許可リスト:</strong> 更新してよい項目だけを決めて並べた一覧。想定外の項目を反映しないための土台です。</p>
+      <p><strong>マージ:</strong> 読んだオブジェクトの項目を、既存のオブジェクトへコピーして合わせる処理。再帰的に潜む形では特殊なキーの影響が広がります。</p>
+      <p><strong>エスケープ:</strong> 表示先で特別な意味を持つ文字を、データとして読まれる形に置き換えること。表示先ごとに必要な形が違います。</p>
+      <p><strong>フェイルクローズド（失敗時は拒否）:</strong> 読めない入力を空や推測で続行せず、全体を拒否して何も反映しない扱いです。</p>
+      </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"parse-not-validate", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"JSON として読めたあとに残る確認として正しいものを1つ選ぶ",
+    material:"架空の注文 API です。node の JSON.parse で {\"qty\":\"10\",\"unitPrice\":100} はエラーなく読み取れます。ただし qty は文字列 \"10\" のままで、qty + 5 と計算すると数値の15ではなく文字列 \"105\" になります。数量として使う前に確かめることとして正しいものを選びます。",
+    hint:"エラーなく読めたことと、文字列と数値が同じように計算できることは別です。qty の型が何になっているかを見ます。",
+    explanation:"正解は b です。JSON として読めることと、qty が数量として使えることは別であり、型・範囲・整数かどうかを読み取り後に確かめる必要があります。a のように読めただけで信じると連結が起き、c や d のように形式が合うことから中身まで仕様どおりとはいえません。",
+    choices:[
+      { key:"a", text:"qty は読めたので、数値としてそのまま信じてよい", why:"qty は文字列 \"10\" のままです。+5 は数値の15ではなく文字列 \"105\" の連結になります。" },
+      { key:"b", text:"qty が文字列のままになっていないか、型と範囲と整数かどうかを確かめる", why:"読めることと数量として使えることは別です。型と範囲の確認が残ります。" },
+      { key:"c", text:"JSON の文字列も数値も、足し算では同じように計算されることが保証される", why:"この環境では文字列との足し算は連結になります。同じ計算になる保証はありません。" },
+      { key:"d", text:"エラーがなければ、中身はすべて仕様どおりである", why:"形式が合うことから、型や範囲まで仕様どおりとはいえません。" } ] },
+  { id:"strict-json-forms", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"厳密な JSON の形について正しいものを1つ選ぶ",
+    material:"次の形は、いずれも JSON の厳密な書き方から外れます。末尾にカンマを付けた形、キーや文字列を単一引用符で囲んだ形、引用符なしのキー、末尾にコメントを付けた形です。node の JSON.parse では、いずれも例外で拒否されることを検算しました。厳密な JSON の形として正しいものを選びます。",
+    hint:"文字列を囲む記号、カンマの位置、コメントが JSON の一部かどうかを見ます。",
+    explanation:"正解は a です。文字列は二重引用符で囲み、末尾カンマやコメントを付けないのが厳密な JSON の形であり、上記の形は拒否されます。b や c、d のように緩い形も常に受理されるとは材料からは設定できません。",
+    choices:[
+      { key:"a", text:"文字列は二重引用符で囲み、末尾カンマやコメントを付けない形が JSON であり、上記は拒否される", why:"厳密な JSON の形は二重引用符で囲み、末尾カンマやコメントを付けません。上記は拒否されます。" },
+      { key:"b", text:"単一引用符で囲んでも、二重引用符と同じく JSON の文字列として常に受理される", why:"単一引用符の形はこの検算では拒否されました。常に受理されるとはいえません。" },
+      { key:"c", text:"末尾カンマがあっても意味が同じであれば、JSON として正しい形である", why:"末尾カンマの形はこの検算では拒否されました。厳密な形には含まれません。" },
+      { key:"d", text:"コメントを付けても、パーサが自動で取り除いて常に受理することが保証される", why:"コメント付きの形はこの検算では拒否されました。自動で取り除く保証はありません。" } ] },
+  { id:"duplicate-keys", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"同じ名前のキーが重複した JSON の扱いとして正しいものを1つ選ぶ",
+    material:"架空の権限チェックです。入力は {\"role\":\"user\",\"role\":\"admin\"} で、同じ role という名前が重複しています。node の JSON.parse ではエラーにならず、後ろの admin が残ることを検算しました。前の検査だけが最初の user を見て、後で使う側が admin を見ると、判断がずれます。重複した入力の扱いとして正しいものを選びます。",
+    hint:"重複したときに、どちらの値が残るかと、検査する側と使う側で見る値が同じになるかを見ます。",
+    explanation:"正解は b です。この環境では後ろの値が残るため、検査と利用で見る値がずれる恐れがあります。a のように常にエラーになるわけではなく、c のように最初の値が残ることも保証されず、d のように両方が残るわけでもありません。重複は拒否するのが安全側です。",
+    choices:[
+      { key:"a", text:"重複は常にエラーになり、後ろの値は読まれない", why:"この環境ではエラーにはならず、後ろの admin が残りました。" },
+      { key:"b", text:"この環境では後ろの値が残るため、検査と利用でずれが生じうる。重複は拒否するのが安全である", why:"後ろの値が残るため、見る値がずれる恐れがあります。重複を拒否します。" },
+      { key:"c", text:"最初の値が常に残ることが、JSON で保証されている", why:"最初の値が残る保証はありません。この環境では後ろの値が残りました。" },
+      { key:"d", text:"user と admin の両方が、配列として残る", why:"重複した名前の値が配列として残るわけではありません。後ろの値が残りました。" } ] },
+  { id:"proto-merge-guard", multiple:false, accept:["c"], reject:["a","b"],
+    prompt:"__proto__ を含む JSON をマージするときの注意として正しいものを1つ選ぶ",
+    material:"架空の設定読み込みです。入力は {\"__proto__\":{\"polluted\":123},\"theme\":\"dark\"} です。node でパースするだけでは、__proto__ はそのオブジェクト自身のプロパティとして読まれ、他のオブジェクトへ polluted は付きません。一方、同じ名前の先へ潜ってコピーする再帰的なマージで空の設定オブジェクトへコピーすると、検算では全体に polluted が付きました。マージするときの注意として正しいものを選びます。",
+    hint:"パースしただけの状態と、既存オブジェクトへ潜ってコピーした状態とで影響が違う点を見ます。どのキーが対象かも見ます。",
+    explanation:"正解は c です。パースだけでは影響せず、再帰的なマージで全体へ値が付く形になるため、マージ前に __proto__ など特殊なキーを拒否・除外し、信頼できない入力を盲目的に深くマージしない必要があります。a のようにパースだけで全体が汚染されるわけではなく、b や d のようにデータだけだから安全ともいえません。",
+    choices:[
+      { key:"a", text:"パースするだけで、すべてのオブジェクトに polluted が付く", why:"パースだけでは自身のプロパティとして読まれ、全体へは付きませんでした。" },
+      { key:"b", text:"JSON はデータだけを読むので、どんな形でコピーしても安全である", why:"再帰的なマージでは全体へ値が付く形になりました。コピーの形で影響が変わります。" },
+      { key:"c", text:"マージする前に __proto__ など特殊なキーを拒否・除外し、信頼できない入力を盲目的に深くマージしない", why:"特殊なキーをマージ前に弾くことで、既存オブジェクトへの影響を防げます。" },
+      { key:"d", text:"theme のような普通の項目が隣にあれば、__proto__ があっても深いマージは常に安全である", why:"普通の項目が隣にあっても、特殊なキーを含む入力のマージ自体が問題になります。" } ] },
+  { id:"number-precision-range", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"大きな数を含む JSON 数値の読み方として正しいものを1つ選ぶ",
+    material:"本教材では JavaScript の数値（倍精度浮動小数点）で読む前提で検算します。node の JSON.parse では、9007199254740993 は 9007199254740992 になり、1e400 は Infinity になります。金額や個数を数値で受け取る注文 API を考えます。大きな数の読み方として正しいものを選びます。",
+    hint:"元の整数がそのまま残るか、大きすぎる数は有限の数として表せるかを見ます。確かめ方が問題です。",
+    explanation:"正解は b です。この環境では精度落ちと Infinity が起き得るため、有限・整数・範囲を確かめ、厳密さが必要な値の表し方を仕様で決める必要があります。a のように常に正確に保持されるわけではなく、c のように飽和する保証もなく、d のように Infinity をそのまま数量として使えるとはいえません。",
+    choices:[
+      { key:"a", text:"JSON の数値は、桁が大きくても元の整数を常にそのまま正確に保持する", why:"この環境では9007199254740993が9007199254740992になりました。常に正確とはいえません。" },
+      { key:"b", text:"精度落ちや Infinity が起き得るので、有限・整数・範囲を確かめ、厳密な値の表し方を仕様で決める", why:"有限・整数・範囲の確認と、厳密な値の表し方を仕様で決める必要があります。" },
+      { key:"c", text:"1e400 は、最大値で止まる（飽和する）ことが保証される", why:"飽和する保証はありません。この環境では Infinity になりました。" },
+      { key:"d", text:"Infinity になっても、個数や金額としてそのまま使ってよい", why:"Infinity は有限の数量ではありません。そのまま使うわけにはいきません。" } ] },
+  { id:"output-context-encoding", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"JSON で受けた文字列を表示するときの注意として正しいものを1つ選ぶ",
+    material:"架空のコメント表示です。入力は {\"comment\":\"<svg onload=alert(1)>\"} で、node の JSON.parse では comment がそのままの文字列として残ることを検算しました。表示側は、その文字列をエスケープせずに HTML へ埋め込んでいます。表示するときの注意として正しいものを選びます。",
+    hint:"JSON で読んだあとの文字列が、HTML として無害な形に変わっているかを見ます。表示先の種類も見ます。",
+    explanation:"正解は b です。JSON の文字列はデータのまま残るため、表示先が HTML であればその文脈に合わせたエスケープが必要です。a のように読んだ時点で無害になるわけではなく、c のようにどの表示先でもエスケープ不要とはいえず、d のように入力時だけの扱いから出力が常に安全とはなりません。",
+    choices:[
+      { key:"a", text:"JSON で読み込んだ時点で、HTML として無害な形に変換される", why:"文字列はそのまま残りました。読んだだけで HTML として無害にはなっていません。" },
+      { key:"b", text:"表示先の文脈に合わせてエスケープする。JSON で読めたことは表示の安全性を保証しない", why:"表示先に合わせたエスケープが必要です。JSON で読めたことだけでは保証できません。" },
+      { key:"c", text:"JSON で受けた文字列は、どの表示先でもエスケープ不要である", why:"HTML へ埋め込む場合は、その文脈に合わせたエスケープが必要です。" },
+      { key:"d", text:"入力時に < を含む文字列を拒否すれば、表示時のエスケープは常に不要である", why:"入力時の扱いだけから、すべての表示先でエスケープ不要とはいえません。" } ] },
+  { id:"unexpected-fields-allowlist", multiple:true, accept:["a","b","e"], reject:["a,b","a,b,e,c"],
+    prompt:"受け取った JSON をユーザー情報へ反映するときの不足をすべて選ぶ",
+    material:"架空の表示名更新 API です。想定する入力は {\"displayName\":\"新しい名前\"} のはずですが、送信側は {\"displayName\":\"新しい名前\",\"isAdmin\":true,\"role\":\"admin\",\"id\":999} も送れます。node の JSON.parse では、isAdmin や id のような想定外の項目もそのまま読まれることを検算しました。現在コードは、読んだオブジェクトのキーをすべてユーザーオブジェクトへコピーします。不足している点をすべて選びます。",
+    hint:"想定した displayName と、一緒に送れる項目とを分けます。権限を変える項目と識別子がコピーされた場合に何が起きるかを見ます。",
+    explanation:"正解は a、b、e です。想定外の権限・識別子までコピーされうるため、更新してよい項目を許可リストで限定し、権限の変更はサーバ側で権限を確認する必要があります。c のように型が合うだけで信頼できず、d のように表示名の長さだけでは不十分で、f のように想定外のキーが自動で除外される保証はありません。",
+    choices:[
+      { key:"a", text:"想定外の isAdmin や id のような権限・識別子までコピーされ、利用者が権限や識別子を変えられる恐れがある", why:"すべてのキーをコピーするため、権限や識別子まで変えられる恐れがあります。不足に当たります。" },
+      { key:"b", text:"更新してよい項目を決め、許可リストにある項目だけを反映する確認が不足している", why:"反映する項目を許可リストで限定する確認が不足しています。不足に当たります。" },
+      { key:"c", text:"isAdmin などが true や false の型で合えば、送信側の値を信頼してよい", why:"型が合うことと、送ってよい項目であることは別の確認です。信頼できません。" },
+      { key:"d", text:"表示名の長さだけ確かめれば、想定外の項目は問題にならない", why:"長さの確認だけでは、想定外の権限項目までコピーされる問題は防げません。" },
+      { key:"e", text:"権限の変更はサーバ側で、その変更をしてよい権限があるか確かめる確認が不足している", why:"権限の変更はサーバ側で確認する必要がありますが、その確認が不足しています。不足に当たります。" },
+      { key:"f", text:"JSON で読める形であれば、想定外のキーが含まれても自動で除外される保証がある", why:"想定外の項目もそのまま読まれました。自動で除外される保証はありません。" } ] },
+  { id:"size-limit-fail-closed", multiple:true, accept:["a","b","e"], reject:["a,b","a,b,e,c"],
+    prompt:"大きな入力と読めない入力の扱いで不足している点をすべて選ぶ",
+    material:"架空の受け付け API です。本文サイズの上限を決めず、長い文字列や深い入れ子もそのまま読み、JSON.parse が失敗したら空のオブジェクトを代わりに使って処理を続け、保存まで進みます。深さ100の入れ子はそのまま読めることを node で検算しました。不足している点をすべて選びます。",
+    hint:"使う前に大きさと深さを止める確認があるか、読めなかった場合に何も反映せず止まるかを見ます。保存してから確かめるのでは遅い点も見ます。",
+    explanation:"正解は a、b、e です。本文サイズ・文字列長・入れ子深さの上限を決め、超える入力は使う前に拒否する必要があります。読めない入力は空で続行せず全体を拒否し、何も反映しない必要があります。c のように保存できれば影響がないわけではなく、d のように一部を推測して続行すべきでもなく、f のように保存後の確認では使用前の拒否と同じとはいえません。",
+    choices:[
+      { key:"a", text:"本文サイズや文字列長や入れ子の深さに上限を決め、超える入力は使う前に拒否する確認が不足している", why:"上限を決めて使う前に拒否する確認が不足しています。不足に当たります。" },
+      { key:"b", text:"読み取りに失敗した入力を空のオブジェクトで続行せず、全体を拒否する扱いが不足している", why:"失敗した入力は全体を拒否する必要がありますが、その扱いが不足しています。不足に当たります。" },
+      { key:"c", text:"大きな本文でも保存できれば、メモリや処理時間への影響は考えなくてよい", why:"保存できることと、資源への影響がないことは別です。" },
+      { key:"d", text:"読めない入力は、一部を推測して補い、保存まで進めてよい", why:"読めない入力を推測で補って保存すべきではありません。全体を拒否します。" },
+      { key:"e", text:"拒否した入力では何も反映しないことを確かめる確認が不足している", why:"拒否した入力は何も反映しない必要がありますが、その確認が不足しています。不足に当たります。" },
+      { key:"f", text:"上限は保存したあとに確かめれば、使う前に拒否するのと同じである", why:"保存してからでは、使う前の拒否と同じにはなりません。" } ] }
+];
+/* TASKS:END */
+
+// Fictional JSON inputs (all examples are invented for this lesson; node results are stated in each material).
+const CASES = [
+  { label:"1", scene:"qty が文字列 \"10\" の JSON", assumption:"node の JSON.parse 前提", result:"読めても文字列のままで、足すと連結する" },
+  { label:"2", scene:"末尾カンマ・単一引用符・コメントなどの緩い形", assumption:"厳密な JSON の形", result:"node の JSON.parse では例外で拒否される" },
+  { label:"3", scene:"role が重複する JSON", assumption:"node の JSON.parse 前提", result:"後ろの値が残り、検査と利用がずれる恐れがある" },
+  { label:"4", scene:"__proto__ を含む JSON の再帰マージ", assumption:"教材の架空の再帰マージ前提", result:"パースだけでは影響せず、マージで全体へ値が付く形になる" },
+  { label:"5", scene:"9007199254740993 と 1e400", assumption:"JavaScript の倍精度数値前提", result:"精度落ちと Infinity になりうる" },
+  { label:"6", scene:"HTML の断片を含むコメント文字列", assumption:"node の JSON.parse 前提", result:"文字列のまま残り、表示先のエスケープが要る" },
+  { label:"7", scene:"isAdmin や id を含む更新用 JSON", assumption:"架空の更新 API 前提", result:"想定外項目もそのまま読まれ、コピーすると権限に及ぶ" },
+  { label:"8", scene:"大きな本文・深い入れ子・読めない入力", assumption:"上限を決めない架空の API 前提", result:"上限で拒否し、失敗時は全体を拒否して何も反映しない" }
+];
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+// Numeric and parsing checks under the stated node / JavaScript assumptions.
+{
+  const throwsParse = s => { try { JSON.parse(s); return false; } catch (e) { return true; } };
+  console.assert(JSON.parse("{\"qty\":\"10\"}").qty + 5 === "105", "qty string concatenates instead of adding");
+  console.assert(throwsParse("{\"a\":1,}"), "trailing comma is rejected");
+  console.assert(throwsParse("{'a':1}"), "single-quoted key is rejected");
+  console.assert(throwsParse("{a:1}"), "unquoted key is rejected");
+  console.assert(throwsParse("{\"a\":1} // comment"), "trailing comment is rejected");
+  console.assert(JSON.parse("{\"role\":\"user\",\"role\":\"admin\"}").role === "admin", "duplicate key: last value wins in node");
+  const pp = JSON.parse("{\"__proto__\":{\"polluted\":123},\"theme\":\"dark\"}");
+  console.assert(Object.prototype.hasOwnProperty.call(pp, "__proto__"), "__proto__ is an own property after parse");
+  console.assert({}.polluted === undefined, "parse alone does not pollute other objects");
+  console.assert(Object.keys(pp).includes("__proto__"), "__proto__ key is visible and must be filtered before merging");
+  console.assert(JSON.parse("9007199254740993") === 9007199254740992, "large integer loses precision in this environment");
+  console.assert(JSON.parse("1e400") === Infinity, "1e400 becomes Infinity in this environment");
+  console.assert(Number.isFinite(JSON.parse("1e400")) === false, "Infinity is not finite");
+  console.assert(JSON.parse("{\"comment\":\"<svg onload=alert(1)>\"}").comment.includes("<svg"), "parsed comment string stays raw data");
+  console.assert(JSON.parse("{\"displayName\":\"A\",\"isAdmin\":true}").isAdmin === true, "unexpected fields are parsed as-is");
+  console.assert(Array.isArray(JSON.parse("[".repeat(100) + "]".repeat(100))), "deep nesting parses, so apps need their own limit");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+(function renderData(){
+  const head = el("tr", {},
+    el("th", {}, "題"),
+    el("th", {}, "JSON の例（架空）"),
+    el("th", {}, "想定"),
+    el("th", {}, "結果"));
+  const body = CASES.map(e => el("tr", {},
+    el("td", {}, e.label),
+    el("td", {}, e.scene),
+    el("td", {}, e.assumption),
+    el("td", {}, e.result)));
+  $("dataTable").append(el("caption", {}, "8題の JSON の例と結果の一覧"), el("thead", {}, head), el("tbody", {}, ...body));
+})();
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "あてはまるものをすべて選ぶ" : "1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "対象節: "), task.material),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

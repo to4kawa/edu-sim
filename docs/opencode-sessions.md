@@ -480,3 +480,13 @@
 | `ses_ipa-vulnerability-report` | `lessons/ipa-vulnerability-report/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_ipa-internet-watch` | `lessons/ipa-internet-watch/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_ipa-security-10hints` | `lessons/ipa-security-10hints/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-sd-json` | `lessons/ipa-secure-sd-json/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-sd-session` | `lessons/ipa-secure-sd-session/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-sd-file` | `lessons/ipa-secure-sd-file/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-sd-redirect` | `lessons/ipa-secure-sd-redirect/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-secure-sd-crypto-use` | `lessons/ipa-secure-sd-crypto-use/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-top-10-trend` | `lessons/ipa-top-10-trend/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-isms-vs-isms` | `lessons/ipa-isms-vs-isms/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-e-learning-methods` | `lessons/ipa-e-learning-methods/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-sqip` | `lessons/ipa-sqip/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-untrusted-source` | `lessons/ipa-untrusted-source/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |

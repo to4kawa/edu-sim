@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>偽の警告と偽サポートを見分ける</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .matrixwrap{overflow-x:auto;min-width:0}
+  table.matrix{border-collapse:collapse;width:100%;font-size:12px;min-width:640px}
+  table.matrix caption{text-align:left;color:var(--dim);font-size:12px;padding:0 0 6px}
+  table.matrix th,table.matrix td{border:1px solid var(--line);padding:6px 7px;vertical-align:top;overflow-wrap:anywhere}
+  table.matrix thead th{background:#0b0f16;color:var(--text)}
+  table.matrix td{background:var(--panel2);color:var(--dim)}
+  table.matrix td.rowhead{color:var(--text);font-weight:600;min-width:84px;white-space:nowrap}
+  table.matrix td.okcell{color:var(--text)}
+  table.matrix td.badcell{color:var(--warn);background:#241d10}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>偽の警告と偽サポートを見分ける <span data-version="1.0.0">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p><strong>できるようになること:</strong> 赤い警告や偽サポートの電話・メールを見分け、表示された番号やリンクを使わずに自分から確かめる方法が分かります。</p>
+      <p><strong>進め方:</strong> §3の例（E1〜E8）を読み、各問で当てはまるものをすべて選んで「回答」を押します。</p>
+      <p><strong>解く順番:</strong> 順不同です。</p>
+    </details>
+    <details id="guide2" class="card guide">
+      <summary>前提知識・記録について</summary>
+      <p><strong>前提知識:</strong> 前提教材 sec-password-intro（パスワードと2段階の確認）を終えていると読み進めやすくなります。パスワードの使い回しの危険や、確認コードを他人に教えない理由を学んだ続きとして、偽の画面への入力と入力後の対応を読み取ります。根拠は下の例（E1〜E8）と§2の観点の定義だけにし、一般知識や特定製品の情報で補わないでください。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。人・会社・銀行・宅配業者の名称はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>場面と表示・連絡の例（架空）</h2>
+      <div class="docsec">
+        <h3>§1 場面</h3>
+        <p>のぞみさん（架空）はスマホとパソコンを使っています。ある時期に、警告画面・サポートを名乗る電話・知らないメールが続けて来ました。</p>
+        <p>下の表E1〜E8に、その表示や連絡の内容と、のぞみさんが自分から確かめた記録をまとめています。名称はすべて架空です。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 見方（4つの観点）</h3>
+        <p><strong>急がせる圧力:</strong> 期限を示したり「データが消える」「口座が停止される」「ロックされた」などと脅したりして、その場で動かそうとする表現です。</p>
+        <p><strong>危険な要求:</strong> 表示された番号への電話やQRコードの読み取り、遠隔で画面が見られるソフトの導入、パスワード・確認コード・カード番号の入力、電子ギフトカード番号や振込での支払いを求める要求です。</p>
+        <p><strong>表示と実際の先のずれ:</strong> 表示名やボタン文字と実際のリンク先のずれ、または画面に表示された電話番号・QRコードへその場で誘導する形です。表示名やロゴ、文面のきれいさだけでは本物とは決められず、スペルミスがないことだけでも安全とは決めません。</p>
+        <p><strong>自分から確かめる:</strong> 表示内のリンクや番号を使わず、いつも使う公式アプリを自分で開いて確かめること、手元の契約書類など表示とは別にある連絡先から確かめること、身近な人に相談することです。</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 表示・連絡の例（E1〜E8）</h3>
+        <div class="matrixwrap">
+        <table class="matrix">
+          <caption>列は番号、種別、内容です。各例が§2のどの観点に当たるかを、各問の観点で確かめます。</caption>
+          <thead>
+            <tr><th scope="col">例</th><th scope="col">種別</th><th scope="col">内容</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="rowhead">E1</td>
+              <td>偽警告の全画面表示</td>
+              <td class="badcell">画面全体が赤くなり「ウイルスが5件見つかりました。30分以内に電話しないとデータが消えます」と表示され、大きな電話番号とQRコードがある</td>
+            </tr>
+            <tr>
+              <td class="rowhead">E2</td>
+              <td>サポートを名乗る電話</td>
+              <td class="badcell">「サポート担当です。ウイルスの対処をします。遠隔で画面が見られるソフトを入れてください。料金は電子ギフトカードの番号で払ってください」と言われる</td>
+            </tr>
+            <tr>
+              <td class="rowhead">E3</td>
+              <td>銀行を名乗るメール</td>
+              <td class="badcell">件名は「口座が停止されます」で表示名は「みなと銀行」、ボタン文字は「公式ログイン」だがリンク先の表示は知らない名前の「minato-login.example」で、パスワードと確認コードの入力画面へ進むと書いてある。「24時間以内に確認してください」とある</td>
+            </tr>
+            <tr>
+              <td class="rowhead">E4</td>
+              <td>自分で開いた公式アプリのお知らせ</td>
+              <td class="okcell">いつも使う銀行アプリを自分で開いた画面に「メンテナンスのお知らせ」が表示される。リンクと電話番号はなく、パスワード・確認コード・支払いを求めない</td>
+            </tr>
+            <tr>
+              <td class="rowhead">E5</td>
+              <td>更新完了の小さな通知</td>
+              <td class="okcell">パソコン画面の下に「ブラウザの更新が完了しました」と表示される。閉じるボタンがあり、電話・支払い・緊急の入力を求めない</td>
+            </tr>
+            <tr>
+              <td class="rowhead">E6</td>
+              <td>宅配会社を名乗るメール</td>
+              <td class="badcell">表示名は「はやと運輸」で「荷物をお渡しできません。住所とカード番号を入力してください」とあり、リンク先は知らない名前の画面である</td>
+            </tr>
+            <tr>
+              <td class="rowhead">E7</td>
+              <td>ロック画面を装う表示</td>
+              <td class="badcell">「このパソコンはロックされました。解除するには、下の番号に電話して修理代を振り込んでください」と大きな文字で表示される</td>
+            </tr>
+            <tr>
+              <td class="rowhead">E8</td>
+              <td>自分から確かめた記録</td>
+              <td class="okcell">のぞみさんはE3のメール内のリンクを押さず、いつも使う公式アプリを自分で開いて、口座停止のお知らせがないか確認した</td>
+            </tr>
+          </tbody>
+        </table>
+        </div>
+        <p>あやしい表示・連絡はE1〜E3・E6・E7の5件です。E4・E5・E8は、表示内の入口を使わずに済む例です。</p>
+      </div>
+      <div class="docsec">
+        <h3>§4 まずすること（まとめ）</h3>
+        <p><strong>表示の中の入口を使わない:</strong> 表示された電話番号にかけたり、QRコードを読み取ったり、メール内のリンクから開いたりしません。全画面の表示は押さずにタブやブラウザを閉じます（閉じなければブラウザ自体を終了します）。</p>
+        <p><strong>電話の要求を断る:</strong> 遠隔で画面が見られるソフトの導入や、電子ギフトカード番号・振込での支払いを求められたら、断って連絡を切ります。</p>
+        <p><strong>自分から確かめる:</strong> いつも使う公式アプリを自分で開いてお知らせを確認したり、手元の契約書類など表示とは別にある連絡先から確かめたり、身近な人に相談したりします。</p>
+        <p><strong>入力してしまったら:</strong> 自分で開いた公式アプリや公式サイトからパスワードを変更し、同じ合言葉を使い回していた他のサービスも変更して、2段階の確認を有効にします。カード番号を入れた場合はカード会社に連絡します。</p>
+      </div>
+    </section>
+    <section>
+      <h2>問題（8問。選択肢を選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>4つの観点の早見表</summary>
+      <p><strong>急がせる圧力:</strong> 期限や「データが消える」「口座停止」「ロックされた」という脅しで、その場で動かそうとします。</p>
+      <p><strong>危険な要求:</strong> 表示番号への電話・QRコード・遠隔ソフト・パスワードや確認コードやカード番号の入力・支払い番号や振込を求めます。</p>
+      <p><strong>表示と実際の先のずれ:</strong> 表示名やボタン文字とリンク先がずれたり、画面に書かれた番号・QRコードへ誘導したりします。ロゴや文面のきれいさだけでは決めません。</p>
+      <p><strong>自分から確かめる:</strong> 表示内の入口を使わず、普段使う公式アプリを自分で開く、手元の資料の連絡先から確かめる、身近な人に相談します。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [{"id":"pressure-threat-messages","multiple":true,"accept":["b","c","f"],"reject":["b,c","b,c,f,e"],"prompt":"急がせる圧力のある表示・連絡をすべて選ぶ","material":"§2の「急がせる圧力」に当たるものだけを選びます。危険な要求があっても、期限や脅しの表現がなければこの問では選びません。","hint":"「30分以内」「24時間以内」「ロックされました」のような、期限や脅しを探します。","explanation":"正解は b、c、f です。E1（b）は「30分以内に電話しないとデータが消えます」、E3（c）は「24時間以内に確認してください」と口座停止を示し、E7（f）は「ロックされました。解除するには振り込んでください」と脅して急がせています。aのE4とdのE5は急がせる表現がありません。eのE6はカード番号の入力を求めますが期限や脅しの表現はなく、gのE2は遠隔ソフトと支払い番号を求めますが、この問の圧力には当たりません。","choices":[{"key":"a","text":"E4 自分で開いた公式アプリのお知らせ（リンク・電話番号なし）","why":"自分で開いたアプリ内の知らせで、急がせる期限や脅しの表現はありません。"},{"key":"b","text":"E1 偽警告の全画面表示（30分以内・データが消えます）","why":"期限と「データが消えます」という脅しで、その場で電話させようとしています。"},{"key":"c","text":"E3 銀行を名乗るメール（24時間以内・口座停止）","why":"「24時間以内」と口座停止で急がせて、リンク先の入力画面へ進ませようとしています。"},{"key":"d","text":"E5 更新完了の小さな通知（閉じるボタンあり）","why":"更新が終わった知らせだけで、期限や脅しはありません。"},{"key":"e","text":"E6 宅配会社を名乗るメール（住所とカード番号の入力を求める）","why":"カード番号の入力を求める危険はありますが、期限や脅しの表現はこの問の圧力には当たりません。"},{"key":"f","text":"E7 ロック画面を装う表示（ロックされました・振り込みを求める）","why":"ロックしたかのように脅して、電話と振り込みを急がせようとしています。"},{"key":"g","text":"E2 サポートを名乗る電話（遠隔ソフトと支払い番号を求める）","why":"遠隔ソフトと支払い番号を求めますが、期限や脅しの表現はこの問の圧力には当たりません。"}]},{"id":"dangerous-request-messages","multiple":true,"accept":["b","d","e","f","g"],"reject":["b,d,e,f","a,b,d,e,f,g"],"prompt":"危険な要求のある表示・連絡をすべて選ぶ","material":"§2の「危険な要求」に当たるものだけを選びます。表示された番号への電話、遠隔ソフト、秘密の入力、支払い番号や振込のいずれかを求めるものを選びます。","hint":"「何をさせよう・入力させよう・払わせようとしているか」を見ます。求め方が電話なのか入力なのかは問いません。","explanation":"正解は b、d、e、f、g です。E2（b）は遠隔ソフトの導入と電子ギフトカード番号を求め、E6（d）は住所とカード番号の入力を求め、E1（e）は表示された電話番号とQRコードへ誘導し、E3（f）はパスワードと確認コードの入力画面へ進ませ、E7（g）は表示番号への電話と修理代の振り込みを求めています。aのE5とcのE4はいずれも危険な要求は求めていません。","choices":[{"key":"a","text":"E5 更新完了の小さな通知（電話・支払い・緊急入力なし）","why":"閉じるだけの通知で、電話も入力も支払いも求めていません。"},{"key":"b","text":"E2 サポートを名乗る電話（遠隔ソフトと電子ギフトカード番号）","why":"遠隔で画面が見られるソフトを入れさせ、料金をギフトカード番号で払わせようとしています。"},{"key":"c","text":"E4 自分で開いた公式アプリのお知らせ（秘密の入力を求めない）","why":"自分で開いたアプリ内の知らせで、パスワードや支払いを求めていません。"},{"key":"d","text":"E6 宅配会社を名乗るメール（住所とカード番号の入力）","why":"知らないリンク先で住所とカード番号を入力させようとしています。"},{"key":"e","text":"E1 偽警告の全画面表示（大きな電話番号とQRコード）","why":"画面に書かれた電話番号へ電話させたり、QRコードを読ませたりしようとしています。"},{"key":"f","text":"E3 銀行を名乗るメール（パスワードと確認コードの入力画面）","why":"リンク先でパスワードと確認コードを入力させようとしています。"},{"key":"g","text":"E7 ロック画面を装う表示（電話と修理代の振り込み）","why":"表示された番号への電話と、修理代の振り込みを求めています。"}]},{"id":"source-mismatch-messages","multiple":true,"accept":["a","c","e","f"],"reject":["a,c,e","a,b,c,e,f"],"prompt":"表示と実際の先がずれる表示・連絡をすべて選ぶ","material":"§2の「表示と実際の先のずれ」に当たるものだけを選びます。表示名やボタン文字と実際のリンク先の違い、または画面に書かれた電話番号・QRコードへ誘導する形を選びます。","hint":"「見えている名前や文字」と「実際に開く先・かける先」が合っているかを見ます。電話の名乗りだけで画面表示のずれがないものはこの問では選びません。","explanation":"正解は a、c、e、f です。E6（a）は知らない名前のリンク先で入力させようとし、E1（c）は大きな電話番号とQRコードを表示してそこへ誘導し、E3（e）はボタン文字は「公式ログイン」でもリンク先の表示が知らない名前で、E7（f）は表示された番号への電話を求めています。bのE4は自分で開いたアプリ内でリンクがなく、gのE8はメール内リンクを使わずに自分でアプリを開いた記録で、このずれには当たりません。dのE2は電話の名乗りだけでは本物か分かりませんが、画面のリンク先や表示連絡先のずれではありません。","choices":[{"key":"a","text":"E6 宅配会社を名乗るメール（知らない名前のリンク先）","why":"表示名は宅配会社でも、リンク先は知らない名前の画面で、表示と実際の先がずれています。"},{"key":"b","text":"E4 自分で開いた公式アプリのお知らせ（リンクなし）","why":"自分で開いたアプリ内の表示で、知らないリンク先への誘導はありません。"},{"key":"c","text":"E1 偽警告の全画面表示（大きな電話番号とQRコード）","why":"画面に書かれた電話番号やQRコードへその場で誘導する形です。表示だけではその先が公式か確かめられません。"},{"key":"d","text":"E2 サポートを名乗る電話（名乗りだけで画面表示なし）","why":"電話の名乗りだけでは本物か分かりませんが、画面のリンク先や表示連絡先のずれではありません。"},{"key":"e","text":"E3 銀行を名乗るメール（ボタン文字とリンク先のずれ）","why":"ボタン文字は「公式ログイン」でも、リンク先の表示は知らない名前で、表示と実際の先がずれています。"},{"key":"f","text":"E7 ロック画面を装う表示（下の番号へ電話を求める）","why":"画面に表示された番号へ電話させる形で、その番号が公式かどうかは表示だけでは確かめられません。"},{"key":"g","text":"E8 自分から確かめた記録（メール内リンクを使わない）","why":"メール内のリンクを使わず、自分で開いたアプリで確かめたため、表示と実際の先のずれには当たりません。"}]},{"id":"verify-by-yourself","multiple":true,"accept":["a","c","f"],"reject":["a,c","a,c,d,f"],"prompt":"あやしい表示や連絡が来たときに、自分から確かめる方法として正しいものをすべて選ぶ","material":"表示の中にあるリンク・番号・QRコードを使わず、表示とは別の入口で確かめる方法だけを選びます。","hint":"「相手が用意した入口」ではなく「自分が普段から使っている入口や手元の資料」を探します。","explanation":"正解は a、c、f です。いつも使う公式アプリを自分で開いてお知らせを確認する（a）、手元の契約書類など表示とは別にある連絡先から確かめる（c）、家族など身近な人に見せて相談する（f）が、自分から確かめる方法です。bは表示された番号へかける方法で、その番号自体が相手のものである可能性を見落とします。dはロゴや文面のきれいさだけで決める方法で、eのQRコードも表示の中の入口のため、正しい確認にはなりません。","choices":[{"key":"a","text":"メールや画面内のリンク・番号を使わず、いつも使う公式アプリを自分で開いて確かめる","why":"自分で開いた普段の入口で確かめるため、表示の中の誘導に頼らずに済みます。"},{"key":"b","text":"表示された電話番号に電話して「公式ですか」と聞く","why":"表示された番号自体が相手のものである可能性があり、その番号で本物かどうかは確かめられません。"},{"key":"c","text":"手元の契約書類など、表示とは別にある連絡先から確かめる","why":"表示とは別に手元にある連絡先から確かめることで、相手が用意した入口を使わずに済みます。"},{"key":"d","text":"ロゴや文面がきれいかどうかだけで本物と決める","why":"見た目や文面のきれいさだけでは送り主は決められません。"},{"key":"e","text":"画面のQRコードを読み取って、そこから確認する","why":"QRコードも表示の中の入口です。読み取った先が公式かどうかは表示だけでは確かめられません。"},{"key":"f","text":"困ったら家族など身近な人に見せて相談する","why":"一人で急いで判断せず、身近な人に見せて相談することで押し切られずに済みます。"}]},{"id":"first-step-fake-warning","multiple":false,"accept":["b"],"reject":["a","c"],"prompt":"全画面の赤い警告とカウントダウン、大きな電話番号が出たときの最初の一手","material":"E1やE7のような全画面の警告表示が出ました。表示の中には電話番号やQRコードがあり、急いで電話するように書いてあります。","hint":"表示の中の入口を使うかどうかが分かれ目です。押す前に画面を閉じる方法を考えます。","explanation":"正解は b です。表示を押さずにタブやブラウザを閉じ（閉じなければブラウザ自体を終了し）、必要ならいつも使う公式アプリを自分で開いて確かめるのが最初の一手です。aは表示された番号へかける方法で、cのQRコードも表示の中の入口です。dは警告を信じて表示の指示通り操作する方法で、相手のペースに乗ってしまいます。","choices":[{"key":"a","text":"表示された電話番号に電話して、指示を聞く","why":"表示された番号が相手のものである可能性があり、かけることで相手の指示を受ける形になります。"},{"key":"b","text":"表示を押さずにタブやブラウザを閉じる（閉じなければブラウザ自体を終了する）","why":"表示の中の入口を使わず画面を閉じることで、急がせる表示から離れられます。"},{"key":"c","text":"QRコードを読み取って開き、対処方法を確認する","why":"QRコードも表示の中の入口です。読み取った先が公式かどうかは表示だけでは確かめられません。"},{"key":"d","text":"警告を信じて、表示の指示どおりに操作する","why":"警告の表示だけでは本物とは決められず、指示どおりに操作すると相手のペースに乗ってしまいます。"}]},{"id":"refuse-fake-support-call","multiple":false,"accept":["d"],"reject":["a","b"],"prompt":"サポートを名乗る電話で、遠隔ソフトの導入と電子ギフトカード番号での支払いを求められたときの対応","material":"E2のような電話がかかってきました。相手は「サポート担当です」と名乗っています。名乗るだけでは本物のサポートかどうかは分かりません。","hint":"画面を見せたり番号を読み上げたりする前に、連絡を断って自分から確かめる選択肢を探します。","explanation":"正解は d です。名乗りだけでは本物とは決めず、遠隔ソフトの導入と支払い番号の読み上げを断って連絡を切り、手元の資料や自分で開いた公式アプリから確かめるのが対応です。aは画面を相手に見せることになり、bは支払いの番号そのものを渡してしまいます。cは料金を下げる交渉で、遠隔操作と支払いの要求自体は残ってしまいます。","choices":[{"key":"a","text":"遠隔で画面が見られるソフトを入れて、画面を見せる","why":"画面を見せると、相手にパソコンの中の様子や操作の入り口を渡すことになります。"},{"key":"b","text":"電子ギフトカードの番号を読み上げる","why":"番号そのものが支払いに使われてしまいます。読み上げてはいけません。"},{"key":"c","text":"料金を安くしてもらえないか交渉する","why":"交渉しても遠隔ソフトの導入と支払い番号の要求は残り、相手の手口に乗る形になります。"},{"key":"d","text":"名乗りを信じず断って連絡を切り、手元の資料や自分で開いた公式アプリから確かめる","why":"断って切り、自分から確かめることで、遠隔操作も支払いも渡さずに済みます。"}]},{"id":"phishing-link-check","multiple":false,"accept":["a"],"reject":["b","c"],"prompt":"ロゴや文面が立派な銀行メールでも、信じずに確かめる理由として合うもの","material":"E3のようなメールが来ました。表示名は銀行名で、ボタンには「公式ログイン」と書いてありますが、リンク先の表示は知らない名前です。","hint":"表示名・ロゴ・文面のきれいさと、実際のリンク先は別々に考えます。","explanation":"正解は a です。表示名やボタン文字と実際のリンク先が違うことがあるため、メール内のリンクから開かず、いつも使う公式アプリを自分で開いて確かめるのが理由に合います。bは表示名だけでは送り主を決められない点を、cはロゴのきれいさだけでは安全と決められない点を、dは文面に間違いがないことだけではフィッシングでないと決められない点を見落としています。","choices":[{"key":"a","text":"リンクの文字や表示名と実際のリンク先が違うことがあるので、メール内の入口ではなく自分で開いた公式アプリで確かめる","why":"表示と実際の先がずれることがあるため、メール内の入口を使わず自分で開いたアプリで確かめます。"},{"key":"b","text":"表示名が銀行の名前なら、送り主は本物である","why":"表示名は見た目に過ぎず、それだけで送り主が本物とは決められません。"},{"key":"c","text":"ロゴがきれいに表示されていれば、公式サイトへ進んでも安全である","why":"ロゴのきれいさだけではリンク先が公式かどうかは決められません。"},{"key":"d","text":"文面に間違いがなければ、フィッシングではない","why":"文面のきれいさだけでは決められません。リンク先や入口で確かめる必要があります。"}]},{"id":"after-fake-page-input","multiple":true,"accept":["b","d","f"],"reject":["b,d","a,b,d,f"],"prompt":"偽の入力画面にパスワードや確認コード、カード番号を入れてしまった後にすべきことをすべて選ぶ","material":"パスワード（自分だけが知っている合言葉）や確認コード（ログイン時に一度だけ届く短い番号）、カード番号を、偽の入力画面に入れてしまった場合を考えます。パスワードの使い回しの危険と、確認コードを他人に教えない理由は前提教材で学んだとおりです。","hint":"影響を広げないための三つの方向を考えます。合言葉を変えること、確認の関門を増やすこと、カードの場合はカード会社へ知らせることです。表示された番号に電話することは含みません。","explanation":"正解は b、d、f です。自分で開いた公式アプリや公式サイトからパスワードを変更し、同じ合言葉を使い回していた他のサービスも変更する（b）、カード番号を入れた場合はカード会社に連絡する（d）、2段階の確認を有効にしてパスワードの使い回しをやめる（f）ことで、影響の拡大を止めます。aの放置では、漏れた合言葉で他のサービスにログインされるおそれが残ります。cは表示された番号へかける方法で、その番号で取り消してもらえる保証はなく、eの秘密にして相談しない方法では、家族やカード会社への連絡が遅れてしまいます。","choices":[{"key":"a","text":"何もせずにそのままにしておく","why":"入れた合言葉や確認コードが使われるおそれが残り、放置では影響を止められません。"},{"key":"b","text":"自分で開いた公式アプリや公式サイトからパスワードを変更し、同じ合言葉を使い回していた他のサービスも変更する","why":"公式の入口から合言葉を変え、使い回し先も変えることで、漏れた合言葉が通る経路を閉じられます。"},{"key":"c","text":"表示された電話番号に電話して、入力を取り消してもらう","why":"表示された番号が相手のものである可能性があり、その番号で取り消してもらえるとは限りません。"},{"key":"d","text":"カード番号を入れた場合は、カード会社に連絡する","why":"カード番号が相手に渡った場合は、カード会社へ知らせることで不正利用への対応を早くできます。"},{"key":"e","text":"入力したことを秘密にして、誰にも相談しない","why":"秘密にすると家族やカード会社への連絡が遅れ、影響を止めるのが難しくなります。"},{"key":"f","text":"2段階の確認を有効にして、パスワードの使い回しをやめる","why":"合言葉だけでなく登録したスマホでも確かめる関門を増やし、使い回しをやめることで影響を広げにくくします。"}]}];
+/* TASKS:END */
+
+// Independent checks: accept is the only correct selection and every reject is wrong.
+function sameKeys(a, b){
+  const sa = [...a].sort().join(",");
+  const sb = [...b].sort().join(",");
+  return sa === sb;
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  const acceptedSubsets = [];
+  for (let mask = 1; mask < (1 << keys.length); mask++){
+    const subset = keys.filter((_, i) => mask & (1 << i));
+    if (!task.multiple && subset.length !== 1) continue;
+    if (sameKeys(subset, task.accept)) acceptedSubsets.push(subset.join(","));
+  }
+  console.assert(acceptedSubsets.length === 1, task.id + ": exactly one selection is accepted");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? "条件に当たるものをすべて選ぶ" : "正しいものを1つ選ぶ");
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const materialText = Array.isArray(task.material) ? task.material.join("\n") : task.material;
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, "対象と根拠: "), materialText),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

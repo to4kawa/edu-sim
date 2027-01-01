@@ -919,6 +919,15 @@ if (coursesData) {
   }
 }
 
+// 次に作る表に、作り終えた教材の行が残っていないこと。
+const nextList = path.join(root, "docs/proposals/next.tsv");
+if (fs.existsSync(nextList)) {
+  for (const line of fs.readFileSync(nextList, "utf8").split(/\r?\n/)) {
+    const id = line.split("\t")[0];
+    if (ids.has(id)) error("docs/proposals/next.tsv", "公開済みの教材の行は消してください: " + id);
+  }
+}
+
 const failed = errors > 0 || (strict && warnings > 0);
 console.log((failed ? "FAILED" : "OK") + ": " + count + " entries (legacy " + legacyCount
   + ", new " + newCount + "), " + errors + " errors, " + warnings + " warnings"

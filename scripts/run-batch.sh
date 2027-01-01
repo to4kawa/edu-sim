@@ -32,7 +32,7 @@ sleep 3; waitall
 register() {
   local id=$1 l
   grep -q "\"id\":\"$id\"" catalog.jsonl && return 0
-  l=$(rg -o '\{"id":"'"$id"'","path"[^\n]*"version":"1\.0\.0"[^\n]*\}' "docs/sessions/$id.log" | tail -1)
+  l=$(node scripts/reported-entry.mjs "$id" "docs/sessions/$id.log")
   [ -n "$l" ] && echo "$l" >> catalog.jsonl
 }
 btest() { PW_CDP_ENDPOINT=$CDP npx playwright test tests/browser.spec.mjs -g "$1" --workers=2 --reporter=line > "$W/test-$1.txt" 2>&1 && node scripts/check-overflow.mjs "$1" >> "$W/test-$1.txt" 2>&1; }
@@ -53,7 +53,7 @@ if [ -n "${fails// }" ]; then
   done
   sleep 3; waitall
   for id in $fails; do
-    l=$(rg -o '\{"id":"'"$id"'","path"[^\n]*"version":"1\.0\.0"[^\n]*\}' "docs/sessions/$id.fix.log" | tail -1)
+    l=$(node scripts/reported-entry.mjs "$id" "docs/sessions/$id.fix.log")
     if [ -n "$l" ]; then grep -v "\"id\":\"$id\"" catalog.jsonl > "$W"/cat && cp $W/cat catalog.jsonl; echo "$l" >> catalog.jsonl; fi
     grep -q "\"id\":\"$id\"" catalog.jsonl || register "$id"
   done

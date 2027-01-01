@@ -1,6 +1,6 @@
 schema: sim-spec/v1
 id: cloud-cli-sandbox
-version: "1.0.0"
+version: "1.0.1"
 case_sensitive: true
 title: クラウド CLI の操作
 tool: AWS CLI 風 ec2 コマンド（教材内の簡易実行環境、架空アカウント）
@@ -97,11 +97,12 @@ tasks:
   - id: run-worker-instance
     type: command
     prompt: "run-instances でインスタンスを1台起動し、--tag-specifications で Name=worker-1、Env=dev、Role=worker のタグを付ける（image-id は ami-0a1b2c3d4e5f60718、security-group-ids は web-sg の GroupId）"
-    hint: "起動に必要なのは --image-id（画面の AMI）と --instance-type t3.micro です。タグは --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=worker-1},{Key=Env,Value=dev},{Key=Role,Value=worker}]' の形で付けます。今回は --count は1台の意味なので省略してもかまいません。"
+    hint: "起動に必要なのは --image-id（画面の AMI）です。--instance-type を省略すると t3.micro、--count を省略すると1台になるので、--instance-type t3.micro と --count 1 は省略してもかまいません。タグは --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=worker-1},{Key=Env,Value=dev},{Key=Role,Value=worker}]' の形で付けます。"
     required_markers: [tag_specifications]
     accept:
       - "aws ec2 run-instances --image-id ami-0a1b2c3d4e5f60718 --instance-type t3.micro --count 1 --security-group-ids sg-20000000000000001 --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=worker-1},{Key=Env,Value=dev},{Key=Role,Value=worker}]'"
       - "aws ec2 run-instances --image-id ami-0a1b2c3d4e5f60718 --instance-type t3.micro --security-group-ids sg-20000000000000001 --tag-specifications 'ResourceType=instance,Tags=[{Key=Role,Value=worker},{Key=Name,Value=worker-1},{Key=Env,Value=dev}]'"
+      - "aws ec2 run-instances --image-id ami-0a1b2c3d4e5f60718 --security-group-ids sg-20000000000000001 --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=worker-1},{Key=Env,Value=dev},{Key=Role,Value=worker}]'"
     reject:
       - "aws ec2 run-instances --image-id ami-0a1b2c3d4e5f60718 --instance-type t3.small --count 1 --security-group-ids sg-20000000000000001 --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=worker-1},{Key=Env,Value=dev},{Key=Role,Value=worker}]'"
       - "aws ec2 run-instances --image-id ami-0a1b2c3d4e5f60718 --instance-type t3.micro --count 1 --security-group-ids sg-20000000000000001"
@@ -128,6 +129,7 @@ tasks:
     accept:
       - 'aws ec2 describe-instances --filters Name=instance-state-name,Values=running Name=tag:Env,Values=prod --query "Reservations[].Instances[].InstanceId"'
       - 'aws ec2 describe-instances --filters Name=tag:Env,Values=prod --query "Reservations[].Instances[?State.Name==''running''].InstanceId"'
+      - 'aws ec2 describe-instances --filters Name=tag:Env,Values=prod Name=instance-state-name,Values=running --query "Reservations[].Instances[].InstanceId"'
     reject:
       - "aws ec2 describe-instances --filters Name=instance-state-name,Values=running Name=tag:Env,Values=prod"
       - 'aws ec2 describe-instances --filters Name=instance-state-name,Values=running Name=tag:Env,Values=prod --query "Reservations[].Instances[].State.Name"'
@@ -145,7 +147,7 @@ tasks:
       - "aws ec2 stop-instances --instance-ids i-10000000000000001"
       - "aws ec2 stop-instances --instance-ids i-10000000000000004"
     reference_query: "aws ec2 stop-instances --instance-ids i-10000000000000006"
-    explanation: "i-10000000000000006 が running から stopped（State Code 64）になります。停止中は料金がかからず、ディスクやタグは残るため、後で start-instances で再起動できます。"
+    explanation: "i-10000000000000006 が running から stopped（State Code 64）になります。停止中はインスタンスの使用料がかかりません（ただし EBS ボリュームの保存料などは引き続きかかります）。タグや EBS ボリューム上のデータは残りますが、インスタンスストアのデータは消えます。後で start-instances で起動できます。"
   - id: start-staging-web
     type: command
     prompt: "start-instances で web-staging（i-10000000000000004、停止中）を起動して running にする"
@@ -158,7 +160,7 @@ tasks:
       - "aws ec2 start-instances --instance-ids i-10000000000000005"
       - "aws ec2 start-instances --instance-ids i-10000000000000001"
     reference_query: "aws ec2 start-instances --instance-ids i-10000000000000004"
-    explanation: "i-10000000000000004 が stopped から running（State Code 16）になります。停止していたインスタンスは、タグ・ディスク・セキュリティグループのまま起動できます。"
+    explanation: "i-10000000000000004 が stopped から running（State Code 16）になります。停止していたインスタンスは、タグ・セキュリティグループや EBS ボリューム上のデータをそのまま引き継いで起動できますが、インスタンスストアのデータは消えます。"
   - id: terminate-old-test
     type: command
     prompt: "terminate-instances で old-test（i-10000000000000007）を終了する"
@@ -197,4 +199,4 @@ tasks:
       - "aws ec2 authorize-security-group-ingress --group-id sg-20000000000000001 --protocol tcp --port 22 --cidr 0.0.0.0/0"
       - "aws ec2 authorize-security-group-ingress --group-id sg-20000000000000001 --protocol tcp --port 3389 --cidr 203.0.113.10/32"
     reference_query: "aws ec2 authorize-security-group-ingress --group-id sg-20000000000000001 --protocol tcp --port 22 --cidr 203.0.113.10/32"
-    explanation: "web-sg の ingress に tcp 22 / 203.0.113.10/32 のルールが追加されます。--group-id の代わりに --group-name web-sg と書いても同じです。SSH（22番）を全世界に開ける 0.0.0.0/0 は危険なので、この教材では事務所の1台（/32）からのみにしています。"
+    explanation: "web-sg の ingress に tcp 22 / 203.0.113.10/32 のルールが追加されます。この教材の実行環境では --group-id の代わりに --group-name web-sg と書いても使えますが、実際の AWS CLI ではデフォルト VPC 以外のセキュリティグループには --group-id が必要です。SSH（22番）を全世界に開ける 0.0.0.0/0 は危険なので、この教材では事務所の1台（/32）からのみにしています。"

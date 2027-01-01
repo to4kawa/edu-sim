@@ -8,7 +8,9 @@ const cat = fs.readFileSync(path.join(dist, 'catalog.jsonl'), 'utf8').trim().spl
 const want = process.argv.slice(2);
 const targets = want.length ? cat.filter(e => want.includes(e.id)).map(e => [e.id, e.path + e.file])
   : [['(top)', 'index.html'], ...cat.map(e => [e.id, e.path + e.file])];
-const browser = await chromium.launch();
+// Same choice as tests/*.spec.mjs: connect to PW_CDP_ENDPOINT if set, else launch the bundled Chromium.
+const endpoint = process.env.PW_CDP_ENDPOINT;
+const browser = endpoint ? await chromium.connectOverCDP(endpoint) : await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
 const bad = [];
 for (const [id, rel] of targets) {

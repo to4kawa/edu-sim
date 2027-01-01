@@ -95,9 +95,9 @@
 | `ses_llm-answer-review` | `lessons/llm-answer-review/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_pro-design-review` | `lessons/pro-design-review/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-pro-design-review` |
 | `ses_pro-ops-automation` | `lessons/pro-ops-automation/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
-| `ses_agent-run-metrics` | `lessons/agent-run-metrics/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
-| `ses_cloud-backup` | `lessons/cloud-backup/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
-| `ses_intro-datetime` | `lessons/intro-datetime/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-intro-datetime` |
+| `ses_agent-run-metrics` | `lessons/agent-run-metrics/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
+| `ses_cloud-backup` | `lessons/cloud-backup/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
+| `ses_intro-datetime` | `lessons/intro-datetime/` | 2026-12-31 | v1.0.2（2027-01-01） | 済 | `ses_fix-intro-datetime` |
 | `ses_intro-encoding` | `lessons/intro-encoding/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_py-pandas-clean` | `lessons/py-pandas-clean/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-py-pandas-clean` |
 | `ses_net-dhcp-nat` | `lessons/net-dhcp-nat/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
@@ -156,25 +156,25 @@
 | `ses_pro-severity-classification` | `lessons/pro-severity-classification/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-pro-severity-classification` |
 | `ses_pro-supplier-incident` | `lessons/pro-supplier-incident/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_intro-file-path` | `lessons/intro-file-path/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
-| `ses_intro-graph-read` | `lessons/intro-graph-read/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
-| `ses_fe-probability` | `lessons/fe-probability/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
+| `ses_intro-graph-read` | `lessons/intro-graph-read/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
+| `ses_fe-probability` | `lessons/fe-probability/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_fe-logic-simplify` | `lessons/fe-logic-simplify/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_fe-file-system` | `lessons/fe-file-system/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_fe-syntax-tree` | `lessons/fe-syntax-tree/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-fe-syntax-tree` |
-| `ses_fe-data-comm` | `lessons/fe-data-comm/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
+| `ses_fe-data-comm` | `lessons/fe-data-comm/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_fe-access-model` | `lessons/fe-access-model/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_fe-sql-setops` | `lessons/fe-sql-setops/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-fe-sql-setops` |
 | `ses_fe-index-calc` | `lessons/fe-index-calc/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
-| `ses_fe-process-state` | `lessons/fe-process-state/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
+| `ses_fe-process-state` | `lessons/fe-process-state/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_fe-protocol-stack` | `lessons/fe-protocol-stack/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_fe-storage-raid` | `lessons/fe-storage-raid/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
-| `ses_fe-scheduling-priority` | `lessons/fe-scheduling-priority/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
+| `ses_fe-scheduling-priority` | `lessons/fe-scheduling-priority/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_fe-data-constraints` | `lessons/fe-data-constraints/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_fe-interrupt` | `lessons/fe-interrupt/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
-| `ses_ap-service-level` | `lessons/ap-service-level/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
+| `ses_ap-service-level` | `lessons/ap-service-level/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_ap-risk-quantify` | `lessons/ap-risk-quantify/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_ap-data-modeling` | `lessons/ap-data-modeling/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
-| `ses_ap-network-redundancy` | `lessons/ap-network-redundancy/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-ap-network-redundancy` |
+| `ses_ap-network-redundancy` | `lessons/ap-network-redundancy/` | 2026-12-31 | v1.0.2（2027-01-01） | 済 | `ses_fix-ap-network-redundancy` |
 | `ses_ap-software-estimation` | `lessons/ap-software-estimation/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_ap-quality-metrics` | `lessons/ap-quality-metrics/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_ap-cloud-migration` | `lessons/ap-cloud-migration/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
@@ -198,10 +198,10 @@
 | `ses_cloud-database-select` | `lessons/cloud-database-select/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_cloud-event-driven` | `lessons/cloud-event-driven/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_cloud-credential-rotation` | `lessons/cloud-credential-rotation/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
-| `ses_cloud-region-failover` | `lessons/cloud-region-failover/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-cloud-region-failover` |
+| `ses_cloud-region-failover` | `lessons/cloud-region-failover/` | 2026-12-31 | v1.0.2（2027-01-01） | 済 | `ses_fix-cloud-region-failover` |
 | `ses_cloud-data-migration` | `lessons/cloud-data-migration/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_cloud-cost-allocation` | `lessons/cloud-cost-allocation/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
-| `ses_cloud-serverless-basics` | `lessons/cloud-serverless-basics/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
+| `ses_cloud-serverless-basics` | `lessons/cloud-serverless-basics/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_cloud-observability` | `lessons/cloud-observability/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-cloud-observability` |
 | `ses_stats-nonparametric` | `lessons/stats-nonparametric/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_data-quality-metrics` | `lessons/data-quality-metrics/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
@@ -210,7 +210,7 @@
 | `ses_stats-forecast-basics` | `lessons/stats-forecast-basics/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_data-text-count` | `lessons/data-text-count/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-data-text-count` |
 | `ses_data-survey-sampling` | `lessons/data-survey-sampling/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
-| `ses_stats-partial-correlation` | `lessons/stats-partial-correlation/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
+| `ses_stats-partial-correlation` | `lessons/stats-partial-correlation/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_ml-linear-model` | `lessons/ml-linear-model/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-ml-linear-model` |
 | `ses_ml-logistic-calc` | `lessons/ml-logistic-calc/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_ml-knn-distance` | `lessons/ml-knn-distance/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
@@ -234,7 +234,7 @@
 | `ses_pro-incident-handover` | `lessons/pro-incident-handover/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_pro-observability-review` | `lessons/pro-observability-review/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-pro-observability-review` |
 | `ses_pro-maintenance-plan` | `lessons/pro-maintenance-plan/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-pro-maintenance-plan` |
-| `ses_pro-slo-design` | `lessons/pro-slo-design/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
+| `ses_pro-slo-design` | `lessons/pro-slo-design/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_pro-timeline-rebuild` | `lessons/pro-timeline-rebuild/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_pro-support-reply` | `lessons/pro-support-reply/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-pro-support-reply` |
 | `ses_pro-root-cause-analysis` | `lessons/pro-root-cause-analysis/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-pro-root-cause-analysis` |
@@ -272,7 +272,7 @@
 | `ses_soc-alert-triage` | `lessons/soc-alert-triage/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_soc-hunt-hypothesis` | `lessons/soc-hunt-hypothesis/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_soc-sigma-rules` | `lessons/soc-sigma-rules/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-soc-sigma-rules` |
-| `ses_soc-kpi-metrics` | `lessons/soc-kpi-metrics/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
+| `ses_soc-kpi-metrics` | `lessons/soc-kpi-metrics/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_soc-hunting-query` | `lessons/soc-hunting-query/` | 2026-12-31 | v1.0.1（2027-01-01） | 済 | `ses_fix-soc-hunting-query` |
 | `ses_soc-escalation-to-ir` | `lessons/soc-escalation-to-ir/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
 | `ses_soc-baseline-anomaly` | `lessons/soc-baseline-anomaly/` | 2026-12-31 | v1.0.0（2026-12-31） | 済 | - |
@@ -315,10 +315,10 @@
 | `ses_sre-capacity-automation` | `lessons/sre-capacity-automation/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | `ses_fix-sre-capacity-automation` |
 | `ses_cloud-well-architected` | `lessons/cloud-well-architected/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_cloud-landing-zone` | `lessons/cloud-landing-zone/` | 2027-01-01 | v2.0.0（2027-01-01） | 済 | `ses_fix-cloud-landing-zone` |
-| `ses_cloud-disaster-design` | `lessons/cloud-disaster-design/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cloud-disaster-design` | `lessons/cloud-disaster-design/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_cloud-network-design-review` | `lessons/cloud-network-design-review/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | `ses_fix-cloud-network-design-review` |
 | `ses_db-index-tuning` | `lessons/db-index-tuning/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
-| `ses_db-replication` | `lessons/db-replication/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_db-replication` | `lessons/db-replication/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_db-backup-strategy` | `lessons/db-backup-strategy/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | `ses_fix-db-backup-strategy` |
 | `ses_data-pipeline-design` | `lessons/data-pipeline-design/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_sw-architecture-patterns` | `lessons/sw-architecture-patterns/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
@@ -346,7 +346,7 @@
 | `ses_gov-security-by-design` | `lessons/gov-security-by-design/` | 2027-01-01 | v1.0.2（2027-01-01） | 済 | `ses_fix-gov-security-by-design` |
 | `ses_gov-cloud-by-default` | `lessons/gov-cloud-by-default/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_gov-zero-trust` | `lessons/gov-zero-trust/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
-| `ses_gov-data-interop` | `lessons/gov-data-interop/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
+| `ses_gov-data-interop` | `lessons/gov-data-interop/` | 2027-01-01 | v1.0.2（2027-01-01） | 済 | - |
 | `ses_gov-identity-assurance` | `lessons/gov-identity-assurance/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_gov-service-design` | `lessons/gov-service-design/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_net-wifi-internet` | `lessons/net-wifi-internet/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
@@ -362,7 +362,7 @@
 | `ses_cloud-pay-per-use` | `lessons/cloud-pay-per-use/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_ml-what-is` | `lessons/ml-what-is/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_ml-nearest-example` | `lessons/ml-nearest-example/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | `ses_fix-ml-nearest-example` |
-| `ses_ml-count-mistakes` | `lessons/ml-count-mistakes/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ml-count-mistakes` | `lessons/ml-count-mistakes/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_data-table-read` | `lessons/data-table-read/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_data-percent-trap` | `lessons/data-percent-trap/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_linux-move` | `lessons/linux-move/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | `ses_fix-linux-move` |
@@ -381,7 +381,7 @@
 | `ses_fe-b-tree` | `lessons/fe-b-tree/` | 2027-01-01 | v1.0.2（2027-01-01） | 済 | `ses_fix-fe-b-tree` |
 | `ses_fe-b-fill-blank` | `lessons/fe-b-fill-blank/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_fe-b-security-case` | `lessons/fe-b-security-case/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
-| `ses_fe-breakeven` | `lessons/fe-breakeven/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
+| `ses_fe-breakeven` | `lessons/fe-breakeven/` | 2027-01-01 | v1.0.2（2027-01-01） | 済 | - |
 | `ses_fe-inventory` | `lessons/fe-inventory/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_fe-accounting` | `lessons/fe-accounting/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_fe-decision` | `lessons/fe-decision/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
@@ -413,7 +413,7 @@
 | `ses_nist-csf-functions` | `lessons/nist-csf-functions/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-nist-csf-functions` |
 | `ses_nist-csf-tier` | `lessons/nist-csf-tier/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_nist-rmf-steps` | `lessons/nist-rmf-steps/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
-| `ses_nist-security-categorization` | `lessons/nist-security-categorization/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | `ses_fix-nist-security-categorization` |
+| `ses_nist-security-categorization` | `lessons/nist-security-categorization/` | 2027-01-01 | v1.0.2（2027-01-01） | 済 | `ses_fix-nist-security-categorization` |
 | `ses_nist-800-53-family` | `lessons/nist-800-53-family/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | `ses_fix-nist-800-53-family` |
 | `ses_nist-ssdf-practice` | `lessons/nist-ssdf-practice/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_nist-ai-rmf` | `lessons/nist-ai-rmf/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
@@ -453,7 +453,7 @@
 | `ses_epss-basics` | `lessons/epss-basics/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-epss-basics` |
 | `ses_kev-vs-cvss` | `lessons/kev-vs-cvss/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_scap-oval-reading` | `lessons/scap-oval-reading/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
-| `ses_cve-record-structure` | `lessons/cve-record-structure/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_cve-record-structure` | `lessons/cve-record-structure/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
 | `ses_cwe-classification` | `lessons/cwe-classification/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_cwe-top-weaknesses` | `lessons/cwe-top-weaknesses/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | `ses_fix-cwe-top-weaknesses` |
 | `ses_vex-document` | `lessons/vex-document/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
@@ -507,7 +507,7 @@
 | `ses_ipa-telework-security` | `lessons/ipa-telework-security/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | `ses_ipa-iot-office` | `lessons/ipa-iot-office/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
 | PR（opencode 以外） | `lessons/gov-invoice-reading/` | - | v1.0.0（2027-01-01） | - | - |
-| `ses_ipa-myjvn-api` | `lessons/ipa-myjvn-api/` | 2027-01-01 | v1.0.0（2027-01-01） | 済 | - |
+| `ses_ipa-myjvn-api` | `lessons/ipa-myjvn-api/` | 2027-01-01 | v1.0.1（2027-01-01） | 済 | - |
 | PR（opencode 以外） | `lessons/sw-impact-analysis/` | - | v1.0.0（2027-01-01） | - | - |
 | PR（opencode 以外） | `lessons/sw-refactoring/` | - | v1.0.0（2027-01-01） | - | - |
 | PR（opencode 以外） | `lessons/sw-module-split/` | - | v1.0.0（2027-01-01） | - | - |

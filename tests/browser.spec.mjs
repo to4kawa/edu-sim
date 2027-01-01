@@ -377,6 +377,14 @@ for (const entry of catalog) {
         const count = await page.locator('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])').count();
         const valueCount = spec.tasks.filter(t => t.type === 'value').length;
         expect(count, '回答入力欄の数が value 型タスクの数と一致しません').toBe(valueCount);
+        // 入力例 (placeholder) が正解そのものだと、解く前に答えが見える。
+        const norm = v => String(v).normalize('NFKC').replace(/^\s*例\s*[:：]?\s*/, '').replace(/[\s,]/g, '').toLowerCase();
+        for (const task of spec.tasks.filter(t => t.type === 'value')) {
+          const field = page.locator(`[data-task="${task.id}"] input, [data-task="${task.id}"] textarea`).first();
+          if (!await field.count()) continue;
+          const example = norm(await field.getAttribute('placeholder') ?? '');
+          if (example) expect(task.accept.map(norm), `${task.id} の入力例が正解と同じです`).not.toContain(example);
+        }
       }
       expectClean(tracked, entry);
     });

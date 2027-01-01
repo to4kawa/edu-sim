@@ -1,0 +1,794 @@
+schema: sim-spec/v1
+id: net-http2-flow
+version: "1.0.0"
+case_sensitive: false
+title: HTTP/2 の流れ
+tool: HTTP/2 フレームシミュレータ（教材内の簡易実行環境）
+audience: ネットワーク上級初学者（net-tls-handshake と net-http-request を終えた人）
+language: ja
+summary: >
+  TLS確立済みの1接続（架空）に対して、send行でフレーム記録を書いて実行し、
+  プリフェイスとSETTINGSのACK、1ストリームの往復、2ストリームの多重化（重ねて開き順序を入れ替えて完了）、
+  POSTのDATA分割、ウィンドウとWINDOW_UPDATE、PINGのACK、RST_STREAMによる打ち切り、
+  サーバのGOAWAYによる接続終了を確認する 1 枚 HTML の教材。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+external_standard: true
+sources:
+  - title: "HTTP/2"
+    url: "https://www.rfc-editor.org/rfc/rfc9113"
+    version: "RFC 9113"
+    date: "2022年6月"
+    checked: "2027-01-01"
+    note: "フレーム（HEADERS/DATA/SETTINGS/WINDOW_UPDATE/PING/RST_STREAM/GOAWAY）、ストリームの多重化と番号の偶奇、END_STREAMとストリームの状態、フロー制御（初期ウィンドウの既定65535バイト、6.9節）、接続プリフェイスとSETTINGS ACK（3.4節、6.5.3節）、番号が増えていくこと（5.1.1節）、GOAWAYのlastが相手の始めたストリームを指すこと（6.8節）の根拠。RFC 7540 を置き換えた現行仕様。"
+  - title: "Hypertext Transfer Protocol (HTTP): Semantics"
+    url: "https://www.rfc-editor.org/rfc/rfc9110"
+    version: "RFC 9110"
+    date: "2022年6月"
+    checked: "2027-01-01"
+    note: "メソッド・パス・ステータスの意味（net-http-request の続きとして本文なしGETやPOST本文の扱い）の根拠。"
+
+learning_goals:
+  - "接続プリフェイスのあとクライアントのSETTINGSを送り、サーバもSETTINGSから始め、互いのSETTINGSにACKが返る流れを確認できる"
+  - "クライアント開始ストリームは奇数番号であり、HEADERSとDATAのEND_STREAMで両方向が終わるとストリームがclosedになることを確認できる"
+  - "1つの接続で複数のストリームを同時に開き（多重化）、リクエストと逆の順序で応答を完了させられることを確認できる"
+  - "本文のあるリクエストではHEADERSで終わらせず、DATAを分けて送り最後のDATAのEND_STREAMで終えることを確認できる"
+  - "受け取る側が広告したウィンドウを超えるDATAは送れず、WINDOW_UPDATEで増やしてからなら送れること（丁度も受け付けられること）を確認できる"
+  - "PINGにはACKを付けたPINGで返すことを確認できる"
+  - "RST_STREAMでストリームをその場で打ち切り、サーバのGOAWAYのlastで処理範囲を示し、範囲外のリクエストは別の接続で送り直せるという接続終了の流れを確認できる"
+
+prerequisites:
+  - "net-tls-handshake: TLSで暗号化された1本の接続の上で通信すること。この教材ではTCPとTLSが確立済みの前提で、各実行はHTTP/2のプリフェイス前から始める"
+  - "net-http-request: メソッド・パス・ステータス（200、201など）の読み方。この教材ではその意味を前提に、運び方の単位であるフレームに絞る"
+  - "フレームの種類（画面の早見表）: HEADERSはリクエスト／レスポンスの開始、DATAは本文、SETTINGSは接続設定、WINDOW_UPDATEはウィンドウの増加、PINGは接続確認、RST_STREAMはストリーム打ち切り、GOAWAYは接続終了宣言"
+
+dataset:
+  client:
+    ip: "10.44.17.20"
+    note: "全タスクで同じクライアント。TLSまでは確立済みの前提"
+  server:
+    ip: "203.0.113.71"
+    port: 8443
+    note: "教材用の架空サーバ。203.0.113.0/24はドキュメント用の範囲"
+  simulator:
+    - "既定の初期ウィンドウは両方向とも模擬値64バイト（実物の既定は65535バイト）。SETTINGSのinitial_windowで変えられる"
+    - "接続ウィンドウも持つが模擬値1048576で大きく、タスクでは制限にならない"
+    - "扱わないもの: サーバプッシュ（偶数ストリーム開始）、HPACK圧縮、CONTINUATION、トレーラ、プリフェイスのバイト検証。PINGは各方向で未ACKが1つだけの単純化"
+    - "パスはすべて架空: /index.html、/a.html、/b.css、/api/orders、/upload、/slow、/fast、/a、/b、/sample（見本）"
+  notes:
+    - "すべてのタスクで同じ接続を使う。各実行はプリフェイス前から計算する"
+    - "問1の確立手順（プリフェイスと両方のSETTINGS）を後続タスクでは番号で指す。ACKが必要なのは問1だけで、ほかの問では書いても書かなくてもよい"
+
+frame_subset:
+  - "send <C>S|S>C <フレーム名> [key=value ...]（1行に1フレーム、複数行の回答は改行で区切る）。この書式は教材だけの記録の書き方で、実物のHTTP/2コマンドではない"
+  - "PREFACE（引数なし、クライアントだけ、クライアントの最初のフレームとして1回だけ。サーバのSETTINGSはこれより前でもよい）"
+  - "SETTINGS: stream=0（省略可）。ack=1 で相手のSETTINGSへのACK。initial_window=<0〜2147483647> で自分の初期ウィンドウを広告する（開いているストリームのウィンドウも差の分だけ変わる）"
+  - "HEADERS: stream=<番号> 必須。クライアント側は method= と path=（/で始まるパス）が必須で end=1 でその方向を終える。サーバ側は status=（100〜599）が必須。新しいストリームの番号は開いた番号より大きくする"
+  - "DATA: stream=<番号> と len=<0〜16777215> が必須。body=<語> は記録用の任意ラベル。end=1 でその方向を終える。サーバのDATAはHEADERSのあとだけ。len は 16384 を超えると破棄"
+  - "WINDOW_UPDATE: stream=<番号>（0は接続全体、省略時は0）と inc=<1〜2147483647> が必須。送る側は受け取る側であり、相手の送信ウィンドウを増やす"
+  - "PING: stream=0（省略可）。ack=1 は相手のPINGへの返事。同じ方向に未ACKのPINGが1つある間、次のPINGは破棄される（この教材の簡略化）"
+  - "RST_STREAM: stream=<番号> 必須。code= は任意で既定はCANCEL。使えるコードはRFC 9113 7節のNO_ERROR、PROTOCOL_ERROR、INTERNAL_ERROR、FLOW_CONTROL_ERROR、SETTINGS_TIMEOUT、STREAM_CLOSED、FRAME_SIZE_ERROR、REFUSED_STREAM、CANCEL、COMPRESSION_ERROR、CONNECT_ERROR、ENHANCE_YOUR_CALM、INADEQUATE_SECURITY、HTTP_1_1_REQUIRED"
+  - "GOAWAY: stream=0（省略可）と last=<番号> が必須。last は相手が始めたストリームの番号（サーバが送るなら奇数か0、クライアントが送るなら偶数か0）で、前のlastより大きくできない。code= は任意で既定はNO_ERROR（RST_STREAMと同じ一覧）。サーバのGOAWAYのあと、クライアントは新しいストリームを開けず、lastより大きい番号のフレームは破棄される"
+  - "書式の誤り（未知のフレーム・方向・引数、必須引数の不足、整数の範囲外、クライアントHEADERSへのstatus=など）は行番号つきで赤いエラー行に出し、その実行は結果を出さない。書式は正しいが流れの規則に反するフレームは「破棄」と出力し状態を変えない（実物では多くが接続かストリームのエラーになることを画面に書く）。クラッシュしない"
+  - "キーワード・フレーム名・方向・引数名・メソッド・エラーコードの大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す。空行と ! で始まるコメント行は読み飛ばす"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た最終状態（プリフェイスの有無、両SETTINGSの送信、
+    GOAWAYの方向とlastとcode、各ストリームの番号・メソッド・パス・ステータス・両方向のDATAの長さの並び・両方向の終了・RSTの方向とコード）の
+    署名がタスクの期待する署名と一致し、かつ tasks[].required_features の要素をすべて満たしたときに達成する。
+    required_features は次のとおり: preface-done はプリフェイスを送ったこと、settings-ack-both は両SETTINGSが
+    ACKされたこと、stream1-closed / stream3-closed は各ストリームが閉じたこと、open-two-streams は
+    クライアント開始のストリームが同時に2つ以上開いたことがあること、out-of-order-complete は
+    後から開いたストリームが先に閉じたこと、client-data-twice はクライアントDATAを同一ストリームで
+    2回以上受理されたこと、window-large-data は開いたときの広告ウィンドウを超える長さのDATAが
+    WINDOW_UPDATEのあとに受理されたこと、server-window-32 はサーバの広告ウィンドウが32であること、ping-acked はクライアントのPINGにサーバがACKを返したこと、
+    rst-stream1-by-client は stream=1 をクライアントが打ち切ったこと、
+    goaway-server-last1 はサーバのGOAWAYのlastが1であること。
+    bodyラベル、長さ0のDATA、SETTINGSとPINGのACKの有無、ウィンドウの残りは署名に入らない。
+    一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合は done-after を付ける。
+  selection_order:
+    - "ストリーム番号: クライアント開始は奇数、偶数開始（サーバプッシュ）は扱わない"
+    - "ウィンドウ: DATAは、相手の広告（initial_window）＋WINDOW_UPDATEの合計から送った分を引いた残り以下でなければならない"
+    - "終了: END_STREAMで方向が終わり、両方向の終了またはRST_STREAMでストリームが閉じる"
+  ordering_note: >
+    タスク文で指定された最終状態と中間の出来事（features）の両方が条件になるため、
+    先のタスクの手順をそのまま流用しても署名とfeaturesが違う限り後のタスクにはならない。
+    フレームの順序の入れ替えは、流れの規則に反すれば破棄されて状態が進まない。
+
+input_rules:
+  - "フレームはテキスト欄に1行に1フレームずつ書く（複数行の回答は改行で区切る）"
+  - "キーワード・フレーム名・方向・メソッド・エラーコードの大文字小文字は区別しない（case_sensitive: false）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、冒頭は250字以内で開いた状態）/ 前提・決まりの閉じた details / 接続とフレームの表 / フレーム入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 実行結果（行ごとの受理・破棄、接続の状態、ストリーム要約表）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ HTTP/2 の早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: connection-preface-settings
+    type: command
+    prompt: "TLS が確立した直後の接続で、HTTP/2 の接続を確立する。クライアントとサーバがそれぞれ最初に送るものと、それに対する確認応答までを、すべて書く（ストリームは開かない）"
+    hint: "早見表の「接続の始まり」を見ます。設定は両方の側が 1 つずつ送り、確認応答は設定を受け取った側が返します。"
+    required_features: [preface-done, settings-ack-both]
+    accept:
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S SETTINGS stream=0 ack=1
+        send S>C SETTINGS stream=0 ack=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send S>C SETTINGS stream=0 ack=1
+        send C>S SETTINGS stream=0 ack=1
+      - |-
+        send s>c settings
+        send c>s preface
+        send c>s settings
+        send s>c settings ack=1
+        send c>s settings ack=1
+    reject:
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S SETTINGS stream=0 ack=1
+      - |-
+        send C>S SETTINGS
+        send S>C SETTINGS
+        send C>S SETTINGS ack=1
+        send S>C SETTINGS ack=1
+      - |-
+        send C>S PREFACE
+        send S>C SETTINGS
+        send C>S SETTINGS ack=1
+        send C>S SETTINGS
+        send S>C SETTINGS ack=1
+    reference_query: |-
+      send C>S PREFACE
+      send C>S SETTINGS stream=0
+      send S>C SETTINGS stream=0
+      send C>S SETTINGS stream=0 ack=1
+      send S>C SETTINGS stream=0 ack=1
+    explanation: "クライアントはプリフェイスに続けて SETTINGS を送り、サーバも最初のフレームとして SETTINGS を送ります。サーバはクライアントのプリフェイスを待たずに送ることもできます。それぞれの SETTINGS には、受け取った側が ack=1 の SETTINGS を返します。"
+  - id: single-request-stream1
+    type: command
+    prompt: "クライアントが stream=1 で GET /index.html を送り（本文なし）、サーバがステータス 200 と 18 バイトの本文（DATA 1 個）で応答する。stream=1 が両方向とも終わって closed になるところまで書く（接続の確立は問1と同じ。ACK は省いてもよい）"
+    hint: "それぞれの方向で「これが最後のフレーム」と示す印（早見表の END_STREAM）を、どのフレームに付けるかを考えます。"
+    required_features: [stream1-closed]
+    accept:
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/index.html end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=18 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S SETTINGS ack=1
+        send S>C SETTINGS ack=1
+        send C>S HEADERS stream=1 method=GET path=/index.html end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=18 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/index.html end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=18 end=1
+        send C>S PING
+        send S>C PING ack=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/index.html end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=18
+        send S>C DATA stream=1 len=0 end=1
+    reject:
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/index.html end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/index.html end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=18
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/index.html end=1
+        send S>C DATA stream=1 len=18
+        send S>C HEADERS stream=1 status=200 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/index.html
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=18 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/other.html end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=18 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/index.html end=1
+        send S>C HEADERS stream=1 status=404
+        send S>C DATA stream=1 len=18 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=2 method=GET path=/index.html end=1
+        send S>C HEADERS stream=2 status=200
+        send S>C DATA stream=2 len=18 end=1
+    reference_query: |-
+      send C>S PREFACE
+      send C>S SETTINGS stream=0
+      send S>C SETTINGS stream=0
+      send C>S HEADERS stream=1 method=GET path=/index.html end=1
+      send S>C HEADERS stream=1 status=200
+      send S>C DATA stream=1 len=18 end=1
+    explanation: "GET に本文はないので、リクエストは HEADERS の END_STREAM で終わります。サーバ側は HEADERS のあとの DATA に END_STREAM を付けて終わり、両方向が終わった stream=1 は closed になります。応答は HEADERS で始まるので、DATA を先に送ることはできません。"
+  - id: multiplex-interleave
+    type: command
+    prompt: "1 つの接続で 2 つのリクエストを重ねる。クライアントが stream=1 で GET /a.html を送り、それが閉じる前に stream=3 で GET /b.css を送る。応答はどちらもステータス 200 と 9 バイトの本文（DATA 1 個）で、サーバは stream=3 を stream=1 より先に完了させる。最後は両方とも closed にする（接続の確立は問1と同じ。ACK は省いてもよい）"
+    hint: "2 つ目のリクエストを送る時点で、1 つ目はまだ閉じていません。応答を完了させる順序は、リクエストを送った順序とは限りません。"
+    required_features: [open-two-streams, out-of-order-complete, stream1-closed, stream3-closed]
+    accept:
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/a.html end=1
+        send C>S HEADERS stream=3 method=GET path=/b.css end=1
+        send S>C HEADERS stream=3 status=200
+        send S>C DATA stream=3 len=9 end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=9 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S SETTINGS ack=1
+        send S>C SETTINGS ack=1
+        send C>S HEADERS stream=1 method=GET path=/a.html end=1
+        send C>S HEADERS stream=3 method=GET path=/b.css end=1
+        send S>C HEADERS stream=3 status=200
+        send S>C DATA stream=3 len=9 end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=9 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/a.html end=1
+        send C>S HEADERS stream=3 method=GET path=/b.css end=1
+        send S>C HEADERS stream=1 status=200 end=0
+        send S>C HEADERS stream=3 status=200 end=0
+        send S>C DATA stream=3 len=9 end=1
+        send S>C DATA stream=1 len=9 end=1
+    reject:
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/a.html end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=9 end=1
+        send C>S HEADERS stream=3 method=GET path=/b.css end=1
+        send S>C HEADERS stream=3 status=200
+        send S>C DATA stream=3 len=9 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/a.html end=1
+        send C>S HEADERS stream=3 method=GET path=/b.css end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=9 end=1
+        send S>C HEADERS stream=3 status=200
+        send S>C DATA stream=3 len=9 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=3 method=GET path=/b.css end=1
+        send C>S HEADERS stream=1 method=GET path=/a.html end=1
+        send S>C HEADERS stream=3 status=200
+        send S>C DATA stream=3 len=9 end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=9 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/a.html end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=9 end=1
+    reference_query: |-
+      send C>S PREFACE
+      send C>S SETTINGS stream=0
+      send S>C SETTINGS stream=0
+      send C>S HEADERS stream=1 method=GET path=/a.html end=1
+      send C>S HEADERS stream=3 method=GET path=/b.css end=1
+      send S>C HEADERS stream=3 status=200
+      send S>C DATA stream=3 len=9 end=1
+      send S>C HEADERS stream=1 status=200
+      send S>C DATA stream=1 len=9 end=1
+    explanation: "stream=1 と stream=3 が同時に開いた状態（多重化）になり、応答は stream=3 から先に完了します。フレームはストリーム番号で見分けられるため、1 つの接続の上で交互に流せます（HTTP/1.1 のように、前の応答が終わるのを待つ必要はありません）。新しいストリームの番号は、それまでに開いた番号より大きくなければならないので、stream=3 のあとに stream=1 を開くことはできません。"
+  - id: post-two-data
+    type: command
+    prompt: "クライアントが stream=1 で POST /api/orders を送り、本文を 12 バイト、8 バイトの順に DATA 2 個に分けて送る。サーバはステータス 201 と 14 バイトの本文（DATA 1 個）で応答し、stream=1 を closed にする（接続の確立は問1と同じ。ACK は省いてもよい）"
+    hint: "GET のときと違い、クライアントの送信は HEADERS では終わりません。END_STREAM を付けたあとは、その方向にはもう送れません。"
+    required_features: [client-data-twice, stream1-closed]
+    accept:
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=POST path=/api/orders
+        send C>S DATA stream=1 len=12
+        send C>S DATA stream=1 len=8 end=1
+        send S>C HEADERS stream=1 status=201
+        send S>C DATA stream=1 len=14 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S SETTINGS ack=1
+        send S>C SETTINGS ack=1
+        send C>S HEADERS stream=1 method=POST path=/api/orders end=0
+        send C>S DATA stream=1 len=12 body=first
+        send C>S DATA stream=1 len=8 end=1 body=second
+        send S>C HEADERS stream=1 status=201
+        send S>C DATA stream=1 len=14 end=1
+    reject:
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=POST path=/api/orders
+        send C>S DATA stream=1 len=12 end=1
+        send C>S DATA stream=1 len=8 end=1
+        send S>C HEADERS stream=1 status=201
+        send S>C DATA stream=1 len=14 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=POST path=/api/orders end=1
+        send S>C HEADERS stream=1 status=201
+        send S>C DATA stream=1 len=14 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=POST path=/api/orders
+        send C>S DATA stream=1 len=20 end=1
+        send S>C HEADERS stream=1 status=201
+        send S>C DATA stream=1 len=14 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=POST path=/api/orders
+        send C>S DATA stream=1 len=8
+        send C>S DATA stream=1 len=12 end=1
+        send S>C HEADERS stream=1 status=201
+        send S>C DATA stream=1 len=14 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=POST path=/api/orders
+        send C>S DATA stream=1 len=12
+        send C>S DATA stream=1 len=8
+        send S>C HEADERS stream=1 status=201
+        send S>C DATA stream=1 len=14 end=1
+    reference_query: |-
+      send C>S PREFACE
+      send C>S SETTINGS stream=0
+      send S>C SETTINGS stream=0
+      send C>S HEADERS stream=1 method=POST path=/api/orders
+      send C>S DATA stream=1 len=12
+      send C>S DATA stream=1 len=8 end=1
+      send S>C HEADERS stream=1 status=201
+      send S>C DATA stream=1 len=14 end=1
+    explanation: "HEADERS には END_STREAM を付けず、最後の DATA に付けます。途中の DATA に付けると、そのあとの DATA は「クライアント側が終わったストリーム」への送信になり、送れません。サーバの応答でサーバ側も終わり、closed になります。"
+  - id: flow-control-window
+    type: command
+    prompt: "サーバは接続の確立で、自分の SETTINGS に初期ウィンドウ 32 バイトを書いて送る（ほかは問1と同じ。ACK は省いてもよい）。クライアントは stream=1 で POST /upload を送り、40 バイトの本文を DATA 1 個で送りきる。そのままではウィンドウが足りないので、SETTINGS は出し直さずに、送れるようにするフレームを足す。サーバはステータス 200 と 12 バイトの本文（DATA 1 個）で応答し、stream=1 を closed にする"
+    hint: "ウィンドウは「受け取る側」が増やします。どちら向きに、どのストリームに対して、いくつ以上増やせばよいかを、本文の長さから考えます。"
+    required_features: [server-window-32, window-large-data, stream1-closed]
+    accept:
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0 initial_window=32
+        send C>S HEADERS stream=1 method=POST path=/upload
+        send S>C WINDOW_UPDATE stream=1 inc=16
+        send C>S DATA stream=1 len=40 end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=12 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0 initial_window=32
+        send C>S HEADERS stream=1 method=POST path=/upload
+        send S>C WINDOW_UPDATE stream=1 inc=8
+        send C>S DATA stream=1 len=40 end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=12 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0 initial_window=32
+        send C>S SETTINGS ack=1
+        send S>C SETTINGS ack=1
+        send C>S HEADERS stream=1 method=POST path=/upload
+        send S>C WINDOW_UPDATE stream=1 inc=4
+        send S>C WINDOW_UPDATE stream=1 inc=4
+        send C>S DATA stream=1 len=40 end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=12 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0 initial_window=32
+        send C>S HEADERS stream=1 method=POST path=/upload
+        send S>C WINDOW_UPDATE stream=1 inc=1000
+        send C>S DATA stream=1 len=40 end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=12 end=1
+    reject:
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0 initial_window=32
+        send C>S HEADERS stream=1 method=POST path=/upload
+        send C>S DATA stream=1 len=40 end=1
+        send S>C WINDOW_UPDATE stream=1 inc=16
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=12 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0 initial_window=32
+        send C>S HEADERS stream=1 method=POST path=/upload
+        send S>C WINDOW_UPDATE stream=1 inc=7
+        send C>S DATA stream=1 len=40 end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=12 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=POST path=/upload
+        send S>C WINDOW_UPDATE stream=1 inc=16
+        send C>S DATA stream=1 len=40 end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=12 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0 initial_window=32
+        send C>S HEADERS stream=1 method=POST path=/upload
+        send C>S WINDOW_UPDATE stream=1 inc=16
+        send C>S DATA stream=1 len=40 end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=12 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0 initial_window=32
+        send C>S HEADERS stream=1 method=POST path=/upload
+        send S>C WINDOW_UPDATE stream=0 inc=16
+        send C>S DATA stream=1 len=40 end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=12 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0 initial_window=32
+        send C>S HEADERS stream=1 method=POST path=/upload
+        send C>S DATA stream=1 len=32
+        send S>C WINDOW_UPDATE stream=1 inc=8
+        send C>S DATA stream=1 len=8 end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=12 end=1
+    reference_query: |-
+      send C>S PREFACE
+      send C>S SETTINGS stream=0
+      send S>C SETTINGS stream=0 initial_window=32
+      send C>S HEADERS stream=1 method=POST path=/upload
+      send S>C WINDOW_UPDATE stream=1 inc=16
+      send C>S DATA stream=1 len=40 end=1
+      send S>C HEADERS stream=1 status=200
+      send S>C DATA stream=1 len=12 end=1
+    explanation: "サーバの広告が 32 バイトなので、40 バイトの DATA はそのままでは送れません。サーバが stream=1 へ WINDOW_UPDATE を送って 8 バイト以上増やすと送れます（ちょうど 40 バイトでも送れます）。stream=0 への WINDOW_UPDATE は接続全体のウィンドウを増やすだけで、ストリームのウィンドウは増えません。実物では、送る側はウィンドウを超えて送ってはならず、超えた DATA を受け取った側は FLOW_CONTROL_ERROR にできます。"
+  - id: ping-roundtrip
+    type: command
+    prompt: "クライアントから「この接続はまだ生きているか」を確かめ、サーバがそれに応える。ストリームは開かない（接続の確立は問1と同じ。ACK は省いてもよい）"
+    hint: "接続全体に対するフレームなので、ストリーム番号は 0 です。返事に使うフレームは、早見表で確かめます。"
+    required_features: [ping-acked]
+    accept:
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S PING stream=0
+        send S>C PING stream=0 ack=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S PING
+        send S>C PING ack=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S SETTINGS ack=1
+        send S>C SETTINGS ack=1
+        send C>S PING
+        send S>C PING ack=1
+    reject:
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send S>C PING stream=0 ack=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S PING stream=0
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send S>C PING
+        send C>S PING ack=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S PING
+        send C>S PING ack=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S PING
+        send S>C PING
+    reference_query: |-
+      send C>S PREFACE
+      send C>S SETTINGS stream=0
+      send S>C SETTINGS stream=0
+      send C>S PING stream=0
+      send S>C PING stream=0 ack=1
+    explanation: "クライアントの PING に、サーバが ack=1 の PING を返します。実物の PING は 8 バイトのデータを運び、返事は同じデータを載せます。PING は接続全体に対するフレームで、ストリームの状態は変えません。"
+  - id: rst-cancel-stream
+    type: command
+    prompt: "クライアントが stream=1 で GET /slow、続けて stream=3 で GET /fast を送る。stream=3 には、ステータス 200 と 9 バイトの本文（DATA 1 個）の応答が最後まで返る。stream=1 は応答が来ないうちに不要になったので、接続は残したまま、クライアントがそのストリームだけをやめる（理由のコードは「もう必要ない」を表すもの）（接続の確立は問1と同じ。ACK は省いてもよい）"
+    hint: "1 つのストリームだけを打ち切るフレームと、接続を終えるフレームは別です。理由のコードは早見表の一覧から選びます。"
+    required_features: [rst-stream1-by-client, stream3-closed]
+    accept:
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/slow end=1
+        send C>S HEADERS stream=3 method=GET path=/fast end=1
+        send S>C HEADERS stream=3 status=200
+        send S>C DATA stream=3 len=9 end=1
+        send C>S RST_STREAM stream=1 code=CANCEL
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S SETTINGS ack=1
+        send S>C SETTINGS ack=1
+        send C>S HEADERS stream=1 method=GET path=/slow end=1
+        send C>S HEADERS stream=3 method=GET path=/fast end=1
+        send C>S RST_STREAM stream=1 code=cancel
+        send S>C HEADERS stream=3 status=200
+        send S>C DATA stream=3 len=9 end=1
+    reject:
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/slow end=1
+        send C>S HEADERS stream=3 method=GET path=/fast end=1
+        send S>C HEADERS stream=3 status=200
+        send S>C DATA stream=3 len=9 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/slow end=1
+        send C>S HEADERS stream=3 method=GET path=/fast end=1
+        send S>C HEADERS stream=3 status=200
+        send S>C DATA stream=3 len=9 end=1
+        send C>S RST_STREAM stream=3 code=CANCEL
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/slow end=1
+        send C>S HEADERS stream=3 method=GET path=/fast end=1
+        send S>C HEADERS stream=3 status=200
+        send S>C DATA stream=3 len=9 end=1
+        send S>C RST_STREAM stream=1 code=CANCEL
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/slow end=1
+        send C>S HEADERS stream=3 method=GET path=/fast end=1
+        send S>C HEADERS stream=3 status=200
+        send S>C DATA stream=3 len=9 end=1
+        send C>S RST_STREAM stream=1 code=REFUSED_STREAM
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/slow end=1
+        send C>S HEADERS stream=3 method=GET path=/fast end=1
+        send S>C HEADERS stream=3 status=200
+        send S>C DATA stream=3 len=9 end=1
+        send C>S GOAWAY last=0
+    reference_query: |-
+      send C>S PREFACE
+      send C>S SETTINGS stream=0
+      send S>C SETTINGS stream=0
+      send C>S HEADERS stream=1 method=GET path=/slow end=1
+      send C>S HEADERS stream=3 method=GET path=/fast end=1
+      send S>C HEADERS stream=3 status=200
+      send S>C DATA stream=3 len=9 end=1
+      send C>S RST_STREAM stream=1 code=CANCEL
+    explanation: "stream=3 は通常どおり完了し、stream=1 はクライアントの RST_STREAM（CANCEL）で closed になります。RST_STREAM はストリーム単位の打ち切りで、接続とほかのストリームは続きます。行き違いで届いた stream=1 のフレームは、クライアントが読み捨てます。"
+  - id: goaway-last-stream
+    type: command
+    prompt: "クライアントが stream=1 で GET /a、続けて stream=5 で GET /b を送る。サーバは stream=1 にだけ、ステータス 200 と 9 バイトの本文（DATA 1 個）で応答を完了する。サーバはメンテナンスに入るため stream=5 を処理せず、「どこまで処理したか」を示して接続の終了を宣言する（エラーではない）。クライアントは、stream=5 を別の接続で送り直せると判断できる（接続の確立は問1と同じ。ACK は省いてもよい）"
+    hint: "last には、宣言を送る側が処理した（かもしれない）、相手が始めたストリームのうち一番大きい番号を書きます。"
+    required_features: [goaway-server-last1, stream1-closed]
+    accept:
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/a end=1
+        send C>S HEADERS stream=5 method=GET path=/b end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=9 end=1
+        send S>C GOAWAY stream=0 last=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S SETTINGS ack=1
+        send S>C SETTINGS ack=1
+        send C>S HEADERS stream=1 method=GET path=/a end=1
+        send C>S HEADERS stream=5 method=GET path=/b end=1
+        send S>C GOAWAY last=1 code=NO_ERROR
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=9 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/a end=1
+        send C>S HEADERS stream=5 method=GET path=/b end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=9 end=1
+        send S>C GOAWAY last=2147483647
+        send S>C GOAWAY last=1
+    reject:
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/a end=1
+        send C>S HEADERS stream=5 method=GET path=/b end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=9 end=1
+        send C>S GOAWAY stream=0 last=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/a end=1
+        send C>S HEADERS stream=5 method=GET path=/b end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=9 end=1
+        send S>C GOAWAY stream=0 last=5
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/a end=1
+        send C>S HEADERS stream=5 method=GET path=/b end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=9 end=1
+        send S>C GOAWAY stream=0 last=0
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/a end=1
+        send C>S HEADERS stream=5 method=GET path=/b end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=9 end=1
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/a end=1
+        send C>S HEADERS stream=5 method=GET path=/b end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=9 end=1
+        send S>C RST_STREAM stream=5 code=REFUSED_STREAM
+      - |-
+        send C>S PREFACE
+        send C>S SETTINGS stream=0
+        send S>C SETTINGS stream=0
+        send C>S HEADERS stream=1 method=GET path=/a end=1
+        send C>S HEADERS stream=5 method=GET path=/b end=1
+        send S>C HEADERS stream=1 status=200
+        send S>C DATA stream=1 len=9 end=1
+        send S>C GOAWAY last=1 code=INTERNAL_ERROR
+    reference_query: |-
+      send C>S PREFACE
+      send C>S SETTINGS stream=0
+      send S>C SETTINGS stream=0
+      send C>S HEADERS stream=1 method=GET path=/a end=1
+      send C>S HEADERS stream=5 method=GET path=/b end=1
+      send S>C HEADERS stream=1 status=200
+      send S>C DATA stream=1 len=9 end=1
+      send S>C GOAWAY stream=0 last=1
+    explanation: "サーバが last=1 の GOAWAY を送ると、「stream=1 までは処理したかもしれない。それより大きい番号は処理していない」という意味になります。クライアントは stream=5 を、なかったものとして新しい接続で送り直せます。GOAWAY を受け取ったあと、この接続で新しいストリームは開けません。last は相手が始めたストリームの番号なので、クライアントが送る GOAWAY に自分の stream=1 を書くのは誤りです。"
+review:
+  compared_with: "RFC 9113 の 3.4・5.1.1・6.5〜6.9・8.1節の本文と規則を照合。Node.js の http2 サーバへ生のフレームを送り、サーバの SETTINGS がクライアントのプリフェイスより先に届くこと、SETTINGS と PING への ACK、stream=3 だけの完了と stream=1 の RST_STREAM、サーバの GOAWAY last=1 のあと stream=7 が応答されないこと、偶数番号・ウィンドウ超過・END_STREAM 後の DATA・PING のない ACK で接続が GOAWAY になることを確認した。教材はこれらの違反を「破棄」と表示して続けるので、違いを画面に書いた"
+  screen: "システムの Edge で幅 375px の画面を開き、案内・早見表・全問のヒントを開いた状態と、1 問を達成した状態を上から下まで目で見た。横のはみ出しと文字のつぶれはない（幅の広い表は表の中で横にスクロールする）。問題文が「問1」と番号で指すのに一覧に番号がなかったので付けた"
+  not_checked: "ブラウザなど実際のクライアントが GOAWAY のあとに送り直す動き。stream=3 のあとに stream=1 を開いたとき、Node.js は接続エラーにせず無視した（RFC は PROTOCOL_ERROR と定める）"

@@ -3,7 +3,7 @@
 // 数字は <!-- counts:start --> と <!-- counts:end --> の間だけを書き換えます（それ以外は手で直してよい）。
 // 使い方:
 //   node scripts/update-counts.mjs           # 書き換える
-//   node scripts/update-counts.mjs --check   # ズレがあればエラーにする（npm run verify で実行）
+//   node scripts/update-counts.mjs --check   # ズレがあればエラーにする（手で確かめる時用）。書き換えは finish-merge.mjs が実行します
 import fs from 'node:fs';
 
 const START = '<!-- counts:start -->';

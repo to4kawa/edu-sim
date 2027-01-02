@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>リクエスト経路の待ち時間: 直列と並列を読む</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.55}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:820px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0}
+  details.guide p:first-of-type{margin-top:4px}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .rules{margin:6px 0 0;padding-left:18px}
+  .rules li{border:none;background:none;padding:1px 0}
+  .tablewrap{overflow-x:auto;margin:8px 0 0;max-width:100%}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 8px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  #diagram{white-space:pre;overflow-x:auto;margin:8px 0 0;background:#0a0f16;border:1px solid var(--line);border-radius:5px;padding:8px 10px;font-family:Consolas,monospace;font-size:12px;line-height:1.5;max-width:100%}
+  .closedcontent p,.closedcontent ul{margin:6px 0}
+  .closedcontent ul{list-style:disc;padding-left:18px;display:block}
+  .closedcontent li{border:none;background:none;padding:1px 0;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<header>
+  <h1>リクエスト経路の待ち時間: 直列と並列を読む <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について</summary>
+      <p><strong>できるようになること:</strong> 直列区間は合計し、並行分岐は最も長い経路で決まることを読み解いて、全体の待ち時間と時間予算の残りを計算できます。</p>
+      <p><strong>進め方:</strong> 資料の図と表から計算し、数字だけを入力して「回答」かEnterを押します。各問の下に正誤と確認が出ます。</p>
+      <p><strong>解く順番:</strong> 順不同です。詰まったらヒント、「解答を見る」の順で開いてください。</p>
+    </details>
+
+    <section>
+      <h2>資料: 注文確認リクエストの経路（架空の経路モデル）</h2>
+      <p class="note">これは教材用の架空のサービスです。実HTTPの完全な再現ではなく、どの処理が直列か並列かはこの図と表で決まります。図の横幅は時間に比例しません。キュー待ち・再送・タイムアウトは含めず、各処理の時間は固定値です。単位はミリ秒(ms)です。</p>
+      <pre id="diagram">認証(12) → 転送(18) → ┌ 在庫確認(45) ──────────────────┐
+                      ├ 価格計算(20) → レート変換(35) ─┤ → 内容の組み立て(15) → 応答を返す(10)
+                      └ 配送見積もり(30) → 倉庫割当(28) ┘</pre>
+      <div class="tablewrap">
+        <table>
+          <caption>処理の一覧（時間の単位はミリ秒(ms)）</caption>
+          <thead><tr><th>区間</th><th>処理</th><th class="num">時間(ms)</th></tr></thead>
+          <tbody>
+            <tr><td>直列(分岐の前)</td><td>認証</td><td class="num">12</td></tr>
+            <tr><td>直列(分岐の前)</td><td>転送</td><td class="num">18</td></tr>
+            <tr><td>並行分岐F1</td><td>在庫確認</td><td class="num">45</td></tr>
+            <tr><td>並行分岐F2</td><td>価格計算</td><td class="num">20</td></tr>
+            <tr><td>並行分岐F2</td><td>レート変換</td><td class="num">35</td></tr>
+            <tr><td>並行分岐F3</td><td>配送見積もり</td><td class="num">30</td></tr>
+            <tr><td>並行分岐F3</td><td>倉庫割当</td><td class="num">28</td></tr>
+            <tr><td>直列(合流の後)</td><td>内容の組み立て</td><td class="num">15</td></tr>
+            <tr><td>直列(合流の後)</td><td>応答を返す</td><td class="num">10</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul class="rules">
+        <li>直列区間: 前の処理が終わるまで次は始まらないので、時間は合計します。</li>
+        <li>並行分岐: F1・F2・F3は同じ時点で同時に始まります。合流は全経路が終わるまで待ちます。分岐に要する時間は、各経路の合計のうち最も長いもので決まります。</li>
+        <li>並行の経路の中でも、矢印でつながる処理は直列として合計します。</li>
+        <li>各問で単位を書きます。答えは数字だけを入力してください（単位や桁区切りは付けません）。</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>問題（「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section><h2>タスク</h2><ul id="tasks"></ul></section>
+    <details class="card">
+      <summary>前提知識と入力の決まり</summary>
+      <div class="closedcontent">
+        <p>前提知識: 前教材 net-http-request で、リクエストを送って応答を受け取る流れ（リクエストとレスポンスの対応）を確認してください。この教材では、その流れの中の処理を直列と並行に分けた経路モデルとして扱います。スループットや到着率の計算は扱いません。</p>
+        <ul>
+          <li>空白はすべて無視します。全角の英数字と記号は半角にそろえます。空欄では判定しません。</li>
+          <li>答えは求められた値の数字だけを書いてください（例: 42）。単位(ms)や桁区切り(,)は付けません。</li>
+          <li>形式が違う入力には、その問題の場所に正しい形式の例を表示します。</li>
+          <li>進捗は保存しません。再読み込みすると最初に戻ります。「リセット」で入力・判定・ヒントと解答の開閉を最初に戻します。</li>
+        </ul>
+      </div>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const STEPS = { auth: 12, transfer: 18, stock: 45, price: 20, rate: 35, delivery: 30, warehouse: 28, assemble: 15, respond: 10 };
+const TASKS = [
+  { id:"serial-before-fork", format:"int",
+    prompt:"分岐の前の直列区間（認証と転送）の合計は何ミリ秒(ms)ですか。数字だけを入力してください",
+    hint:"表の「直列(分岐の前)」の2行だけを見ます。直列区間では前が終わるまで次が始まりません。",
+    wrong_hint:"認証だけ、または分岐の時間まで含めて考えていませんか。分岐の前の直列2処理だけを確かめてください。",
+    explanation:"認証12ミリ秒(ms)+転送18ミリ秒(ms)=30ミリ秒(ms)です。直列なので合計します。",
+    accept:["30"], reject:["12","88"] },
+  { id:"price-branch-total", format:"int",
+    prompt:"並行分岐F2（価格計算→レート変換）1経路の合計は何ミリ秒(ms)ですか。数字だけを入力してください",
+    hint:"F2の行だけを見ます。経路の中の矢印は直列のつながりです。",
+    wrong_hint:"F2の中を並行と取り違えていませんか。価格計算からレート変換へは矢印でつながる直列です。",
+    explanation:"価格計算20ミリ秒(ms)+レート変換35ミリ秒(ms)=55ミリ秒(ms)です。F2の中は直列です。",
+    accept:["55"], reject:["35","45"] },
+  { id:"parallel-fork-duration", format:"int",
+    prompt:"並行分岐全体（F1〜F3が同時に始まり、合流は全経路が終わるまで待つ区間）にかかる時間は何ミリ秒(ms)ですか。数字だけを入力してください",
+    hint:"F1・F2・F3をそれぞれ1経路として見ます。同時に始まる経路は、そろうまで待つものが終わりを決めます。",
+    wrong_hint:"3経路の合計と取り違えていませんか。並行分岐は最も長い経路で決まります。各経路を1つずつ合計して比べ直してください。",
+    explanation:"F1は45、F2は20+35=55、F3は30+28=58ミリ秒(ms)です。同時に始まるので分岐は最も長いF3の58ミリ秒(ms)で決まります。3経路の合計ではありません。",
+    accept:["58"], reject:["158","45"] },
+  { id:"end-to-end-latency", format:"int",
+    prompt:"認証から応答を返すまで、リクエスト全体の待ち時間は何ミリ秒(ms)ですか。数字だけを入力してください",
+    hint:"分岐の前の直列、分岐の区間、分岐の後の直列に分けて見ます。F1〜F3の経路同士は足し合わせません。各経路の中は合計します。",
+    wrong_hint:"全処理の合計と取り違えていませんか。並行分岐は経路ごとに合計し、最も長い経路を1回だけ使います。",
+    explanation:"分岐の前30 + 分岐58 + 分岐の後(15+10=25) =113ミリ秒(ms)です。全処理を足すと並行分の時間まで直列として足してしまいます。",
+    accept:["113"], reject:["213","88"] },
+  { id:"budget-remaining-120", format:"int",
+    prompt:"資料の経路で全体の待ち時間を求めるとき（問4と同じ経路）、時間予算120ミリ秒(ms)に対する残りは何ミリ秒(ms)ですか。数字だけを入力してください",
+    hint:"予算と全体時間を比べ、予算にどれだけ余りがあるかで考えます。全体の待ち時間は資料から計算できます。",
+    wrong_hint:"全体時間そのものを答えていませんか。予算120ミリ秒(ms)に対して、どれだけ余るか確かめてください。",
+    explanation:"予算120 - 全体113 =7ミリ秒(ms)です。予算以内に7ミリ秒(ms)残ります。",
+    accept:["7"], reject:["62","120"] },
+  { id:"parallel-saving", format:"int",
+    prompt:"F1〜F3の並行分岐をやめて、9つの処理すべてを1本の直列に実行したと仮定します。その仮定での合計から、実際の全体時間（問4）を引いた差は何ミリ秒(ms)ですか。数字だけを入力してください",
+    hint:"全部直列の仮定では9処理を順にたどります。実際の全体時間と比べて、並行にしたことでどれだけ短くなったかを見ます。",
+    wrong_hint:"全部直列の合計そのものと取り違えていませんか。実際の全体時間との差を確かめてください。",
+    explanation:"全部直列の仮定では213ミリ秒(ms)です（12+18+45+20+35+30+28+15+10）。実際の113ミリ秒(ms)との差は100ミリ秒(ms)です。",
+    accept:["100"], reject:["213","158"] },
+  { id:"critical-branch-plus20", format:"int",
+    prompt:"倉庫割当だけが28ミリ秒(ms)から8ミリ秒(ms)に変わった場合（20ミリ秒(ms)短縮されます）、全体の待ち時間は何ミリ秒(ms)ですか。数字だけを入力してください",
+    hint:"変わるのは倉庫割当だけです。F3経路の合計を比べ直し、最も長い経路が入れ替わるか確かめます。",
+    wrong_hint:"倉庫割当が短くなった分が全体にそのまま効くわけではありません。各経路の合計を比べ直してください。",
+    explanation:"F3は30+8=38ミリ秒(ms)になり、F2の55やF1の45より短くなります。最も長い経路はF3からF2に替わり、分岐は55です。全体は30+55+25=110ミリ秒(ms)です。変化量20をそのまま全体から引くと93になりますが、分岐はF2の55で決まるため110です。",
+    accept:["110"], reject:["93","113"] },
+  { id:"noncritical-becomes-critical", format:"int",
+    prompt:"レート変換だけが35ミリ秒(ms)から50ミリ秒(ms)に変わった場合、全体の待ち時間は何ミリ秒(ms)ですか。数字だけを入力してください",
+    hint:"変わるのはレート変換だけです。F2経路の合計を比べ直し、最も長い経路が入れ替わるか確かめます。",
+    wrong_hint:"レート変換が増えた分を全体にそのまま足す形になっていませんか。F2が最も長い経路に入れ替わるか、各経路の合計で確かめてください。",
+    explanation:"F2は20+50=70ミリ秒(ms)になり、F3の58を超えて最も長い経路になります。分岐は70です。全体は30+70+25=125ミリ秒(ms)です。変化量15をそのまま全体に足すと128になりますが、F2は58にあと3の余裕があるため、増えた15のうち3は吸収されます。分岐の増え方は12です。",
+    accept:["125"], reject:["128","113"] }
+];
+
+const FORMAT_EXAMPLE = { int:"半角の数字だけで書いてください（例: 42）" };
+const PLACEHOLDER = { int:"例: 42" };
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+function normalizeAnswer(task, raw){
+  return stripCommon(raw);
+}
+function formatOk(task, raw){
+  const s = stripCommon(raw);
+  if (task.format === "int") return /^[+-]?\d+$/.test(s);
+  return false;
+}
+
+// Independent arithmetic self-checks for the answers above.
+const branchTotals = (price, rate, delivery, warehouse) => [STEPS.stock, price + rate, delivery + warehouse];
+const forkDuration = branches => Math.max(...branches);
+const totalLatency = (price, rate, delivery, warehouse) =>
+  STEPS.auth + STEPS.transfer + forkDuration(branchTotals(price, rate, delivery, warehouse)) + STEPS.assemble + STEPS.respond;
+const EXPECTED = {
+  "serial-before-fork": STEPS.auth + STEPS.transfer,
+  "price-branch-total": STEPS.price + STEPS.rate,
+  "parallel-fork-duration": forkDuration(branchTotals(STEPS.price, STEPS.rate, STEPS.delivery, STEPS.warehouse)),
+  "end-to-end-latency": totalLatency(STEPS.price, STEPS.rate, STEPS.delivery, STEPS.warehouse),
+  "budget-remaining-120": 120 - totalLatency(STEPS.price, STEPS.rate, STEPS.delivery, STEPS.warehouse),
+  "parallel-saving": Object.values(STEPS).reduce((a, b) => a + b, 0) - totalLatency(STEPS.price, STEPS.rate, STEPS.delivery, STEPS.warehouse),
+  "critical-branch-plus20": totalLatency(STEPS.price, STEPS.rate, STEPS.delivery, 8),
+  "noncritical-becomes-critical": totalLatency(STEPS.price, 50, STEPS.delivery, STEPS.warehouse)
+};
+for (const task of TASKS) {
+  console.assert(String(EXPECTED[task.id]) === task.accept[0], task.id + " accept");
+  for (const r of task.reject) console.assert(r !== task.accept[0], task.id + " reject " + r);
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+function makeRow(task, container, heading){
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER[task.format] || "" });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hintP = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintP);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const headingEl = el("h3", {}, heading);
+  const card = el("article", { className:"qcard" },
+    headingEl,
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  container.append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const liText = el("span", {}, task.prompt);
+  const li = el("li", {}, mark, liText);
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark, headingEl, hintP, liText,
+    peeked:false, achievedKind:null, state:{ kind:"none" },
+    acceptSet: new Set(task.accept.map(a => normalizeAnswer(task, a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+}
+
+const allRows = TASKS.map((task, i) => makeRow(task, $("quiz"), (i + 1) + ". " + task.prompt));
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(row.task, raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(row.task, raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of allRows) {
+    const st = computeState(row);
+    row.state = st;
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok") {
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "(解答表示後に達成)" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad") {
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong_hint : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○(解答後)" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + allRows.length + "(自力 " + self + "・解答後 " + after + ")";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(row.task, cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = row.state;
+  if (st.kind === "ok") {
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "(解答表示後に達成)" : "");
+  } else if (st.kind === "bad") {
+    const reason = st.formatOk ? row.task.wrong_hint : FORMAT_EXAMPLE[row.task.format];
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + reason;
+  }
+}
+
+function resetAll(){
+  for (const row of allRows) {
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+}
+$("reset").addEventListener("click", resetAll);
+updateAll();
+</script>
+</body>
+</html>

@@ -36,6 +36,11 @@ const scenarioLessons = rows.filter((r) => {
   try { return fs.readFileSync(`lessons/${r.path}index.html`, 'utf8').includes('shared:scenario begin'); }
   catch { return false; }
 }).length;
+// shared/order.js を埋め込んでいる教材の数（CONTRIBUTING.md の記述用）
+const orderLessons = rows.filter((r) => {
+  try { return fs.readFileSync(`lessons/${r.path}index.html`, 'utf8').includes('shared:order begin'); }
+  catch { return false; }
+}).length;
 
 const targets = [
   {
@@ -67,6 +72,12 @@ const targets = [
     start: '<!-- counts:scenario:start -->',
     end: '<!-- counts:scenario:end -->',
     generated: `${scenarioLessons}本`,
+  },
+  {
+    file: 'CONTRIBUTING.md',
+    start: '<!-- counts:order:start -->',
+    end: '<!-- counts:order:end -->',
+    generated: `${orderLessons}本`,
   },
 ];
 

@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SQLの論理評価順を並べ替える</title>
+<style>
+/* shared:order-css begin */
+/* order 型の共通スタイル。choice 型の共通スタイル(shared/choice-css.css)に並べ替え項目のスタイルを足したもの。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。 */
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+  .orderlist{list-style:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px}
+  .orderitem{display:flex;align-items:center;gap:8px;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;min-width:0}
+  .orderitem .onum{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto;min-width:1.6em;text-align:right}
+  .orderitem .otext{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+  .movebtn{flex:0 0 auto;padding:2px 9px}
+  .movebtn[aria-disabled="true"]{opacity:.35;cursor:default;border-color:var(--line)}
+/* shared:end */
+</style>
+</head>
+<body>
+<header>
+  <h1>SQLの論理評価順を並べ替える <span data-version="1.0.1" style="font-size:11px;font-weight:400;opacity:.7">v1.0.1</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p><strong>できるようになること:</strong> SQLのクエリが、書かれた順ではなく論理的な順で処理されることを、処理される順に並べ替えられます。ここでの順は論理的な順で、データベースが実際に実行する順とは限りません。</p><p><strong>進め方:</strong> 各問で項目を上下ボタンで並べ替え、「回答」を押します。行の絞り込みとグループ化の順序は、条件の違う複数のクエリで確かめます。</p><p><strong>解く順番:</strong> 順不同で解けますが、最後の問は全体のまとめです。</p>
+    </details>
+    <details id="pre" class="card guide">
+      <summary>前提知識・回答の決まり・記録について</summary>
+      <p><strong>前提知識:</strong> 先に終えておくと読みやすい教材は「fe-sql」（SELECT・WHERE・GROUP BY・HAVING・JOIN・ORDER BY・LIMITを書いて実行する教材）です。クエリの表は fe-sql と同じ employees / departments / sales で、データは架空の例として扱います。fe-sql の簡易エンジンは DISTINCT に対応していませんが、この教材では DISTINCT を含めた論理評価順を扱います。</p><p><strong>回答の決まり:</strong> 上下ボタンで項目を並べ替え、「回答」ボタンを押します。移動の途中では判定しません。並べ替えを書き直すと、その問題の判定は消えます。不正解のときは、正しい順序と違う位置が文字で示されます（正しい順序そのものは出ません）。</p><p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも並べ替え・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。すべて項目を並べ替える問です）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>SQL 論理評価順 早見表（各節の意味）</summary>
+      <p>各節の意味だけを書きます。処理される順は、行がいつ作られるか、いつ絞られるか、いつまとめられるかから考えてください。</p><p><strong>LIMIT:</strong> 先頭から指定した行数だけを残します。</p><p><strong>ORDER BY:</strong> 返す行がそろってから、指定した列や別名の値で順序を決めます。</p><p><strong>HAVING:</strong> グループごとに、集計結果などに対する条件で絞ります。</p><p><strong>SELECT:</strong> 表示する列や計算結果を作ります。列には別名（AS）を付けられます。</p><p><strong>FROM / JOIN:</strong> 表を開き、必要なら複数表をつないで、処理の対象になる行を作ります。</p><p><strong>DISTINCT:</strong> 重複する行を1行にまとめます。重複かどうかは、結果に表示する列の値で比べます。</p><p><strong>GROUP BY:</strong> 行を、指定した列の値ごとにグループへまとめます。</p><p><strong>WHERE:</strong> 1行ずつ条件に合うかを判定し、条件に合う行だけを残します。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [{"id":"where-before-group","type":"order","prompt":"給与400以上の社員を部署ごとに数えるクエリで、処理の各段階を、実行される順に並べ替えてください","material":"SELECT dept_id, COUNT(*) AS n FROM employees WHERE salary >= 400 GROUP BY dept_id","hint":"数える対象は、絞り込みの前後で変わります。条件に合わない行をいつ落とすと、グループの中身がどう変わるかで考えます。","explanation":"正しい順序は FROM → WHERE → GROUP BY → SELECT です。先に400未満の行を落としてから部署ごとにまとめます。グループを作ってから行を落とすと、落とす前に作られたグループの人数がずれてしまいます。","items":[{"id":"from","text":"FROM employees: 社員表を開く"},{"id":"where-filter","text":"WHERE salary >= 400: 1行ずつ見て、400未満の社員を落とす"},{"id":"group-by","text":"GROUP BY dept_id: dept_id ごとに社員をまとめる"},{"id":"select-count","text":"SELECT dept_id, COUNT(*) AS n: 部署と人数を作る"}],"initial":["group-by","select-count","where-filter","from"],"accept":["from>where-filter>group-by>select-count"],"reject":["from>group-by>where-filter>select-count","select-count>from>where-filter>group-by"]},{"id":"alias-timing","type":"order","prompt":"別名 annual を作るクエリで、処理の各段階を、実行される順に並べ替えてください","material":"SELECT salary * 12 AS annual FROM employees WHERE salary * 12 > 6000 ORDER BY annual DESC","hint":"別名は、それを作る処理が終わった後でないと参照できません。WHERE では salary * 12 と式を書き、ORDER BY では annual と書いている理由を考えます。","explanation":"正しい順序は「表を開く」→「行を絞る」→「別名で列を作る」→「別名で並べ替える」です。別名 annual は SELECT で作るため、その前に行う WHERE では参照できず、式 salary * 12 を書いています。PostgreSQL や SQL Server では WHERE annual と書くとエラーになります。ORDER BY は別名が作られた後なので annual を使えます。","items":[{"id":"open-table","text":"表を開く: employees の行を読み込む"},{"id":"filter-rows","text":"行を絞る: WHERE の条件で1行ずつ判定する"},{"id":"make-alias","text":"別名で列を作る: salary * 12 を計算し annual と名付ける"},{"id":"sort-by-alias","text":"別名で並べ替える: ORDER BY annual で annual を見て並べる"}],"initial":["sort-by-alias","make-alias","open-table","filter-rows"],"accept":["open-table>filter-rows>make-alias>sort-by-alias"],"reject":["open-table>make-alias>filter-rows>sort-by-alias","open-table>filter-rows>sort-by-alias>make-alias"]},{"id":"aggregate-order","type":"order","prompt":"部署ごとの売上合計を出す集計クエリで、処理の各段階を、実行される順に並べ替えてください","material":"SELECT dept_name, SUM(amount) AS total FROM sales JOIN employees ON sales.emp_id = employees.emp_id JOIN departments ON employees.dept_id = departments.dept_id WHERE amount >= 100 GROUP BY dept_name HAVING SUM(amount) >= 300 ORDER BY total DESC","hint":"集計値 SUM(amount) は、いつ計算できるかで考えます。合計に対する条件は、合計が作られる前に決められるかを確かめます。","explanation":"正しい順序は FROM / JOIN → WHERE → GROUP BY → HAVING → SELECT → ORDER BY です。つないだ売上行を1行ずつ絞ってから部署ごとにまとめ、合計でグループを絞ってから表示列を作り、最後に total で並べます。HAVING が SELECT より前なのは論理処理順の決まりで、PostgreSQL や SQL Server の文書もこの順です。そのため HAVING には total ではなく SUM(amount) を書いています。","items":[{"id":"from-join","text":"FROM / JOIN: sales・employees・departments をつないで売上行を作る"},{"id":"where","text":"WHERE amount >= 100: 1行ずつ見て100未満の売上を落とす"},{"id":"group-by","text":"GROUP BY dept_name: 部署ごとにまとめる"},{"id":"having","text":"HAVING SUM(amount) >= 300: 合計が300以上のグループだけ残す"},{"id":"select-agg","text":"SELECT: dept_name と SUM(amount) AS total を作る"},{"id":"order-by","text":"ORDER BY total DESC: total の大きい順に並べる"}],"initial":["order-by","select-agg","from-join","having","where","group-by"],"accept":["from-join>where>group-by>having>select-agg>order-by"],"reject":["from-join>where>having>group-by>select-agg>order-by","select-agg>from-join>where>group-by>having>order-by"]},{"id":"distinct-position","type":"order","prompt":"重複を取り除くクエリで、処理の各段階を、実行される順に並べ替えてください","material":"SELECT DISTINCT dept_id FROM employees","hint":"元の社員行同士の重複か、表示する列を取り出した後の行同士の重複か、どちらで考えますか。","explanation":"正しい順序は FROM → SELECT → DISTINCT です。DISTINCTは、SELECTで dept_id を取り出した後の行同士の重複を取り除きます。まだ表示列が決まっていない段階では、DISTINCTが対象とする行が決まりません。","items":[{"id":"from","text":"FROM employees: 社員表を開く"},{"id":"select-cols","text":"SELECT dept_id: 表示する列として dept_id を取り出す"},{"id":"distinct","text":"DISTINCT: 重複する行を取り除く"}],"initial":["distinct","from","select-cols"],"accept":["from>select-cols>distinct"],"reject":["from>distinct>select-cols","select-cols>distinct>from"]},{"id":"join-before-where","type":"order","prompt":"部署名で絞るクエリで、処理の各段階を、実行される順に並べ替えてください","material":"SELECT e.name, d.dept_name FROM employees e JOIN departments d ON e.dept_id = d.dept_id WHERE d.dept_name = '営業部'","hint":"dept_name はどちらの表の列か、その列がいつ行に付くかを確かめます。","explanation":"正しい順序は FROM → JOIN → WHERE → SELECT です。dept_name は departments 側の列なので、JOINでつないでからでないとWHEREで部署名を見られません。","items":[{"id":"from-emp","text":"FROM employees e: 社員表を開く"},{"id":"join-dept","text":"JOIN departments d: ON条件でつなぎ、dept_name を行に付け足す"},{"id":"where-dept","text":"WHERE d.dept_name = '営業部': dept_name が『営業部』の行だけを残す"},{"id":"select-out","text":"SELECT e.name, d.dept_name: 表示する列を作る"}],"initial":["where-dept","select-out","join-dept","from-emp"],"accept":["from-emp>join-dept>where-dept>select-out"],"reject":["from-emp>where-dept>join-dept>select-out","select-out>from-emp>join-dept>where-dept"]},{"id":"row-vs-group-filter","type":"order","prompt":"行の条件とグループの条件が両方あるクエリで、絞り込みの順に並べ替えてください","material":"SELECT dept_id, COUNT(*) AS n FROM employees WHERE salary >= 400 GROUP BY dept_id HAVING COUNT(*) >= 2","hint":"2つの絞り込みが何を対象にしているか（1行か、グループか）を分けます。対象が作られる順を考えます。","explanation":"正しい順序は「表を開く」→「1行を絞る」→「グループを作る」→「グループを絞る」→ SELECT です。WHEREはグループを作る前に1行を絞り、HAVINGはグループができて人数を数えられる後にグループを絞ります。対象が1行かグループかで置き場所が決まります。","items":[{"id":"open","text":"FROM employees: 社員表を開く"},{"id":"filter-row","text":"1行を絞る: WHERE salary >= 400 で400未満の社員を落とす"},{"id":"make-groups","text":"グループを作る: dept_id ごとに社員をまとめる"},{"id":"filter-group","text":"グループを絞る: HAVING COUNT(*) >= 2 で2人未満の部署を落とす"},{"id":"make-select","text":"SELECT dept_id, COUNT(*) AS n: 部署と人数を作る"}],"initial":["filter-group","make-select","open","make-groups","filter-row"],"accept":["open>filter-row>make-groups>filter-group>make-select"],"reject":["open>make-groups>filter-group>filter-row>make-select","open>make-groups>filter-row>filter-group>make-select"]},{"id":"limit-after-order","type":"order","prompt":"給与の高い順に3人だけ出すクエリで、処理の各段階を、実行される順に並べ替えてください","material":"SELECT name, salary AS pay FROM employees WHERE salary >= 400 ORDER BY pay DESC LIMIT 3","hint":"先に3行に絞ってから並べ替えた場合と、並べ替えてから3行に絞った場合で、残る社員がどう変わるか考えます。","explanation":"正しい順序は FROM → WHERE → SELECT → ORDER BY → LIMIT です。SELECTで別名 pay を作ってから ORDER BY pay で並べます。先にLIMIT 3を適用すると、並ぶ前の先頭3行が残ってしまい、給与上位3人になりません。並べ替えてから先頭3行を残すため、LIMITは最後です。","items":[{"id":"from","text":"FROM employees: 社員表を開く"},{"id":"where","text":"WHERE salary >= 400: 1行ずつ見て400未満の社員を落とす"},{"id":"select-cols","text":"SELECT name, salary AS pay: 表示する列を作り、給与に pay と別名を付ける"},{"id":"order-by","text":"ORDER BY pay DESC: pay の大きい順に並べる"},{"id":"limit","text":"LIMIT 3: 先頭3行だけを残す"}],"initial":["limit","order-by","from","select-cols","where"],"accept":["from>where>select-cols>order-by>limit"],"reject":["from>where>select-cols>limit>order-by","select-cols>from>where>order-by>limit"]},{"id":"full-logical-order","type":"order","prompt":"次のクエリで、処理の各段階を、実行される順に並べ替えてください","material":"SELECT DISTINCT d.dept_name, COUNT(*) AS n FROM employees e JOIN departments d ON e.dept_id = d.dept_id WHERE e.salary >= 400 GROUP BY d.dept_name HAVING COUNT(*) >= 2 ORDER BY n DESC LIMIT 5","hint":"書かれた順ではなく、行がいつ作られ、いつ絞られ、いつまとめられるかで考えます。各項目の説明が指す対象（1行か、グループか、表示する行か）を確かめます。","explanation":"正しい順序は FROM / JOIN → WHERE → GROUP BY → HAVING → SELECT → DISTINCT → ORDER BY → LIMIT です。表をつないで行を作ってから1行を絞り、グループを作ってグループを絞り、表示列を作って重複を落とし、並べてから先頭5行を残します。書かれた順（SELECTが先頭）に処理されるのではありません。","items":[{"id":"from-join","text":"FROM / JOIN: employees と departments を開いてつなぎ、対象の行を作る"},{"id":"where","text":"WHERE: e.salary >= 400 に合う行だけを1行ずつ残す"},{"id":"group-by","text":"GROUP BY: dept_name ごとにまとめてグループを作る"},{"id":"having","text":"HAVING: COUNT(*) >= 2 に合うグループだけを残す"},{"id":"select","text":"SELECT: dept_name と COUNT(*) AS n を作る"},{"id":"distinct","text":"DISTINCT: 重複する行を取り除く"},{"id":"order-by","text":"ORDER BY n DESC: n の大きい順に並べる"},{"id":"limit","text":"LIMIT 5: 先頭5行だけを残す"}],"initial":["select","limit","from-join","order-by","where","distinct","group-by","having"],"accept":["from-join>where>group-by>having>select>distinct>order-by>limit"],"reject":["select>from-join>where>group-by>having>distinct>order-by>limit","from-join>group-by>where>having>select>distinct>limit>order-by"]}];
+/* TASKS:END */
+
+const UI = { material: "クエリ: " };
+
+/* shared:order begin */
+// order 型の共通部品。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。
+// 教材側で TASKS と UI = { material } を先に定義する。
+function sameOrder(a, b){
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+for (const task of TASKS){
+  const itemIds = task.items.map(item => item.id);
+  console.assert(new Set(itemIds).size === itemIds.length, task.id + ": item ids are unique");
+  console.assert(task.accept.length === 1, task.id + ": order has one accept order");
+  console.assert(sameOrder(task.accept[0].split(">"), itemIds), task.id + ": accept order matches items order");
+  console.assert(sameOrder([...task.initial].sort(), [...itemIds].sort()), task.id + ": initial is a permutation of items");
+  console.assert(!sameOrder(task.initial, itemIds), task.id + ": initial differs from accept");
+  for (const answer of task.reject){
+    const parts = answer.split(">");
+    console.assert(sameOrder([...parts].sort(), [...itemIds].sort()), task.id + ": reject is a permutation of items");
+    console.assert(!sameOrder(parts, itemIds), task.id + ": reject differs from accept");
+  }
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const byId = new Map(task.items.map(item => [item.id, item]));
+  const list = el("ol", { className: "orderlist" });
+  const itemEls = new Map();
+  for (const itemId of task.initial){
+    const item = byId.get(itemId);
+    const upBtn = el("button", { type: "button", className: "movebtn" }, "↑");
+    upBtn.dataset.move = "up";
+    const downBtn = el("button", { type: "button", className: "movebtn" }, "↓");
+    downBtn.dataset.move = "down";
+    const li = el("li", { className: "orderitem" },
+      el("span", { className: "onum" }, ""),
+      el("span", { className: "otext" }, item.text),
+      upBtn, downBtn);
+    li.dataset.item = itemId;
+    itemEls.set(itemId, li);
+    list.append(li);
+  }
+  const answerBtn = el("button", { type: "button" }, "回答");
+  const result = el("div", { className: "msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className: "whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className: "hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className: "expl", hidden: true });
+  const peekBtn = el("button", { type: "button" }, "解答を見る");
+  const card = el("article", { className: "qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className: "material" }, el("span", { className: "mono" }, UI.material), [].concat(task.material).join("\n")),
+    list,
+    el("div", { className: "arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className: "subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className: "mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, byId, list, itemEls, card, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked: false, achievedKind: null
+  };
+  renumber(row);
+  for (const [itemId, itemEl] of itemEls){
+    itemEl.querySelector('[data-move="up"]').addEventListener("click", () => moveItem(row, itemId, -1));
+    itemEl.querySelector('[data-move="down"]').addEventListener("click", () => moveItem(row, itemId, 1));
+  }
+  answerBtn.addEventListener("click", () => submit(row));
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function renumber(row){
+  [...row.list.children].forEach((itemEl, i) => {
+    itemEl.querySelector(".onum").textContent = String(i + 1);
+    // aria-disabled, not disabled: focus must stay on the button that moved the item to an end.
+    itemEl.querySelector('[data-move="up"]').setAttribute("aria-disabled", String(i === 0));
+    itemEl.querySelector('[data-move="down"]').setAttribute("aria-disabled", String(i === row.list.children.length - 1));
+    const text = row.byId.get(itemEl.dataset.item).text;
+    itemEl.setAttribute("aria-label", text + "（" + (i + 1) + "番目）");
+    itemEl.querySelector('[data-move="up"]').setAttribute("aria-label", text + "を上へ移動（現在" + (i + 1) + "番目）");
+    itemEl.querySelector('[data-move="down"]').setAttribute("aria-label", text + "を下へ移動（現在" + (i + 1) + "番目）");
+  });
+}
+
+function currentOrder(row){
+  return [...row.list.children].map(itemEl => itemEl.dataset.item);
+}
+
+function moveItem(row, itemId, dir){
+  const itemEl = row.itemEls.get(itemId);
+  const sibling = dir < 0 ? itemEl.previousElementSibling : itemEl.nextElementSibling;
+  if (!sibling) return;
+  if (dir < 0) row.list.insertBefore(itemEl, sibling);
+  else row.list.insertBefore(sibling, itemEl);
+  renumber(row);
+  const had = "answer" in row.card.dataset;
+  // Clear the verdict of this task whenever the order is rewritten.
+  delete row.card.dataset.answer;
+  row.achievedKind = null;
+  $("live").textContent = row.byId.get(itemId).text + "を" + (currentOrder(row).indexOf(itemId) + 1) + "番目に移動しました" + (had ? "（判定を消しました）" : "");
+  const btn = itemEl.querySelector(dir < 0 ? '[data-move="up"]' : '[data-move="down"]');
+  if (btn) btn.focus();
+  updateAll();
+}
+
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind: "none" };
+  const answered = cardAnswer.split(">");
+  if (sameOrder(answered, row.task.accept[0].split(">"))){
+    return { kind: "ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind: "bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      const expected = row.task.accept[0].split(">");
+      const wrong = st.answered.map((itemId, i) => itemId !== expected[i] ? (i + 1) + "番目" : null).filter(Boolean);
+      row.whybox.replaceChildren(el("p", {}, "正しい順序と違う位置: " + wrong.join("、") + "。項目を移動して並べ直してください。"));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const order = currentOrder(row);
+  row.card.dataset.answer = order.join(">");
+  const ok = sameOrder(order, row.task.accept[0].split(">"));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " " + row.whybox.textContent;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const itemId of row.task.initial) row.list.append(row.itemEls.get(itemId));
+    renumber(row);
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+/* shared:end */
+</script>
+<script>document.getElementById("reset").addEventListener("click", () => { document.getElementById("pre").open = false; });</script>
+</body>
+</html>

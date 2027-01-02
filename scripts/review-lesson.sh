@@ -8,7 +8,7 @@ M=opencode-go/muse-ember-1.1
 # The flag order keeps these out of run-batch.sh's "opencode run -s ses_" wait.
 oc() { timeout 1500 opencode run --title "review $id" -m $M -s "ses_review-$id" --auto "$1" < /dev/null; }
 if [ ! -s answers.json ]; then
-  oc "あなたは教材の検算者です。このフォルダの question.md だけを読み、学習者として全問を自力で解いてください。このフォルダの外のファイル（教材のリポジトリや答え）は読まない。計算は node などで実際に行う。法令・規格・製品仕様に関わる問いは、公式の情報を Web で確かめてよい。結果を answers.json に書く。形式は配列で、各要素は {\"id\": 問題の id, \"answer\": 文字列, \"confidence\": \"high|medium|low\", \"concern\": 問題文があいまい・事実と違う・答えが一つに決まらない等があれば具体的に、なければ空文字}。answer は、choice 型は key（複数なら a,c のようにカンマ区切り）、scenario 型は選ぶ option の id を > でつなぐ、value 型は値、command 型は入力するコマンド。" > solve.log 2>&1
+  oc "あなたは教材の検算者です。このフォルダの question.md だけを読み、学習者として全問を自力で解いてください。このフォルダの外のファイル（教材のリポジトリや答え）は読まない。計算は node などで実際に行う。法令・規格・製品仕様に関わる問いは、公式の情報を Web で確かめてよい。結果を answers.json に書く。形式は配列で、各要素は {\"id\": 問題の id, \"answer\": 文字列, \"confidence\": \"high|medium|low\", \"concern\": 問題文があいまい・事実と違う・答えが一つに決まらない等があれば具体的に、なければ空文字}。answer は、choice 型は key（複数なら a,c のようにカンマ区切り）、scenario 型は選ぶ option の id を > でつなぐ、order 型は項目の id を正しいと考える順に > でつなぐ、value 型は値、command 型は入力するコマンド。" > solve.log 2>&1
 fi
 [ -s answers.json ] || { echo "NOANSWER $id"; exit 1; }
 cp answers.json answers.first.json; cp "$D/.keys/$id.md" key.yaml

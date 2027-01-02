@@ -1,0 +1,700 @@
+schema: sim-spec/v1
+id: re-stack-buffer
+version: "1.0.0"
+case_sensitive: false
+title: "逆アセンブリの読み方: 危険な関数とオフセットと入力経路を特定する"
+tool: 架空の逆アセンブリ断片から、呼び出し先と引数、スタック上のバッファの範囲、入力が届く経路、長さチェックの有無を特定して記録する scenario 型の教材
+audience: re-decompile-read と ipa-secure-c-danger を終えた学習者
+language: ja
+summary: >
+  教材用に作った架空の逆アセンブリ断片（関数名・アドレス・領域の注記はすべて架空）を
+  場面ごとに読み、call の位置と rdi / rsi / rdx の引数、[rbp-0x..] のオフセットから求める
+  バッファの範囲、呼び出し元から入力が渡る経路、cmp と ja による長さチェックの位置を
+  段階ごとに選んで特定し、根拠を記録する scenario 型の教材。全8場面・各3段階。
+  実際のバイナリの表示は再利用せず、脆弱性の作り方や悪用手順は扱わない。学ぶのは読解と記録に絞る。
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+learning_goals:
+  - call の直前のレジスタ代入から、第1引数・第2引数・第3引数に入っている値を呼び出しごとに読み分けられる
+  - "[rbp-0x..] の開始位置と終端位置の差から、スタック上のバッファの大きさと、指定バイト数が範囲を超える量を求められる"
+  - 戻り値 rax から次の引数レジスタへの渡り方を追い、外部入力がどの呼び出しの第2引数に届くかを呼び出し元までたどれる
+  - cmp と ja の行が call の前にあるかと、ja の行き先が呼び出しを飛ばす側か後かを読んで、長さチェックの有無を区別できる
+  - 第3引数に長さが入っていても値が上限で決まったものかを見分け、バッファの範囲と並べて記録できる
+  - 複数の呼び出しの中から、宛先・入力の出所・長さの扱いを並べて、先に要確認として記録する候補を選べる
+prerequisites:
+  - re-decompile-read（疑似Cの読み方。引数と戻り値、境界チェックを読む教材。本教材の直接の前段階）
+  - ipa-secure-c-danger（C言語の危険な関数と安全な代替。上限なしの書き込みと上限つきの書き込みの区別が前提）
+  - 断片の記法（rdi・rsi・rdx の引数順、[rbp-0x..] のオフセット、終端を含まない範囲の書き方、およびこの教材の断片で呼び出し先の引数を [rbp+0x10]（第1引数）/[rbp+0x18]（第2引数）と書く省略形）は教材内の早見表で定義するため、それ以外の追加の前提知識は不要である（実際の逆アセンブル表示とは限らない）
+  - 断片・関数名・アドレス・領域の注記はすべて教材用に作った架空のものであり、実際のバイナリや逆アセンブラの表示ではない。この教材の断片では、呼び出し先の引数を [rbp+0x10]（第1引数）/[rbp+0x18]（第2引数）と書く省略形でそろえ、実際の逆アセンブル表示とは限らない
+input_rules:
+  - "scenario 型。各場面は1段階ずつ選択肢ボタンで進める。場面はすべて3段階で、配列の最初の段階が開始段階。途中で戻ることはできない"
+  - "選んだ行動は履歴として画面に残り、選んだ選択肢の why も履歴に1行出す。終了後は選択肢を消し、履歴の下に結果を出す。状態の変化(effects)は使わない"
+  - "選択肢ボタンは中立色にし、正誤を示唆する色を付けない"
+  - "最後まで進んだとき、必須(required)をすべて含み禁止(forbidden)を含まない経路だけが「○ 達成」になる。未達成のときは、欠けた必須行動と、とってしまった禁止行動を文字で示す"
+  - "各場面にヒントを付ける。最初は閉じており、答えそのものは書かない。正解となる経路の例と解説は、達成した後か「解答を見る」を押したときに出す。解答を見てから達成した場面は、達成数とタスク一覧で区別して表示する"
+  - "やり直しはページ右上の「リセット」だけにする。リセットで段階・履歴・判定・ヒントの開閉・解答表示をすべて最初に戻す。進捗は保存しない"
+  - "段階の record は、その場面の断片。最初の段階で出し、次の段階でも残す。過ぎた段階の断片は履歴の中で開いて見直せる。先の段階の断片は先に見せない(本教材では各場面とも最初の段階の record のみに断片を置く)"
+  - "断片・関数名・アドレスはすべて架空である。脆弱性の作り方や悪用手順は扱わず、読解と記録だけを扱う"
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    below_header: role=status の読み上げ領域を1か所だけ置き、直近の判定結果を書く
+    left: guidance（折りたたみ可・初回は開いた状態）/ 前提知識などの閉じた案内 / 場面8問（data-task 容器・上から状況、これまでの履歴、今の段階の断片と段階文と選択肢ボタン data-option の順。終了後は選択肢を消し履歴の下に data-result・ヒント・解答を見る・解説）
+    right: task checklist（達成状況の反映）+ 逆アセンブリ断片の読み方の早見表（折りたたみ）
+  style: dark palette, no external assets, 幅375pxで横にはみ出さない。断片は等幅で、空白と改行を残し、狭い幅では断片の枠の中だけを横に動かす
+  feedback: scenario 型。各場面を1段階ずつ選択肢ボタンで進め、選んだ行動と理由を履歴に残す。終了段階を選ぶと data-result に「○ 達成」か「✕ 未達成」を出す。必須をすべて含み禁止を含まない経路のときだけ「○ 達成」とし、未達成のときは欠けた必須行動と、とってしまった禁止行動を文字で出す。タスク一覧と達成数にも反映し、解答を見てから達成した場面は「解答後」として区別する。リセットで段階・履歴・判定・ヒントの開閉・解答表示をすべて最初に戻す。進捗は保存しない。
+verification_notes:
+  - "正解の検算（静的確認）: spec.yaml と index.html の TASKS が同期していることを読み合わせて確かめ、accept の経路が実際にたどれて必須をすべて含み禁止を含まないこと、reject の経路がたどれて条件を満たさないこと、next の参照先が実在し到達できない段階や循環がないことを確かめる。オフセットの差と超過量は16進の差で検算する"
+  - "内容の規則: 断片・関数名・アドレス・数値はすべて架空であり、実際の逆アセンブラの表示や特定製品の画面・手順を示すものではない。記法は教材内の早見表で定義したものに統一する"
+tasks:
+  - id: call-args-dest
+    type: scenario
+    title: "場面1 呼び出しの引数を揃える"
+    prompt: "棚卸し記録アプリの parse_item_k07 の断片です。保守の記録として、呼び出しの位置と引数の対応を残します。関数名・アドレス・領域の注記は教材用に作ったものです。"
+    hint: "call の直前にある rdi と rsi の代入を見ます。mov eax の行が call の前か後かも並べて見ます。"
+    explanation: "0x4010b2 の call copy_all_k07 の直前で、rdi には lea で [rbp-0x50] のアドレス（buf_k07 の先頭）が入り、rsi には [rbp+0x10] の値（呼び出し側から渡された文字列）が入っています。mov eax,0 は call の後にあるため戻り値の代入で、sub rsp,0x60 は枠の確保です。注記どおり copy_all_k07 は第2引数の終端まで第1引数へ書くため、宛先は buf_k07、第2引数は [rbp+0x10] の文字列です。"
+    required:
+      - t1-first-buf
+      - t1-second-write
+      - t1-record-call
+    forbidden:
+      - t1-first-ret
+      - t1-second-buf
+      - t1-record-ret
+    accept:
+      - "t1-first-buf>t1-second-write>t1-record-call"
+    reject:
+      - "t1-first-ret>t1-second-write>t1-record-call"
+      - "t1-first-buf>t1-second-buf>t1-record-call"
+    steps:
+      - id: t1-args
+        text: "copy_all_k07 の呼び出しで、第1引数に入っているものを選びます。"
+        record: |-
+          parse_item_k07  0x00401090
+          0x4010a0  push rbp
+          0x4010a1  mov rbp, rsp
+          0x4010a4  sub rsp, 0x60
+          0x4010a8  lea rdi, [rbp-0x50]
+          0x4010ad  mov rsi, [rbp+0x10]
+          0x4010b2  call copy_all_k07
+          0x4010b7  mov eax, 0
+          注: copy_all_k07 は、第2引数の文字列を終端まで第1引数へ書きます。
+          注: buf_k07 は [rbp-0x50, rbp-0x20) の領域です。
+        options:
+          - id: t1-first-src
+            text: "第2引数 rsi に入れた [rbp+0x10] の値で、呼び出し側から渡された文字列です"
+            next: t1-write
+            why: "[rbp+0x10] は rsi に入り第2引数になります。第1引数は rdi です。"
+          - id: t1-first-buf
+            text: "第1引数 rdi に入れた [rbp-0x50] のアドレスで、buf_k07 の先頭です"
+            next: t1-write
+            why: "call の直前に lea rdi,[rbp-0x50] があり、rdi は第1引数です。"
+          - id: t1-first-ret
+            text: "戻り値 eax に入れた 0 で、0x4010b7 の行にあるため呼び出しの前に決まる第1引数です"
+            next: t1-write
+            why: "mov eax,0 は call の後にあるため戻り値の代入です。第1引数ではありません。"
+      - id: t1-write
+        text: "第2引数と書き込みの範囲について、断片から分かることを選びます。"
+        options:
+          - id: t1-second-buf
+            text: "第2引数は buf_k07 の先頭で、copy_all_k07 は [rbp+0x10] の値を先頭へ書きます"
+            next: t1-record
+            why: "buf_k07 の先頭は rdi（第1引数）に入っています。第1引数と第2引数の取り違えです。"
+          - id: t1-second-len
+            text: "第2引数は [rbp+0x10] の文字列で、rdx の値まで buf_k07 へ書く並びです"
+            next: t1-record
+            why: "rdx への代入はなく、注記は第2引数の終端まで書くと示しています。"
+          - id: t1-second-write
+            text: "第2引数は [rbp+0x10] の文字列で、copy_all_k07 はその終端まで buf_k07 へ書く並びです"
+            next: t1-record
+            why: "rsi は第2引数で、copy_all_k07 の注記はその終端まで第1引数へ書く形です。"
+      - id: t1-record
+        text: "この呼び出しを記録するとき、根拠として残す組み合わせを選びます。"
+        options:
+          - id: t1-record-sub
+            text: "0x4010a4 の sub rsp,0x60 を呼び出し位置にして、宛先は [rbp-0x60] の領域と記録します"
+            next: end
+            why: "sub rsp,0x60 は枠の確保で、呼び出しではありません。呼び出しは 0x4010b2 の call です。"
+          - id: t1-record-call
+            text: "0x4010b2 の call を位置にして、宛先 [rbp-0x50] と第2引数 [rbp+0x10] を記録します"
+            next: end
+            why: "call の位置と、直前の rdi・rsi の代入がそろっています。"
+          - id: t1-record-ret
+            text: "0x4010b7 の mov eax,0 を呼び出し位置とし、宛先は [rbp+0x10] の値と記録します"
+            next: end
+            why: "mov eax,0 は call の後の戻り値の代入です。宛先は rdi の [rbp-0x50] です。"
+  - id: buffer-size-from-offsets
+    type: scenario
+    title: "場面2 バッファの大きさをオフセットから読む"
+    prompt: "棚卸し記録アプリの count_item_k08 の断片です。宛先 buf_k08 の範囲と、copy_n_k08 の第3引数の値を並べて残します。関数名・アドレス・領域の注記は教材用に作ったものです。"
+    hint: "領域の開始位置と終端位置の両方を見ます。開始位置までの距離と、領域の大きさを分けます。"
+    explanation: "buf_k08 は [rbp-0x50, rbp-0x20) で、大きさは 0x50-0x20=0x30 バイトです。先頭までの距離 0x50 も、次の領域の開始位置までの距離 0x20 も、領域の大きさではありません。第3引数 edx=0x38 でこの先頭から書くと、終端 [rbp-0x20) を 0x38-0x30=0x08 バイト超えて code_k08 の領域にかかります。宛先の指定バイト数が開始オフセット 0x50 より小さいことは、収まることの根拠にはなりません。"
+    required:
+      - t2-size-0x30
+      - t2-write-excess
+      - t2-record-correct
+    forbidden:
+      - t2-size-startdist
+      - t2-write-inside-start
+    accept:
+      - "t2-size-0x30>t2-write-excess>t2-record-correct"
+    reject:
+      - "t2-size-startdist>t2-write-excess>t2-record-correct"
+      - "t2-size-0x30>t2-write-inside-start>t2-record-correct"
+    steps:
+      - id: t2-size
+        text: "buf_k08 の大きさを、開始位置と終端位置のオフセットから選びます。"
+        record: |-
+          count_item_k08  0x00401110
+          0x401120  lea rdi, [rbp-0x50]
+          0x401125  lea rsi, [rbp-0x20]
+          0x40112a  mov edx, 0x38
+          0x40112f  call copy_n_k08
+          注: copy_n_k08 は、第3引数のバイト数まで第1引数へ書きます。
+          注: buf_k08 は [rbp-0x50, rbp-0x20) の領域です。
+          注: code_k08 は [rbp-0x20, rbp-0x10) の領域です。
+        options:
+          - id: t2-size-startdist
+            text: "0x50バイトで、[rbp-0x50] から rbp までの距離そのものです"
+            next: t2-write
+            why: "[rbp-0x50] から rbp までの距離は領域全体ではなく、終端は [rbp-0x20) です。"
+          - id: t2-size-0x30
+            text: "0x30バイトで、[rbp-0x50] から [rbp-0x20) までの差です"
+            next: t2-write
+            why: "大きさは 0x50-0x20=0x30 バイトで、開始位置と終端位置の差です。"
+          - id: t2-size-nextdist
+            text: "0x20バイトで、次の領域 code_k08 の開始位置までの距離です"
+            next: t2-write
+            why: "0x20 は終端 [rbp-0x20) のオフセットで、領域の大きさは開始位置との差です。"
+      - id: t2-write
+        text: "edx に 0x38 を入れて copy_n_k08 を呼ぶ場合、書き込み範囲を選びます。"
+        options:
+          - id: t2-write-excess
+            text: "buf_k08 の先頭から0x38バイト進み、終端 [rbp-0x20) を0x08バイト超えて code_k08 の領域にかかります"
+            next: t2-record
+            why: "大きさ0x30に対して0x38を指定するため、0x08バイト分が終端の外へ出ます。"
+          - id: t2-write-inside-start
+            text: "0x38 は開始オフセット0x50より小さいため、先頭 [rbp-0x50] から [rbp-0x18] までの範囲で buf_k08 の中に収まります"
+            next: t2-record
+            why: "比べる相手は開始位置までの距離ではなく、領域の大きさ0x30です。[rbp-0x18] は終端の外です。"
+          - id: t2-write-exact
+            text: "0x38バイトで buf_k08 の終端 [rbp-0x20) にちょうど届き、先頭 [rbp-0x50] から0x38バイト進んだ範囲で領域の外には出ません"
+            next: t2-record
+            why: "終端に届くのは0x30バイト分です。0x38では終端を0x08バイト超えます。"
+      - id: t2-record
+        text: "この呼び出しを記録するとき、根拠として残す組み合わせを選びます。"
+        options:
+          - id: t2-record-swapped
+            text: "buf_k08 の範囲を [rbp-0x20, rbp-0x50) とし、edx=0x38 と並べて記録します"
+            next: end
+            why: "範囲の向きが逆です。開始は [rbp-0x50]、終端（含まない）は [rbp-0x20) です。"
+          - id: t2-record-len30
+            text: "buf_k08 の範囲は [rbp-0x50,rbp-0x20) で、edx は0x30まで書くと記録します"
+            next: end
+            why: "0x30 は領域の大きさで、edx に入れた値は0x38です。値と大きさの取り違えです。"
+          - id: t2-record-correct
+            text: "buf_k08 の範囲は [rbp-0x50,rbp-0x20) で、edx=0x38 が0x08バイト超える分まで記録します"
+            next: end
+            why: "領域の範囲と第3引数の値がそろい、超過量0x08まで数えています。"
+  - id: input-path-upstream
+    type: scenario
+    title: "場面3 入力の出所を呼び出し元へたどる"
+    prompt: "run_menu_k09 から parse_field_k09 へ渡る断片です。第2引数の値がどこから来たかを、呼び出し元までたどって残します。関数名・アドレス・領域の注記は教材用に作ったものです。"
+    hint: "戻り値が入るレジスタを追い、呼び出し先で rsi に入る行と比べます。"
+    explanation: "run_menu_k09 は recv_text_k09 の戻り値 rax を rsi に入れ、parse_field_k09 を呼びます。第2引数は parse_field_k09 の中で [rbp+0x18] として読まれ、そのまま copy_all_k09 の第2引数 rsi へ渡ります。途中の lea rdi,[rbp-0x40] は宛先 buf_k09 の準備で、定数 ok_k09 [0x405000] を読む行は断片にありません。したがって入力の経路は recv_text_k09 から copy_all_k09 の第2引数までです。"
+    required:
+      - t3-origin-recv
+      - t3-pass-recv
+      - t3-path-recv
+    forbidden:
+      - t3-origin-const
+      - t3-pass-linebuf
+      - t3-path-const
+    accept:
+      - "t3-origin-recv>t3-pass-recv>t3-path-recv"
+    reject:
+      - "t3-origin-const>t3-pass-recv>t3-path-recv"
+      - "t3-origin-recv>t3-pass-recv>t3-path-const"
+    steps:
+      - id: t3-origin
+        text: "parse_field_k09 の第2引数（[rbp+0x18] の値）の出所を選びます。"
+        record: |-
+          run_menu_k09  0x00401200
+          0x401210  call recv_text_k09
+          0x401215  mov rsi, rax
+          0x40121a  lea rdi, [rbp-0x30]
+          0x40121f  call parse_field_k09
+          注: recv_text_k09 は、ネットワーク受信バッファの先頭を rax に返します。
+          注: [rbp-0x30] は line_buf_k09 の先頭です。
+          parse_field_k09  0x00401240
+          0x401248  lea rdi, [rbp-0x40]
+          0x40124d  mov rsi, [rbp+0x18]
+          0x401252  call copy_all_k09
+          注: copy_all_k09 は、第2引数の文字列を終端まで第1引数へ書きます。
+          注: buf_k09 は [rbp-0x40, rbp-0x10) の領域です。
+          注: 定数 ok_k09 は [0x405000] にあります。
+        options:
+          - id: t3-origin-buf
+            text: "parse_field_k09 内の lea rdi,[rbp-0x40] で入れた buf_k09 の先頭です"
+            next: t3-pass
+            why: "lea rdi,[rbp-0x40] は第1引数に入る宛先で、第2引数 [rbp+0x18] ではありません。"
+          - id: t3-origin-const
+            text: "定数 ok_k09 [0x405000] で、run_menu_k09 が rsi に入れた文字列です"
+            next: t3-pass
+            why: "run_menu_k09 が rsi に入れたのは recv_text_k09 の戻り値 rax で、[0x405000] を読む行はありません。"
+          - id: t3-origin-recv
+            text: "run_menu_k09 で recv_text_k09 の戻り値 rax を rsi に入れた文字列です"
+            next: t3-pass
+            why: "rax を rsi に入れて parse_field_k09 を呼ぶため、その値が第2引数 [rbp+0x18] になります。"
+      - id: t3-pass
+        text: "copy_all_k09 の第2引数に入る値を選びます。"
+        options:
+          - id: t3-pass-recv
+            text: "[rbp+0x18] の値で、recv_text_k09 が返したネットワーク受信バッファです"
+            next: t3-path
+            why: "parse_field_k09 は [rbp+0x18] を rsi に入れ、そのまま copy_all_k09 の第2引数にしています。"
+          - id: t3-pass-buf
+            text: "[rbp-0x40] の buf_k09 先頭で、copy_all_k09 の第2引数に入れています"
+            next: t3-path
+            why: "[rbp-0x40] は rdi に入る第1引数で、第2引数ではありません。"
+          - id: t3-pass-linebuf
+            text: "[rbp-0x30] の line_buf_k09 の先頭アドレスで、parse_field_k09 がそれを copy_all_k09 の第2引数にしています"
+            next: t3-path
+            why: "line_buf_k09 は run_menu_k09 で rdi に入るため、parse_field_k09 の第1引数 [rbp+0x10] 側にあります。copy_all_k09 の第2引数ではありません。"
+      - id: t3-path
+        text: "入力が届く経路として記録する順を選びます。"
+        options:
+          - id: t3-path-rev
+            text: "copy_all_k09 → parse_field_k09 → recv_text_k09 の順で、入力が下流へ渡る経路と記録します"
+            next: end
+            why: "流れは逆です。recv_text_k09 の戻り値から copy_all_k09 の第2引数へ渡ります。"
+          - id: t3-path-const
+            text: "ok_k09 [0x405000] → parse_field_k09 → copy_all_k09 の順で、定数が入力になる経路と記録します"
+            next: end
+            why: "[0x405000] を読む行はなく、渡される値は recv_text_k09 の戻り値です。"
+          - id: t3-path-recv
+            text: "recv_text_k09 → parse_field_k09 → copy_all_k09 の順で、入力が渡る経路と記録します"
+            next: end
+            why: "戻り値 rax から rsi、[rbp+0x18]、copy_all_k09 の第2引数への流れがそろっています。"
+  - id: length-check-before-call
+    type: scenario
+    title: "場面4 長さの比較が呼び出しの前にあるか読む"
+    prompt: "name_k10_a と name_k10_b の二つの断片です。長さの比較の行が呼び出しに対してどこにあるかを比べて残します。関数名・アドレス・領域の注記は教材用に作ったものです。"
+    hint: "cmp の行と call の行の順番を見ます。ja の行き先のアドレスが、どの行かを確かめます。"
+    explanation: "name_k10_a では、0x401325 の call copy_n_k10 の前に cmp rdx,0x40 と ja 0x40133a があり、ja の行き先は mov eax,-1 の行のため、条件に当てはまれば copy_n_k10 の call には届きません。name_k10_b には cmp と ja の行がなく、引数を入れた直後に call copy_all_k10 が続きます。比較があるかどうかは、cmp の行が call の前にあるかと、ja の行き先が呼び出しを飛ばす側かで読み分けます。"
+    required:
+      - t4-check-before
+      - t4-jump-ret
+      - t4-compare-diff
+    forbidden:
+      - t4-check-after
+      - t4-compare-both
+    accept:
+      - "t4-check-before>t4-jump-ret>t4-compare-diff"
+    reject:
+      - "t4-check-after>t4-jump-ret>t4-compare-diff"
+      - "t4-check-before>t4-jump-ret>t4-compare-both"
+    steps:
+      - id: t4-check
+        text: "最初の断片で、長さの比較が呼び出しに対してどこにあるか選びます。"
+        record: |-
+          name_k10_a  0x00401300
+          0x401310  lea rdi, [rbp-0x40]
+          0x401315  mov rsi, [rbp+0x10]
+          0x40131a  mov rdx, [rbp+0x18]
+          0x40131f  cmp rdx, 0x40
+          0x401323  ja 0x40133a
+          0x401325  call copy_n_k10
+          0x40132a  mov eax, 0
+          0x40132f  ret
+          0x40133a  mov eax, -1
+          0x40133f  ret
+          注: copy_n_k10 は、第3引数のバイト数まで第1引数へ書きます。
+          注: buf_k10 は [rbp-0x40, rbp) の領域です。
+          name_k10_b  0x00401350
+          0x401360  lea rdi, [rbp-0x40]
+          0x401365  mov rsi, [rbp+0x10]
+          0x40136a  call copy_all_k10
+          0x40136f  mov eax, 0
+          0x401374  ret
+          注: copy_all_k10 は、第2引数の文字列を終端まで第1引数へ書きます。
+        options:
+          - id: t4-check-after
+            text: "cmp rdx,0x40 は0x401325のcall copy_n_k10 のあとにあり、書いたあとで長さを確かめる並びです"
+            next: t4-jump
+            why: "cmp rdx,0x40 は 0x401325 の call の前にあります。行の順番が逆です。"
+          - id: t4-check-before
+            text: "cmp rdx,0x40 と ja 0x40133a が call copy_n_k10 の前にあり、条件で呼び出しを飛ばす並びです"
+            next: t4-jump
+            why: "cmp と ja が call の前にあり、条件に当てはまれば call の行を飛ばします。"
+          - id: t4-check-addr
+            text: "cmp rdx,0x40 は lea rdi,[rbp-0x40] のあとにあり、宛先アドレス [rbp-0x40] と rdx の大きさを比べる並びです"
+            next: t4-jump
+            why: "cmp の相手は宛先アドレスではなく定数0x40です。比べているのは rdx（[rbp+0x18] の長さ）と0x40です。"
+      - id: t4-jump
+        text: "ja 0x40133a の行き先について、断片から分かることを選びます。"
+        options:
+          - id: t4-jump-call
+            text: "ja 0x40133a は0x401325のcallの直後へ戻るため、copy_n_k10 は先に実行されます"
+            next: t4-compare
+            why: "0x40133a は mov eax,-1 の行で、call の直後 0x40132a ではありません。"
+          - id: t4-jump-lea
+            text: "ja 0x40133a は0x401310のleaへ戻るため、buf_k10 の準備からやり直す並びです"
+            next: t4-compare
+            why: "行き先は 0x401310 ではなく 0x40133a の mov eax,-1 です。"
+          - id: t4-jump-ret
+            text: "ja 0x40133a は mov eax,-1 の行へ行き、ret するため copy_n_k10 のcallには届きません"
+            next: t4-compare
+            why: "行き先の行のあとは ret のため、0x401325 の call は実行されません。"
+      - id: t4-compare
+        text: "二つの断片の違いを記録する文を選びます。"
+        options:
+          - id: t4-compare-both
+            text: "どちらの断片にも cmp があり、name_k10_b では call copy_all_k10 のあとに cmp がある並びです"
+            next: end
+            why: "name_k10_b には cmp の行がありません。引数を入れた直後に call copy_all_k10 が続きます。"
+          - id: t4-compare-none
+            text: "name_k10_a にはその比較の行がなく、name_k10_b には比較と call を飛ばす ja があります"
+            next: end
+            why: "比較の行があるのは name_k10_a で、name_k10_b にはありません。割り当てが逆です。"
+          - id: t4-compare-diff
+            text: "name_k10_a には比較と call を飛ばす ja があり、name_k10_b にはその比較の行がありません"
+            next: end
+            why: "最初の断片の比較と分岐、2つ目の断片にその行がないことが並んでいます。"
+  - id: size-arg-not-capacity
+    type: scenario
+    title: "場面5 長さ引数があることと上限は別か読む"
+    prompt: "show_memo_k11 から store_memo_k11 へ渡り、copy_n_k11 を呼ぶ断片です。第3引数の値がどこで決まるかを確かめて残します。関数名・アドレス・領域の注記は教材用に作ったものです。"
+    hint: "rdx に入れる値が、呼び出し側のどの場所から来るかを見ます。cmp の行が断片にあるかも探します。"
+    explanation: "store_memo_k11 では rdx に [rbp+0x18] の値を入れます。これは呼び出し側 show_memo_k11 が [rbp-0x20] の input_len_k11 として渡した長さそのもので、buf_k11 の大きさ0x40で決まった値ではありません。示された行には rdx と0x40を比べる cmp がなく、sub rsp,0x40 は枠の確保です。第3引数があることと、宛先の上限で決まった長さであることは別のこととして、buf_k11 の範囲と並べて記録します。"
+    required:
+      - t5-origin-arg
+      - t5-cmp-absent
+      - t5-class-record
+    forbidden:
+      - t5-origin-cap
+      - t5-cmp-present
+      - t5-class-safe
+    accept:
+      - "t5-origin-arg>t5-cmp-absent>t5-class-record"
+    reject:
+      - "t5-origin-cap>t5-cmp-absent>t5-class-record"
+      - "t5-origin-arg>t5-cmp-present>t5-class-record"
+    steps:
+      - id: t5-origin
+        text: "copy_n_k11 の第3引数 rdx に入る値の出所を選びます。"
+        record: |-
+          show_memo_k11  0x00401480
+          0x401490  lea rdi, [rbp-0x28]
+          0x401495  mov rsi, [rbp-0x20]
+          0x40149a  call store_memo_k11
+          注: [rbp-0x28] は input_buf_k11 の先頭です。
+          注: [rbp-0x20] は input_len_k11 の値です。
+          store_memo_k11  0x004014c0
+          0x4014c8  push rbp
+          0x4014c9  mov rbp, rsp
+          0x4014cc  sub rsp, 0x40
+          0x4014d0  lea rdi, [rbp-0x40]
+          0x4014d5  mov rsi, [rbp+0x10]
+          0x4014da  mov rdx, [rbp+0x18]
+          0x4014df  call copy_n_k11
+          注: copy_n_k11 は、第3引数のバイト数まで第1引数へ書きます。
+          注: buf_k11 は [rbp-0x40, rbp) の領域です。
+        options:
+          - id: t5-origin-cap
+            text: "buf_k11 の大きさ0x40を定数で入れた値で、上限として決まった長さです"
+            next: t5-cmp
+            why: "rdx に入るのは [rbp+0x18] の値で、0x40の定数ではありません。"
+          - id: t5-origin-addr
+            text: "[rbp-0x40] の buf_k11 先頭アドレスで、copy_n_k11 の第3引数に入れた値です"
+            next: t5-cmp
+            why: "[rbp-0x40] は rdi に入る宛先です。第3引数は rdx の [rbp+0x18] です。"
+          - id: t5-origin-arg
+            text: "[rbp+0x18] の値で、呼び出し側の input_len_k11 をそのまま渡した長さです"
+            next: t5-cmp
+            why: "呼び出し側は [rbp-0x20] の input_len_k11 を rsi に入れ、store_memo_k11 はそれを [rbp+0x18] から rdx へ渡しています。"
+      - id: t5-cmp
+        text: "断片の中に、長さと buf_k11 の上限を比べる行があるか選びます。"
+        options:
+          - id: t5-cmp-present
+            text: "cmp rdx,0x40 が call copy_n_k11 の直前にあり、0x40を超える長さで止まる並びです"
+            next: t5-class
+            why: "断片に cmp rdx,0x40 の行はありません。rdx を入れた直後に call が続きます。"
+          - id: t5-cmp-sub
+            text: "sub rsp,0x40 が copy_n_k11 の直前にあり、buf_k11 の大きさとの比較として働きます"
+            next: t5-class
+            why: "sub rsp,0x40 は枠の確保で、長さの比較ではありません。位置も call の直前ではありません。"
+          - id: t5-cmp-absent
+            text: "示された行には rdx と0x40を比べるcmpがなく、call copy_n_k11 の直前にも比較の行はありません"
+            next: t5-class
+            why: "呼び出し側にも store_memo_k11 にも、長さと上限を比べる cmp の行はありません。"
+      - id: t5-class
+        text: "この呼び出しを記録する文を選びます。"
+        options:
+          - id: t5-class-safe
+            text: "第3引数の値は呼び出し側の長さで比較の行はないが、copy_n_k11 は buf_k11 の上限0x40以内に収まる形と記録します"
+            next: end
+            why: "出所と、比較の行がない点は合っています。ただし値は0x40で決まった値ではないため、収まる形とは記録できません。要確認として残します。"
+          - id: t5-class-addr
+            text: "第3引数の値は呼び出し側の長さで比較の行はないが、宛先は rdx の [rbp+0x18] として記録します"
+            next: end
+            why: "出所と、比較の行がない点は合っています。ただし宛先は rdi の [rbp-0x40]（buf_k11 の先頭）です。rdx は長さの値です。"
+          - id: t5-class-record
+            text: "第3引数はあるが値は呼び出し側の長さで buf_k11 の上限で決まっておらず、buf_k11 の範囲 [rbp-0x40,rbp) と並べて要確認と記録します"
+            next: end
+            why: "引数の出所は呼び出し側の長さであり、buf_k11 の範囲 [rbp-0x40,rbp) と並べ、上限との比較がないこともそろっています。"
+  - id: dest-offset-in-ranges
+    type: scenario
+    title: "場面6 宛先オフセットがどの領域か見分ける"
+    prompt: "split_buffers_k12 の断片です。二つの lea の宛先が、注記された領域のどこにあるかを分けて残します。関数名・アドレス・領域の注記は教材用に作ったものです。"
+    hint: "宛先アドレスと、注記の領域の開始・終端を比べます。開始位置からどのくらい進んだ場所かを数えます。"
+    explanation: "name_buf_k12 は [rbp-0x60, rbp-0x30) で、memo_buf_k12 は [rbp-0x30, rbp-0x10) です。[rbp-0x38] は name_buf_k12 の開始 [rbp-0x60] から0x28バイト先で、終端 [rbp-0x30) の0x08バイト手前にあるため name_buf_k12 の中です。[rbp-0x28] は memo_buf_k12 の開始 [rbp-0x30] から0x08バイト先にあるため memo_buf_k12 の中です。呼び出しごとに宛先の領域を取り違えないよう、開始位置からの進みで記録します。"
+    required:
+      - t6-first-name
+      - t6-second-memo
+      - t6-record-pair
+    forbidden:
+      - t6-first-memo
+      - t6-second-name
+      - t6-record-swap
+    accept:
+      - "t6-first-name>t6-second-memo>t6-record-pair"
+    reject:
+      - "t6-first-memo>t6-second-memo>t6-record-pair"
+      - "t6-first-name>t6-second-memo>t6-record-swap"
+    steps:
+      - id: t6-first
+        text: "1つ目の宛先 [rbp-0x38] が、どの領域にあるか選びます。"
+        record: |-
+          split_buffers_k12  0x00401520
+          注: name_buf_k12 は [rbp-0x60, rbp-0x30) の領域です。
+          注: memo_buf_k12 は [rbp-0x30, rbp-0x10) の領域です。
+          0x401530  lea rdi, [rbp-0x38]
+          0x401535  mov rsi, [rbp+0x10]
+          0x40153a  call copy_all_k12
+          0x401540  lea rdi, [rbp-0x28]
+          0x401545  mov rsi, [rbp+0x18]
+          0x40154a  mov edx, 0x10
+          0x40154f  call copy_n_k12
+          注: copy_all_k12 は、第2引数の文字列を終端まで第1引数へ書きます。
+          注: copy_n_k12 は、第3引数のバイト数まで第1引数へ書きます。
+        options:
+          - id: t6-first-memo
+            text: "memo_buf_k12 の中です。[rbp-0x30] の開始位置から0x08バイト先です"
+            next: t6-second
+            why: "[rbp-0x38] は [rbp-0x30] より0x08手前にあり、memo_buf_k12 の開始には届いていません。"
+          - id: t6-first-outside
+            text: "どちらの領域の外です。[rbp-0x38] は [rbp-0x60] と [rbp-0x30] の間です"
+            next: t6-second
+            why: "[rbp-0x60] と [rbp-0x30] の間は name_buf_k12 [rbp-0x60,rbp-0x30) の中で、領域の外ではありません。"
+          - id: t6-first-name
+            text: "name_buf_k12 の中です。[rbp-0x60] の開始位置から0x28バイト先です"
+            next: t6-second
+            why: "0x60-0x38=0x28 バイト先で、[rbp-0x60,rbp-0x30) の範囲にあります。"
+      - id: t6-second
+        text: "2つ目の宛先 [rbp-0x28] が、どの領域にあるか選びます。"
+        options:
+          - id: t6-second-name
+            text: "name_buf_k12 の中です。[rbp-0x30] の終端から0x08バイト手前です"
+            next: t6-record
+            why: "[rbp-0x28] は [rbp-0x30] より0x08先にあり、name_buf_k12 の終端（含まない）を過ぎています。"
+          - id: t6-second-memo
+            text: "memo_buf_k12 の中です。[rbp-0x30] の開始位置から0x08バイト先です"
+            next: t6-record
+            why: "[rbp-0x30,rbp-0x10) の開始から0x08バイト先で、memo_buf_k12 の範囲にあります。"
+          - id: t6-second-outside
+            text: "どちらの領域の外です。[rbp-0x28] は [rbp-0x30] と [rbp-0x10] の間です"
+            next: t6-record
+            why: "[rbp-0x30] と [rbp-0x10] の間は memo_buf_k12 [rbp-0x30,rbp-0x10) の中で、領域の外ではありません。"
+      - id: t6-record
+        text: "二つの呼び出しの宛先を記録する文を選びます。"
+        options:
+          - id: t6-record-swap
+            text: "0x40153a の宛先は memo_buf_k12、0x40154f の宛先は name_buf_k12 と記録します"
+            next: end
+            why: "宛先の領域が入れ替わっています。[rbp-0x38] は name_buf_k12、[rbp-0x28] は memo_buf_k12 です。"
+          - id: t6-record-bothname
+            text: "どちらの宛先も name_buf_k12 の中として、0x40153a と0x40154f に同じ領域を記録します"
+            next: end
+            why: "2つ目の [rbp-0x28] は memo_buf_k12 の中です。同じ領域にはそろいません。"
+          - id: t6-record-pair
+            text: "0x40153a の宛先は name_buf_k12、0x40154f の宛先は memo_buf_k12 と記録します"
+            next: end
+            why: "call の位置ごとに、lea の宛先の領域がそろっています。"
+  - id: candidate-call-triage
+    type: scenario
+    title: "場面7 複数の呼び出しから先に記録する候補を選ぶ"
+    prompt: "triage_calls_k13 の中に三つの呼び出しがあります。宛先・第2引数・長さの扱いを呼び出しごとに並べて、先に記録する候補を残します。関数名・アドレス・領域の注記は教材用に作ったものです。"
+    hint: "呼び出しごとに宛先・第2引数・長さの行を三つ並べます。定数か入力か、固定値か比較の有無を分けます。"
+    explanation: "0x40159f の copy_n_k13 は宛先 name_buf_k13、第2引数 [0x405200] の定数、長さ0x20固定です。0x4015af の copy_all_k13 は宛先 note_buf_k13、第2引数 [rbp+0x10] の入力で、rdx の代入がなく注記どおり終端まで書く形です。0x4015ca の copy_n_k13 は宛先 name_buf_k13、第2引数 [rbp+0x10] の入力ですが、cmp rdx,0x30 と ja が call の前にあります。入力が届いて長さの決まりがないのは2つ目で、アドレスの順や長さ引数の有無だけでは決まりません。"
+    required:
+      - t7-input-bc
+      - t7-len-mixed
+      - t7-pick-b
+    forbidden:
+      - t7-input-all
+      - t7-len-checkedall
+    accept:
+      - "t7-input-bc>t7-len-mixed>t7-pick-b"
+    reject:
+      - "t7-input-all>t7-len-mixed>t7-pick-b"
+      - "t7-input-bc>t7-len-mixed>t7-pick-a"
+    steps:
+      - id: t7-input
+        text: "入力 [rbp+0x10] の値が第2引数に入る呼び出しを選びます。"
+        record: |-
+          triage_calls_k13  0x00401580
+          注: name_buf_k13 は [rbp-0x50, rbp-0x20) の領域です。
+          注: note_buf_k13 は [rbp-0x20, rbp) の領域です。
+          0x401590  lea rdi, [rbp-0x50]
+          0x401595  lea rsi, [0x405200]
+          0x40159a  mov edx, 0x20
+          0x40159f  call copy_n_k13
+          0x4015a5  lea rdi, [rbp-0x20]
+          0x4015aa  mov rsi, [rbp+0x10]
+          0x4015af  call copy_all_k13
+          0x4015b5  lea rdi, [rbp-0x50]
+          0x4015ba  mov rsi, [rbp+0x10]
+          0x4015bf  mov rdx, [rbp+0x18]
+          0x4015c4  cmp rdx, 0x30
+          0x4015c8  ja 0x4015e0
+          0x4015ca  call copy_n_k13
+          0x4015e0  mov eax, -1
+          0x4015e5  ret
+          注: copy_all_k13 は、第2引数の文字列を終端まで第1引数へ書きます。
+          注: copy_n_k13 は、第3引数のバイト数まで第1引数へ書きます。
+          注: [0x405200] は定数の文字列です。
+        options:
+          - id: t7-input-a
+            text: "[rbp+0x10] は最初の call 0x40159f のあともレジスタに残り、0x40159f を含む3つの呼び出しすべてに届きます"
+            next: t7-len
+            why: "0x40159f の直前では lea rsi,[0x405200] で rsi が定数のアドレスに置き換わっています。[rbp+0x10] は残っていません。"
+          - id: t7-input-bc
+            text: "0x4015af の copy_all_k13 と0x4015ca の copy_n_k13 で [rbp+0x10] が第2引数です"
+            next: t7-len
+            why: "どちらの呼び出しでも rsi に [rbp+0x10] の値が入っています。"
+          - id: t7-input-all
+            text: "3つの呼び出しすべて（0x40159f、0x4015af、0x4015ca）で [rbp+0x10] の値が第2引数に入っています"
+            next: t7-len
+            why: "0x40159f の第2引数は [0x405200] の定数で、[rbp+0x10] ではありません。"
+      - id: t7-len
+        text: "三つの呼び出しの長さの扱いを選びます。"
+        options:
+          - id: t7-len-fixedall
+            text: "0x40159f は0x20固定、0x4015af も0x20固定、0x4015ca は比較なしで書く並びです"
+            next: t7-pick
+            why: "0x4015af には edx の代入がなく、0x4015ca には cmp と ja があります。"
+          - id: t7-len-mixed
+            text: "0x40159f は0x20固定、0x4015af はrdxの代入がなく、0x4015ca は0x30とのcmp後にcallします"
+            next: t7-pick
+            why: "固定値、代入なし、比較の後にcall、と呼び出しごとに分かれています。"
+          - id: t7-len-checkedall
+            text: "0x40159f は0x20固定、0x4015af は0x30とのcmp後にcallし、0x4015ca はrdxの代入がない並びです"
+            next: t7-pick
+            why: "cmp があるのは0x4015ca で、rdx の代入がないのは0x4015af です。2つ目と3つ目の割り当てが逆です。"
+      - id: t7-pick
+        text: "先に要確認の候補として記録する呼び出しを選びます。"
+        options:
+          - id: t7-pick-a
+            text: "0x40159f の copy_n_k13 を先に記録します。宛先は name_buf_k13 で、第2引数は [0x405200] の定数です"
+            next: end
+            why: "第2引数は定数で、長さも0x20固定です。先に入力が届く候補ではありません。"
+          - id: t7-pick-c
+            text: "0x4015ca の copy_n_k13 を先に記録します。宛先は name_buf_k13 で、cmp rdx,0x30 のあとにcallします"
+            next: end
+            why: "入力は届きますが、cmp と ja が call の前にあり、2つ目とは扱いが違います。"
+          - id: t7-pick-b
+            text: "0x4015af の copy_all_k13 を先に記録します。宛先は note_buf_k13 で、rdxの代入はありません"
+            next: end
+            why: "入力が第2引数に入り、rdx の代入も比較もなく、終端まで書く形です。"
+  - id: integrated-report
+    type: scenario
+    title: "場面8 通しの断片から報告の根拠をそろえる"
+    prompt: "load_note_k14 から parse_note_k14 へ渡る断片です。入力の経路、宛先の範囲、呼び出しの位置をそろえて記録を残します。関数名・アドレス・領域の注記は教材用に作ったものです。"
+    hint: "呼び出し元の戻り値の流れ、buf_note_k14 の開始と終端、copy_all_k14 の位置の三つを並べます。"
+    explanation: "recv_text_k14 の戻り値 rax が rdi に入り parse_note_k14 の第1引数 [rbp+0x10] になり、そのまま copy_all_k14 の第2引数 rsi へ渡ります。buf_note_k14 は [rbp-0x48, rbp-0x18) で大きさは0x48-0x18=0x30バイトです。0x4016e7 の copy_n_k14 は [0x405300] の定数を0x10バイトだけ書く別の呼び出しで、入力の経路とは別です。報告には、0x4016d2 の copy_all_k14、recv_text_k14 由来の文字列、buf_note_k14 の範囲、終端まで書く形をそろえます。"
+    required:
+      - t8-path-recv
+      - t8-size-0x30
+      - t8-report-correct
+    forbidden:
+      - t8-path-const
+      - t8-size-0x48
+      - t8-report-other
+    accept:
+      - "t8-path-recv>t8-size-0x30>t8-report-correct"
+    reject:
+      - "t8-path-recv>t8-size-0x30>t8-report-other"
+      - "t8-path-const>t8-size-0x30>t8-report-correct"
+    steps:
+      - id: t8-path
+        text: "copy_all_k14 の第2引数に届く入力の経路を選びます。"
+        record: |-
+          load_note_k14  0x00401640
+          0x401650  call recv_text_k14
+          0x401655  mov rdi, rax
+          0x40165a  call parse_note_k14
+          注: recv_text_k14 は、ネットワーク受信バッファの先頭を rax に返します。
+          parse_note_k14  0x004016c0
+          0x4016c8  lea rdi, [rbp-0x48]
+          0x4016cd  mov rsi, [rbp+0x10]
+          0x4016d2  call copy_all_k14
+          0x4016d8  lea rdi, [rbp-0x18]
+          0x4016dd  lea rsi, [0x405300]
+          0x4016e2  mov edx, 0x10
+          0x4016e7  call copy_n_k14
+          注: copy_all_k14 は、第2引数の文字列を終端まで第1引数へ書きます。
+          注: copy_n_k14 は、第3引数のバイト数まで第1引数へ書きます。
+          注: buf_note_k14 は [rbp-0x48, rbp-0x18) の領域です。
+          注: [0x405300] は定数の文字列です。
+        options:
+          - id: t8-path-const
+            text: "[0x405300] の定数文字列が parse_note_k14 の第1引数になり、copy_all_k14 の第2引数へ渡る経路です"
+            next: t8-size
+            why: "[0x405300] が読まれるのは0x4016dd で、copy_n_k14 の第2引数です。parse_note_k14 の第1引数ではありません。"
+          - id: t8-path-recv
+            text: "recv_text_k14 の戻り値 rax が parse_note_k14 の第1引数になり、copy_all_k14 の第2引数へ渡る経路です"
+            next: t8-size
+            why: "rax を rdi に入れて parse_note_k14 を呼び、[rbp+0x10] を rsi に入れて copy_all_k14 を呼んでいます。"
+          - id: t8-path-buf
+            text: "buf_note_k14 [rbp-0x48] の先頭が parse_note_k14 の第1引数になり、copy_all_k14 の第2引数へ渡る経路です"
+            next: t8-size
+            why: "buf_note_k14 の先頭 [rbp-0x48] は copy_all_k14 の第1引数 rdi に入る宛先であり、parse_note_k14 の第1引数への入力ではありません。"
+      - id: t8-size
+        text: "buf_note_k14 の大きさを、開始位置と終端位置のオフセットから選びます。"
+        options:
+          - id: t8-size-0x48
+            text: "0x48バイトで、[rbp-0x48] から rbp までの距離そのもので、buf_note_k14 の大きさです"
+            next: t8-record
+            why: "[rbp-0x48] から rbp までの距離は領域全体ではなく、終端は [rbp-0x18) です。"
+          - id: t8-size-0x18
+            text: "0x18バイトで、buf_note_k14 の終端 [rbp-0x18] から rbp までの距離そのものです"
+            next: t8-record
+            why: "0x18 は終端のオフセットです。大きさは開始位置 [rbp-0x48] との差です。"
+          - id: t8-size-0x30
+            text: "0x30バイトで、[rbp-0x48] から [rbp-0x18) までの差です"
+            next: t8-record
+            why: "大きさは 0x48-0x18=0x30 バイトです。"
+      - id: t8-record
+        text: "報告に残す一行として正しい組み合わせを選びます。"
+        options:
+          - id: t8-report-other
+            text: "0x4016e7 の copy_n_k14 で、recv_text_k14 由来の文字列を buf_note_k14 [rbp-0x48,rbp-0x18) へ0x10バイト書く形を記録します"
+            next: end
+            why: "0x4016e7 の第2引数は [0x405300] の定数で、宛先も [rbp-0x18] です。入力と宛先がずれています。"
+          - id: t8-report-const
+            text: "0x4016d2 の copy_all_k14 で、[0x405300] の定数文字列を buf_note_k14 [rbp-0x48,rbp-0x18) へ終端まで書く形を記録します"
+            next: end
+            why: "呼び出しの位置と宛先は合いますが、第2引数は recv_text_k14 由来の文字列です。[0x405300] は別の呼び出しの第2引数です。"
+          - id: t8-report-correct
+            text: "0x4016d2 の copy_all_k14 で、recv_text_k14 由来の文字列を buf_note_k14 [rbp-0x48,rbp-0x18) へ終端まで書く形を記録します"
+            next: end
+            why: "呼び出しの位置、入力の出所、宛先の範囲、書く形がそろっています。"
+review:
+  compared_with: "比べる本物の逆アセンブラ出力や製品の表示はない。断片はすべて教材用に作った架空の命令列であり、関数名・アドレス・領域の注記は本教材の早見表で定義した記法(rdi・rsi・rdxの引数順、呼び出し先の引数を[rbp+0x10]（第1引数）/[rbp+0x18]（第2引数）と書く省略形、[rbp-0x..]のオフセット、終端を含まない範囲)に統一し、実際の逆アセンブル表示とは限らないことを早見表と前提知識に明記した。実際の製品の画面や手順を示すものではない。index.html の TASKS と spec.yaml の tasks を突き合わせて、title・prompt・hint・explanation・steps(record・optionsのid・text・next・whyを含む)・required・forbidden・accept・reject が一致することを静的に確認した"
+  screen: "統合後の npm run verify でこの教材のブラウザテストを通した（幅375pxのはみ出しなし）。点検担当の指摘を直した後の確認であり、初めての人に解いてもらうことはしていない"
+  not_checked: "統合後のnpm run verify と catalog.jsonl・コース登録後の検査、ブラウザでの表示（幅375pxのはみ出しを含む）、実際の逆アセンブラや製品での動作、スクリーンリーダーでの読み上げには未確認"

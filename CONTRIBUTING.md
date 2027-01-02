@@ -11,7 +11,7 @@
 ├── site/                トップサイトのソース（index.html / 404.html / tracks.json / courses.json / favicon.ico）
 ├── catalog.jsonl        教材の一覧（1 行 = 1 教材）。公開 URL の <id>/index.html はここで決まる
 ├── common-spec.yaml     教材が従う共通の決まり（作り方の正）
-├── scripts/             検査・ビルドのスクリプト（check-catalog / check-version-bump / build-dist / run-batch）
+├── scripts/             検査・ビルドのスクリプト（check-catalog / check-version-bump / check-tasks / build-dist / run-batch）
 ├── tests/               Playwright のブラウザテスト（教材テストとサイトテスト）
 ├── docs/                ロードマップ、カリキュラム、セッション管理などの文書
 ├── dist/                ビルド成果物（npm run build で生成。公開される構成は次の節）
@@ -89,7 +89,7 @@ npm run verify:all                             # 同じ検査を全教材に行�
 `npm run verify` は次の順で実行します。
 
 0. `npm run lint`：`scripts/`・`shared/`・`tests/` の JS を ESLint、`scripts/*.sh` と `.githooks/pre-push` を ShellCheck で検査します。
-1. `scripts/check-catalog.mjs`：`common-spec.yaml` の `testing.static` に従い、カタログの必須項目と重複、ファイルの有無、単一 HTML、サイズ（100KB 超は警告）、`version` が `catalog.jsonl`・`spec.yaml`・HTML の `data-version` で一致すること、`track`・`level`・`prereq`・`tasks`・`minutes` の決まり、`spec.yaml` の `spec_fields`、HTML の `role="status"` が 1 か所だけであることなどを確かめます。YAML の読み込みにだけ `js-yaml` を使います（教材自体は依存なし）。
+1. `scripts/check-catalog.mjs`：`common-spec.yaml` の `testing.static` に従い、カタログの必須項目と重複、ファイルの有無、単一 HTML、サイズ（100KB 超は警告）、`version` が `catalog.jsonl`・`spec.yaml`・HTML の `data-version` で一致すること、`track`・`level`・`prereq`・`tasks`・`minutes` の決まり、`spec.yaml` の `spec_fields`、HTML の `role="status"` が 1 か所だけであることなどを確かめます。また `scripts/check-tasks.mjs` が、TASKS の目印がある choice・scenario 教材について HTML の TASKS と `spec.yaml` の `tasks` の一致（choice の accept 表記と material の配列、scenario の initial_state の名前の違いは正規化して比べます）と、scenario の経路（到達できない段階・循環・実在しない id・accept/reject の経路・required/forbidden）を確かめます（単体でも `node scripts/check-tasks.mjs [--all | id1,id2,...]` で実行できます）。YAML の読み込みにだけ `js-yaml` を使います（教材自体は依存なし）。
 2. 版上げ検査（`scripts/check-version-bump.mjs`）：基準コミット（引数で指定でき、既定は `origin/master`。CI では push 前のコミット）と比べ、教材の `index.html` か `spec.yaml` が変わったのに `version` が上がっていなければエラー、版を上げたのにカタログの `updated` が変わっていなければエラーにします（フォルダの移動だけの変更は版上げ不要として扱います）。基準コミットが無い場合（初回など）はスキップします。
 3. `npm run build`（`scripts/build-dist.mjs`）：公開対象をフォルダ走査ではなく `catalog.jsonl` から決め、`site/` とルートの各ファイル、`lessons/<id>/` の各教材（公開パスは `<id>/index.html`・`<id>/spec.yaml` のまま）を `dist/` に集め、そこへ生成物（コースページ `dist/courses/<id>/index.html` と、まとめてダウンロードの `dist/downloads/edu-sim-all.zip`・`dist/downloads/<track>.zip`。zip の中身は各教材を `<id>.html` としたもので、無圧縮 stored 形式で Node 標準機能だけで作ります）を加えます。カタログ・`site/tracks.json`・`site/courses.json` と新着バッジの基準日（ビルド日の UTC 日付）は `dist/index.html` とコースページに埋め込むので、`dist/index.html` は `file://` で開いても一覧が出ます（HTTP では JSON を読み、失敗したら埋め込みデータに切り替えます）。新着・更新の印は、ビルド日から 14 日以内に更新された教材のうち、カタログの後ろの行（新しく足した順）から最大 8 本までに付けます。カタログにあってファイルが無い教材があればビルドは失敗し、カタログに無いフォルダは公開されません。最後に許可リスト検査で、公開対象外のファイルが `dist/` に入っていないことも確かめます。
 4. ブラウザテスト（`npm run test:browser`、`tests/browser.spec.mjs` と `tests/site.spec.mjs`、要 `npm run build`）：`dist/` を `file://` で開き（オフライン動作の確認）、カタログの全教材についてコンソールエラーがないことと、幅 375px で横にはみ出さないことを確かめます。`common-spec.yaml` の legacy 以外の教材は `lessons/<id>/spec.yaml` の `tasks` を読み、value 型は各 `accept` が「○ 正解」・各 `reject` が「✕ 不正解」になること、command 型は `accept` で対象タスクが「○ 達成」・`reject` で対象タスクが達成されないことを確かめます。choice 型は `accept` の選び方で「○ 正解」・`reject` で「✕ 不正解」に、scenario 型は `accept` の経路をたどって「○ 達成」・`reject` の経路で「✕ 未達成」になることも確かめます。トップページとコースページのテストは、`file://` と HTTP の両方で一覧・コースが出ること、分野の絞り込みと検索で件数が変わること、375px ではみ出さないこと、コンソールエラーがないこと、zip の中身の件数がカタログと一致することを確かめます。

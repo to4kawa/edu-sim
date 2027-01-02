@@ -79,6 +79,9 @@ const rows = TASKS.map((task, i) => {
 function renumber(row){
   [...row.list.children].forEach((itemEl, i) => {
     itemEl.querySelector(".onum").textContent = String(i + 1);
+    // aria-disabled, not disabled: focus must stay on the button that moved the item to an end.
+    itemEl.querySelector('[data-move="up"]').setAttribute("aria-disabled", String(i === 0));
+    itemEl.querySelector('[data-move="down"]').setAttribute("aria-disabled", String(i === row.list.children.length - 1));
     const text = row.byId.get(itemEl.dataset.item).text;
     itemEl.setAttribute("aria-label", text + "（" + (i + 1) + "番目）");
     itemEl.querySelector('[data-move="up"]').setAttribute("aria-label", text + "を上へ移動（現在" + (i + 1) + "番目）");
@@ -101,7 +104,7 @@ function moveItem(row, itemId, dir){
   // Clear the verdict of this task whenever the order is rewritten.
   delete row.card.dataset.answer;
   row.achievedKind = null;
-  if (had) $("live").textContent = "";
+  $("live").textContent = row.byId.get(itemId).text + "を" + (currentOrder(row).indexOf(itemId) + 1) + "番目に移動しました" + (had ? "（判定を消しました）" : "");
   const btn = itemEl.querySelector(dir < 0 ? '[data-move="up"]' : '[data-move="down"]');
   if (btn) btn.focus();
   updateAll();
@@ -159,7 +162,7 @@ function submit(row){
   if (st.kind === "ok"){
     $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
   } else if (st.kind === "bad"){
-    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " " + row.whybox.textContent;
   }
 }
 

@@ -483,6 +483,44 @@ for (const entry of catalog) {
       }
     });
 
+    const orderTask = spec.tasks.find(t => t.type === 'order');
+    if (orderTask) {
+      test('order: 移動後のフォーカスと通知、端の無効表示、違う位置、判定の消去、リセット', async ({ page }) => {
+        const tracked = await openOffline(page, url);
+        const card = taskCard(page, orderTask.id);
+        const items = card.locator('[data-item]');
+        const order = () => items.evaluateAll(els => els.map(el => el.dataset.item));
+        const move = (id, dir) => card.locator(`[data-item="${id}"] [data-move="${dir}"]`);
+        const [a, b, ...rest] = orderTask.initial;
+        await expect(items.first().locator('[data-move="up"]')).toHaveAttribute('aria-disabled', 'true');
+        await expect(items.last().locator('[data-move="down"]')).toHaveAttribute('aria-disabled', 'true');
+
+        await move(a, 'down').click();
+        expect(await order()).toEqual([b, a, ...rest]);
+        await expect(move(a, 'down')).toBeFocused();
+        await expect(page.locator('#live')).toContainText('2番目に移動しました');
+        // 端まで動かしても、フォーカスは同じボタンに残る。
+        await move(a, 'up').click();
+        await expect(move(a, 'up')).toBeFocused();
+        await expect(move(a, 'up')).toHaveAttribute('aria-disabled', 'true');
+
+        const result = await answerOrderTask(page, orderTask, orderTask.reject[0]);
+        const expected = orderTask.accept[0].split('>');
+        const wrong = orderTask.reject[0].split('>')
+          .map((id, i) => (id === expected[i] ? null : `${i + 1}番目`)).filter(Boolean).join('、');
+        await expect(card.locator('.whybox')).toContainText(`正しい順序と違う位置: ${wrong}。`);
+        await expect(page.locator('#live')).toContainText(`正しい順序と違う位置: ${wrong}。`);
+
+        await move((await order())[0], 'down').click();
+        await expect(result).toHaveText('');
+        await expect(card.locator('.whybox')).toHaveText('');
+
+        await page.locator('#reset').click();
+        expect(await order()).toEqual(orderTask.initial);
+        expectClean(tracked, entry);
+      });
+    }
+
     // record_contract, once per lesson: peek at the first task's answer,
     // then answer it correctly. The first #tasks > li must carry "done"
     // (and "done-after", unless the lesson is a pre-existing one without

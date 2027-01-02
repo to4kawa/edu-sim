@@ -378,7 +378,7 @@ function writeInto(rel, content) {
 for (const rel of [...new Set([...COPY_ROOT_FILES])]) copyFrom(sourceRelFor(rel), rel);
 function withHomeLink(html) {
   if (html.includes('← 一覧')) return html;
-  return html.replace('</h1>', '</h1>\n  <a class="home" href="https://edu-sim.to4kawa.dev/">← 一覧</a>');
+  return html.replace('</h1>', '</h1>\n  <a class="home" href="https://edu-sim.to4kawa.dev/" style="color:var(--dim,#93a4bb);font-size:12px;text-decoration:none">← 一覧</a>');
 }
 for (const item of catalog) {
   const src = join(rootDir, LESSONS_DIR, item.path + item.file);

@@ -24,6 +24,18 @@ export default [
     },
   },
   {
+    // Cloudflare Pages Functions。ブラウザと同じWeb API(Request/Response/fetch等)を使う。
+    files: ['functions/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+      globals: { ...globals.browser },
+    },
+    rules: {
+      'no-control-regex': 'off',
+    },
+  },
+  {
     // パスに含まれる制御文字を検出するための正規表現。
     files: ['scripts/build-dist.mjs', 'scripts/check-catalog.mjs'],
     rules: {

@@ -12,6 +12,10 @@ import path from 'node:path';
 
 const SHELLCHECK_VERSION = '0.12.0';
 const SHELLCHECK_ASSETS = {
+  'win32-x64': {
+    file: `shellcheck-v${SHELLCHECK_VERSION}.zip`,
+    sha256: '42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418507',
+  },
   'linux-x64': {
     file: `shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.gz`,
     sha256: '11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e',
@@ -56,7 +60,8 @@ async function getShellcheck() {
 
   const cacheBase = process.env.XDG_CACHE_HOME || path.join(homedir(), '.cache');
   const cacheDir = path.join(cacheBase, 'edu-sim', `shellcheck-${SHELLCHECK_VERSION}`, key);
-  const cached = path.join(cacheDir, 'shellcheck');
+  const exe = process.platform === 'win32' ? 'shellcheck.exe' : 'shellcheck';
+  const cached = path.join(cacheDir, exe);
   if (existsSync(cached) && works(cached)) return cached;
 
   const url = `https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/${asset.file}`;
@@ -76,8 +81,11 @@ async function getShellcheck() {
   try {
     const archive = path.join(temp, asset.file);
     writeFileSync(archive, buf);
-    const member = `shellcheck-v${SHELLCHECK_VERSION}/shellcheck`;
-    const r = spawnSync('tar', ['-xzf', archive, '-C', temp, member], { stdio: 'inherit' });
+    // Windows の zip は System32 の bsdtar で展開する(Git Bash の GNU tar は zip を読めない)。中身は直下の exe。
+    const win = process.platform === 'win32';
+    const member = win ? exe : `shellcheck-v${SHELLCHECK_VERSION}/${exe}`;
+    const tar = win ? path.join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar';
+    const r = spawnSync(tar, ['-xf', archive, '-C', temp, member], { stdio: 'inherit' });
     if (r.error || r.status !== 0) {
       console.error('lint: ShellCheck の展開に失敗しました（tar が必要です）');
       return null;

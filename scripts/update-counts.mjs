@@ -42,6 +42,12 @@ const orderLessons = rows.filter((r) => {
   catch { return false; }
 }).length;
 
+// shared/label.js を埋め込んでいる教材の数（CONTRIBUTING.md の記述用）
+const labelLessons = rows.filter((r) => {
+  try { return fs.readFileSync(`lessons/${r.path}index.html`, 'utf8').includes('shared:label begin'); }
+  catch { return false; }
+}).length;
+
 const targets = [
   {
     file: 'README.md',
@@ -78,6 +84,12 @@ const targets = [
     start: '<!-- counts:order:start -->',
     end: '<!-- counts:order:end -->',
     generated: `${orderLessons}本`,
+  },
+  {
+    file: 'CONTRIBUTING.md',
+    start: '<!-- counts:label:start -->',
+    end: '<!-- counts:label:end -->',
+    generated: `${labelLessons}本`,
   },
 ];
 

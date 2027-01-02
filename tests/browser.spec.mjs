@@ -163,8 +163,8 @@ function readSpec(entry) {
     throw new Error(`${specLabel} に tasks がありません`);
   }
   for (const task of spec.tasks) {
-    if (!['value', 'command', 'choice', 'scenario', 'order'].includes(task.type)) {
-      throw new Error(`${specLabel} task ${task.id}: type が value/command/choice/scenario/order ではありません: ${JSON.stringify(task.type)}`);
+    if (!['value', 'command', 'choice', 'scenario', 'order', 'label'].includes(task.type)) {
+      throw new Error(`${specLabel} task ${task.id}: type が value/command/choice/scenario/order/label ではありません: ${JSON.stringify(task.type)}`);
     }
     for (const key of ['accept', 'reject']) {
       if (!Array.isArray(task[key]) || task[key].length === 0) {
@@ -183,6 +183,13 @@ function readSpec(entry) {
       if (!Array.isArray(task.steps) || task.steps.length === 0
         || !Array.isArray(task.required) || !Array.isArray(task.forbidden)) {
         throw new Error(`${specLabel} task ${task.id}: steps / required / forbidden が不正です`);
+      }
+    } else if (task.type === 'label') {
+      if (!Array.isArray(task.categories) || task.categories.length < 2
+        || !task.categories.every(c => c && typeof c.id === 'string' && typeof c.text === 'string')
+        || !Array.isArray(task.items) || task.items.length < 2
+        || !task.items.every(c => c && typeof c.id === 'string' && typeof c.text === 'string')) {
+        throw new Error(`${specLabel} task ${task.id}: categories / items が不正です`);
       }
     } else if (task.type === 'order') {
       if (!Array.isArray(task.items) || task.items.length < 2
@@ -306,6 +313,23 @@ async function answerOrderTask(page, task, answer) {
   return result;
 }
 
+async function answerLabelTask(page, task, answer) {
+  const card = taskCard(page, task.id);
+  expect(await card.count(), `task ${task.id}: data-task の容器が 1 つではありません`).toBe(1);
+  for (const part of answer.split(',').map(p => p.trim()).filter(Boolean)) {
+    const eq = part.indexOf('=');
+    const itemId = part.slice(0, eq);
+    const categoryId = part.slice(eq + 1);
+    const radio = card.locator(`[data-item="${itemId}"] [data-category="${categoryId}"]`);
+    expect(await radio.count(), `task ${task.id}: data-item="${itemId}" の data-category="${categoryId}" が 1 つではありません`).toBe(1);
+    await radio.click();
+  }
+  await card.getByRole('button', { name: '回答', exact: true }).click();
+  const result = card.locator('[data-result]');
+  expect(await result.count(), `task ${task.id}: data-result が 1 つではありません`).toBe(1);
+  return result;
+}
+
 // The single query box + run button of a command lesson. fe-sql uses
 // #sql / #run; fall back to a lone textarea/text input and a 実行/検索 button.
 async function commandControls(page) {
@@ -360,7 +384,7 @@ async function peekFirstTask(page, firstTask) {
     const card = inputs.nth(0).locator(VALUE_CARD_XPATH);
     expect(await card.count(), 'task #1: 「回答」ボタンと判定欄を持つカードが見つかりません').toBe(1);
     await card.getByRole('button', { name: '解答を見る', exact: true }).click();
-  } else if (firstTask.type === 'choice' || firstTask.type === 'scenario' || firstTask.type === 'order') {
+  } else if (firstTask.type === 'choice' || firstTask.type === 'scenario' || firstTask.type === 'order' || firstTask.type === 'label') {
     const card = taskCard(page, firstTask.id);
     expect(await card.count(), `task ${firstTask.id}: data-task の容器が 1 つではありません`).toBe(1);
     await card.getByRole('button', { name: '解答を見る', exact: true }).click();
@@ -451,6 +475,15 @@ for (const entry of catalog) {
                 await expect(result).toContainText('✕ 未達成');
                 await expect(result).not.toContainText('○ 達成');
               }
+            } else if (task.type === 'label') {
+              const result = await answerLabelTask(page, task, answer);
+              if (kind === 'accept') {
+                await expect(result).toContainText('○ 正解');
+                await expect(result).not.toContainText('✕ 不正解');
+              } else {
+                await expect(result).toContainText('✕ 不正解');
+                await expect(result).not.toContainText('○ 正解');
+              }
             } else if (task.type === 'order') {
               const result = await answerOrderTask(page, task, answer);
               if (kind === 'accept') {
@@ -521,6 +554,49 @@ for (const entry of catalog) {
       });
     }
 
+    const labelTask = spec.tasks.find(t => t.type === 'label');
+    if (labelTask) {
+      test('label: 未回答の通知、誤った項目だけの why、判定の消去、リセット', async ({ page }) => {
+        const tracked = await openOffline(page, url);
+        const card = taskCard(page, labelTask.id);
+        const result = card.locator('[data-result]');
+        const why = card.locator('.whybox p');
+        const live = page.locator('#live');
+        const answerButton = card.getByRole('button', { name: '回答', exact: true });
+        const pairs = text => new Map(text.split(',').map(p => p.split('=')));
+        const accept = pairs(labelTask.accept[0]);
+        const reject = pairs(labelTask.reject[0]);
+        const wrong = labelTask.items.filter(item => reject.get(item.id) !== accept.get(item.id));
+        const right = labelTask.items.filter(item => reject.get(item.id) === accept.get(item.id));
+
+        await answerButton.click();
+        await expect(result).toContainText('未回答の項目があります');
+        await expect(result).not.toContainText('正解');
+        for (const item of labelTask.items) await expect(live).toContainText(item.text);
+
+        await answerLabelTask(page, labelTask, labelTask.reject[0]);
+        await expect(result).toContainText('✕ 不正解');
+        await expect(live).toContainText('✕ 不正解');
+        await expect(why).toHaveCount(wrong.length);
+        for (const [i, item] of wrong.entries()) {
+          await expect(why.nth(i)).toContainText(item.text);
+          await expect(why.nth(i)).not.toContainText(labelTask.categories.find(c => c.id === accept.get(item.id)).text.split('（')[0]);
+          await expect(live).toContainText(item.text);
+        }
+        for (const item of right) await expect(live).not.toContainText(item.text);
+
+        const item = wrong[0];
+        await card.locator(`[data-item="${item.id}"] [data-category="${accept.get(item.id)}"]`).click();
+        await expect(result).toHaveText('');
+        await expect(why).toHaveCount(0);
+        await expect(live).toHaveText('');
+
+        await page.locator('#reset').click();
+        await expect(card.locator('input:checked')).toHaveCount(0);
+        expectClean(tracked, entry);
+      });
+    }
+
     // record_contract, once per lesson: peek at the first task's answer,
     // then answer it correctly. The first #tasks > li must carry "done"
     // (and "done-after", unless the lesson is a pre-existing one without
@@ -537,6 +613,9 @@ for (const entry of catalog) {
         await expect(verdict).toContainText('○ 正解');
       } else if (firstTask.type === 'choice') {
         const result = await answerChoiceTask(page, firstTask, answer);
+        await expect(result).toContainText('○ 正解');
+      } else if (firstTask.type === 'label') {
+        const result = await answerLabelTask(page, firstTask, answer);
         await expect(result).toContainText('○ 正解');
       } else if (firstTask.type === 'order') {
         const result = await answerOrderTask(page, firstTask, answer);

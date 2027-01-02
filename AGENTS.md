@@ -10,7 +10,7 @@
 - 文書・規格・法令・製品仕様を題材にするときは、作る前に公式ページを開いて実在と最新の版を確かめ、`spec.yaml` に `external_standard: true` と `sources`（出典）を書く（`common-spec.yaml` の `sources`）。見つからない文書の名前で教材を作らない。
 - `catalog.jsonl` と `docs/` は担当セッション以外で編集しない（並行作業の衝突防止。`next.tsv` は上の手順に従う）。
 - 共通部品は `shared/` にある。`choice.js` と `choice-css.css`(choice 型)、`minipy.js`(Python を書いて実行する教材)は、`index.html` に `/* shared:<名前> begin */` と `/* shared:end */` の 2 行を置き、`node scripts/sync-shared.mjs` で書き写す。目印の間は手で直さない。部品を直したら、使う教材全部に同期して版を上げる。
-- 共通部品は `shared/` にある。`choice.js`(choice 型)、`scenario.js`(scenario 型)、`order.js` と `order-css.css`(order 型)と `minipy.js`(Python を書いて実行する教材)は、`index.html` に `/* shared:<名前> begin */` と `/* shared:end */` の 2 行を置き、`node scripts/sync-shared.mjs` で書き写す。目印の間は手で直さない。部品を直したら、使う教材全部に同期して版を上げる。
+- 共通部品は `shared/` にある。`choice.js`(choice 型)、`scenario.js`(scenario 型)、`order.js` と `order-css.css`(order 型)、`label.js` と `label-css.css`(label 型)と `minipy.js`(Python を書いて実行する教材)は、`index.html` に `/* shared:<名前> begin */` と `/* shared:end */` の 2 行を置き、`node scripts/sync-shared.mjs` で書き写す。目印の間は手で直さない。部品を直したら、使う教材全部に同期して版を上げる。
   - `minipy.js` は本物の Python の一部だけ。内包表記、`class`、`lambda`、`with`、`lstrip` / `rstrip` / `index`(文字列)、`extend`、`max(..., key=)`、f 文字列の桁そろえなどは使えない。学習者が自然に書く形が使えない問は作らないか、案内に「使えない書き方」を書く。
 - 完成前に、**解き直し**をする。「確認した」ではなく、実際に入れて結果を見る。
   1. 正解(`spec.yaml` の `accept` と `answer`)を見ないつもりで、問題文と資料だけから全問を解く。答えが 2 つ言える、条件(順番、同点、負の数、見つからないときなど)が書かれていない問は直す。

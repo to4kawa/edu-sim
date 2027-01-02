@@ -154,7 +154,8 @@ function submit(row){
   if (!map){
     row.result.className = "msg";
     row.result.textContent = "未回答の項目があります。すべての項目を選んでください。";
-    $("live").textContent = "未回答の項目があります: " + row.task.prompt;
+    const missing = row.groups.filter(g => !g.inputs.some(x => x.input.checked)).map(g => g.item.text);
+    $("live").textContent = "未回答の項目があります: " + row.task.prompt + "（未回答: " + missing.join("、") + "）";
     return;
   }
   row.card.dataset.answer = mappingText(row, map);
@@ -165,7 +166,9 @@ function submit(row){
   if (st.kind === "ok"){
     $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
   } else if (st.kind === "bad"){
-    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+    const expected = parseMapping(row.task.accept[0]);
+    const wrong = row.task.items.filter(item => map.get(item.id) !== expected.get(item.id)).map(item => item.text);
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + "（違う項目: " + wrong.join("、") + "）";
   }
 }
 

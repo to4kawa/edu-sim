@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工程表の変更後の完了時点を読む: 依存と所要時間から再計算する</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#bf8700}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .figcap{color:var(--dim);font-size:12px;margin:6px 0 0;overflow-wrap:anywhere}
+  table{border-collapse:collapse;width:100%;font-size:12px}
+  th,td{border:1px solid var(--line);padding:4px 8px;text-align:left;overflow-wrap:anywhere}
+  th{color:var(--dim);font-weight:600}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>工程表の変更後の完了時点を読む: 依存と所要時間から再計算する <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p><strong>できるようになること:</strong> 工程表の依存関係から時刻を積み上げ、短縮・遅れ・追加・並行化の後の完了時点や余裕日数を再計算できます。PMIの公式教材ではなく、数値はすべて架空です。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に日数を書いて「回答」ボタン（またはEnter）を押してください。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから解き直してください。</p>
+      <p><strong>解く順番:</strong> 順不同です。変更を問う問題は、基準の工程表からその変更だけを独立に入れた場合です。</p>
+    </details>
+    <details id="guide-sub" class="card guide">
+      <summary>前提知識・計算の決まり・出典について</summary>
+      <p><strong>前提知識:</strong> 前提教材を修了し、合流では一番遅く終わる方が時刻を決めることと、余裕日数の考え方を理解していることが前提です。前提教材 fe-schedule（アローダイアグラム）を修了し、その表形式への転移として解きます。この教材では結合点の図ではなく、作業の一覧表で考えます。</p>
+      <p><strong>時刻の数え方:</strong> 開始を0日目とします。作業は前作業（依存する作業）が終わった時刻に始まり、所要日数だけ進んだ時刻に終わります。待ち時間はありません。前作業が複数あるときは、一番遅く終わる方に合わせます。全体の完了時点は、最後の作業T8の終了時刻です。</p>
+      <p><strong>余裕日数の決まり:</strong> その作業だけを遅らせても完了時点が動かない最大の日数です。全体の所要日数から、その作業を通る一番長い経路の日数を引いた値です。</p>
+      <p><strong>変更の扱い:</strong> 変更を問う問題では、基準の工程表からその変更だけを入れた場合を考えます。問題をまたいで変更を積み重ねません。短縮・追加・並行化の後は、短縮しなかった経路も含めて比べ直します。</p>
+      <p><strong>出典について:</strong> PMBOK Guide 第8版（PMI）には Schedule Performance Domain（工程表のパフォーマンス領域（仮訳））があります。ただし本教材はPMIの公式教材ではありません。PMBOKはPMIの商標です。本文の定義文は引用せず、計算の規則はこの教材の決まりとして上に示し、Schedule領域との対応づけは「この教材の目安」です。各問の計算規則がPMBOK第8版の規定そのものであるとは限りません。数値はすべて架空です。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字は半角にそろえます。日数は10進の整数で書いてください（桁区切りのカンマは付けないでください）。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>資料（架空の図書館貸出端末更新プロジェクトの基準の工程表）</h2>
+      <table>
+        <tr><th>作業</th><th>作業名</th><th>所要日数</th><th>前作業（終わってから始まる）</th></tr>
+        <tr><td class="mono">T1</td><td>現場調査</td><td class="mono">3日</td><td>なし</td></tr>
+        <tr><td class="mono">T2</td><td>仕様作成</td><td class="mono">4日</td><td class="mono">T1</td></tr>
+        <tr><td class="mono">T3</td><td>画面試作</td><td class="mono">3日</td><td class="mono">T2</td></tr>
+        <tr><td class="mono">T4</td><td>機器調達準備</td><td class="mono">9日</td><td class="mono">T2</td></tr>
+        <tr><td class="mono">T5</td><td>接続確認</td><td class="mono">2日</td><td class="mono">T3とT4</td></tr>
+        <tr><td class="mono">T6</td><td>搬入設置</td><td class="mono">4日</td><td class="mono">T5</td></tr>
+        <tr><td class="mono">T7</td><td>利用説明資料</td><td class="mono">3日</td><td class="mono">T5</td></tr>
+        <tr><td class="mono">T8</td><td>公開判定</td><td class="mono">1日</td><td class="mono">T6とT7</td></tr>
+      </table>
+      <p class="figcap">時刻は開始を0日目とする時点です。T3とT4はT2の後に並行し、T5は両方が終わってから始まります。T6とT7はT5の後に並行し、T8は両方が終わってから始まります。</p>
+    </section>
+    <section>
+      <h2>基準の完了時点と余裕の問題（4問。「回答」かEnterで判定）</h2>
+      <div id="quiz1"></div>
+    </section>
+    <section>
+      <h2>変更後の問題（4問。各問とも基準から変更1つだけ）</h2>
+      <div id="quiz2"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>早見表（決まりだけ。数値は資料のものを使います）</summary>
+      <p class="mono">開始: 前作業が終わった時刻から。待ち時間なし</p>
+      <p class="mono">合流: 一番遅い方に合わせる（並行する経路のうち一番長い方が完了を決める）</p>
+      <p class="mono">余裕日数 = 全体の所要日数 − その作業を通る一番長い経路</p>
+      <p class="mono">短縮・追加・並行化の後: 両経路を比べ直す（決める経路が入れ替わることがある）</p>
+      <p class="mono">着手の遅れ: 余裕の範囲なら完了は動かない。超えた分だけ完了がずれる</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"base-completion", format:"decInt",
+    prompt:"資料の基準の工程表で、全体の完了時点（T8公開判定の終了時刻）は何日目か？",
+    hint:"T2の後に並行するT3とT4、およびT5での合流に注目します。合流では遅く終わる方に合わせます。",
+    wrong:"17はT3を通る一番長い経路の長さです。29は全作業を足したもので、並行する作業を直列に数えています。合流では遅い方を選びます。",
+    explanation:"T1→T2→T4→T5→T6→T8は3+4+9+2+4+1=23日で一番長く、これが完了時点です。T3を通る一番長い経路は17日で、T5は遅い方のT4に合わせて始まります。",
+    accept:["23"], reject:["17","29"] },
+  { id:"slack-t3", format:"decInt",
+    prompt:"資料の基準の工程表で、作業T3画面試作の余裕日数は何日か？（T3だけを遅らせても完了時点が動かない最大の日数）",
+    hint:"T3を通る一番長い経路と、全体の一番長い経路を比べます。余裕はその差です。",
+    wrong:"0は余裕がない作業の値です。3はT3の所要時間そのものです。T3を通る経路は全体より短く、その差が余裕です。",
+    explanation:"T3を通る一番長い経路はT1→T2→T3→T5→T6→T8で17日です。全体は23日なので、余裕は23−17=6日です。",
+    accept:["6"], reject:["0","3"] },
+  { id:"slack-t7", format:"decInt",
+    prompt:"資料の基準の工程表で、作業T7利用説明資料の余裕日数は何日か？（T7だけを遅らせても完了時点が動かない最大の日数）",
+    hint:"T7はT6と並行します。T7を通る一番長い経路と全体を比べます。",
+    wrong:"0は余裕がない作業の値です。3はT7の所要時間そのものです。T7より遅く終わる並行作業があります。",
+    explanation:"T7を通る一番長い経路はT1→T2→T4→T5→T7→T8で22日です。全体は23日なので、余裕は23−22=1日です。",
+    accept:["1"], reject:["0","3"] },
+  { id:"shorten-t6-completion", format:"decInt",
+    prompt:"基準の工程表から、T6搬入設置だけを4日から1日に短縮した場合（他の作業は変更なし）、全体の完了時点は何日目になるか？",
+    hint:"短縮後のT6を通る一番長い経路とT7を通る一番長い経路を比べ直します。短縮しなかったT7を通る一番長い経路が全体を決めることがあります。",
+    wrong:"基準から短縮分をそのまま引いた値も、短縮前の値のままも合いません。短縮しなかった側の経路も比べ直してください。",
+    explanation:"短縮後も、T6を通る一番長い経路は20日ですが、短縮しないT7を通る一番長い経路は22日です。全体は遅い方の22日で決まるため、3日短縮しても完了は1日しか早くなりません。",
+    accept:["22"], reject:["20","23"] },
+  { id:"t3-delay4-t5-start", format:"decInt",
+    prompt:"基準の工程表から、T3画面試作だけ、所要時間3日のまま着手が4日遅れる場合（他の作業は変更なし）、T5接続確認は何日目に始まるか？",
+    hint:"T5の開始は、T3とT4の両方の終了時刻のうち遅い方です。遅れたT3と比べてください。",
+    wrong:"14は遅れたT3の終了時刻です。T5はそれより遅く終わる前作業にも合わせます。20は基準の開始に遅れをそのまま足した値です。",
+    explanation:"遅れたT3は11日目に始まって14日目に終わりますが、T4は16日目に終わります。T5は遅い方に合わせて16日目に始まります（完了時点は動きません）。",
+    accept:["16"], reject:["14","20"] },
+  { id:"t3-delay8-completion", format:"decInt",
+    prompt:"基準の工程表から、T3画面試作だけ、所要時間3日のまま着手が8日遅れる場合（他の作業は変更なし）、全体の完了時点は何日目になるか？",
+    hint:"T3の遅れが余裕を超えるかどうかを、T4側の終了時刻と比べます。超えた分だけ後ろへずれます。",
+    wrong:"基準の完了時点のままも、基準に遅れ8日をそのまま足した値も合いません。余裕を超えた分だけが完了をずらします。",
+    explanation:"遅れたT3は15日目に始まって18日目に終わり、T4（16日目終了）より遅くなります。T5は18日に始まり、T6が24日目に終わるので、T8の終了は25日目です。余裕6日を超えた2日分だけ完了がずれます。",
+    accept:["25"], reject:["23","31"] },
+  { id:"add-t9-completion", format:"decInt",
+    prompt:"基準の工程表に、新作業T9研修会場準備（所要10日。T2が終わった時刻に始まり、T9が終わってからT5が始まる）を加えた場合（他の作業は変更なし）、全体の完了時点は何日目になるか？",
+    hint:"T9はT2の後に並行して入ります。T5の開始を決めるのがT4からT9に入れ替わるかどうかを、T9側の終了時刻と比べて確かめます。",
+    wrong:"基準の値のままは、加えた作業を見ていません。基準にT9の所要10日をそのまま足すのは、並行する作業を直列に数えています。",
+    explanation:"T9は7日目に始まって17日目に終わり、T4（16日目終了）より遅くなります。T5は17日に始まり、T6が23日目に終わるので完了は24日目です。10日をそのまま足すのではなく、並行するT4との差の1日だけ完了がずれます。",
+    accept:["24"], reject:["23","33"] },
+  { id:"parallel-t4-completion", format:"decInt",
+    prompt:"基準の工程表で、T4機器調達準備（所要9日）をやめ、代わりにT4a機器選定（5日）とT4b見積確認（7日）をT2の後に並行して行い、T5はT3・T4a・T4bのすべてが終わってから始める場合（他の作業は変更なし）、全体の完了時点は何日目になるか？",
+    hint:"並行するT4a・T4bのうち遅く終わる方がT5の開始を決めます。変更後の工程表で、T2の後に並行する作業から順に時刻を積み直します。",
+    wrong:"変更前の完了時点のままや、並行する作業のうち短い方だけを通した経路では合いません。並行作業は遅く終わる方が開始を決めます。",
+    explanation:"T4aは12日目、T4bは14日目に終わります。T5は遅い方の14日に始まって16日目に終わり、T6が20日目、T8が21日目に終わります。",
+    accept:["21"], reject:["23","19"] }
+];
+
+const FORMAT_EXAMPLE = {
+  decInt:"10進の整数で書いてください（例: 37）"
+};
+const PLACEHOLDER = { decInt:"例: 37" };
+const FORMAT_RE = {
+  decInt:/^[+-]?\d+$/
+};
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+function normalizeAnswer(format, raw){
+  const s0 = stripCommon(raw);
+  if (format === "decInt"){
+    let sign = "", s = s0;
+    if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+    else if (s.startsWith("+")) { s = s.slice(1); }
+    s = s.replace(/^0+(?=\d)/, "");
+    return (s === "0" ? "" : sign) + s;
+  }
+  return s0;
+}
+function formatOk(task, raw){
+  return FORMAT_RE[task.format].test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+const DUR = { T1:3, T2:4, T3:3, T4:9, T5:2, T6:4, T7:3, T8:1 };
+const PATH = (...ts) => ts.reduce((a, t) => a + DUR[t], 0);
+const P_T3_T6 = PATH("T1","T2","T3","T5","T6","T8");
+const P_T4_T6 = PATH("T1","T2","T4","T5","T6","T8");
+const P_T4_T7 = PATH("T1","T2","T4","T5","T7","T8");
+const BASE = Math.max(P_T4_T6, P_T4_T7);
+console.assert(BASE === 23 && P_T3_T6 === 17, "base completion");
+console.assert(BASE - P_T3_T6 === 6 && BASE - P_T4_T7 === 1, "slacks T3 and T7");
+console.assert(Math.max(P_T4_T6 - 3, P_T4_T7) === 22, "shorten T6 by 3 capped by T7 path");
+const T4_FINISH = DUR.T1 + DUR.T2 + DUR.T4;
+console.assert(Math.max(DUR.T1 + DUR.T2 + 4 + DUR.T3, T4_FINISH) === 16, "T3 delay 4 keeps T5 start");
+console.assert(Math.max(DUR.T1 + DUR.T2 + 8 + DUR.T3 + DUR.T5 + DUR.T6 + DUR.T8, BASE) === 25, "T3 delay 8 completion");
+console.assert(Math.max(DUR.T1 + DUR.T2 + 10 + DUR.T5 + DUR.T6 + DUR.T8, BASE) === 24, "add T9 completion");
+console.assert(DUR.T1 + DUR.T2 + 7 + DUR.T5 + DUR.T6 + DUR.T8 === 21, "parallel T4 completion");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER[task.format] || "" });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  $(i < 4 ? "quiz1" : "quiz2").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(task.format, a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(row.task.format, raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(row.task, raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return;
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(row.task.format, cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE[row.task.format]);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("guide-sub").open = false;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>担当可能時間と技能から再配置を決める：技能・時間・期限を照らして配員する</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#79b8ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各場面の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .intro{color:var(--dim);font-size:12px;margin:0 0 8px}
+  .situation{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .situation .zonelabel,.histzone .zonelabel{color:var(--dim);font-size:11px;font-weight:600;display:block;margin-bottom:2px}
+  .steptext{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .steptext .phase{color:var(--dim);font-size:11px;display:block;margin-bottom:2px}
+  .stage:empty{display:none}
+  .opt{display:block;width:100%;text-align:left;white-space:normal;margin:6px 0;padding:8px 10px;overflow-wrap:anywhere;line-height:1.5;border-color:var(--line);background:var(--panel2)}
+  .opt:hover{border-color:#8fa3bf}
+  .opt:active{background:#26324a;border-color:#8fa3bf}
+  .opt:focus-visible{outline:2px solid #8fa3bf;outline-offset:1px}
+  .histzone{margin:0 0 8px}
+  .histzone .histlabel{color:var(--dim);font-size:11px;font-weight:600;margin:0 0 2px}
+  .histzone .histempty{color:var(--dim);font-size:12px;margin:0}
+  ol.hist{margin:0;padding-left:20px}
+  ol.hist:empty{display:none}
+  ol.hist li{margin:6px 0;overflow-wrap:anywhere}
+  ol.hist .whyline,ol.hist .effline{color:var(--dim);font-size:12px}
+  .result{font-size:13px;font-weight:600;margin-top:8px;overflow-wrap:anywhere}
+  .result:empty{display:none}
+  .result.ok{color:var(--ok)}
+  .result.bad{color:var(--bad)}
+  .state{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .state:empty{display:none}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  ul#tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  ul#tasks li.done{border-color:var(--ok)}
+  ul#tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul#tasks li.failed{border-color:var(--bad)}
+  ul#tasks li .mark{font-family:Consolas,monospace;margin-right:4px}
+  ul#tasks li.done .mark{color:var(--ok)}
+  ul#tasks li.done-after .mark{color:var(--warn)}
+  ul#tasks li.failed .mark{color:var(--bad)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>担当可能時間と技能から再配置を決める：技能・時間・期限を照らして配員する <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 架空のプロジェクトで、担当者の技能・担当可能時間・作業の期限を照らし、担当を移す・作業を分ける・後ろ倒しする配員を決めます。</p>
+      <p><strong>進め方:</strong> 各場面で選択肢ボタンを押して進めます。途中で戻れません。最後まで進めると「○ 達成」か「✕ 未達成」が出ます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの場面から進めても構いません。</p>
+      <details class="card">
+        <summary>前提知識・配員の決まり・記録について</summary>
+        <p><strong>前提知識:</strong> 前提教材「PMBOK第8版の地図」（pmbok8-map）で、PMBOK Guide 第8版の7つのパフォーマンス領域の位置づけと対応を扱いました。また「アローダイアグラムと EVM」（fe-schedule）で、結合点時刻・余裕日数・クリティカルパスから期限と余裕の見方を扱いました。本教材はその続きとして、技能と担当可能時間と期限を照らした配員そのものを扱います。</p>
+        <p><strong>配員の決まり（この架空プロジェクトの決まり）:</strong> 担当者は、作業に必要な技能を持つこと、期限までに使える残り時間（既存作業を除く）の中に収まること、開始できる時期にいること、の3つをすべて満たす場合だけ割り当てられます。作業を分けられるかどうかは各場面の作業ごとに書かれています。期限より後に始める後ろ倒しは、期限が来週など後にある作業だけにできます。残り時間が月〜水など期間で示される場合はその期間内で使える時間として数え、別の期間の時間は数えません。残り時間が示された期間内は、勤務しない曜日が書かれていなければ作業できるとします。残り時間を超える割り当て、技能がない作業の担当、期限を過ぎる開始は認められません。外部からの増員は承認が必要で、開始時期は各場面に書かれたとおりです。増員については、技能・時間・開始時期を指定した具体的な依頼の記録までが達成条件です。相談したり増員を頼んだりするだけでは、担当と時間が決まったことにはなりません。</p>
+        <p><strong>場面の読み方:</strong> 8場面は同じプロジェクトの別々の時点を切り取った独立した場面です。担当者の残り時間や作業の時間は場面ごとに違う数値で示されます。選んだ行動は履歴として画面に残り、理由と状態の変化も履歴に出ます。「✕ 未達成」のときは、欠けた必須行動と、とってしまった禁止行動が文字で表示されます。選択肢ボタンは中立色にしており、正誤を示唆する色は付けていません。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で正解となる経路の例と解説を確認してください。解答表示後に達成した場面は、達成数の「解答後」に分けて数えます。</p>
+        <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。やり直しは画面右上の「リセット」だけです。リセットすると履歴・判定・ヒントの開閉がすべて最初に戻ります。教材に出てくるプロジェクト・人物・時間はすべて架空のものです。</p>
+        <p><strong>出典と商標:</strong> 本教材はPMIの公式教材ではありません。PMBOK、PMPはPMI（Project Management Institute）の商標です。本教材では、PMBOK Guide 第8版の目次にある Resources Performance Domain（2.6）の節名と位置づけだけを確認し、本文の定義文は引用していません。配員の規則はこの教材の架空プロジェクトの決まりとして書いています。出典の詳細は spec.yaml に記録しています。</p>
+      </details>
+    </details>
+    <section>
+      <h2>場面（8場面。選択肢ボタンを押して進める）</h2>
+      <div id="scenes"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>配員の確認の早見表</summary>
+      <p class="mono">技能 = 作業に必要な技能を担当者が持つか</p>
+      <p class="mono">時間 = 期限までに使える残り時間に収まるか（週の合計だけでなく期間で見る）</p>
+      <p class="mono">期限 = 開始できる時期にいて、期限までに終わるか</p>
+      <p class="mono">分け方 = 分割できると書かれた作業だけを区画で分ける。後ろ倒しは期限に余裕のある作業だけ</p>
+      <p class="mono">増員 = 技能・時間・開始時期を指定して頼む。頼んだだけでは担当が決まらない</p>
+      <p>行ってはいけない例: 技能なく割り当てる、残り時間を超えて割り当てる、期限後に始める、相談や増員依頼だけで配員が決まったとする。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"move-data-migration",
+    title:"場面1 データ移行作業の担当を移す",
+    situation:"架空のみどり市学校図書館貸出システム更新（期間は月〜金）。担当者は、田中（技能は画面のみ、月〜金の残り24時間。内訳は月〜水が8時間、木・金が16時間）、鈴木（技能はデータ移行のみ、月〜水の残り18時間、木・金は研修で不在）、佐々木（技能は画面とテスト、月・火の残り20時間、水〜金は不在）です。作業は、X・データ移行作業（技能: データ移行、12時間、期限は水曜17時、分割不可）とY・予約画面改修（技能: 画面、16時間、水曜17時以降に開始、期限は金曜17時、分割不可）とZ・画面のテスト作業（技能: テスト、8時間、期限は火曜17時）です。当初の作業表では、田中がXとYの両方を担当する予定になっています。このプロジェクトでは、技能がない作業の担当、残り時間を超える割り当て、期限を過ぎる開始は認められません。",
+    hint:"各作業について、必要な技能、期限までに使える残り時間、開始できる時期の3つを担当者ごとに比べます。",
+    explanation:"Xの担当（move-x-to-suzuki）→Yの担当（keep-y-with-tanaka）→Zの担当（assign-z-to-sasaki）→配員の記録（record-correct-s1）が達成の経路です。技能がない担当への割り当て、残り時間を超える割り当て、水曜17時以降に始められない担当者への割り当ては禁止です。",
+    initial_state:{"配員": "当初の予定", "確認": "未実施", "作業表": "当初の予定のまま"},
+    required:["move-x-to-suzuki", "keep-y-with-tanaka", "assign-z-to-sasaki", "record-correct-s1"],
+    forbidden:["keep-x-with-tanaka", "assign-y-to-suzuki", "assign-z-to-suzuki", "record-original-plan"],
+    accept:["move-x-to-suzuki>keep-y-with-tanaka>assign-z-to-sasaki>record-correct-s1"],
+    reject:["keep-x-with-tanaka>assign-y-to-suzuki>assign-z-to-suzuki>record-original-plan", "move-x-to-suzuki>assign-y-to-sasaki>assign-z-to-tanaka>record-z-with-tanaka"],
+    steps:[
+      { id:"assign-x", text:"まず、データ移行作業X（12時間、期限水曜17時）の担当をどうしますか。", options:[
+        { id:"move-x-to-suzuki", text:"鈴木にXの12時間を割り当て、月〜水の残り18時間の中に収める", next:"assign-y", effects:{"Xの担当": "鈴木12時間"}, why:"データ移行の技能があり、水曜までに使える残り時間に収まります。" },
+        { id:"move-x-to-sasaki", text:"佐々木にXの12時間を割り当て、月・火の残り20時間の中に収める", next:"assign-y", effects:{"Xの担当": "佐々木12時間"}, why:"時間と期限は合いますが、データ移行の技能がありません。" },
+        { id:"keep-x-with-tanaka", text:"田中にXも担当させたまま、Yと合わせて28時間を割り当てる", next:"assign-y", effects:{"Xの担当": "田中のまま"}, why:"画面のみの田中にはデータ移行の技能がなく、残り24時間も超えます。" }
+      ] },
+      { id:"assign-y", text:"次に、予約画面改修Y（16時間、水曜17時以降に開始、期限金曜17時）の担当をどうしますか。", options:[
+        { id:"assign-y-to-sasaki", text:"Yを佐々木に割り当て、月・火の残り20時間の中に収める", next:"assign-z", effects:{"Yの担当": "佐々木16時間"}, why:"画面の技能と週の時間は合いますが、水〜金は不在で開始できません。" },
+        { id:"keep-y-with-tanaka", text:"Yは田中のまま16時間を割り当て、水曜17時以降に開始する", next:"assign-z", effects:{"Yの担当": "田中16時間"}, why:"画面の技能があり、金曜までに使える残り24時間に収まります。" },
+        { id:"assign-y-to-suzuki", text:"Yを鈴木に割り当て、月〜水の残り18時間の中に収める", next:"assign-z", effects:{"Yの担当": "鈴木16時間"}, why:"鈴木に画面の技能はなく、水曜17時以降の時間もありません。" }
+      ] },
+      { id:"assign-z", text:"週の途中で、画面のテスト作業Z（技能: テスト、8時間、期限は火曜17時）が追加になりました。どう割り当てますか。", options:[
+        { id:"assign-z-to-tanaka", text:"田中にZの8時間を割り当て、Yの16時間と合わせて残り24時間の中に収める", next:"record-final-s1", effects:{"Zの担当": "田中8時間"}, why:"時間の合計は合いますが、テストの技能がありません。" },
+        { id:"assign-z-to-suzuki", text:"鈴木にZの8時間を割り当て、Xの12時間と合わせて残り18時間の中に収める", next:"record-final-s1", effects:{"Zの担当": "鈴木8時間"}, why:"データ移行のみの鈴木にはテストの技能がなく、合計20時間は残り18時間を超えます。" },
+        { id:"assign-z-to-sasaki", text:"佐々木にZの8時間を割り当て、月・火の残り20時間の中に収める", next:"record-final-s1", effects:{"Zの担当": "佐々木8時間"}, why:"テストの技能があり、火曜までに使える残り時間に収まります。" }
+      ] },
+      { id:"record-final-s1", text:"最後に、週の配員を作業表にどう残しますか。", options:[
+        { id:"record-original-plan", text:"当初の予定のまま田中がXとYを担当すると作業表に記録して共有する", next:"end", effects:{"作業表": "当初の予定のまま"}, why:"技能のない割り当てと時間超過をそのまま記録してしまいます。" },
+        { id:"record-correct-s1", text:"Xは鈴木12時間、Yは田中16時間、Zは佐々木8時間と、各作業の期限を作業表に記録して共有する", next:"end", effects:{"作業表": "新しい配員を記録済み"}, why:"技能・時間・期限が合う配員を残すと、週の予定がずれません。" },
+        { id:"record-z-with-tanaka", text:"Xは鈴木12時間、Yは田中16時間、Zは田中8時間として作業表に記録して共有する", next:"end", effects:{"作業表": "Zの担当を誤って記録"}, why:"Zの担当だけ技能が合わない配員を記録してしまいます。" }
+      ] }
+    ] },
+  { id:"split-confirmation-work",
+    title:"場面2 確認作業を2人で分ける",
+    situation:"架空のみどり市学校図書館貸出システム更新（期間は月〜金）。担当者は、高橋（技能はデータ確認と文章確認、月〜金の残り16時間のうち金曜に4時間使える）、中村（技能はデータ確認のみ、月〜金の残り12時間、金曜も作業できる）、伊藤（技能は画面と文章確認、月〜木の残り18時間、金曜は他現場で不在）です。作業は、W・全件データ確認（技能: データ確認、24時間、12時間の区画が2つあり区画ごとに担当を分けられる、期限は金曜17時）とV・案内文の最終確認（技能: 文章確認、4時間、金曜9時以降に開始、期限は金曜17時）とU・画面の表示確認（技能: 画面、6時間、期限は木曜17時）です。このプロジェクトでは、技能がない作業の担当、残り時間を超える割り当て、期限を過ぎる開始は認められません。",
+    hint:"作業ごとに、必要な技能、残り時間、金曜に作業できるかどうかを比べます。区画を分ける場合は区画ごとの時間を見ます。",
+    explanation:"Wの分け方（split-w-two-people）→Vの担当（assign-v-to-takahashi）→Uの担当（assign-u-to-ito）→配員の記録（record-split-plan-s2）が達成の経路です。1人に全部を割り当てて残り時間を超えること、技能がない担当への割り当て、金曜にいない担当者への金曜開始の作業の割り当ては禁止です。",
+    initial_state:{"Wの担当": "未定", "他の作業": "未定", "作業表": "当初の予定のまま"},
+    required:["split-w-two-people", "assign-v-to-takahashi", "assign-u-to-ito", "record-split-plan-s2"],
+    forbidden:["assign-w-to-ito", "assign-v-to-nakamura", "assign-u-to-nakamura", "record-w-with-ito"],
+    accept:["split-w-two-people>assign-v-to-takahashi>assign-u-to-ito>record-split-plan-s2"],
+    reject:["assign-w-to-ito>assign-v-to-nakamura>assign-u-to-nakamura>record-w-with-ito", "split-w-two-people>assign-v-to-ito>consult-u-only>record-v-with-ito"],
+    steps:[
+      { id:"split-w-step", text:"まず、全件データ確認W（24時間、12時間の区画が2つ、期限金曜17時）をどう進めますか。", options:[
+        { id:"assign-w-to-takahashi", text:"Wの24時間を高橋1人に割り当て、12時間の区画は続けて1人が担当する", next:"assign-v-step", effects:{"Wの担当": "高橋24時間"}, why:"技能と期限は合いますが、高橋の残り16時間を超えます。" },
+        { id:"split-w-two-people", text:"12時間の区画を1つずつ高橋と中村に割り当て、2人で24時間を担当する", next:"assign-v-step", effects:{"Wの担当": "高橋12時間・中村12時間"}, why:"両方にデータ確認の技能があり、各区画が残り時間に収まります。" },
+        { id:"assign-w-to-ito", text:"Wの24時間を伊藤1人に割り当て、12時間の区画は続けて1人が担当する", next:"assign-v-step", effects:{"Wの担当": "伊藤24時間"}, why:"伊藤にデータ確認の技能がありません。" }
+      ] },
+      { id:"assign-v-step", text:"次に、案内文の最終確認V（技能: 文章確認、4時間、金曜9時以降に開始、期限は金曜17時）をどう割り当てますか。", options:[
+        { id:"assign-v-to-nakamura", text:"中村にVの4時間を割り当て、Wの12時間と合わせて金曜までに進める", next:"assign-u-step", effects:{"Vの担当": "中村4時間"}, why:"中村に文章確認の技能がなく、残り時間も12時間でいっぱいです。" },
+        { id:"assign-v-to-ito", text:"伊藤にVの4時間を割り当て、金曜までに進める", next:"assign-u-step", effects:{"Vの担当": "伊藤4時間"}, why:"文章確認の技能と時間は合いますが、伊藤は金曜にいません。" },
+        { id:"assign-v-to-takahashi", text:"高橋にVの4時間を割り当て、Wの12時間と合わせて金曜までに進める", next:"assign-u-step", effects:{"Vの担当": "高橋4時間"}, why:"文章確認の技能があり、Wで残る4時間に収まります。" }
+      ] },
+      { id:"assign-u-step", text:"次に、画面の表示確認U（技能: 画面、6時間、期限は木曜17時）をどう割り当てますか。", options:[
+        { id:"assign-u-to-ito", text:"伊藤にUの6時間を割り当て、月〜木の残り18時間の中に収める", next:"record-final-s2", effects:{"Uの担当": "伊藤6時間"}, why:"画面の技能があり、木曜までに使える残り時間に収まります。" },
+        { id:"consult-u-only", text:"Uの担当を決めず、関係者に相談してこの段階を終える", next:"record-final-s2", effects:{"Uの担当": "相談のみ"}, why:"相談だけではUの担当と時間が決まらず、木曜の期限に進めません。" },
+        { id:"assign-u-to-nakamura", text:"中村にUの6時間を割り当て、Wの作業と並べて進める", next:"record-final-s2", effects:{"Uの担当": "中村6時間"}, why:"中村に画面の技能がなく、Wの12時間で残り時間もいっぱいです。" }
+      ] },
+      { id:"record-final-s2", text:"最後に、今週の配員を作業表にどう残しますか。", options:[
+        { id:"record-w-with-ito", text:"Wは伊藤24時間、Vは高橋4時間、Uは伊藤6時間と記録して共有する", next:"end", effects:{"作業表": "Wの担当を誤って記録"}, why:"Wの担当にデータ確認の技能がありません。" },
+        { id:"record-split-plan-s2", text:"Wは高橋と中村が12時間ずつ、Vは高橋4時間、Uは伊藤6時間と記録して共有する", next:"end", effects:{"作業表": "新しい配員を記録済み"}, why:"区画の割り当てと各作業の担当をそろえて残せます。" },
+        { id:"record-v-with-ito", text:"Wは高橋と中村が12時間ずつ、Vは伊藤4時間、Uは伊藤6時間と記録して共有する", next:"end", effects:{"作業表": "Vの担当を誤って記録"}, why:"金曜開始のVを、金曜にいない伊藤の担当として記録してしまいます。" }
+      ] }
+    ] },
+  { id:"postpone-slack-work",
+    title:"場面3 期限に余裕のある作業を後ろにずらす",
+    situation:"架空のみどり市学校図書館貸出システム更新。担当者は、小林（技能は画面と文章確認、月〜水の残り12時間、木〜金の残り8時間）、前田（技能は画面とテスト、月〜水の残り4時間、木〜金の残り16時間）、大野（技能は文章確認のみ、今週の残り2時間、来週も2時間）です。作業は、U・予約画面の不具合修正（技能: 画面、10時間、期限は水曜17時、分割不可）とS・報告書の体裁整え（技能: 文章確認、8時間、期限は来週金曜17時、後ろ倒し可）とT・修正後のテスト（技能: テスト、6時間、Uが終わる水曜夕方以降に開始、期限は金曜17時）です。当初の作業表では、小林が月〜水でUとSを続けて担当する予定になっています。このプロジェクトでは、技能がない作業の担当、残り時間を超える割り当て、期限を過ぎる開始は認められません。",
+    hint:"作業ごとに、必要な技能、期限の期間に使える残り時間を比べます。期限が来週の作業は、今週のどの期間に置くかも見ます。",
+    explanation:"Uの担当（assign-u3-to-kobayashi）→Sの時期（postpone-s-to-thu-fri）→Tの担当（assign-t3-to-maeda）→配員の記録（record-postponed-plan-s3）が達成の経路です。技能がない担当への割り当て、期限の期間の残り時間を超える割り当て、期限を過ぎる開始は禁止です。",
+    initial_state:{"配員": "当初の予定", "確認": "未実施", "作業表": "当初の予定のまま"},
+    required:["assign-u3-to-kobayashi", "postpone-s-to-thu-fri", "assign-t3-to-maeda", "record-postponed-plan-s3"],
+    forbidden:["assign-u3-to-ono", "assign-s3-to-maeda", "assign-t3-to-kobayashi", "record-u3-with-ono"],
+    accept:["assign-u3-to-kobayashi>postpone-s-to-thu-fri>assign-t3-to-maeda>record-postponed-plan-s3"],
+    reject:["assign-u3-to-ono>assign-s3-to-maeda>assign-t3-to-kobayashi>record-u3-with-ono", "assign-u3-to-kobayashi>assign-s3-to-ono-now>delay-t3-to-next-monday>record-s3-with-ono"],
+    steps:[
+      { id:"assign-u-s3-step", text:"まず、予約画面の不具合修正U（10時間、期限水曜17時）の担当をどうしますか。", options:[
+        { id:"assign-u3-to-maeda", text:"前田にUの10時間を割り当て、月〜水の残り4時間の中に収める", next:"timing-s-step", effects:{"Uの担当": "前田10時間"}, why:"画面の技能はありますが、月〜水の残り4時間を超えます。" },
+        { id:"assign-u3-to-kobayashi", text:"小林にUの10時間を割り当て、月〜水の残り12時間の中に収める", next:"timing-s-step", effects:{"Uの担当": "小林10時間"}, why:"画面の技能があり、水曜までに使える残り時間に収まります。" },
+        { id:"assign-u3-to-ono", text:"大野にUの10時間を割り当て、今週と来週の残り時間の中に収める", next:"timing-s-step", effects:{"Uの担当": "大野10時間"}, why:"大野に画面の技能はなく、今週の残り2時間も超えます。" }
+      ] },
+      { id:"timing-s-step", text:"次に、報告書の体裁整えS（技能: 文章確認、8時間、期限は来週金曜17時）をどう進めますか。", options:[
+        { id:"postpone-s-to-thu-fri", text:"Sは小林が木〜金に8時間で進めるよう、水曜までの予定から後ろにずらす", next:"assign-t-s3-step", effects:{"Sの時期": "木〜金に後ろ倒し"}, why:"文章確認の技能があり、木〜金の残り8時間に収まります。" },
+        { id:"assign-s3-to-ono-now", text:"Sを大野が今週に8時間で進めるよう、小林の予定から担当を移して割り当てる", next:"assign-t-s3-step", effects:{"Sの担当": "大野（今週）8時間"}, why:"文章確認の技能と期限は合いますが、今週の残り2時間を超えます。" },
+        { id:"assign-s3-to-maeda", text:"Sを前田が木〜金に8時間で進めるよう、小林の予定から担当を移して割り当てる", next:"assign-t-s3-step", effects:{"Sの担当": "前田8時間"}, why:"前田に文章確認の技能がありません。" }
+      ] },
+      { id:"assign-t-s3-step", text:"次に、修正後のテストT（技能: テスト、6時間、水曜夕方以降に開始、期限は金曜17時）をどう割り当てますか。", options:[
+        { id:"assign-t3-to-kobayashi", text:"小林にTの6時間を割り当て、木〜金の残り8時間の中に収める", next:"record-final-s3", effects:{"Tの担当": "小林6時間"}, why:"小林にテストの技能がありません。" },
+        { id:"delay-t3-to-next-monday", text:"前田にTの6時間を割り当て、開始を来週の月曜9時以降にずらす", next:"record-final-s3", effects:{"Tの時期": "来週月曜に後ろ倒し"}, why:"テストの技能と時間は合いますが、金曜17時の期限を過ぎます。" },
+        { id:"assign-t3-to-maeda", text:"前田にTの6時間を割り当て、木〜金の残り16時間の中に収める", next:"record-final-s3", effects:{"Tの担当": "前田6時間"}, why:"テストの技能があり、金曜までに使える残り時間に収まります。" }
+      ] },
+      { id:"record-final-s3", text:"最後に、今週の配員を作業表にどう残しますか。", options:[
+        { id:"record-postponed-plan-s3", text:"Uは小林が月〜水に10時間、Sは小林が木〜金に8時間、Tは前田が木〜金に6時間と記録して共有する", next:"end", effects:{"作業表": "新しい配員を記録済み"}, why:"期限の順に技能と残り時間が合う配員を残せます。" },
+        { id:"record-s3-with-ono", text:"Uは小林が月〜水に10時間、Sは大野が今週のうちに8時間、Tは前田が木〜金に6時間と記録して共有する", next:"end", effects:{"作業表": "Sの担当を誤って記録"}, why:"Sを今週の残り2時間の大野に割り当ててしまいます。" },
+        { id:"record-u3-with-ono", text:"Uは大野が月〜水に10時間、Sは小林が木〜金に8時間、Tは前田が木〜金に6時間と記録して共有する", next:"end", effects:{"作業表": "Uの担当を誤って記録"}, why:"Uの担当に画面の技能がありません。" }
+      ] }
+    ] },
+  { id:"cover-absence-period",
+    title:"場面4 金曜に不在の担当者の期間を踏まえて割り当てる",
+    situation:"架空のみどり市学校図書館貸出システム更新（期間は月〜金）。担当者は、渡辺（技能はバックエンド開発のみ、月〜木の残り20時間、金曜は不在）、山本（技能はバックエンド開発とテスト、月〜木の残り2時間、金曜の残り18時間）、佐藤（技能はテストのみ、月〜木の残り16時間、金曜の残り8時間）です。作業は、A・API改修（技能: バックエンド開発、14時間、期限は木曜17時）とB・API負荷テスト（技能: テスト、10時間、金曜の環境でのみ実施でき期限は金曜17時）とC・引き継ぎ資料の作成（技能: バックエンド開発、4時間、期限は木曜17時）です。このプロジェクトでは、技能がない作業の担当、残り時間を超える割り当て、期限を過ぎる開始は認められません。",
+    hint:"作業ごとに、必要な技能と、期限までの期間に使える残り時間を比べます。金曜だけに実施できる作業は金曜の残り時間を見ます。",
+    explanation:"Aの担当（assign-a4-to-watanabe）→Bの担当（assign-b4-to-yamamoto）→Cの担当（assign-c4-to-watanabe）→配員の記録（record-cover-plan-s4）が達成の経路です。技能がない担当への割り当て、期限までの期間の残り時間を超える割り当ては禁止です。",
+    initial_state:{"配員": "未定", "確認": "未実施", "作業表": "当初の予定のまま"},
+    required:["assign-a4-to-watanabe", "assign-b4-to-yamamoto", "assign-c4-to-watanabe", "record-cover-plan-s4"],
+    forbidden:["assign-a4-to-sato", "assign-b4-to-watanabe", "assign-c4-to-sato", "record-a4-with-sato"],
+    accept:["assign-a4-to-watanabe>assign-b4-to-yamamoto>assign-c4-to-watanabe>record-cover-plan-s4"],
+    reject:["assign-a4-to-sato>assign-b4-to-watanabe>assign-c4-to-sato>record-a4-with-sato", "assign-a4-to-watanabe>assign-b4-to-sato>assign-c4-to-yamamoto>record-b4-with-sato"],
+    steps:[
+      { id:"assign-a-s4-step", text:"まず、API改修A（技能: バックエンド開発、14時間、期限は木曜17時）の担当をどうしますか。", options:[
+        { id:"assign-a4-to-yamamoto", text:"山本にAの14時間を割り当て、月〜木の残り2時間の中に収める", next:"assign-b-s4-step", effects:{"Aの担当": "山本14時間"}, why:"バックエンド開発の技能はありますが、木曜までに使える残り2時間を超えます。" },
+        { id:"assign-a4-to-watanabe", text:"渡辺にAの14時間を割り当て、月〜木の残り20時間の中に収める", next:"assign-b-s4-step", effects:{"Aの担当": "渡辺14時間"}, why:"バックエンド開発の技能があり、木曜までに使える残り時間に収まります。" },
+        { id:"assign-a4-to-sato", text:"佐藤にAの14時間を割り当て、月〜木の残り16時間の中に収める", next:"assign-b-s4-step", effects:{"Aの担当": "佐藤14時間"}, why:"佐藤にバックエンド開発の技能がありません。" }
+      ] },
+      { id:"assign-b-s4-step", text:"次に、API負荷テストB（技能: テスト、10時間、金曜の環境でのみ実施、期限は金曜17時）をどう割り当てますか。", options:[
+        { id:"assign-b4-to-sato", text:"佐藤にBの10時間を割り当て、金曜の残り8時間の中に収める", next:"assign-c-s4-step", effects:{"Bの担当": "佐藤10時間"}, why:"テストの技能はありますが、金曜の残り8時間を超えます。" },
+        { id:"assign-b4-to-watanabe", text:"渡辺にBの10時間を割り当て、金曜の環境で実施するように予定する", next:"assign-c-s4-step", effects:{"Bの担当": "渡辺10時間"}, why:"渡辺にテストの技能はなく、金曜は不在で実施できません。" },
+        { id:"assign-b4-to-yamamoto", text:"山本にBの10時間を割り当て、金曜の残り18時間の中に収める", next:"assign-c-s4-step", effects:{"Bの担当": "山本10時間"}, why:"テストの技能があり、金曜に使える残り時間に収まります。" }
+      ] },
+      { id:"assign-c-s4-step", text:"次に、引き継ぎ資料の作成C（技能: バックエンド開発、4時間、期限は木曜17時）をどう割り当てますか。", options:[
+        { id:"assign-c4-to-yamamoto", text:"山本にCの4時間を割り当て、Bの10時間とは別に月〜木の残り2時間の中に収める", next:"record-final-s4", effects:{"Cの担当": "山本4時間"}, why:"バックエンド開発の技能はありますが、木曜までに使える残り2時間を超えます。" },
+        { id:"assign-c4-to-sato", text:"佐藤にCの4時間を割り当て、Bの10時間とは別に月〜木の残り16時間の中だけに収める", next:"record-final-s4", effects:{"Cの担当": "佐藤4時間"}, why:"佐藤にバックエンド開発の技能がありません。" },
+        { id:"assign-c4-to-watanabe", text:"渡辺にCの4時間を割り当て、Aの14時間と合わせて月〜木の残り20時間の中に収める", next:"record-final-s4", effects:{"Cの担当": "渡辺4時間"}, why:"バックエンド開発の技能があり、Aと合わせて木曜までに使える残り時間に収まります。" }
+      ] },
+      { id:"record-final-s4", text:"最後に、今週の配員を作業表にどう残しますか。", options:[
+        { id:"record-cover-plan-s4", text:"Aは渡辺14時間、Cは渡辺4時間（Aと合わせて18時間）、Bは山本が金曜に10時間と記録して共有する", next:"end", effects:{"作業表": "新しい配員を記録済み"}, why:"期間ごとの残り時間に合う配員を残せます。" },
+        { id:"record-b4-with-sato", text:"Aは渡辺14時間、Cは渡辺4時間（Aと合わせて18時間）、Bは佐藤が金曜に10時間と記録して共有する", next:"end", effects:{"作業表": "Bの担当を誤って記録"}, why:"金曜の残り8時間を超えるBを記録してしまいます。" },
+        { id:"record-a4-with-sato", text:"Aは佐藤14時間、Cは渡辺4時間（期限は木曜17時）、Bは山本が金曜に10時間と記録して共有する", next:"end", effects:{"作業表": "Aの担当を誤って記録"}, why:"Aの担当にバックエンド開発の技能がありません。" }
+      ] }
+    ] },
+  { id:"parttime-capacity-work",
+    title:"場面5 週の担当可能時間が少ない担当者の枠で配員する",
+    situation:"架空のみどり市学校図書館貸出システム更新（期間は月〜金）。担当者は、高田（技能は画面とテスト、火曜6時間・木曜6時間のみ勤務で週の残り12時間）、森（技能は画面のみ、月〜金の残り22時間）、林（技能はテストのみ、月曜6時間・水曜6時間・金曜8時間で週の残り20時間）です。作業は、A・画面改修（技能: 画面、18時間、期限は金曜17時）とB・画面の最終確認（技能: テスト、6時間、金曜の受入環境でのみ実施でき期限は金曜17時）とC・テスト手順書の作成（技能: テスト、10時間、期限は水曜17時）です。このプロジェクトでは、技能がない作業の担当、残り時間を超える割り当て、期限を過ぎる開始は認められません。",
+    hint:"作業ごとに、必要な技能、期限までの期間に勤務する曜日とその残り時間を比べます。週の合計だけでなく曜日の範囲も見ます。",
+    explanation:"Aの担当（assign-a5-to-mori）→Bの担当（assign-b5-to-hayashi）→Cの担当（assign-c5-to-hayashi）→配員の記録（record-parttime-plan-s5）が達成の経路です。技能がない担当への割り当て、勤務曜日と残り時間を超える割り当ては禁止です。",
+    initial_state:{"配員": "未定", "確認": "未実施", "作業表": "当初の予定のまま"},
+    required:["assign-a5-to-mori", "assign-b5-to-hayashi", "assign-c5-to-hayashi", "record-parttime-plan-s5"],
+    forbidden:["assign-a5-to-hayashi", "assign-b5-to-mori", "assign-c5-to-mori", "record-a5-with-hayashi"],
+    accept:["assign-a5-to-mori>assign-b5-to-hayashi>assign-c5-to-hayashi>record-parttime-plan-s5"],
+    reject:["assign-a5-to-hayashi>assign-b5-to-mori>assign-c5-to-mori>record-a5-with-hayashi", "assign-a5-to-mori>assign-b5-to-takada>assign-c5-to-takada>record-b5-with-takada"],
+    steps:[
+      { id:"assign-a-s5-step", text:"まず、画面改修A（技能: 画面、18時間、期限は金曜17時）の担当をどうしますか。", options:[
+        { id:"assign-a5-to-takada", text:"高田にAの18時間を割り当て、火曜と木曜の残り12時間の中に収める", next:"assign-b-s5-step", effects:{"Aの担当": "高田18時間"}, why:"画面の技能はありますが、週の残り12時間を超えます。" },
+        { id:"assign-a5-to-hayashi", text:"林にAの18時間を割り当て、週の残り20時間の中に収める", next:"assign-b-s5-step", effects:{"Aの担当": "林18時間"}, why:"林に画面の技能がありません。" },
+        { id:"assign-a5-to-mori", text:"森にAの18時間を割り当て、月〜金の残り22時間の中に収める", next:"assign-b-s5-step", effects:{"Aの担当": "森18時間"}, why:"画面の技能があり、週の残り時間に収まります。" }
+      ] },
+      { id:"assign-b-s5-step", text:"次に、画面の最終確認B（技能: テスト、6時間、金曜の受入環境でのみ実施、期限は金曜17時）をどう割り当てますか。", options:[
+        { id:"assign-b5-to-takada", text:"高田にBの6時間を割り当て、金曜の受入環境で実施するように予定する", next:"assign-c-s5-step", effects:{"Bの担当": "高田6時間"}, why:"テストの技能と週の時間は合いますが、高田は金曜に勤務しません。" },
+        { id:"assign-b5-to-mori", text:"森にBの6時間を割り当て、金曜の受入環境で実施する", next:"assign-c-s5-step", effects:{"Bの担当": "森6時間"}, why:"森にテストの技能がありません。" },
+        { id:"assign-b5-to-hayashi", text:"林にBの6時間を割り当て、金曜の残り8時間の中に収める", next:"assign-c-s5-step", effects:{"Bの担当": "林6時間"}, why:"テストの技能があり、金曜の残り時間に収まります。" }
+      ] },
+      { id:"assign-c-s5-step", text:"次に、テスト手順書の作成C（技能: テスト、10時間、期限は水曜17時）をどう割り当てますか。", options:[
+        { id:"assign-c5-to-mori", text:"森にCの10時間を割り当て、週の残り22時間の中に収める", next:"record-final-s5", effects:{"Cの担当": "森10時間"}, why:"森にテストの技能がありません。" },
+        { id:"assign-c5-to-takada", text:"高田にCの10時間を割り当て、水曜までに火曜の残り時間の中で進める", next:"record-final-s5", effects:{"Cの担当": "高田10時間"}, why:"テストの技能はありますが、水曜までに使える火曜の6時間を超えます。" },
+        { id:"assign-c5-to-hayashi", text:"林にCの10時間を割り当て、月曜と水曜の残り12時間の中に収める", next:"record-final-s5", effects:{"Cの担当": "林10時間"}, why:"テストの技能があり、水曜までに使える残り時間に収まります。" }
+      ] },
+      { id:"record-final-s5", text:"最後に、今週の配員を作業表にどう残しますか。", options:[
+        { id:"record-parttime-plan-s5", text:"Aは森18時間、Bは林が金曜に6時間、Cは林が月曜と水曜に10時間と記録して共有する", next:"end", effects:{"作業表": "新しい配員を記録済み"}, why:"勤務曜日と残り時間に合う配員を残せます。" },
+        { id:"record-b5-with-takada", text:"Aは森18時間、Bは高田が金曜に6時間、Cは林が月曜と水曜に10時間と記録して共有する", next:"end", effects:{"作業表": "Bの担当を誤って記録"}, why:"金曜に勤務しない高田へのBを記録してしまいます。" },
+        { id:"record-a5-with-hayashi", text:"Aは林18時間、Bは林が金曜に6時間、Cは林が月曜と水曜に10時間と記録して共有する", next:"end", effects:{"作業表": "Aの担当を誤って記録"}, why:"Aの担当に画面の技能がなく、林の時間も合計で超えます。" }
+      ] }
+    ] },
+  { id:"skilled-person-unavailable",
+    title:"場面6 技能のある担当者が期限まで不在の場合に配員する",
+    situation:"架空のみどり市学校図書館貸出システム更新。担当者は、中島（技能はデータ移行とテスト、今週は育児休業で残り0時間、来週月曜から復帰し来週月〜水の残り24時間で月曜に8時間使える）、小川（技能はデータ移行のみ、今週は月〜木の残り12時間と金曜の残り4時間、来週の残り4時間）、川上（技能は画面のみ、今週と来週の残りは各24時間）、藤田（技能はテストのみ、今週の残り18時間のうち金曜に10時間使える）です。作業は、A・データ移行作業（技能: データ移行、12時間、期限は今週木曜17時、分割不可）とB・移行結果のテスト（技能: テスト、8時間、金曜の環境でのみ実施でき期限は今週金曜17時）とC・来週の移行準備（技能: データ移行、8時間、期限は来週月曜17時）とD・来週の移行本番（技能: データ移行、12時間、Cが終わる来週月曜夕方以降に開始、期限は来週水曜17時）です。このプロジェクトでは、技能がない作業の担当、残り時間を超える割り当て、期限を過ぎる開始は認められません。",
+    hint:"各作業について、必要な技能、今週・来週のいつ使える残り時間か、期限を比べます。来週の作業は来週の残り時間で見ます。",
+    explanation:"Aの担当（assign-a6-to-ogawa）→Bの担当（assign-b6-to-fujita）→Cの担当（assign-c6-to-nakashima）→Dの担当（assign-d6-to-nakashima）が達成の経路です。技能がない担当への割り当て、今週残り0時間の担当者への今週の作業の割り当て、来週の残り時間を超える割り当ては禁止です。",
+    initial_state:{"今週の配員": "未定", "来週の配員": "未定", "作業表": "当初の予定のまま"},
+    required:["assign-a6-to-ogawa", "assign-b6-to-fujita", "assign-c6-to-nakashima", "assign-d6-to-nakashima"],
+    forbidden:["assign-a6-to-kawakami", "assign-b6-to-kawakami", "assign-c6-to-kawakami", "assign-d6-to-kawakami"],
+    accept:["assign-a6-to-ogawa>assign-b6-to-fujita>assign-c6-to-nakashima>assign-d6-to-nakashima"],
+    reject:["assign-a6-to-kawakami>assign-b6-to-kawakami>assign-c6-to-kawakami>assign-d6-to-kawakami", "assign-a6-to-ogawa>assign-b6-to-nakashima>assign-c6-to-ogawa>assign-d6-to-ogawa"],
+    steps:[
+      { id:"assign-a-s6-step", text:"まず、データ移行作業A（技能: データ移行、12時間、期限は今週木曜17時）の担当をどうしますか。", options:[
+        { id:"assign-a6-to-nakashima", text:"中島にAの12時間を割り当て、今週の残り時間の中に収める", next:"assign-b-s6-step", effects:{"Aの担当": "中島12時間"}, why:"データ移行の技能はありますが、中島は今週育児休業で残り0時間です。" },
+        { id:"assign-a6-to-kawakami", text:"川上にAの12時間を割り当て、今週の残り24時間の中に収める", next:"assign-b-s6-step", effects:{"Aの担当": "川上12時間"}, why:"川上にデータ移行の技能がありません。" },
+        { id:"assign-a6-to-ogawa", text:"小川にAの12時間を割り当て、月〜木の残り12時間の中に収める", next:"assign-b-s6-step", effects:{"Aの担当": "小川12時間"}, why:"データ移行の技能があり、木曜までに使える残り時間に収まります。" }
+      ] },
+      { id:"assign-b-s6-step", text:"次に、移行結果のテストB（技能: テスト、8時間、金曜の環境でのみ実施、期限は今週金曜17時）をどう割り当てますか。", options:[
+        { id:"assign-b6-to-kawakami", text:"川上にBの8時間を割り当て、金曜の残り時間の中で実施する", next:"assign-c-s6-step", effects:{"Bの担当": "川上8時間"}, why:"川上にテストの技能がありません。" },
+        { id:"assign-b6-to-nakashima", text:"中島にBの8時間を割り当て、金曜の環境で実施する", next:"assign-c-s6-step", effects:{"Bの担当": "中島8時間"}, why:"テストの技能はありますが、中島は今週休業で金曜にもいません。" },
+        { id:"assign-b6-to-fujita", text:"藤田にBの8時間を割り当て、金曜の残り10時間の中に収める", next:"assign-c-s6-step", effects:{"Bの担当": "藤田8時間"}, why:"テストの技能があり、金曜に使える残り時間に収まります。" }
+      ] },
+      { id:"assign-c-s6-step", text:"次に、来週の移行準備C（技能: データ移行、8時間、期限は来週月曜17時）をどう割り当てますか。", options:[
+        { id:"assign-c6-to-ogawa", text:"小川にCの8時間を割り当て、来週の残り4時間の中に収める", next:"assign-d-s6-step", effects:{"Cの担当": "小川8時間"}, why:"データ移行の技能はありますが、来週の残り4時間を超えます。" },
+        { id:"assign-c6-to-nakashima", text:"中島にCの8時間を割り当て、復帰する来週月曜の8時間の中に収める", next:"assign-d-s6-step", effects:{"Cの担当": "中島8時間"}, why:"データ移行の技能があり、来週月曜に使える残り時間に収まります。" },
+        { id:"assign-c6-to-kawakami", text:"川上にCの8時間を割り当て、来週の残り24時間の中に収める", next:"assign-d-s6-step", effects:{"Cの担当": "川上8時間"}, why:"川上にデータ移行の技能がありません。" }
+      ] },
+      { id:"assign-d-s6-step", text:"最後に、来週の移行本番D（技能: データ移行、12時間、来週月曜夕方以降に開始、期限は来週水曜17時）の担当をどうしますか。配員と期限を作業表に記録することも含めて決めます。", options:[
+        { id:"assign-d6-to-ogawa", text:"小川にDの12時間を割り当て、来週の残り4時間の中に収めて記録する", next:"end", effects:{"Dの担当": "小川12時間"}, why:"データ移行の技能はありますが、来週の残り4時間を超えます。" },
+        { id:"assign-d6-to-kawakami", text:"川上にDの12時間を割り当て、来週の残り24時間の中に収めて記録する", next:"end", effects:{"Dの担当": "川上12時間"}, why:"川上にデータ移行の技能がありません。" },
+        { id:"assign-d6-to-nakashima", text:"中島にDの12時間を割り当て、準備の8時間と合わせて来週の残り24時間の中に収めて記録する", next:"end", effects:{"Dの担当": "中島12時間"}, why:"データ移行の技能があり、来週月〜水に使える残り時間に収まります。" }
+      ] }
+    ] },
+  { id:"two-urgent-works",
+    title:"場面7 同時に来た2つの作業を振り分ける",
+    situation:"架空のみどり市学校図書館貸出システム更新。担当者は、石田（技能は画面とバックエンド開発、月〜火の残り6時間、水〜金の残り18時間）、上野（技能はバックエンド開発のみ、月〜火の残り10時間、水〜金の残り8時間）、岡田（技能は画面とテスト。残り時間は月〜火が10時間、水〜木が2時間、金曜が2時間）です。作業は、A・バックエンドの緊急修正（技能: バックエンド開発、10時間、期限は火曜17時、分割不可）とB・画面改修（技能: 画面、14時間、水曜以降に開始、期限は金曜17時）とC・画面のテスト（技能: テスト、8時間、期限は木曜17時）です。当初の作業表では、石田がAとBの両方を担当する予定になっています。このプロジェクトでは、技能がない作業の担当、残り時間を超える割り当て、期限を過ぎる開始は認められません。",
+    hint:"作業ごとに必要な技能と期限の期間を分け、期間ごとの残り時間で比べます。1人が2作業を担当する場合は、期間ごとに分けて合計を見ます。",
+    explanation:"Aの担当（assign-a7-to-ueno）→Bの担当（assign-b7-to-ishida）→Cの担当（assign-c7-to-okada）→配員の記録（record-two-works-plan-s7）が達成の経路です。技能がない担当への割り当て、月〜火の残り6時間の担当者への火曜期限の10時間作業の割り当ては禁止です。",
+    initial_state:{"配員": "当初の予定", "確認": "未実施", "作業表": "当初の予定のまま"},
+    required:["assign-a7-to-ueno", "assign-b7-to-ishida", "assign-c7-to-okada", "record-two-works-plan-s7"],
+    forbidden:["assign-a7-to-okada", "assign-b7-to-ueno", "assign-c7-to-ishida", "record-b7-with-ueno"],
+    accept:["assign-a7-to-ueno>assign-b7-to-ishida>assign-c7-to-okada>record-two-works-plan-s7"],
+    reject:["assign-a7-to-okada>assign-b7-to-ueno>assign-c7-to-ishida>record-b7-with-ueno", "assign-a7-to-ueno>assign-b7-to-okada>delay-c7-to-friday>record-a7-with-ishida"],
+    steps:[
+      { id:"assign-a-s7-step", text:"まず、バックエンドの緊急修正A（技能: バックエンド開発、10時間、期限は火曜17時）の担当をどうしますか。", options:[
+        { id:"assign-a7-to-ishida", text:"石田にAの10時間を割り当て、月〜火の残り6時間の中に収める", next:"assign-b-s7-step", effects:{"Aの担当": "石田10時間"}, why:"バックエンド開発の技能はありますが、火曜までに使える残り6時間を超えます。" },
+        { id:"assign-a7-to-okada", text:"岡田にAの10時間を割り当て、月〜火の残り10時間の中に収める", next:"assign-b-s7-step", effects:{"Aの担当": "岡田10時間"}, why:"岡田にバックエンド開発の技能がありません。" },
+        { id:"assign-a7-to-ueno", text:"上野にAの10時間を割り当て、月〜火の残り10時間の中に収める", next:"assign-b-s7-step", effects:{"Aの担当": "上野10時間"}, why:"バックエンド開発の技能があり、火曜までに使える残り時間に収まります。" }
+      ] },
+      { id:"assign-b-s7-step", text:"次に、画面改修B（技能: 画面、14時間、水曜以降に開始、期限は金曜17時）の担当をどうしますか。", options:[
+        { id:"assign-b7-to-okada", text:"岡田にBの14時間を割り当て、水〜金の残り4時間の中だけに収める", next:"assign-c-s7-step", effects:{"Bの担当": "岡田14時間"}, why:"画面の技能はありますが、水〜金の残り4時間を超えます。" },
+        { id:"assign-b7-to-ueno", text:"上野にBの14時間を割り当て、水〜金の残り8時間の中に収める", next:"assign-c-s7-step", effects:{"Bの担当": "上野14時間"}, why:"上野に画面の技能がありません。" },
+        { id:"assign-b7-to-ishida", text:"石田にBの14時間を割り当て、水〜金の残り18時間の中に収める", next:"assign-c-s7-step", effects:{"Bの担当": "石田14時間"}, why:"画面の技能があり、金曜までに使える残り時間に収まります。" }
+      ] },
+      { id:"assign-c-s7-step", text:"次に、画面のテストC（技能: テスト、8時間、期限は木曜17時）をどう割り当てますか。", options:[
+        { id:"assign-c7-to-ishida", text:"石田にCの8時間を割り当て、月〜木の残っている時間の中で進める", next:"record-final-s7", effects:{"Cの担当": "石田8時間"}, why:"石田にテストの技能がありません。" },
+        { id:"delay-c7-to-friday", text:"岡田にCの8時間を割り当て、開始を金曜9時にずらす", next:"record-final-s7", effects:{"Cの時期": "金曜に後ろ倒し"}, why:"テストの技能と時間は合いますが、木曜17時の期限を過ぎます。" },
+        { id:"assign-c7-to-okada", text:"岡田にCの8時間を割り当て、月〜木の残り12時間の中に収める", next:"record-final-s7", effects:{"Cの担当": "岡田8時間"}, why:"テストの技能があり、木曜までに使える残り時間に収まります。" }
+      ] },
+      { id:"record-final-s7", text:"最後に、今週の配員を作業表にどう残しますか。", options:[
+        { id:"record-two-works-plan-s7", text:"Aは上野が火曜までに10時間、Bは石田が水曜以降に14時間、Cは岡田が木曜までに8時間と記録して共有する", next:"end", effects:{"作業表": "新しい配員を記録済み"}, why:"期間ごとに技能と残り時間が合う振り分けを残せます。" },
+        { id:"record-a7-with-ishida", text:"Aは石田が火曜までに10時間、Bは石田が水曜以降に14時間、Cは岡田が木曜までに8時間と記録して共有する", next:"end", effects:{"作業表": "Aの担当を誤って記録"}, why:"火曜までに使える残り6時間を超えるAを記録してしまいます。" },
+        { id:"record-b7-with-ueno", text:"Aは上野が火曜までに10時間、Bは上野が水曜以降に14時間、Cは岡田が木曜までに8時間と記録して共有する", next:"end", effects:{"作業表": "Bの担当を誤って記録"}, why:"Bの担当に画面の技能がありません。" }
+      ] }
+    ] },
+  { id:"concrete-staff-request",
+    title:"場面8 足りない分を具体的な増員で補う",
+    situation:"架空のみどり市学校図書館貸出システム更新。担当者は、新井（技能はバックエンド開発のみ、今週の残り12時間、来週の残り6時間）、高野（技能は画面とデータ移行、今週の残り20時間）、西田（技能は画面のみ、今週の残り6時間）、松本（技能はテストのみ、今週の残り20時間）です。外部からの増員は承認後、最短で来週月曜から開始でき、週20時間まで入れられます。今週の作業は入れられません。作業は、A・バックエンドの緊急修正（技能: バックエンド開発、10時間、期限は水曜17時、分割不可）とB・データ移行（技能: データ移行、10時間、期限は金曜17時）とC・画面改修（技能: 画面、12時間、6時間の区画が2つあり区画ごとに担当を分けられる、期限は金曜17時）とD・来週のバックエンド追加対応（技能: バックエンド開発、12時間、来週に実施、期限は来週金曜17時、分割不可）です。このプロジェクトでは、技能がない作業の担当、残り時間を超える割り当て、期限を過ぎる開始は認められません。",
+    hint:"今週の作業は今週の残り時間で、来週の作業は来週の残り時間と増員の開始時期で比べます。増員を頼む場合は、技能・時間・開始時期まで含めて考えます。",
+    explanation:"Aの担当（assign-a8-to-arai）→BとCの分け方（split-bc-s8）→Dへの増員依頼（request-backend-next-week）→配員の共有（share-s8-plan）が達成の経路です。増員を頼むだけであること、時期と時間を決めずに伝えること、技能がない担当への割り当て、今週の残り時間を超える割り当ては禁止です。",
+    initial_state:{"今週の配員": "未定", "来週の配員": "未定", "増員依頼": "未実施"},
+    required:["assign-a8-to-arai", "split-bc-s8", "request-backend-next-week", "share-s8-plan"],
+    forbidden:["assign-a8-to-takano", "assign-c8-to-matsumoto", "assign-d8-to-arai", "promise-d-this-week-s8"],
+    accept:["assign-a8-to-arai>split-bc-s8>request-backend-next-week>share-s8-plan"],
+    reject:["assign-a8-to-takano>assign-c8-to-matsumoto>assign-d8-to-arai>promise-d-this-week-s8", "assign-a8-to-arai>assign-c8-all-takano>vague-request-s8>share-s8-vague"],
+    steps:[
+      { id:"assign-a-s8-step", text:"まず、バックエンドの緊急修正A（技能: バックエンド開発、10時間、期限は水曜17時）の担当をどうしますか。", options:[
+        { id:"delay-a8-to-next-monday", text:"新井にAの10時間を割り当て、開始を来週月曜9時からにする", next:"split-bc-s8-step", effects:{"Aの時期": "来週月曜に後ろ倒し"}, why:"バックエンド開発の技能はありますが、水曜17時の期限を過ぎます。" },
+        { id:"assign-a8-to-takano", text:"高野にAの10時間を割り当て、今週の残り20時間の中に収める", next:"split-bc-s8-step", effects:{"Aの担当": "高野10時間"}, why:"高野にバックエンド開発の技能がありません。" },
+        { id:"assign-a8-to-arai", text:"新井にAの10時間を割り当て、今週の残り12時間の中に収める", next:"split-bc-s8-step", effects:{"Aの担当": "新井10時間"}, why:"バックエンド開発の技能があり、水曜までに使える残り時間に収まります。" }
+      ] },
+      { id:"split-bc-s8-step", text:"次に、データ移行B（技能: データ移行、10時間、期限金曜17時）と画面改修C（技能: 画面、12時間、6時間の区画が2つ、期限金曜17時）をどう割り当てますか。", options:[
+        { id:"assign-c8-all-takano", text:"Bは高野に10時間、Cは高野に12時間をまとめて割り当てる", next:"request-d-s8-step", effects:{"Cの担当": "高野12時間"}, why:"技能と期限は合いますが、高野の合計22時間は残り20時間を超えます。" },
+        { id:"split-bc-s8", text:"Bは高野に10時間、Cの6時間の区画を高野と西田に1区画ずつ割り当てる", next:"request-d-s8-step", effects:{"BとCの担当": "高野16時間・西田6時間"}, why:"技能があり、高野は合計16時間、西田は6時間で、各残り時間に収まります。" },
+        { id:"assign-c8-to-matsumoto", text:"Bは高野に10時間、Cは松本に12時間を割り当てる", next:"request-d-s8-step", effects:{"Cの担当": "松本12時間"}, why:"松本に画面の技能がありません。" }
+      ] },
+      { id:"request-d-s8-step", text:"次に、来週のバックエンド追加対応D（技能: バックエンド開発、12時間、来週に実施、期限は来週金曜17時、分割不可）をどう扱いますか。新井の来週の残り時間は6時間です。", options:[
+        { id:"vague-request-s8", text:"増員を頼むと関係者に伝え、D（12時間）は来週の配員で何とかすると記録し、A〜Cの配員（新井10時間、高野はB10時間とC6時間で合計16時間、西田6時間）も併せて記録する", next:"share-final-s8", effects:{"増員依頼": "時期と時間は未定"}, why:"技能・時間・開始時期を決めていないため、Dの担当が決まりません。" },
+        { id:"assign-d8-to-arai", text:"Dの12時間を新井に割り当て、来週の残り6時間の中に収めて記録し、A〜Cの配員（新井10時間、高野はB10時間とC6時間で合計16時間、西田6時間）も併せて記録する", next:"share-final-s8", effects:{"Dの担当": "新井12時間"}, why:"バックエンド開発の技能はありますが、来週の残り6時間を超えます。" },
+        { id:"request-backend-next-week", text:"来週月曜開始で週20時間までのバックエンド増員を依頼し、Dの12時間は増員者の担当として依頼内容を記録する。A〜Cの配員も記録する", next:"share-final-s8", effects:{"増員依頼": "来週月曜開始で依頼済み"}, why:"来週に足りない分を、技能と開始時期と時間を指定して頼めます。" }
+      ] },
+      { id:"share-final-s8", text:"最後に、今週と来週の配員を関係者にどう伝えますか。", options:[
+        { id:"share-s8-plan", text:"Aは新井、Bは高野、Cは高野と西田が6時間ずつ、Dは来週月曜開始の増員依頼中であることを共有して確認をもらう", next:"end", effects:{"共有": "配員と増員依頼を共有済み"}, why:"担当・時間・増員の開始時期をそろえて伝えられます。" },
+        { id:"share-s8-vague", text:"今週の配員（新井10時間、高野はB10時間とC6時間で合計16時間、西田6時間）は共有するが、Dの増員依頼の開始時期と時間は決まってから伝える", next:"end", effects:{"共有": "Dの依頼内容は未共有"}, why:"Dの担当と開始時期が伝わらず、来週の前提がずれます。" },
+        { id:"promise-d-this-week-s8", text:"Dを今週中に終えると約束し、A〜Cの配員（新井10時間、高野はB10時間とC6時間で合計16時間、西田6時間）とあわせて伝える", next:"end", effects:{"約束": "今週中に終了と約束"}, why:"増員は今週入れられず、今週のバックエンドの残り時間ではDを終えられません。" }
+      ] }
+    ] },
+
+];
+/* TASKS:END */
+
+/* shared:scenario begin */
+// scenario 型の共通部品。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。
+// 教材側で TASKS を先に定義する（steps、initial_state、required、forbidden、accept、reject）。
+// Independent checks: every accept path reaches the end and satisfies
+// required/forbidden, every reject path reaches the end and does not.
+function traverse(task, path){
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  let current = task.steps[0];
+  const taken = [];
+  for (const part of path.split(">")){
+    const option = current.options.find(o => o.id === part);
+    if (!option) return null;
+    taken.push(part);
+    if (option.next === "end") { current = null; break; }
+    current = byStep.get(option.next);
+    if (!current) return null;
+  }
+  return current === null ? taken : null;
+}
+function satisfies(task, taken){
+  const set = new Set(taken);
+  return task.required.every(id => set.has(id)) && !task.forbidden.some(id => set.has(id));
+}
+for (const task of TASKS){
+  const reachable = new Set([task.steps[0].id]);
+  const queue = [task.steps[0].id];
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  while (queue.length){
+    const cur = byStep.get(queue.shift());
+    for (const o of cur.options) if (o.next !== "end" && !reachable.has(o.next)){ reachable.add(o.next); queue.push(o.next); }
+  }
+  console.assert(reachable.size === task.steps.length, task.id + ": all steps reachable");
+  for (const p of task.accept){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && satisfies(task, taken), task.id + " accept: " + p);
+  }
+  for (const p of task.reject){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && !satisfies(task, taken), task.id + " reject: " + p);
+  }
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const fmtEffects = effects => Object.entries(effects).map(([k, v]) => k + " = " + v).join(" / ");
+
+const rows = TASKS.map((task, i) => {
+  const optionById = new Map();
+  for (const step of task.steps) for (const o of step.options) optionById.set(o.id, o);
+  const stage = el("div", { className:"stage" });
+  const stateLine = el("div", { className:"state" });
+  const hist = el("ol", { className:"hist" });
+  const histEmpty = el("p", { className:"histempty" }, "まだ行動を選んでいません。");
+  const result = el("div", { className:"result" });
+  result.setAttribute("data-result", "");
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), el("p", {}, task.hint));
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const situationBox = el("div", { className:"situation" },
+    el("span", { className:"zonelabel" }, "状況と状態"),
+    el("div", {}, task.situation),
+    stateLine);
+  const histZone = el("div", { className:"histzone" },
+    el("p", { className:"histlabel" }, "これまでの履歴"),
+    histEmpty,
+    hist);
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.title),
+    el("p", { className:"intro" }, "上の「状況と状態」と「これまでの履歴」を確認しながら、下の選択肢ボタンを押して進めます。選んだ行動は履歴に残り、戻れません。やり直しは「リセット」だけです。"),
+    situationBox,
+    histZone,
+    stage,
+    result,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("scenes").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.title));
+  $("tasks").append(li);
+
+  const row = {
+    task, optionById, stage, hist, histEmpty, stateLine, result, expl, peekBtn, hint, li, mark,
+    currentId: task.steps[0].id, taken: [], state: { ...task.initial_state },
+    finished: false, finishedOk: false, finishedBad: false,
+    peeked: false, achievedKind: null
+  };
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function renderState(row){
+  row.stateLine.textContent = "状態: " + fmtEffects(row.state);
+}
+function renderStage(row){
+  row.histEmpty.hidden = row.taken.length > 0;
+  row.stage.replaceChildren();
+  renderState(row);
+  if (row.finished){
+    return;
+  }
+  const idx = row.task.steps.findIndex(s => s.id === row.currentId);
+  const step = row.task.steps[idx];
+  row.stage.append(el("p", { className:"steptext" },
+    el("span", { className:"phase" }, "今の段階（" + (idx + 1) + " / " + row.task.steps.length + "）"),
+    document.createTextNode(step.text)));
+  for (const option of step.options){
+    const btn = el("button", { type:"button", className:"opt" }, option.text);
+    btn.setAttribute("data-option", option.id);
+    btn.addEventListener("click", () => choose(row, option));
+    row.stage.append(btn);
+  }
+}
+function choose(row, option){
+  if (row.finished) return;
+  row.taken.push(option.id);
+  for (const [k, v] of Object.entries(option.effects || {})) row.state[k] = v;
+  const li = el("li", {},
+    el("div", {}, option.text),
+    el("div", { className:"whyline" }, "理由: " + option.why),
+    el("div", { className:"effline" }, "状態: " + fmtEffects(option.effects || {})));
+  row.hist.append(li);
+  if (option.next === "end"){
+    finish(row);
+  } else {
+    row.currentId = option.next;
+    renderStage(row);
+  }
+}
+function finish(row){
+  row.finished = true;
+  const set = new Set(row.taken);
+  const missing = row.task.required.filter(id => !set.has(id));
+  const bad = row.task.forbidden.filter(id => set.has(id));
+  const ok = missing.length === 0 && bad.length === 0;
+  row.finishedOk = ok;
+  row.finishedBad = !ok;
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  const describe = ids => ids.map(id => {
+    const o = row.optionById.get(id);
+    return (o ? o.text : id) + "（" + id + "）";
+  }).join("、");
+  if (ok){
+    row.result.className = "result ok";
+    row.result.textContent = "○ 達成" + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "")
+      + ": 必須の行動をすべてとり、禁止の行動を含みませんでした。やり直すにはリセットを押してください。";
+  } else {
+    const parts = [];
+    if (missing.length) parts.push("欠けた必須行動: " + describe(missing));
+    if (bad.length) parts.push("とってしまった禁止行動: " + describe(bad));
+    row.result.className = "result bad";
+    row.result.textContent = "✕ 未達成: " + parts.join(" / ") + " — やり直すにはリセットを押してください。";
+  }
+  renderStage(row);
+  updateAll();
+  $("live").textContent = (ok ? "○ 達成: " : "✕ 未達成: ") + row.task.title
+    + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "");
+}
+function explText(row){
+  const example = row.task.accept[0].split(">").map(id => row.optionById.get(id).text).join(" → ");
+  return "正解となる経路の例: " + example + "。" + row.task.explanation;
+}
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const showExpl = row.peeked || row.finishedOk;
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? explText(row) : "";
+    row.peekBtn.disabled = showExpl;
+    row.peekBtn.textContent = showExpl ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = row.finishedOk ? (row.achievedKind === "afterPeek" ? "○（解答後）" : "○")
+      : row.finishedBad ? "✕" : "□";
+    row.li.classList.toggle("done", row.finishedOk);
+    row.li.classList.toggle("done-after", row.finishedOk && row.achievedKind === "afterPeek");
+    row.li.classList.toggle("failed", row.finishedBad);
+    if (row.finishedOk){ if (row.achievedKind === "afterPeek") after++; else self++; }
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.currentId = row.task.steps[0].id;
+    row.taken = [];
+    row.state = { ...row.task.initial_state };
+    row.finished = false;
+    row.finishedOk = false;
+    row.finishedBad = false;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+    row.hist.replaceChildren();
+    row.result.className = "result";
+    row.result.textContent = "";
+    renderStage(row);
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+for (const row of rows){ renderStage(row); }
+updateAll();
+/* shared:end */
+</script>
+</body>
+</html>

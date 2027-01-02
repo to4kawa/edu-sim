@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HTTPメソッドを安全・冪等・非冪等に分類する</title>
+<style>
+/* shared:label-css begin */
+/* label 型の共通スタイル。choice 型の共通スタイル(shared/choice-css.css)に分類項目のスタイルを足したもの。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。 */
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+  .itemgroup{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .itemgroup legend{font-size:13px;font-weight:600;color:var(--text);padding:0;margin-bottom:6px}
+  .itemgroup .choice{margin:0 0 6px}
+  .itemgroup .choice:last-of-type{margin-bottom:0}
+/* shared:end */
+</style>
+</head>
+<body>
+<header>
+  <h1>HTTPメソッドを安全・冪等・非冪等に分類する <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p><strong>できるようになること:</strong> HTTPメソッドを、状態変更を求めるかどうかと、繰り返しても意図する効果が同じかどうかで、3つの区分に分類できるようになります。</p><p><strong>進め方:</strong> 項目ごとに区分を1つ選んで「回答」を押し、正誤と理由を読みます。早見表で意味を確認してから分類します。</p><p><strong>解く順番:</strong> 順不同で解けます。初めての方は1問目からが分かりやすいです。</p>
+    </details>
+    <details id="pre" class="card guide">
+      <summary>前提知識・回答の決まり・記録について</summary>
+      <p><strong>前提知識:</strong> http-retry（失敗を再試行してよいか判断する）を先に終えると、再試行の場面が読みやすくなります。API名は架空です。メソッド名は実在のHTTPメソッドです。</p><p><strong>回答の決まり:</strong> すべての項目で区分を選んで「回答」ボタンを押します。未回答の項目があるときは判定しません。分類を書き直すと、その問題の判定は消えます。不正解のときは、誤分類した項目ごとに正しい分類の根拠が1行ずつ表示されます。</p><p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。各項目を1つの区分に分類します）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>HTTPメソッドの性質 早見表</summary>
+      <p><strong>出典:</strong> RFC 9110 HTTP Semantics（IETF、2022年6月）の第9.2.1節・第9.2.2節と第9.3節のメソッド定義、および RFC 5789 PATCH Method for HTTP（2010年3月）の第2節です。URLは https://www.rfc-editor.org/rfc/rfc9110.html です。</p><p><strong>分類はこの教材の分け方です:</strong> 安全なメソッドも冪等ですが、この教材では最も強い性質の区分である「安全」に分類します。残りを「冪等だが安全でない」「冪等性が保証されない」に分けて、3つを排他的に扱います。</p><p><strong>安全:</strong> クライアントがサーバーの状態変更を求めない性質です。</p><p><strong>冪等:</strong> 同じ要求を繰り返しても、意図する効果が1回だけ送ったときと同じことです。通信が失敗したときの自動再送と関係します。</p><p><strong>冪等性が保証されない（冪等でない）:</strong> 繰り返すと、作成や追加など、別の結果になりうることです。「必ず変わる」ではなく「同じ意図する効果が保証されない」意味で、POSTとPATCHが該当します。</p><p><strong>PATCHの決まり:</strong> PATCHは繰り返してもよいことが保証されないため、この教材では「冪等性が保証されない」に分類します。個々のPATCHの作り方によっては冪等である場合もあります。</p><p>各メソッドがどの区分になるかの一覧は、ここには置きません。項目の説明と上の意味を照らして分類します。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [{"id":"basic-classify","type":"label","prompt":"基本的なメソッドを3つの区分に分類する","material":"架空の文書管理APIに、情報を取得する要求、内容を置き換える要求、新しい文書を作る処理を依頼する要求、関連付けを取り除く要求を送ります。各要求を、早見表の意味に照らして区分に当てはめます。","hint":"まず「状態を変える要求か」を見て、次に「同じ要求を繰り返しても意図する効果は同じか」を見ます。置き換える要求と、処理を依頼する要求は、繰り返したときの扱いが違います。","explanation":"GETは情報を取得し状態変更を求めないため安全なメソッドとして分類します。POSTは処理を依頼するため、繰り返しても同じ意図する効果が保証されず、冪等性が保証されない区分に分類します。PUTは送った内容で置き換えるため繰り返しても意図する効果は同じですが状態を変えるため、冪等だが安全でない区分に分類します。DELETEも同じ理由で冪等だが安全でない区分に分類します。安全なメソッドも冪等ですが、この教材では安全な区分に分類します。","categories":[{"id":"safe","text":"安全（状態変更を求めない）"},{"id":"idem-unsafe","text":"冪等だが安全でない（繰り返しても意図は同じだが状態を変える）"},{"id":"nonidem","text":"冪等性が保証されない（繰り返すと結果が変わりうる）"}],"items":[{"id":"get","text":"GET（対象の情報を取得する）","why":"GETは情報を取得する要求で、サーバーの状態変更を求めないため安全です。"},{"id":"post","text":"POST（対象に処理を依頼する。新しい資源の作成や既存への追加など、処理内容は資源ごとに決まる）","why":"POSTは資源ごとの処理を依頼するため、繰り返しても同じ意図する効果が保証されません。この教材では冪等性が保証されない区分に分類します。"},{"id":"put","text":"PUT（送った内容で対象の状態を作成・置き換える）","why":"PUTは送った内容で置き換えるため、同じ要求を繰り返しても意図する効果は同じですが、状態を変えるので安全ではありません。"},{"id":"delete","text":"DELETE（対象資源との関連付けを取り除く）","why":"DELETEは関連付けを取り除くため状態を変えますが、同じ要求を繰り返しても意図する効果は同じです。"}],"accept":["get=safe,post=nonidem,put=idem-unsafe,delete=idem-unsafe"],"reject":["get=safe,post=safe,put=idem-unsafe,delete=idem-unsafe","get=safe,post=nonidem,put=nonidem,delete=nonidem"]},{"id":"head-with-get","type":"label","prompt":"本文を返さない取得と通常の取得を比べる","material":"同じ文書について、本文なしで存在や更新時刻を確かめたいときと、本文ごと取得したいときがあります。取得のしかたが違う2つの要求と、処理を依頼する要求を分類します。","hint":"本文を返すかどうかではなく、状態変更を求めるかどうかを見ます。返ってくる内容の違いと、サーバーへの効果の違いを分けます。","explanation":"GETもHEADも情報を取得する要求で状態変更を求めないため、どちらも安全なメソッドとして分類します。HEADは本文を返しませんが、分類の決め手は返る内容ではありません。POSTは処理を依頼するため、繰り返しても同じ意図する効果が保証されず、冪等性が保証されない区分に分類します。","categories":[{"id":"safe","text":"安全（状態変更を求めない）"},{"id":"idem-unsafe","text":"冪等だが安全でない（繰り返しても意図は同じだが状態を変える）"},{"id":"nonidem","text":"冪等性が保証されない（繰り返すと結果が変わりうる）"}],"items":[{"id":"get","text":"GET（対象の情報を取得する）","why":"GETは情報を取得する要求で、サーバーの状態変更を求めないため安全です。"},{"id":"head","text":"HEAD（GETと同じヘッダー情報を取得し、応答本文は返さない）","why":"HEADはGETと同じヘッダー情報を取得し、応答本文は返しませんが、クライアントがサーバーの状態変更を求めないため安全なメソッドとして分類します。"},{"id":"post","text":"POST（対象に処理を依頼する。新しい資源の作成や既存への追加など、処理内容は資源ごとに決まる）","why":"POSTは資源ごとの処理を依頼するため、繰り返しても同じ意図する効果が保証されません。この教材では冪等性が保証されない区分に分類します。"}],"accept":["get=safe,head=safe,post=nonidem"],"reject":["get=safe,head=idem-unsafe,post=nonidem","get=safe,head=nonidem,post=nonidem"]},{"id":"options-trace","type":"label","prompt":"使える選択肢の確認と診断の要求を分類する","material":"通信の途中で、対象について使える選択肢を尋ねたり、要求が相手にどう運ばれたかを確認したりすることがあります。こうした確認・診断の要求と、内容を置き換える要求を分類します。","hint":"確認や診断のために送る要求が、サーバーの状態変更を求めるかどうかを見ます。置き換える要求とは、求める効果の種類が違います。","explanation":"OPTIONSは使える選択肢を尋ねるだけ、TRACEは運ばれた要求を確認してもらうだけで、いずれも状態変更を求めないため安全なメソッドとして分類します。PUTは状態を置き換えますが、同じ内容を繰り返しても意図する効果は同じため、冪等だが安全でない区分に分類します。","categories":[{"id":"safe","text":"安全（状態変更を求めない）"},{"id":"idem-unsafe","text":"冪等だが安全でない（繰り返しても意図は同じだが状態を変える）"},{"id":"nonidem","text":"冪等性が保証されない（繰り返すと結果が変わりうる）"}],"items":[{"id":"options","text":"OPTIONS（対象について使える通信の選択肢を尋ねる）","why":"OPTIONSは使える選択肢を尋ねるだけで、状態変更を求めないため安全です。"},{"id":"trace","text":"TRACE（要求が相手にどう運ばれたかを確認するため、送られた要求をそのまま返してもらう）","why":"TRACEは運ばれた要求を確認するだけで、状態変更を求めないため安全です。"},{"id":"put","text":"PUT（送った内容で対象の状態を作成・置き換える）","why":"PUTは送った内容で置き換えるため、同じ要求を繰り返しても意図する効果は同じですが、状態を変えるので安全ではありません。"}],"accept":["options=safe,trace=safe,put=idem-unsafe"],"reject":["options=idem-unsafe,trace=idem-unsafe,put=idem-unsafe","options=safe,trace=nonidem,put=idem-unsafe"]},{"id":"put-vs-post","type":"label","prompt":"置き換えの要求と処理依頼の要求を見分ける","material":"架空の注文管理APIで、注文内容を送った内容で置き換える場面と、注文を作る処理を依頼する場面があります。同じ内容を2回送ったときに何が起きるかという観点で、置き換え・処理依頼・取り除きの要求を分類します。","hint":"まず「状態を変える要求か」を見て、次に同じ内容を繰り返したとき、意図する効果が1回目と同じか、新しい結果が生まれるかを見ます。","explanation":"PUTは送った内容で置き換えるため、繰り返しても意図する効果は同じで冪等ですが、状態を変えるので安全なメソッドとしては分類しません。POSTは資源ごとの処理を依頼するため、繰り返すと新しい注文などが作られかねず、同じ意図する効果は保証されないため、冪等性が保証されない区分に分類します。DELETEは繰り返しても意図する効果は同じため、冪等だが安全でない区分に分類します。","categories":[{"id":"safe","text":"安全（状態変更を求めない）"},{"id":"idem-unsafe","text":"冪等だが安全でない（繰り返しても意図は同じだが状態を変える）"},{"id":"nonidem","text":"冪等性が保証されない（繰り返すと結果が変わりうる）"}],"items":[{"id":"put","text":"PUT（送った内容で対象の状態を作成・置き換える）","why":"PUTは送った内容で置き換えるため、同じ要求を繰り返しても意図する効果は同じですが、状態を変えるので安全ではありません。"},{"id":"post","text":"POST（対象に処理を依頼する。新しい資源の作成や既存への追加など、処理内容は資源ごとに決まる）","why":"POSTは資源ごとの処理を依頼するため、繰り返しても同じ意図する効果が保証されません。この教材では冪等性が保証されない区分に分類します。"},{"id":"delete","text":"DELETE（対象資源との関連付けを取り除く）","why":"DELETEは関連付けを取り除くため状態を変えますが、同じ要求を繰り返しても意図する効果は同じです。"}],"accept":["put=idem-unsafe,post=nonidem,delete=idem-unsafe"],"reject":["put=idem-unsafe,post=idem-unsafe,delete=idem-unsafe","put=nonidem,post=nonidem,delete=idem-unsafe"]},{"id":"patch-handling","type":"label","prompt":"一部更新の要求の扱いを決める","material":"PATCHで「件数を1増やす」指示を送りました。通信が切れたため、もう一度送るとどうなるか保証がありません。一部更新・置き換え・処理依頼の要求を分類します。","hint":"与えられた決まりをそのまま当てはめます。残りの2つは、置き換えか処理依頼かを見分けます。","explanation":"PATCHは繰り返してもよいことが保証されないため、この教材の決まりでは冪等性が保証されない区分に分類します。PUTは置き換えのため冪等だが安全でない区分に、POSTは処理依頼のため冪等性が保証されない区分に分類します。特定のPATCHの作り方次第で冪等である場合もありますが、この教材では保証の有無で分類します。","categories":[{"id":"safe","text":"安全（状態変更を求めない）"},{"id":"idem-unsafe","text":"冪等だが安全でない（繰り返しても意図は同じだが状態を変える）"},{"id":"nonidem","text":"冪等性が保証されない（繰り返すと結果が変わりうる）"}],"items":[{"id":"patch","text":"PATCH（対象資源の一部を更新する）","why":"PATCHは繰り返しても同じ意図する効果が保証されないため、この教材では冪等性が保証されない区分に分類します。"},{"id":"put","text":"PUT（送った内容で対象の状態を作成・置き換える）","why":"PUTは送った内容で置き換えるため、同じ要求を繰り返しても意図する効果は同じですが、状態を変えるので安全ではありません。"},{"id":"post","text":"POST（対象に処理を依頼する。新しい資源の作成や既存への追加など、処理内容は資源ごとに決まる）","why":"POSTは資源ごとの処理を依頼するため、繰り返しても同じ意図する効果が保証されません。この教材では冪等性が保証されない区分に分類します。"}],"accept":["patch=nonidem,put=idem-unsafe,post=nonidem"],"reject":["patch=idem-unsafe,put=idem-unsafe,post=nonidem","patch=idem-unsafe,put=nonidem,post=nonidem"]},{"id":"delete-repeat","type":"label","prompt":"取り除く要求を繰り返したときの性質を分類する","material":"架空の保管庫APIで、文書との関連付けを取り除く要求を送りました。通信が切れて応答が見えなかったため、同じ要求をもう一度送るか迷っています。取り除く要求・取得の要求・処理依頼の要求を分類します。","hint":"取り除いたあとで同じ要求を繰り返しても、意図する効果（関連付けが無い状態）が変わるかを見ます。状態を変えるかどうかとは分けて考えます。","explanation":"DELETEは関連付けを取り除くため状態を変えますが、繰り返しても意図する効果は同じため冪等だが安全でない区分に分類します。GETは状態変更を求めないため安全なメソッドとして分類します。POSTは処理依頼のため、繰り返しても同じ意図する効果が保証されず、冪等性が保証されない区分に分類します。","categories":[{"id":"safe","text":"安全（状態変更を求めない）"},{"id":"idem-unsafe","text":"冪等だが安全でない（繰り返しても意図は同じだが状態を変える）"},{"id":"nonidem","text":"冪等性が保証されない（繰り返すと結果が変わりうる）"}],"items":[{"id":"delete","text":"DELETE（対象資源との関連付けを取り除く）","why":"DELETEは関連付けを取り除くため状態を変えますが、同じ要求を繰り返しても意図する効果は同じです。"},{"id":"get","text":"GET（対象の情報を取得する）","why":"GETは情報を取得する要求で、サーバーの状態変更を求めないため安全です。"},{"id":"post","text":"POST（対象に処理を依頼する。新しい資源の作成や既存への追加など、処理内容は資源ごとに決まる）","why":"POSTは資源ごとの処理を依頼するため、繰り返しても同じ意図する効果が保証されません。この教材では冪等性が保証されない区分に分類します。"}],"accept":["delete=idem-unsafe,get=safe,post=nonidem"],"reject":["delete=safe,get=safe,post=nonidem","delete=nonidem,get=safe,post=nonidem"]},{"id":"retry-after-disconnect","type":"label","prompt":"通信が切れたあと自動で送り直してよい要求を見分ける","material":"教材「失敗を再試行してよいか判断する」で扱った場面です。この問では、冪等性キーのような工夫がないPOSTとして扱います。ネットワークが途中で切れて応答が見えないとき、同じ要求を自動で送り直してよいかは、繰り返しても意図する効果が同じかどうかで判断します。処理依頼・一部更新・本文なしの取得・置き換えの要求を分類します。","hint":"自動で送り直してよいかの決め手は、繰り返したときに意図する効果が同じかどうかです。ただし安全なメソッドも冪等です。教材の分け方では安全なメソッドとして分類します。","explanation":"POSTとPATCHは繰り返してもよいことが保証されないため冪等性が保証されない区分で、自動再送の前提にはなりません。HEADは情報を取得する要求で、安全なメソッドとして分類します（安全なメソッドも冪等です）。PUTは置き換えのため繰り返しても意図する効果は同じですが、状態を変えるので冪等だが安全でない区分に分類します。","categories":[{"id":"safe","text":"安全（状態変更を求めない）"},{"id":"idem-unsafe","text":"冪等だが安全でない（繰り返しても意図は同じだが状態を変える）"},{"id":"nonidem","text":"冪等性が保証されない（繰り返すと結果が変わりうる）"}],"items":[{"id":"post","text":"POST（対象に処理を依頼する。新しい資源の作成や既存への追加など、処理内容は資源ごとに決まる）","why":"POSTは資源ごとの処理を依頼するため、繰り返しても同じ意図する効果が保証されません。この教材では冪等性が保証されない区分に分類します。"},{"id":"patch","text":"PATCH（対象資源の一部を更新する）","why":"PATCHは繰り返しても同じ意図する効果が保証されないため、この教材では冪等性が保証されない区分に分類します。"},{"id":"head","text":"HEAD（GETと同じヘッダー情報を取得し、応答本文は返さない）","why":"HEADはGETと同じヘッダー情報を取得し、応答本文は返しませんが、クライアントがサーバーの状態変更を求めないため安全なメソッドとして分類します。"},{"id":"put","text":"PUT（送った内容で対象の状態を作成・置き換える）","why":"PUTは送った内容で置き換えるため、同じ要求を繰り返しても意図する効果は同じですが、状態を変えるので安全ではありません。"}],"accept":["post=nonidem,patch=nonidem,head=safe,put=idem-unsafe"],"reject":["post=idem-unsafe,patch=nonidem,head=safe,put=idem-unsafe","post=nonidem,patch=idem-unsafe,head=safe,put=idem-unsafe"]},{"id":"mixed-all-methods","type":"label","prompt":"8つのメソッドをすべて分類する","material":"取得・確認・診断・置き換え・取り除き・処理依頼・一部更新まで、8つの要求をまとめて分類します。状態を変えるかどうかと、繰り返しても意図する効果が同じかどうかを、一つずつ確かめます。","hint":"まず状態変更を求めるかどうかで分け、次に繰り返したときの効果を見ます。安全なメソッドも冪等ですが、教材では安全なメソッドとして分類します。","explanation":"GET・HEAD・OPTIONS・TRACEは状態変更を求めないため安全なメソッドとして分類します。PUTとDELETEは状態を変えますが、同じ要求を繰り返しても意図する効果は同じため冪等だが安全でない区分に分類します。POSTとPATCHは繰り返してもよいことが保証されないため、冪等性が保証されない区分に分類します。","categories":[{"id":"safe","text":"安全（状態変更を求めない）"},{"id":"idem-unsafe","text":"冪等だが安全でない（繰り返しても意図は同じだが状態を変える）"},{"id":"nonidem","text":"冪等性が保証されない（繰り返すと結果が変わりうる）"}],"items":[{"id":"get","text":"GET（対象の情報を取得する）","why":"GETは情報を取得する要求で、サーバーの状態変更を求めないため安全です。"},{"id":"head","text":"HEAD（GETと同じヘッダー情報を取得し、応答本文は返さない）","why":"HEADはGETと同じヘッダー情報を取得し、応答本文は返しませんが、クライアントがサーバーの状態変更を求めないため安全なメソッドとして分類します。"},{"id":"options","text":"OPTIONS（対象について使える通信の選択肢を尋ねる）","why":"OPTIONSは使える選択肢を尋ねるだけで、状態変更を求めないため安全です。"},{"id":"trace","text":"TRACE（要求が相手にどう運ばれたかを確認するため、送られた要求をそのまま返してもらう）","why":"TRACEは運ばれた要求を確認するだけで、状態変更を求めないため安全です。"},{"id":"put","text":"PUT（送った内容で対象の状態を作成・置き換える）","why":"PUTは送った内容で置き換えるため、同じ要求を繰り返しても意図する効果は同じですが、状態を変えるので安全ではありません。"},{"id":"delete","text":"DELETE（対象資源との関連付けを取り除く）","why":"DELETEは関連付けを取り除くため状態を変えますが、同じ要求を繰り返しても意図する効果は同じです。"},{"id":"post","text":"POST（対象に処理を依頼する。新しい資源の作成や既存への追加など、処理内容は資源ごとに決まる）","why":"POSTは資源ごとの処理を依頼するため、繰り返しても同じ意図する効果が保証されません。この教材では冪等性が保証されない区分に分類します。"},{"id":"patch","text":"PATCH（対象資源の一部を更新する）","why":"PATCHは繰り返しても同じ意図する効果が保証されないため、この教材では冪等性が保証されない区分に分類します。"}],"accept":["get=safe,head=safe,options=safe,trace=safe,put=idem-unsafe,delete=idem-unsafe,post=nonidem,patch=nonidem"],"reject":["get=safe,head=safe,options=safe,trace=safe,put=idem-unsafe,delete=idem-unsafe,post=idem-unsafe,patch=idem-unsafe","get=safe,head=idem-unsafe,options=safe,trace=idem-unsafe,put=idem-unsafe,delete=idem-unsafe,post=nonidem,patch=nonidem"]}];
+/* TASKS:END */
+
+const UI = { material: "場面: " };
+
+/* shared:label begin */
+// label 型の共通部品。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。
+// 教材側で TASKS と UI = { material } を先に定義する。
+function parseMapping(text){
+  const map = new Map();
+  for (const part of String(text).split(",")){
+    const eq = part.indexOf("=");
+    if (eq < 1) return null;
+    map.set(part.slice(0, eq), part.slice(eq + 1));
+  }
+  return map;
+}
+function sameMapping(a, b){
+  return a && b && a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
+}
+for (const task of TASKS){
+  const itemIds = task.items.map(item => item.id);
+  const categoryIds = task.categories.map(category => category.id);
+  console.assert(new Set(itemIds).size === itemIds.length, task.id + ": item ids are unique");
+  console.assert(new Set(categoryIds).size === categoryIds.length, task.id + ": category ids are unique");
+  const complete = map => map && map.size === itemIds.length && itemIds.every(id => map.has(id)) && [...map.values()].every(c => categoryIds.includes(c));
+  console.assert(task.accept.length === 1, task.id + ": label has one accept mapping");
+  console.assert(complete(parseMapping(task.accept[0])), task.id + ": accept assigns every item once");
+  for (const answer of task.reject){
+    console.assert(complete(parseMapping(answer)), task.id + ": reject assigns every item once");
+    console.assert(!sameMapping(parseMapping(answer), parseMapping(task.accept[0])), task.id + ": reject differs from accept");
+  }
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const categoryText = new Map(task.categories.map(category => [category.id, category.text]));
+  const groups = task.items.map(item => {
+    const inputs = task.categories.map(category => {
+      const input = el("input", { type: "radio", name: task.id + "-" + item.id, value: category.id });
+      input.dataset.category = category.id;
+      input.setAttribute("aria-label", item.text + "を「" + category.text + "」に分類");
+      const label = el("label", { className: "choice" },
+        input,
+        el("span", { className: "ctext" }, category.text));
+      return { category, input, label };
+    });
+    const fieldset = el("fieldset", { className: "itemgroup" },
+      el("legend", {}, item.text),
+      ...inputs.map(x => x.label));
+    fieldset.dataset.item = item.id;
+    return { item, inputs, fieldset };
+  });
+  const answerBtn = el("button", { type: "button" }, "回答");
+  const result = el("div", { className: "msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className: "whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className: "hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className: "expl", hidden: true });
+  const peekBtn = el("button", { type: "button" }, "解答を見る");
+  const card = el("article", { className: "qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className: "material" }, el("span", { className: "mono" }, UI.material), [].concat(task.material).join("\n")),
+    ...groups.map(g => g.fieldset),
+    el("div", { className: "arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className: "subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className: "mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, categoryText, groups, card, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked: false, achievedKind: null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { inputs } of groups){
+    for (const { input } of inputs){
+      input.addEventListener("change", () => {
+        const had = "answer" in card.dataset;
+        // Clear the verdict of this task whenever a classification is rewritten.
+        delete card.dataset.answer;
+        row.achievedKind = null;
+        if (had) $("live").textContent = "";
+        updateAll();
+      });
+    }
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedMapping(row){
+  const map = new Map();
+  for (const { item, inputs } of row.groups){
+    const checked = inputs.find(x => x.input.checked);
+    if (!checked) return null;
+    map.set(item.id, checked.category.id);
+  }
+  return map;
+}
+
+function mappingText(row, map){
+  return row.task.items.map(item => item.id + "=" + map.get(item.id)).join(",");
+}
+
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind: "none" };
+  const answered = parseMapping(cardAnswer);
+  if (sameMapping(answered, parseMapping(row.task.accept[0]))){
+    return { kind: "ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind: "bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      const expected = parseMapping(row.task.accept[0]);
+      row.whybox.replaceChildren(...row.task.items
+        .filter(item => st.answered.get(item.id) !== expected.get(item.id))
+        .map(item => el("p", {}, item.text + ": " + item.why)));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const map = selectedMapping(row);
+  if (!map){
+    row.result.className = "msg";
+    row.result.textContent = "未回答の項目があります。すべての項目を選んでください。";
+    $("live").textContent = "未回答の項目があります: " + row.task.prompt;
+    return;
+  }
+  row.card.dataset.answer = mappingText(row, map);
+  const ok = sameMapping(map, parseMapping(row.task.accept[0]));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { inputs } of row.groups){
+      for (const { input } of inputs) input.checked = false;
+    }
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+/* shared:end */
+</script>
+<script>document.getElementById("reset").addEventListener("click", () => { document.getElementById("pre").open = false; });</script>
+</body>
+</html>

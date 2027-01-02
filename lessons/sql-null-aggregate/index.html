@@ -74,7 +74,7 @@
         <p>使える書き方: <span class="mono">SELECT</span>（列・集約関数・別名 AS 可）、<span class="mono">FROM / JOIN ... ON</span>、<span class="mono">WHERE</span>（<span class="mono">= &lt;&gt; &gt; &gt;= &lt; &lt;=</span>、<span class="mono">AND / OR</span>）、<span class="mono">GROUP BY</span>、<span class="mono">HAVING</span>、<span class="mono">ORDER BY</span>、<span class="mono">LIMIT</span>、集約関数 <span class="mono">COUNT / SUM / AVG / MIN / MAX</span>。キーワードの大文字小文字は区別しません。</p>
         <p>使えない書き方: この教材の簡易エンジンでは <span class="mono">IS NULL / IS NOT NULL</span>、<span class="mono">DISTINCT</span>、<span class="mono">IN</span>、割り算などの計算式は使えません（エラーになります）。NULL の行を大小比較で絞るときは、真にならない点を使います。</p>
         <p>表の意味: <span class="mono">sessions</span> は架空の受講申込（<span class="mono">signup_id</span>=申込番号、<span class="mono">course</span>=講座名で NULL は講座未定、<span class="mono">fee</span>=受講料で NULL は受講料未定）。<span class="mono">course_rooms</span> は講座と教室の対応表です。</p>
-        <p>記録について: 進捗は保存されません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントと解答の開閉をすべて戻します。判定は結果の表（列数と各行の値）で行い、列名や別名の違いは問題にしません。全角は半角にそろえます。</p>
+        <p>記録について: 進捗は保存されません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントと解答の開閉をすべて戻します。判定は結果の表（列数と各行の値）で行い、列名や別名の違いは問題にしません。申込を足した別の表でも同じ SQL を実行して確かめるので、結果の値を直接書いた SQL は達成になりません。全角は半角にそろえます。</p>
       </details>
     </details>
 
@@ -571,7 +571,15 @@
     if (!ordered) rows.sort();
     return JSON.stringify({ n: res.columns.length, rows });
   }
+  // 直書き(SELECT 6000, 2 など)を弾くため、申込を足した別データでも基準の SQL と同じ結果になるかを見る。
+  const ALT_ROWS = [[13, "うどん", 1000], [14, "パン", 4500]];
+  function runAlt(src){
+    const rows = TABLES.sessions.rows;
+    TABLES.sessions.rows = rows.concat(ALT_ROWS);
+    try { return runSql(src); } finally { TABLES.sessions.rows = rows; }
+  }
   for (const t of TASKS) {
+    t.altSig = signature(runAlt(t.ref), ORDERED_IDS.has(t.id));
     const res = runSql(t.ref);
     t.refSig = signature(res, ORDERED_IDS.has(t.id));
     t.refRows = res.rows.length;
@@ -671,9 +679,11 @@
       errEl.textContent = "";
       sqlInput.classList.remove("bad");
       renderResult(res);
+      const alt = runAlt(q);
       const newly = [];
       for (const s of taskStates) {
-        if (!s.achieved && signature(res, ORDERED_IDS.has(s.task.id)) === s.task.refSig) newly.push(s);
+        if (!s.achieved && signature(res, ORDERED_IDS.has(s.task.id)) === s.task.refSig
+            && signature(alt, ORDERED_IDS.has(s.task.id)) === s.task.altSig) newly.push(s);
       }
       for (const s of newly) {
         s.achieved = true;

@@ -9,6 +9,7 @@ function run(cmd, args, env = {}) {
   if (r.status !== 0) process.exit(r.status ?? 1);
 }
 run('node', ['scripts/check-catalog.mjs']);
+run('node', ['scripts/update-counts.mjs', '--check']);
 run('node', ['scripts/sync-shared.mjs', '--check']);
 run('node', ['scripts/check-version-bump.mjs']);
 run('node', ['scripts/build-dist.mjs']);

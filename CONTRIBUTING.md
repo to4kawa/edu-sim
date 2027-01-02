@@ -7,6 +7,7 @@
 ```
 .
 ├── lessons/<id>/        教材のソース（index.html と spec.yaml）。1 教材 = 1 フォルダ
+├── functions/           問い合わせフォームの受け口（Cloudflare Pages Functions。docs/contact-form.md 参照）
 ├── shared/              教材へ書き写す共通部品（choice.js）。scripts/sync-shared.mjs で同期する
 ├── site/                トップサイトのソース（index.html / 404.html / tracks.json / courses.json / favicon.ico）
 ├── catalog.jsonl        教材の一覧（1 行 = 1 教材）。公開 URL の <id>/index.html はここで決まる

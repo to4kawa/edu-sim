@@ -21,6 +21,13 @@
   .start{margin:4px 0 8px;padding-left:20px;line-height:1.9}
   .start a,#start-box p a{color:var(--accent)}
   .course-note{margin:0 0 4px;color:var(--dim);font-size:13px;line-height:1.6}
+  .contact-form label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
+  .contact-form input,.contact-form select,.contact-form textarea{width:100%;min-width:0;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--text);font-size:14px}
+  .contact-form textarea{min-height:120px}
+  .contact-form button{margin-top:12px;padding:8px 18px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:#07182e;font-weight:700;cursor:pointer;font-size:14px}
+  .contact-form button:disabled{opacity:.55;cursor:default}
+  #contact-result{color:var(--dim);font-size:13px;margin:10px 0 0}
+  #contact-result:empty{display:none}
   .course-group{display:grid;grid-template-columns:180px minmax(0,1fr);gap:4px 16px;padding:10px 0;border-top:1px solid var(--line)}
   .course-group:first-child{border-top:0}
   .course-group h3{font-size:13px;margin:0;color:var(--dim);font-weight:600;line-height:1.6}
@@ -97,6 +104,39 @@
       <summary>分野ごとのzip</summary>
       <ul class="navlinks" id="track-download-links"></ul>
     </details>
+  </div>
+
+  <div class="navbox" id="contact-box">
+    <h2>問い合わせ・不具合の報告</h2>
+    <p class="course-note">教材の間違い・動かないところ、教材のリクエスト、使い方の質問を受け付けています。送信はオンライン（HTTPS）接続時のみ有効です。返信先メールを空欄にした場合は記録のみで返信できません。個人を特定できる情報（氏名・連絡先など）は書かないでください。返信まで時間をいただく場合があり、すべての問い合わせに返信できるわけではありません。</p>
+    <form id="contact-form" class="contact-form" method="post" action="/contact">
+      <label for="contact-kind">種別</label>
+      <select id="contact-kind" name="kind" required>
+        <option value="bug">不具合・間違いの報告</option>
+        <option value="request">教材のリクエスト</option>
+        <option value="question">使い方・内容の質問</option>
+        <option value="other">その他</option>
+      </select>
+      <label for="contact-lesson">教材（任意）</label>
+      <select id="contact-lesson" name="lesson">
+        <option value="">教材を選ぶ（任意）</option>
+      </select>
+      <label for="contact-title">件名</label>
+      <input id="contact-title" name="title" type="text" maxlength="200" required placeholder="例: ○○で画面が動かない" autocomplete="off">
+      <label for="contact-message">内容</label>
+      <textarea id="contact-message" name="message" maxlength="4000" required placeholder="起きたこと、再現する手順、使ったブラウザなどを書いてください"></textarea>
+      <label for="contact-name">お名前（任意）</label>
+      <input id="contact-name" name="name" type="text" maxlength="100" autocomplete="name">
+      <label for="contact-email">返信先メール（任意）</label>
+      <input id="contact-email" name="email" type="email" maxlength="254" autocomplete="email" placeholder="返信が必要な場合だけ">
+      <div hidden aria-hidden="true">
+        <label>ウェブサイト<input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+      </div>
+      <input type="hidden" name="started_at" id="contact-started" value="">
+      <div id="turnstile-box" data-sitekey="" hidden></div>
+      <button type="submit" id="contact-submit">送信する</button>
+      <p id="contact-result" aria-live="polite"></p>
+    </form>
   </div>
 
   <div class="toolbar">
@@ -302,6 +342,20 @@
     itemsById = new Map(items.map(item => [item.id, item]));
     tracksById = new Map(tracks.map(t => [t.id, t]));
 
+    // 問い合わせフォームの教材プルダウン。
+    const contactLessonEl = document.getElementById("contact-lesson");
+    if (contactLessonEl) {
+      contactLessonEl.textContent = "";
+      const emptyOption = element("option", "", "教材を選ぶ（任意）");
+      emptyOption.value = "";
+      contactLessonEl.append(emptyOption);
+      for (const item of items) {
+        const option = element("option", "", item.title);
+        option.value = item.id;
+        contactLessonEl.append(option);
+      }
+    }
+
     // 新着・更新バッジ: ビルド日から14日以内に更新された教材のうち、
     // カタログの後ろの行（新しく足した順）から最大8本だけ。
     const badgeIds = new Set(items.filter(item => {
@@ -466,6 +520,62 @@
   searchEl.addEventListener("input", apply);
   load();
 })();
+</script>
+<script>
+  (() => {
+    const form = document.getElementById("contact-form");
+    if (!form) return;
+    const result = document.getElementById("contact-result");
+    const started = document.getElementById("contact-started");
+    const submitBtn = document.getElementById("contact-submit");
+    const stamp = () => { if (started) started.value = String(Date.now()); };
+    stamp();
+
+    // Turnstile は HTTPS 接続時のみ読み込む（sitekey が設定されたときだけ有効）。
+    const box = document.getElementById("turnstile-box");
+    const sitekey = box && box.dataset ? box.dataset.sitekey : "";
+    let turnstileToken = "";
+    if (box && sitekey && location.protocol === "https:") {
+      box.hidden = false;
+      const script = document.createElement("script");
+      script.setAttribute("src", "https://challenges.cloudflare.com/turnstile/v0/api.js");
+      script.async = true;
+      script.defer = true;
+      script.onload = () => {
+        if (window.turnstile) window.turnstile.render(box, { sitekey, callback: token => { turnstileToken = token; } });
+      };
+      document.head.append(script);
+    }
+
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (location.protocol === "file:") {
+        result.textContent = "送信はオンラインでサイトを開いたときのみ有効です。";
+        return;
+      }
+      if (!form.checkValidity()) { form.reportValidity(); return; }
+      submitBtn.disabled = true;
+      result.textContent = "送信しています…";
+      try {
+        const data = Object.fromEntries(new FormData(form).entries());
+        const lessonSelect = document.getElementById("contact-lesson");
+        data.lesson_title = lessonSelect && lessonSelect.selectedIndex > 0 ? lessonSelect.options[lessonSelect.selectedIndex].textContent : "";
+        if (turnstileToken) data.turnstile_token = turnstileToken;
+        const response = await fetch("/contact", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.error || "送信に失敗しました。時間を置いて再送信してください。");
+        result.textContent = "送信しました。ありがとうございます。";
+        form.reset();
+        stamp();
+        turnstileToken = "";
+        if (window.turnstile && sitekey) { try { window.turnstile.reset(); } catch { /* widget not ready */ } }
+      } catch (error) {
+        result.textContent = "送信できませんでした。" + (error && error.message ? error.message : "");
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  })();
 </script>
 </body>
 </html>

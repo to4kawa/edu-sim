@@ -171,7 +171,7 @@ function insertIntoLessons(text, courseId, newIds, afterId) {
     if (idx < 0) fail(`--after ${afterId} はコース ${courseId} の中にありません`);
     const anchor = bodyLines[idx];
     const anchorComma = anchor.trimEnd().endsWith(',');
-    const inserted = newIds.map((id, i) => lineFor(id, true));
+    const inserted = newIds.map((id) => lineFor(id, true));
     inserted[inserted.length - 1] = lineFor(newIds[newIds.length - 1], anchorComma);
     if (!anchorComma) bodyLines[idx] = anchor + ',';
     bodyLines.splice(idx + 1, 0, ...inserted);
@@ -264,6 +264,8 @@ function finishMerge(ids, courseId, afterId, dryRun, noVerify) {
   }
   if (nextText !== nextRaw) writeFileSync(NEXT_TSV, nextText);
   if (coursesText !== coursesRaw) writeFileSync(COURSES, coursesText);
+  // 件数の書き直しはマージ担当だけが行う（作る担当の verify では検査しない）。
+  if (spawnSync(process.execPath, ['scripts/update-counts.mjs'], { stdio: 'inherit' }).status !== 0) fail('件数の更新に失敗しました');
   if (!noVerify) runVerify();
   else console.log('verify は実行していません（--no-verify）。必要なら npm run verify を実行してください。');
 }

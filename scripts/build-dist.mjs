@@ -53,7 +53,7 @@ function readCatalog() {
     try {
       item = JSON.parse(line);
     } catch (e) {
-      throw new Error(`catalog.jsonl:${index + 1}: JSON を解析できません: ${e.message}`);
+      throw new Error(`catalog.jsonl:${index + 1}: JSON を解析できません: ${e.message}`, { cause: e });
     }
     if (!item || typeof item !== 'object' || Array.isArray(item)
       || typeof item.path !== 'string' || typeof item.file !== 'string') {
@@ -86,7 +86,7 @@ function readJson(name) {
   try {
     return JSON.parse(readFileSync(filePath, 'utf8'));
   } catch (e) {
-    throw new Error(`${name}: JSON を解析できません: ${e.message}`);
+    throw new Error(`${name}: JSON を解析できません: ${e.message}`, { cause: e });
   }
 }
 

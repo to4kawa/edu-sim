@@ -86,7 +86,7 @@ function parseCatalog(text, where) {
     try {
       item = JSON.parse(line);
     } catch (e) {
-      throw new Error(`${where}:${index + 1}: JSON を解析できません: ${e.message}`);
+      throw new Error(`${where}:${index + 1}: JSON を解析できません: ${e.message}`, { cause: e });
     }
     if (item && typeof item.id === 'string') byId.set(item.id, item);
   });

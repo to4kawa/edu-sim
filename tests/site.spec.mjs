@@ -26,6 +26,7 @@ const test = baseTest.extend({
       } catch (e) {
         throw new Error(
           `PW_CDP_ENDPOINT=${endpoint} に接続できません: ${e?.message ?? String(e)}`,
+          { cause: e },
         );
       }
     } else {
@@ -147,7 +148,7 @@ function countInStatus(text) {
 const cards = page => page.locator('.card[data-id]');
 const visibleCards = page => page.locator('.card[data-id]:visible');
 
-async function openTopFile(page, errorsLabel = '(top)') {
+async function openTopFile(page) {
   const errors = trackErrors(page);
   await page.goto(pathToFileURL(path.join(distDir, 'index.html')).href, { waitUntil: 'domcontentloaded' });
   await expect(cards(page)).toHaveCount(catalog.length);

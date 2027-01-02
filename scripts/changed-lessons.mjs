@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Decide which lessons the browser tests need to cover, relative to a base
-// commit, and print one line for the EDU_LESSONS environment variable:
-//   all            the build script changed, or the base is unknown
+// commit (more precisely: the point where this branch left it), and print one line for the EDU_LESSONS environment variable:
+//   all            the base is unknown
 //   none           no lesson changed (the top page is still tested)
 //   id1,id2,...    only these lessons changed
 //
@@ -15,9 +15,8 @@ import { fileURLToPath } from 'node:url';
 
 const rootDir = dirname(fileURLToPath(new URL('../package.json', import.meta.url)));
 const LESSONS_DIR = 'lessons';
-// Only the build step can change every published lesson. Changes to the
-// tests, settings or packages do not alter lessons; the daily full check
-// covers those.
+// The build step can change every published lesson. It does not widen the
+// scope by itself (a one-line edit would run every lesson); we only say so.
 const SHARED = [/^scripts\/build-dist\.mjs$/];
 
 function finish(value, reason) {
@@ -30,7 +29,8 @@ const git = (...args) => execFileSync('git', args, { cwd: rootDir, encoding: 'ut
 const base = (process.argv[2] ?? 'origin/master').trim();
 if (!base || /^0+$/.test(base)) finish('all', 'no base commit');
 let commit;
-try { commit = git('rev-parse', '--verify', `${base}^{commit}`).trim(); }
+// merge-base: a branch behind master must not count master's changes as its own.
+try { commit = git('merge-base', base, 'HEAD').trim(); }
 catch { finish('all', `base ${base} not found`); }
 
 const parse = text => new Map(text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'))
@@ -48,7 +48,7 @@ const paths = new Set([
 ].filter(Boolean));
 
 const shared = [...paths].find(p => SHARED.some(re => re.test(p)));
-if (shared) finish('all', `build script changed: ${shared}`);
+if (shared) console.error(`note: ${shared} changed. If the published files change, run npm run verify:all.`);
 
 const ids = [...now.values()].filter(item =>
   JSON.stringify(item) !== JSON.stringify(before.get(item.id))

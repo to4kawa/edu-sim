@@ -10,6 +10,8 @@ function run(cmd, args, env = {}) {
 }
 run('node', ['scripts/check-catalog.mjs']);
 run('node', ['scripts/sync-shared.mjs', '--check']);
+// npm (.cmd) を直接 spawnSync すると Windows で EINVAL になるため、lint は node で直接実行します。
+run(process.execPath, ['scripts/lint.mjs']);
 run('node', ['scripts/check-version-bump.mjs']);
 run('node', ['scripts/build-dist.mjs']);
 const scope = process.argv.includes('--all') ? 'all'

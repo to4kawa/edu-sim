@@ -96,7 +96,7 @@ npm run verify:all                             # 同じ検査を全教材に行�
    - 手元では Blood Browser（127.0.0.1:9222 の CDP）が動いていれば、`npm run test:browser` が自動でそれにつなぎます（CI ではつながず、同梱の Chromium を使います）。同梱の Chromium を強制したいときは `PW_CDP_ENDPOINT=off`、別の接続先は `PW_CDP_ENDPOINT=<URL>` を指定します。テストごとに新しい context を作って閉じるので、Blood Browser の既存のタブには触りません。
    - Lightpanda（`http://127.0.0.1:9223`）は `file://` とレイアウト計測に対応していないため、このテストには使わないでください。
 
-- ブラウザテストは、教材を作った時・直した時に 1 回だけ行います。教材は 1 本ずつ独立した HTML で、変えなければ結果も変わらないためです。`npm run verify` は `origin/master` から変えた教材だけを対象にします（`scripts/build-dist.mjs` を変えたときは全教材）。
+- ブラウザテストは、教材を作った時・直した時に 1 回だけ行います。教材は 1 本ずつ独立した HTML で、変えなければ結果も変わらないためです。`npm run verify` は、`origin/master` から分かれたあとにこのブランチで変えた教材だけを対象にします。全教材を回すのは `npm run verify:all` だけです（`scripts/build-dist.mjs` を変えて公開物が変わるときは実行してください）。
 - pre-push：`npm install` で `.githooks/pre-push` が有効になり、push の前にカタログ検査・lint・版上げ検査・ビルドだけが自動で動きます（`npm run check:push`、数秒）。
 - デプロイ：push されると GitHub Actions が `npm run check` → 版上げ検査 → `npm run build` の順に実行し、通ったら Cloudflare Pages へデプロイします。実行中のデプロイは中止せず、後から来た push は最新の 1 件だけが待ちます。公開対象はトップページ・`catalog.jsonl`・`tracks.json`・`courses.json`・`404.html`・`favicon.ico`・`common-spec.yaml`・カタログにある各教材の `index.html` と `spec.yaml`・生成したコースページとダウンロード用 zip のみです（`.assetsignore` は Pages デプロイでは効かないため、許可リスト方式にしています）。
 

@@ -4,13 +4,14 @@
 // changed since origin/master. `npm run verify:all` tests every lesson.
 import { execFileSync, spawnSync } from 'node:child_process';
 
-function run(cmd, args, env = {}, options = {}) {
-  const r = spawnSync(cmd, args, { stdio: 'inherit', env: { ...process.env, ...env }, ...options });
+function run(cmd, args, env = {}) {
+  const r = spawnSync(cmd, args, { stdio: 'inherit', env: { ...process.env, ...env } });
   if (r.status !== 0) process.exit(r.status ?? 1);
 }
 run('node', ['scripts/check-catalog.mjs']);
 run('node', ['scripts/sync-shared.mjs', '--check']);
-run('npm', ['run', '--silent', 'lint'], {}, { shell: process.platform === 'win32' });
+// npm (.cmd) を直接 spawnSync すると Windows で EINVAL になるため、lint は node で直接実行します。
+run(process.execPath, ['scripts/lint.mjs']);
 run('node', ['scripts/check-version-bump.mjs']);
 run('node', ['scripts/build-dist.mjs']);
 const scope = process.argv.includes('--all') ? 'all'

@@ -52,7 +52,7 @@
 
 ### 1. 個人用（personal）
 - まず個人用として作る。**GitHub には push しない**。このマシンのローカルに、公開教材と同じ `lessons/<id>/`（`index.html` と `spec.yaml`）の形で保存する（ローカルブランチ例: `personal/<id>`）。PR は作らず、**メールで返す**（単一 HTML を添付、または非公開の配信先）。
-- 検証は通常の教材作成と同じことを行う（`common-spec.yaml`、単一 HTML・オフライン・100KB 以下、`accept`/`reject`、`review` 欄、browser テスト、375px）。
+- 検証は通常の教材作成と同じことを行う（`common-spec.yaml`、単一 HTML・オフライン・100KB 以下、`accept`/`reject`、`review` 欄、browser テスト、375px）。`npm run verify:personal -- <id> <track>` で、catalog に登録せずに `npm run verify` と同じ検査にかける（手順は `docs/contact-form.md`）。
 - `catalog.jsonl`・`site/courses.json`・`docs/proposals/next.tsv` は編集しない。トップページやコースにも出さない。
 - 作成前に `catalog.jsonl` と `next.tsv` に同じ id・同じ題目の教材がないか確認する。既存の公開教材と一致する要望は新しく作らず既存 URL を返す。少しでも違う内容は別教材として作る（既存教材を書き換えない）。
 - 同じ内容の個人用がすでにある場合は、個人情報が含まれていなければそれを返してよい。違う内容なら新しい id で作る。

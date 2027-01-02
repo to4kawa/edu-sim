@@ -205,13 +205,14 @@ test.describe('(top) file://', () => {
     const toggle = section.locator('.sec-toggle');
     await expect(toggle.locator('.chev')).toHaveText('');
     await expect(toggle.locator('.chev')).toBeVisible();
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect(section.locator('.grid')).toBeHidden();
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect(section.locator('.grid')).toBeVisible();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(section.locator('.grid')).toBeHidden();
     expect(errors, '(top): コンソールエラーがありました').toEqual([]);
   });
 });
@@ -250,7 +251,9 @@ test.describe('(top) 絞り込みと検索', () => {
     await feButton.click();
     await networkButton.click();
     await expect(feButton).toHaveAttribute('aria-pressed', 'false');
-    await expect(visibleCards(page)).toHaveCount(catalog.length);
+    // 絞り込みを外すと初期状態（折りたたみ）に戻る
+    await expect(visibleCards(page)).toHaveCount(0);
+    expect(countInStatus(await page.locator('#count').textContent())).toBe(catalog.length);
     expect(errors, '(top): コンソールエラーがありました').toEqual([]);
   });
 
@@ -267,7 +270,8 @@ test.describe('(top) 絞り込みと検索', () => {
     await expect(page.locator('#empty')).toBeVisible();
 
     await page.locator('#search').fill('');
-    await expect(visibleCards(page)).toHaveCount(catalog.length);
+    // 検索を空にすると初期状態（折りたたみ）に戻る
+    await expect(visibleCards(page)).toHaveCount(0);
     expect(errors, '(top): コンソールエラーがありました').toEqual([]);
   });
 });

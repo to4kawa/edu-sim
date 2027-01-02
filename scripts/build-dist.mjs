@@ -376,8 +376,13 @@ function writeInto(rel, content) {
 }
 
 for (const rel of [...new Set([...COPY_ROOT_FILES])]) copyFrom(sourceRelFor(rel), rel);
+function withHomeLink(html) {
+  if (html.includes('← 一覧')) return html;
+  return html.replace('</h1>', '</h1>\n  <a class="home" href="https://edu-sim.to4kawa.dev/">← 一覧</a>');
+}
 for (const item of catalog) {
-  copyFrom(LESSONS_DIR + '/' + item.path + item.file, item.path + item.file);
+  const src = join(rootDir, LESSONS_DIR, item.path + item.file);
+  writeInto(item.path + item.file, withHomeLink(readFileSync(src, 'utf8')));
   copyFrom(LESSONS_DIR + '/' + item.path + 'spec.yaml', item.path + 'spec.yaml');
 }
 for (const file of generated) writeInto(file.rel, file.content);

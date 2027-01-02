@@ -65,6 +65,8 @@ export async function onRequestPost(context) {
     return json({ error: "送信内容を読み取れませんでした。" }, 400);
   }
 
+  if (!data || typeof data !== "object") return json({ error: "送信内容を読み取れませんでした。" }, 400);
+
   // 蜜壺: 人間は見えない欄に入力しない。ボットには成功したふりをして何も保存しない。
   if (clean(data.website, 200)) return json({ ok: true });
   // 画面を開いてから2秒未満の送信はボットとみなす(成功したふり)。
@@ -124,7 +126,6 @@ export async function onRequestPost(context) {
     message,
     name,
     email,
-    ip_hash: ipHash,
     user_agent: clean(request.headers.get("User-Agent"), 200),
   }), { expirationTtl: RECORD_TTL_SECONDS });
   await kv.put(dayKey, String(dayCount + 1), { expirationTtl: 90000 });

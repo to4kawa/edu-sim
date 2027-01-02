@@ -44,7 +44,7 @@ npx wrangler kv key list --namespace-id <namespace id> --prefix contact:
 npx wrangler kv key get --namespace-id <namespace id> "<key>"
 ```
 
-記録の形式（JSON）: `received_at`（受信日時）、`kind`（種別）、`lesson`（教材 id）、`lesson_title`（教材名）、`title`（件名）、`message`（内容）、`name`、`email`（任意）、`ip_hash`（送信元IPの SHA-256 ハッシュ。レート制限用で、生のIPは保存しません）、`user_agent`。
+記録の形式（JSON）: `received_at`（受信日時）、`kind`（種別）、`lesson`（教材 id）、`lesson_title`（教材名）、`title`（件名）、`message`（内容）、`name`、`email`（任意）。送信元の IP は記録に残しません（回数制限用のハッシュだけを、別のキーに2時間置きます）、`user_agent`。
 
 読んだ記録は90日で自動的に失効します。長く残したい場合は回収時に控えてください。削除したいときは `npx wrangler kv key delete --namespace-id <id> <key>` です。
 

@@ -1,0 +1,255 @@
+schema: sim-spec/v1
+id: re-decompile-read
+version: "1.0.0"
+case_sensitive: false
+title: "疑似Cの読み方: 逆コンパイル結果に似せた断片から引数と境界チェックを読む"
+tool: 教材用の疑似Cの断片から、引数と戻り値、境界チェックの有無、終端NULを含むコピー長さを読む（choice）
+audience: ipa-secure-c-danger と ipa-secure-c-integer を終え、C言語の配列・文字列・整数の扱いに慣れた学習者
+language: ja
+summary: 逆コンパイル結果に似せた教材用の疑似Cの断片を読み、引数と戻り値の意味、NULLチェックや長さの境界チェックが書き込みに間に合うかどうか、終端NULを含むコピー長さの数え方、符号付きと符号なしの比較・変換を読み分ける choice 型の教材。全8問（単一選択8問）。断片・文字列・数値はすべて教材のために作った架空のものであり、実際の逆コンパイラの出力の再利用も、特定製品の画面や手順の主張も含まない。C言語の一般的な読み方（配列と境界、整数の扱い）は教材内の早見表と各問の材料だけで解ける形にする。
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+learning_goals:
+- 疑似Cの断片で、引数の型とNULLチェックの位置から、書き込みや読み取りが実行される前に返るかどうかを読み分けられる
+- 配列の添字と <= / < の違いから、終端NULの書き込み位置が配列の内側か外側かを判断できる
+- 文字数に終端NULの1バイトを足した必要量を数え、ちょうど収まる場合と1バイトはみ出す場合を区別できる
+- 符号付きの len と符号なしの cap の比較で変換の向きを見分け、負の len が memcpy の長さで大きな値になることを説明できる
+- ループ条件の <= が実行回数に与える影響を数え、読み取り側と書き込み側のどちらがはみ出すかを区別できる
+- 「書こうとした文字数」を返す関数の戻り値を容量(cap)と比べ、確認していない場合に切り捨てられた内容が dst に残ることを読み分けられる
+- "&& と || の短絡評価により、NULLチェックのあとでないと読まれない式を区別できる"
+- 複数のガード条件と戻り値のコードの順番を追い、境界にちょうど当てはまる入力でコピーが実行されないことを判断できる
+prerequisites:
+- ipa-secure-c-danger（C言語の危険な関数と安全な代替。書き込み先の上限、終端NUL込みの長さ計算が前提）
+- ipa-secure-c-integer（C言語の整数問題。符号付きと符号なしの比較・変換が前提）
+- 断片は実際の逆コンパイラの出力ではなく、型・分岐・コピー呼び出しだけを残した教材用の疑似Cであり、特定製品の仕様や画面手順として示すものではない
+- C言語の一般的な読み方（配列の添字、文字列の長さと終端NUL、符号なし型への変換、短絡評価）は教材内の早見表で示すため、それ以外の追加の前提知識は不要である
+input_rules:
+- 'choice 型。単一選択（multiple: false）では選択肢を1つ選んで「回答」ボタンを押す'
+- 未選択のときは判定しない。選択を書き直したら、その問題の判定は消える
+- 選択中の表示は正誤を示唆しない中立の色にする
+- 教材の断片・文字列・数値はすべて架空である。実際の逆コンパイラの出力や特定製品の手順は示さない
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    below_header: role=status の読み上げ領域を1か所だけ置き、直近の判定結果を書く
+    left: guidance（折りたたみ可・初回は開いた状態）/ 前提知識などの閉じた案内 / 問題8問（断片・選択肢・回答ボタン・判定・選んだ選択肢の理由・ヒント・解答を見る・解説）
+    right: task checklist（達成状況の反映）+ 疑似Cの読み方の早見表（折りたたみ）
+  style: dark palette, no external assets
+  feedback: choice 型。各問の容器に data-task、選べる要素に data-choice（単一選択はラジオ）、判定結果の要素に data-result を付け、「回答」ボタンで判定し「○ 正解」/「✕ 不正解」を文字でも出す。不正解のときは選んだ選択肢ごとに choices[].why を1行ずつ出す。未選択では判定せず、選択を書き直すと判定は消える。選択中の色は正誤を示唆しない中立色にする。正解と解説は、正解したあとか「解答を見る」を押したときに出す。解答を見てから達成した問題は「解答後」として達成数とタスク一覧で区別する。リセットで選択・判定・ヒントの開閉を最初に戻す。進捗は保存しない。
+tasks:
+  - id: null-out-before-write
+    type: choice
+    multiple: false
+    prompt: 書き込み先がNULLのときに起きることとして正しいものを選ぶ
+    material: "疑似Cの断片です。int func_a(const char *src, int *out) { if (src == NULL) return -1; if (out == NULL) return -1; *out = src[0]; return 0; } 呼び出し側は src が「A...」を指し、out は NULL です。"
+    hint: 2つ目の if が、*out への書き込みより前にあるか後にあるかを見ます。
+    explanation: "正解は b です。out が NULL のとき、2つ目の条件で -1 が返り、*out = src[0]; には到達しません。そのため、この書き込みで異常な動作は起きず、-1 が返ります。"
+    choices:
+      - key: a
+        text: 書き込みの後にNULLチェックがあるため、*out へ src[0] を書いてから -1 を返す
+        why: NULLチェックは書き込みより前にあり、NULLのときはそこで返ります。*out へ書く文には到達しません。
+      - key: b
+        text: "-1 を返し、*out への書き込みは行われず、呼び出し側に失敗が伝わる"
+        why: 2つ目のifで先に返すため、*out への書き込みには到達しません。
+      - key: c
+        text: 0 を返し、書き込みだけが省略されて成功になる
+        why: 返される値は0ではなく -1 です。成功として扱う形ではありません。
+      - key: d
+        text: NULLチェックはあるが、*out への書き込みを止める効果はない
+        why: チェックが書き込みより前にあり、NULLのときはそこで返ります。
+    accept:
+      - b
+    reject:
+      - a
+      - c
+      - d
+  - id: inclusive-bound-nul-write
+    type: choice
+    multiple: false
+    prompt: len が16のときに起きることとして正しいものを選ぶ
+    material: "疑似Cの断片です。dst は char dst[16] で、len は終端NULを含まない文字数です。int func_b(char *dst, const char *src, unsigned int len) { if (len <= 16) { memcpy(dst, src, len); dst[len] = '\\0'; } else return -1; return 0; } len は16で、src には16文字が入っています。"
+    hint: "<= は等しい場合を含むことと、dst[len] の位置が配列のどこかを見ます。"
+    explanation: "正解は c です。len は16で、16 <= 16 を満たすためコピーが実行されます。次に dst[16] へ終端NULを書きますが、char dst[16] の要素は dst[0] から dst[15] までで、dst[16] は1バイト範囲外です。"
+    choices:
+      - key: a
+        text: 条件を満たさず、コピーは行われずに -1 が返る
+        why: 条件は <= で、16 は等しい場合を含むため満たします。排除されません。
+      - key: b
+        text: 条件を満たし、終端NULは dst[15] へ書かれて16バイト内に収まる
+        why: 書かれる位置は dst[len]、つまり dst[16] です。最後の要素は dst[15] で、位置が1ずれています。
+      - key: c
+        text: 条件を満たし、dst[16] へ終端NULを書くため1バイト範囲外にはみ出す
+        why: 16 <= 16 でコピーが実行され、dst[16] は配列の要素の外です。
+      - key: d
+        text: 条件を満たしてコピーされるが、終端NULの書き込みは行われない
+        why: "dst[len] へ '\\0' を書く文が条件の中にあり、実行されます。"
+    accept:
+      - c
+    reject:
+      - a
+      - b
+      - d
+  - id: signed-len-cast-size
+    type: choice
+    multiple: false
+    prompt: len が -4、cap が8のときに起きることとして正しいものを選ぶ
+    material: "疑似Cの断片です。dst の容量は cap バイトです。int func_c(char *dst, const char *src, int len, unsigned int cap) { if (len > (int)cap) return -1; memcpy(dst, src, len); return 0; } len は -4、cap は8です。"
+    hint: 比較の時点で len と cap がどちらの型で比べられているかを見ます。次に、memcpy の長さが何型で受け取られるかを考えます。
+    explanation: "正解は d です。(int)cap により比較は符号付きで行われ、-4 > 8 は偽です。そのため memcpy が呼ばれます。memcpy の長さは符号なし型で受け取られるため、負の len は大きな符号なし値に変換され、8バイトの dst へ収まる長さにはなりません。"
+    choices:
+      - key: a
+        text: len = -4 は cap = 8 より大きい値に変換され、比較で弾かれて -1 が返る
+        why: (int)cap のため比較は符号付きで行われます。符号なし変換が起きるのはこの後、memcpy の引数です。
+      - key: b
+        text: 比較は通過するが、len = -4 は4バイトの長さとして memcpy に渡される
+        why: 絶対値に変換されるわけではありません。符号なし型では大きな値になります。
+      - key: c
+        text: 比較は通過するが、len = -4 は0に変換されて何もコピーされない
+        why: 0への変換ではありません。負の値は符号なし型では大きな値に変換されます。
+      - key: d
+        text: 比較は通過し、memcpy では len が大きな符号なし値に変換される
+        why: -4 > 8 は符号付き比較では偽で、memcpy の長さでは大きな符号なし値に変換されます。
+    accept:
+      - d
+    reject:
+      - a
+      - b
+      - c
+  - id: exact-fit-with-nul
+    type: choice
+    multiple: false
+    prompt: 12バイトの dst への strcpy の結果として正しいものを選ぶ
+    material: "疑似Cの断片です。char dst[12]; char src[] = \"ABCDEFGHIJK\"; strcpy(dst, src); src は11文字です。"
+    hint: src の文字数だけでなく、strcpy が最後に書くものまで含めて、必要な量を考えます。
+    explanation: "正解は a です。src は11文字で、strcpy は11文字と終端NULを書きます。必要な量は12バイトで、12バイトの dst にちょうど収まります。ただし、12バイト目を使い切っているため、もう1文字を入れる余りはありません。"
+    choices:
+      - key: a
+        text: 11文字と終端NULの12バイトが書かれ、12バイトの dst にちょうど収まる
+        why: 11文字にNUL1バイトを足すと12バイトで、配列12バイトにちょうど収まります。
+      - key: b
+        text: 11文字が入り1バイト余るため、あと1文字を入れて文字列を伸ばせる
+        why: 最後の1バイトは終端NULが使うため、文字を入れる余りはありません。
+      - key: c
+        text: 12文字にNULを足した13バイトを書く形になり、12バイトの dst を1バイトはみ出す
+        why: 書かれる文字は11文字で、12バイト目は文字ではなく終端NULです。
+      - key: d
+        text: 11文字だけが書かれ、12バイト目には終端NULも書かれない
+        why: strcpy は最後に終端NULも書きます。NULが書かれない形ではありません。
+    accept:
+      - a
+    reject:
+      - b
+      - c
+      - d
+  - id: loop-inclusive-dst-write
+    type: choice
+    multiple: false
+    prompt: ループで実行される書き込みとして正しいものを選ぶ
+    material: "疑似Cの断片です。char dst[8]; char src[9] = \"ABCDEFGH\"; (src[8] は終端NULです) unsigned int len = 8; for (unsigned int i = 0; i <= len; i++) dst[i] = src[i];"
+    hint: 条件を満たす i の範囲を数えます。書き込み先 dst と読み取り元 src で、配列の大きさが違う点にも注意します。
+    explanation: "正解は b です。i は0から8まで動き、ループは9回実行されます。i = 8 のとき src[8] は終端NULで、要素9個の src の範囲内ですが、書き込み先の dst[8] は、要素が8個の dst の範囲外です。そのため、終端NULを書く1回分がはみ出します。"
+    choices:
+      - key: a
+        text: i は0から7まで動き、8回の書き込みで要素8個の dst に収まる
+        why: 条件は <= のため、i = 8 も満たして9回実行されます。
+      - key: b
+        text: i は0から8まで動き、dst[8] への書き込みが1要素分はみ出す
+        why: 9回実行され、要素が8個の dst に対して dst[8] へ書くため範囲外です。
+      - key: c
+        text: i = 8 で src[8] を読むため読み取り側がはみ出し、書き込みは収まる
+        why: src[8] は要素9個の src の範囲内です。はみ出すのは書き込み先の dst[8] です。
+      - key: d
+        text: i = 8 の回では終端NULだけが書かれるため、はみ出しにはならない
+        why: 書かれる値が終端NULでも、書き込み位置の dst[8] が範囲外である点は変わりません。
+    accept:
+      - b
+    reject:
+      - a
+      - c
+      - d
+  - id: ignored-would-be-return
+    type: choice
+    multiple: false
+    prompt: r と dst の状態として正しいものを選ぶ
+    material: "疑似Cの断片です。func_f(dst, cap, ...) は dst へ最大 cap バイトを書き、戻り値として「NULを除いて書こうとした文字数」を返します。func_f は入りきらない場合、先頭から cap-1 文字で切り捨て、最後にNULを書きます。char dst[16]; char name[] = \"ABCDEFGHIJ\"; (10文字) int id = 12345; (5桁) int r = func_f(dst, sizeof dst, name, id); 書式は name のあとに「-」と id を続ける形で、r の確認はしていません。"
+    hint: 戻り値が実際に書いた長さか、書こうとした長さかを材料で確認し、dst の容量と比べます。
+    explanation: "正解は a です。書こうとした文字数は10文字と「-」1文字と5桁で16文字です。dst には先頭15文字と終端NULが入り、戻り値 r は16になります。戻り値16が sizeof dst(16)以上であることは切り捨てを示しますが、コードは r を確認していないため、切り捨てられた内容が dst に残ります。"
+    choices:
+      - key: a
+        text: r は16で、dst には先頭15文字とNULが入り、r を確認していないため切り捨てられた内容が dst に残る
+        why: 書こうとした16文字に対し、入るのは15文字とNULです。戻り値16は切り捨てを示しますが、確認されていません。
+      - key: b
+        text: r は15で、dst には先頭15文字とNULが入り、r と16を比べれば切り捨てに気づける
+        why: 戻り値は実際に書いた15ではなく、書こうとした16です。数値が1ずれています。
+      - key: c
+        text: r は16で、dst には16文字すべてとNULが入るため、文字列は切り捨てられずに使える
+        why: 16文字とNULには17バイト必要で、容量16バイトの dst には入りません。
+      - key: d
+        text: r は16で、16以上はエラーとして扱われ、dst は使われない
+        why: 戻り値16はエラーコードではなく、書こうとした文字数です。func_f は入りきらない場合に切り捨てて書きます。
+    accept:
+      - a
+    reject:
+      - b
+      - c
+      - d
+  - id: short-circuit-null-guard
+    type: choice
+    multiple: false
+    prompt: s が NULL のときに起きることとして正しいものを選ぶ
+    material: "疑似Cの断片です。int func_g(const char *s) { if (s != NULL && s[0] != '\\0') return s[0]; return -1; } s は NULL です。"
+    hint: "&& の評価の仕方と、条件を満たさない場合の return を確認します。"
+    explanation: "正解は c です。s != NULL は偽のため、&& の右側は評価されず、s[0] は読まれません。条件全体は偽になり、最後の return -1; が実行されます。"
+    choices:
+      - key: a
+        text: s[0] を読もうとして異常な動作になり、-1 は返らない
+        why: 左側が偽のとき右側は評価されないため、s[0] には到達しません。
+      - key: b
+        text: 右側は評価されないが、戻り値は0になって成功として扱われる
+        why: 右側が評価されない点は合っていますが、返される値は最後の -1 です。
+      - key: c
+        text: 右側は評価されず、s[0] は読まれずに、戻り値は -1 になる
+        why: 左側が偽で右側は評価されず、条件の外の return -1; が実行されます。
+      - key: d
+        text: 両側が評価されるため s[0] を読み、NULL の場合はその値が返る
+        why: "&& は左側が偽のとき右側を評価しません。s[0] の読み取りは起きません。"
+    accept:
+      - c
+    reject:
+      - a
+      - b
+      - d
+  - id: guard-return-code-boundary
+    type: choice
+    multiple: false
+    prompt: cap が8で src が8文字のときに起きることとして正しいものを選ぶ
+    material: "疑似Cの断片です。int func_h(char *dst, unsigned int cap, const char *src) { if (dst == NULL || src == NULL || cap == 0) return -1; if (strlen(src) >= cap) return -2; strcpy(dst, src); return 0; } dst は NULL ではなく、cap は dst の容量で8、src は「ABCDEFGH」の8文字です。"
+    hint: 最初の if から順に、どの条件に当てはまるかを確認します。
+    explanation: "正解は d です。dst と src は NULL ではなく、cap も0ではないため、最初の if には当てはまりません。次に strlen(src) は8で、8 >= 8 を満たすため、strcpy は実行されずに -2 が返ります。8文字を入れるには終端NULと合わせて9バイト必要で、cap の8バイトには収まりません。"
+    choices:
+      - key: a
+        text: 最初の条件に当てはまるため、長さによらず -1 が返る
+        why: dst も src も NULL ではなく cap は8のため、最初の if には当てはまりません。
+      - key: b
+        text: 0 が返り、8文字とNULが cap = 8 の中に収まる
+        why: 2つ目の条件で -2 が返り、strcpy には到達しません。また、8文字とNULには9バイト必要です。
+      - key: c
+        text: 0 が返るが、dst[8] への書き込みで1バイトはみ出す
+        why: はみ出す前に止まる形で、条件は > ではなく >= です。8 >= 8 で -2 が返ります。
+      - key: d
+        text: "-2 が返り、strcpy は実行されず、dst への書き込みは行われない"
+        why: 最初の条件には当てはまらず、8 >= 8 の2つ目の条件で -2 が返ります。
+    accept:
+      - d
+    reject:
+      - a
+      - b
+      - c
+review:
+  compared_with: "比べる本物の逆コンパイラ出力はない。断片はすべて教材用の疑似Cであり、実際の逆コンパイラの出力の再利用や特定製品の画面・手順を示すものではない。各問は教材内の早見表と各問の材料だけで解ける形にし、index.html の TASKS と spec.yaml の tasks を突き合わせて、prompt・material・hint・explanation・choices（key・text・why）・accept・reject が一致することを静的に確認した"
+  screen: "統合後の npm run verify でこの教材のブラウザテストを通した（幅375pxのはみ出しなし）。点検担当の指摘を直した後の確認であり、初めての人に解いてもらうことはしていない"
+  not_checked: "統合後のnpm run verify と catalog.jsonl・コース登録後の検査、ブラウザでの表示（幅375pxのはみ出しを含む）、実際の逆コンパイラや製品での動作、スクリーンリーダーでの読み上げには未確認"

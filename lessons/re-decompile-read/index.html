@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>疑似Cの読み方: 逆コンパイル結果に似せた断片から引数と境界チェックを読む</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:var(--accent);background:#12233d;box-shadow:inset 0 0 0 1px var(--accent)}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:var(--accent);font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:var(--accent);width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>疑似Cの読み方: 逆コンパイル結果に似せた断片から引数と境界チェックを読む <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary><p><strong>できるようになること:</strong> 疑似Cの断片から、引数と戻り値、境界チェックの有無、コピーする長さの数え方を読み分けられるようになります。</p><p><strong>進め方:</strong> 各問の断片と呼び出し側の条件を読み、選択肢を1つ選んで「回答」を押し、正誤と理由を確認します。</p><p><strong>解く順番:</strong> 順不同です。初めての方は1問目から順に解くのがおすすめです。</p></details>
+    <details id="pre" class="card guide">
+      <summary>前提知識・回答の決まり・記録について</summary><p><strong>前提知識:</strong> 先に「C言語の危険な関数と安全な代替」と「C言語の整数問題（溢れ・符号なしの罠・暗黙の変換）」を終えておくと取り組みやすくなります。この教材の断片は実際の逆コンパイラの出力ではなく、型・分岐・コピー呼び出しだけを残した教材用の疑似Cです。実際の製品の画面や手順は扱いません。</p><p><strong>回答の決まり:</strong> 1つ選ぶ問では選択肢を1つ選んで「回答」ボタンを押します。何も選んでいないときは判定しません。選択を書き直すと、その問題の判定は消えます。不正解のときは、選んだ選択肢ごとに理由が1行ずつ表示されます。</p><p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。</p></details>
+    <section>
+      <h2>問題（8問。1つ選ぶ問が8問）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>疑似Cの読み方の早見表</summary><p><strong>配列と添字:</strong> char dst[N] の要素は dst[0] から dst[N-1] までで、dst[N] は範囲外です。条件の &lt;= は等しい場合を含み、&lt; は含みません。</p><p><strong>文字列の長さ:</strong> 終端NULを除いた文字数を len とすると、文字列全体を入れるには len + 1 バイトが必要です。dst[len] へ終端NULを書く形では、その位置も配列の中にある必要があります。</p><p><strong>比較と変換:</strong> int の len と unsigned int の cap を比べるときは、変換の向きを見ます。memcpy の長さは符号なし型で受け取るため、負の int は大きな符号なし値に変換されます。</p><p><strong>短絡評価:</strong> &amp;&amp; は左側が偽なら右側を評価せず、|| は左側が真なら右側を評価しません。NULLチェックの位置で、次に読む式が実行されるかどうかが変わります。</p><p><strong>戻り値:</strong> 問題文に「NULを除いて書こうとした文字数」を返すと示された関数では、その値が容量(cap)以上なら入りきらなかったことを示します。</p></details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [{"id":"null-out-before-write","multiple":false,"accept":["b"],"reject":["a","c","d"],"prompt":"書き込み先がNULLのときに起きることとして正しいものを選ぶ","material":"疑似Cの断片です。int func_a(const char *src, int *out) { if (src == NULL) return -1; if (out == NULL) return -1; *out = src[0]; return 0; } 呼び出し側は src が「A...」を指し、out は NULL です。","hint":"2つ目の if が、*out への書き込みより前にあるか後にあるかを見ます。","explanation":"正解は b です。out が NULL のとき、2つ目の条件で -1 が返り、*out = src[0]; には到達しません。そのため、この書き込みで異常な動作は起きず、-1 が返ります。","choices":[{"key":"a","text":"書き込みの後にNULLチェックがあるため、*out へ src[0] を書いてから -1 を返す","why":"NULLチェックは書き込みより前にあり、NULLのときはそこで返ります。*out へ書く文には到達しません。"},{"key":"b","text":"-1 を返し、*out への書き込みは行われず、呼び出し側に失敗が伝わる","why":"2つ目のifで先に返すため、*out への書き込みには到達しません。"},{"key":"c","text":"0 を返し、書き込みだけが省略されて成功になる","why":"返される値は0ではなく -1 です。成功として扱う形ではありません。"},{"key":"d","text":"NULLチェックはあるが、*out への書き込みを止める効果はない","why":"チェックが書き込みより前にあり、NULLのときはそこで返ります。"}]},{"id":"inclusive-bound-nul-write","multiple":false,"accept":["c"],"reject":["a","b","d"],"prompt":"len が16のときに起きることとして正しいものを選ぶ","material":"疑似Cの断片です。dst は char dst[16] で、len は終端NULを含まない文字数です。int func_b(char *dst, const char *src, unsigned int len) { if (len <= 16) { memcpy(dst, src, len); dst[len] = '\\0'; } else return -1; return 0; } len は16で、src には16文字が入っています。","hint":"<= は等しい場合を含むことと、dst[len] の位置が配列のどこかを見ます。","explanation":"正解は c です。len は16で、16 <= 16 を満たすためコピーが実行されます。次に dst[16] へ終端NULを書きますが、char dst[16] の要素は dst[0] から dst[15] までで、dst[16] は1バイト範囲外です。","choices":[{"key":"a","text":"条件を満たさず、コピーは行われずに -1 が返る","why":"条件は <= で、16 は等しい場合を含むため満たします。排除されません。"},{"key":"b","text":"条件を満たし、終端NULは dst[15] へ書かれて16バイト内に収まる","why":"書かれる位置は dst[len]、つまり dst[16] です。最後の要素は dst[15] で、位置が1ずれています。"},{"key":"c","text":"条件を満たし、dst[16] へ終端NULを書くため1バイト範囲外にはみ出す","why":"16 <= 16 でコピーが実行され、dst[16] は配列の要素の外です。"},{"key":"d","text":"条件を満たしてコピーされるが、終端NULの書き込みは行われない","why":"dst[len] へ '\\0' を書く文が条件の中にあり、実行されます。"}]},{"id":"signed-len-cast-size","multiple":false,"accept":["d"],"reject":["a","b","c"],"prompt":"len が -4、cap が8のときに起きることとして正しいものを選ぶ","material":"疑似Cの断片です。dst の容量は cap バイトです。int func_c(char *dst, const char *src, int len, unsigned int cap) { if (len > (int)cap) return -1; memcpy(dst, src, len); return 0; } len は -4、cap は8です。","hint":"比較の時点で len と cap がどちらの型で比べられているかを見ます。次に、memcpy の長さが何型で受け取られるかを考えます。","explanation":"正解は d です。(int)cap により比較は符号付きで行われ、-4 > 8 は偽です。そのため memcpy が呼ばれます。memcpy の長さは符号なし型で受け取られるため、負の len は大きな符号なし値に変換され、8バイトの dst へ収まる長さにはなりません。","choices":[{"key":"a","text":"len = -4 は cap = 8 より大きい値に変換され、比較で弾かれて -1 が返る","why":"(int)cap のため比較は符号付きで行われます。符号なし変換が起きるのはこの後、memcpy の引数です。"},{"key":"b","text":"比較は通過するが、len = -4 は4バイトの長さとして memcpy に渡される","why":"絶対値に変換されるわけではありません。符号なし型では大きな値になります。"},{"key":"c","text":"比較は通過するが、len = -4 は0に変換されて何もコピーされない","why":"0への変換ではありません。負の値は符号なし型では大きな値に変換されます。"},{"key":"d","text":"比較は通過し、memcpy では len が大きな符号なし値に変換される","why":"-4 > 8 は符号付き比較では偽で、memcpy の長さでは大きな符号なし値に変換されます。"}]},{"id":"exact-fit-with-nul","multiple":false,"accept":["a"],"reject":["b","c","d"],"prompt":"12バイトの dst への strcpy の結果として正しいものを選ぶ","material":"疑似Cの断片です。char dst[12]; char src[] = \"ABCDEFGHIJK\"; strcpy(dst, src); src は11文字です。","hint":"src の文字数だけでなく、strcpy が最後に書くものまで含めて、必要な量を考えます。","explanation":"正解は a です。src は11文字で、strcpy は11文字と終端NULを書きます。必要な量は12バイトで、12バイトの dst にちょうど収まります。ただし、12バイト目を使い切っているため、もう1文字を入れる余りはありません。","choices":[{"key":"a","text":"11文字と終端NULの12バイトが書かれ、12バイトの dst にちょうど収まる","why":"11文字にNUL1バイトを足すと12バイトで、配列12バイトにちょうど収まります。"},{"key":"b","text":"11文字が入り1バイト余るため、あと1文字を入れて文字列を伸ばせる","why":"最後の1バイトは終端NULが使うため、文字を入れる余りはありません。"},{"key":"c","text":"12文字にNULを足した13バイトを書く形になり、12バイトの dst を1バイトはみ出す","why":"書かれる文字は11文字で、12バイト目は文字ではなく終端NULです。"},{"key":"d","text":"11文字だけが書かれ、12バイト目には終端NULも書かれない","why":"strcpy は最後に終端NULも書きます。NULが書かれない形ではありません。"}]},{"id":"loop-inclusive-dst-write","multiple":false,"accept":["b"],"reject":["a","c","d"],"prompt":"ループで実行される書き込みとして正しいものを選ぶ","material":"疑似Cの断片です。char dst[8]; char src[9] = \"ABCDEFGH\"; (src[8] は終端NULです) unsigned int len = 8; for (unsigned int i = 0; i <= len; i++) dst[i] = src[i];","hint":"条件を満たす i の範囲を数えます。書き込み先 dst と読み取り元 src で、配列の大きさが違う点にも注意します。","explanation":"正解は b です。i は0から8まで動き、ループは9回実行されます。i = 8 のとき src[8] は終端NULで、要素9個の src の範囲内ですが、書き込み先の dst[8] は、要素が8個の dst の範囲外です。そのため、終端NULを書く1回分がはみ出します。","choices":[{"key":"a","text":"i は0から7まで動き、8回の書き込みで要素8個の dst に収まる","why":"条件は <= のため、i = 8 も満たして9回実行されます。"},{"key":"b","text":"i は0から8まで動き、dst[8] への書き込みが1要素分はみ出す","why":"9回実行され、要素が8個の dst に対して dst[8] へ書くため範囲外です。"},{"key":"c","text":"i = 8 で src[8] を読むため読み取り側がはみ出し、書き込みは収まる","why":"src[8] は要素9個の src の範囲内です。はみ出すのは書き込み先の dst[8] です。"},{"key":"d","text":"i = 8 の回では終端NULだけが書かれるため、はみ出しにはならない","why":"書かれる値が終端NULでも、書き込み位置の dst[8] が範囲外である点は変わりません。"}]},{"id":"ignored-would-be-return","multiple":false,"accept":["a"],"reject":["b","c","d"],"prompt":"r と dst の状態として正しいものを選ぶ","material":"疑似Cの断片です。func_f(dst, cap, ...) は dst へ最大 cap バイトを書き、戻り値として「NULを除いて書こうとした文字数」を返します。func_f は入りきらない場合、先頭から cap-1 文字で切り捨て、最後にNULを書きます。char dst[16]; char name[] = \"ABCDEFGHIJ\"; (10文字) int id = 12345; (5桁) int r = func_f(dst, sizeof dst, name, id); 書式は name のあとに「-」と id を続ける形で、r の確認はしていません。","hint":"戻り値が実際に書いた長さか、書こうとした長さかを材料で確認し、dst の容量と比べます。","explanation":"正解は a です。書こうとした文字数は10文字と「-」1文字と5桁で16文字です。dst には先頭15文字と終端NULが入り、戻り値 r は16になります。戻り値16が sizeof dst(16)以上であることは切り捨てを示しますが、コードは r を確認していないため、切り捨てられた内容が dst に残ります。","choices":[{"key":"a","text":"r は16で、dst には先頭15文字とNULが入り、r を確認していないため切り捨てられた内容が dst に残る","why":"書こうとした16文字に対し、入るのは15文字とNULです。戻り値16は切り捨てを示しますが、確認されていません。"},{"key":"b","text":"r は15で、dst には先頭15文字とNULが入り、r と16を比べれば切り捨てに気づける","why":"戻り値は実際に書いた15ではなく、書こうとした16です。数値が1ずれています。"},{"key":"c","text":"r は16で、dst には16文字すべてとNULが入るため、文字列は切り捨てられずに使える","why":"16文字とNULには17バイト必要で、容量16バイトの dst には入りません。"},{"key":"d","text":"r は16で、16以上はエラーとして扱われ、dst は使われない","why":"戻り値16はエラーコードではなく、書こうとした文字数です。func_f は入りきらない場合に切り捨てて書きます。"}]},{"id":"short-circuit-null-guard","multiple":false,"accept":["c"],"reject":["a","b","d"],"prompt":"s が NULL のときに起きることとして正しいものを選ぶ","material":"疑似Cの断片です。int func_g(const char *s) { if (s != NULL && s[0] != '\\0') return s[0]; return -1; } s は NULL です。","hint":"&& の評価の仕方と、条件を満たさない場合の return を確認します。","explanation":"正解は c です。s != NULL は偽のため、&& の右側は評価されず、s[0] は読まれません。条件全体は偽になり、最後の return -1; が実行されます。","choices":[{"key":"a","text":"s[0] を読もうとして異常な動作になり、-1 は返らない","why":"左側が偽のとき右側は評価されないため、s[0] には到達しません。"},{"key":"b","text":"右側は評価されないが、戻り値は0になって成功として扱われる","why":"右側が評価されない点は合っていますが、返される値は最後の -1 です。"},{"key":"c","text":"右側は評価されず、s[0] は読まれずに、戻り値は -1 になる","why":"左側が偽で右側は評価されず、条件の外の return -1; が実行されます。"},{"key":"d","text":"両側が評価されるため s[0] を読み、NULL の場合はその値が返る","why":"&& は左側が偽のとき右側を評価しません。s[0] の読み取りは起きません。"}]},{"id":"guard-return-code-boundary","multiple":false,"accept":["d"],"reject":["a","b","c"],"prompt":"cap が8で src が8文字のときに起きることとして正しいものを選ぶ","material":"疑似Cの断片です。int func_h(char *dst, unsigned int cap, const char *src) { if (dst == NULL || src == NULL || cap == 0) return -1; if (strlen(src) >= cap) return -2; strcpy(dst, src); return 0; } dst は NULL ではなく、cap は dst の容量で8、src は「ABCDEFGH」の8文字です。","hint":"最初の if から順に、どの条件に当てはまるかを確認します。","explanation":"正解は d です。dst と src は NULL ではなく、cap も0ではないため、最初の if には当てはまりません。次に strlen(src) は8で、8 >= 8 を満たすため、strcpy は実行されずに -2 が返ります。8文字を入れるには終端NULと合わせて9バイト必要で、cap の8バイトには収まりません。","choices":[{"key":"a","text":"最初の条件に当てはまるため、長さによらず -1 が返る","why":"dst も src も NULL ではなく cap は8のため、最初の if には当てはまりません。"},{"key":"b","text":"0 が返り、8文字とNULが cap = 8 の中に収まる","why":"2つ目の条件で -2 が返り、strcpy には到達しません。また、8文字とNULには9バイト必要です。"},{"key":"c","text":"0 が返るが、dst[8] への書き込みで1バイトはみ出す","why":"はみ出す前に止まる形で、条件は > ではなく >= です。8 >= 8 で -2 が返ります。"},{"key":"d","text":"-2 が返り、strcpy は実行されず、dst への書き込みは行われない","why":"最初の条件には当てはまらず、8 >= 8 の2つ目の条件で -2 が返ります。"}]}];
+/* TASKS:END */
+
+const UI = { material:"場面: ", single:"1つ選ぶ", multi:"あてはまるものをすべて選ぶ" };
+
+/* shared:choice begin */
+// choice 型の共通部品。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。
+// 教材側で TASKS と UI = { material, single, multi } を先に定義する。
+function sameKeys(a, b){
+  return [...a].sort().join(",") === [...b].sort().join(",");
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? UI.multi : UI.single);
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, UI.material), [].concat(task.material).join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+/* shared:end */
+</script>
+<script>document.getElementById("reset").addEventListener("click", () => { document.getElementById("pre").open = false; });</script>
+</body>
+</html>

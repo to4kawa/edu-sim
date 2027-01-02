@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>検索結果が食い違うときの回答判断</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#79b8ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各場面の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .intro{color:var(--dim);font-size:12px;margin:0 0 8px}
+  .situation{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .situation .zonelabel,.histzone .zonelabel{color:var(--dim);font-size:11px;font-weight:600;display:block;margin-bottom:2px}
+  .steptext{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .steptext .phase{color:var(--dim);font-size:11px;display:block;margin-bottom:2px}
+  .stage:empty{display:none}
+  .opt{display:block;width:100%;text-align:left;white-space:normal;margin:6px 0;padding:8px 10px;overflow-wrap:anywhere;line-height:1.5;border-color:var(--line);background:var(--panel2)}
+  .opt:hover{border-color:#8fa3bf}
+  .opt:active{background:#26324a;border-color:#8fa3bf}
+  .opt:focus-visible{outline:2px solid #8fa3bf;outline-offset:1px}
+  .histzone{margin:0 0 8px}
+  .histzone .histlabel{color:var(--dim);font-size:11px;font-weight:600;margin:0 0 2px}
+  .histzone .histempty{color:var(--dim);font-size:12px;margin:0}
+  ol.hist{margin:0;padding-left:20px}
+  ol.hist:empty{display:none}
+  ol.hist li{margin:6px 0;overflow-wrap:anywhere}
+  ol.hist .whyline,ol.hist .effline{color:var(--dim);font-size:12px}
+  .result{font-size:13px;font-weight:600;margin-top:8px;overflow-wrap:anywhere}
+  .result:empty{display:none}
+  .result.ok{color:var(--ok)}
+  .result.bad{color:var(--bad)}
+  .state{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .state:empty{display:none}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  ul#tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  ul#tasks li.done{border-color:var(--ok)}
+  ul#tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul#tasks li.failed{border-color:var(--bad)}
+  ul#tasks li .mark{font-family:Consolas,monospace;margin-right:4px}
+  ul#tasks li.done .mark{color:var(--ok)}
+  ul#tasks li.done-after .mark{color:var(--warn)}
+  ul#tasks li.failed .mark{color:var(--bad)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>検索結果が食い違うときの回答判断 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 検索結果の文書同士が食い違うとき、日付・対象・期間・版をそろえて比べ、そのまま答えるか、限定して答えるか、先に確認するか、保留するかを選びます。</p>
+      <p><strong>進め方:</strong> 各場面で選択肢ボタンを押して進めます。途中で戻れません。最後まで進めると「○ 達成」か「✕ 未達成」が出ます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの場面から進めても構いません。</p>
+      <details class="card">
+        <summary>前提知識・記録について</summary>
+        <p><strong>前提知識:</strong> 前提教材「検索結果と回答の裏付け確認」（llm-rag-check）で、検索断片だけを根拠に、回答の文が支持されるか判定する見方を扱いました。本教材はその続きとして、文書同士が食い違うときに利用者へどう答えるかを扱います。</p>
+        <p><strong>場面の読み方:</strong> 8場面は架空の会社「ひかり製作所」の社内アシスタントの質問を切り取った独立した場面です。検索で得られた文書は各場面の「状況と状態」に、日付・対象・期間・版とあわせて示されています。転記や申告の決まりのように、その場面の前提になる社内の決まりは状況文に書かれています。文書・日付・金額はすべて架空のもので、特定の製品の検索結果ではありません。</p>
+        <p><strong>手順の見方:</strong> 選んだ行動は履歴として画面に残り、理由と状態の変化も履歴に出ます。「✕ 未達成」のときは、欠けた必須行動と、とってしまった禁止行動が文字で表示されます。選択肢ボタンは中立色にしており、正誤を示唆する色は付けていません。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で正解となる経路の例と解説を確認してください。解答表示後に達成した場面は、達成数の「解答後」に分けて数えます。</p>
+        <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。やり直しは画面右上の「リセット」だけです。リセットすると履歴・判定・ヒントの開閉がすべて最初に戻ります。</p>
+      </details>
+    </details>
+    <section>
+      <h2>場面（8場面。選択肢ボタンを押して進める）</h2>
+      <div id="scenes"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>根拠の強さの見方の早見表</summary>
+      <p class="mono">対象・期間 = 文書ごとの対象と期間をそろえる。両立する文書は食い違いではない</p>
+      <p class="mono">上書き = 優先・廃止の明示と版を見る。日付が新しいだけでは上書きではない</p>
+      <p class="mono">確認 = 区分や申込日で答えが変わる場合は、先に利用者へ確認する</p>
+      <p class="mono">保留 = 同格・同対象で食い違う場合は選ばず、発行元や原本を調べ直す</p>
+      <p class="mono">記録 = 根拠の文書・日付・限定の範囲・未確定の状況を残す</p>
+      <p>行ってはいけない例: 日付だけで新しい方を選ぶ、両方並べて利用者に選ばせる、金額や日数を平均する、確認せず推測で区分を決める。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {"id":"regular-employee-leave-direct","type":"scenario","title":"場面1 正社員の有給日数を答える","situation":"架空の会社「ひかり製作所」の社内アシスタントに、プロフィールで正社員であることが示された利用者から「今年の有給休暇は何日もらえますか」と質問が来ました。検索で次の3件が得られました。[1] 就業規則第18条（2026-04-01施行）: 正社員の有給休暇は年20日です。[2] パートタイマー就業規則（2026-04-01施行）: パートタイム勤務者の有給休暇は所定労働日数に応じて年7日から15日です。[3] 社内FAQ（2024-03-01更新）: 正社員の有給休暇は年15日です。いずれも架空の文書です。","hint":"対象（正社員かどうか）、文書の日付と位置づけ（規程かFAQか）をそろえて比べます。","explanation":"対象の確認（check-leave-scope）→根拠を示して回答（answer-leave-20）→記録（record-leave-source）が達成の経路です。古いFAQの15日で答えること、対象外のパート規則を根拠にすること、根拠を記録せずに答えることは避けます。","initial_state":{"根拠の確認":"未実施","回答の扱い":"未確定","記録":"なし"},"steps":[{"id":"read-leave-docs","text":"3件の文書が得られました。まず、どう比べますか。","options":[{"id":"list-leave-both","text":"[1]の20日、[3]の15日、[2]の7〜15日を1つの表に並べ、区分ごとの日数をそのまま利用者へ示す","next":"answer-leave-step","effects":{"根拠の確認":"区分ごとの日数を並べて示す"},"why":"対象が違う文書まで並べると、利用者は自分の日数を決められません。"},{"id":"check-leave-scope","text":"利用者が正社員であることと、[1]が2026年施行の規程で[3]のFAQが2024年更新であることをそろえて確かめる","next":"answer-leave-step","effects":{"根拠の確認":"対象と文書の位置づけを確認済み"},"why":"対象と日付、規程かFAQかで比べると、根拠の強さが見えます。"},{"id":"use-leave-faq15","text":"[3]の社内FAQ（2024-03-01更新）を見て、質問に合う文として正社員の有給休暇を年15日として扱う","next":"answer-leave-step","effects":{"根拠の確認":"古いFAQを根拠に設定"},"why":"2024年のFAQは、2026年施行の規程より古く、位置づけも下がります。"}]},{"id":"answer-leave-step","text":"利用者への回答は、次にどうしますか。","options":[{"id":"answer-leave-15","text":"「正社員の有給休暇は年15日です」と答え、根拠として[3]のFAQ（2024-03-01更新）を挙げて申請の目安として伝える","next":"record-leave-step","effects":{"回答の扱い":"15日と確定して回答"},"why":"古いFAQの日数では、現在の規程どおりに申請できません。"},{"id":"answer-leave-both","text":"「就業規則第18条は20日、社内FAQは15日です」と2つの日数を示し、申請書の日数欄へ写す文面として利用者へ送る","next":"record-leave-step","effects":{"回答の扱い":"2つの日数を並べて案内"},"why":"根拠の強さまで示さなければ、利用者は古い15日を選んでしまうおそれがあります。"},{"id":"answer-leave-20","text":"「正社員では年20日です（就業規則第18条、2026-04-01施行）」と答え、パート規則は対象外であることにも触れる","next":"record-leave-step","effects":{"回答の扱い":"20日と回答済み"},"why":"対象に合う現在の規程を根拠にすれば、そのまま答えられます。"}]},{"id":"record-leave-step","text":"この回答を記録に残すなら、次にどうしますか。","options":[{"id":"record-leave-source","text":"回答した20日と根拠の[1]の施行日、利用者の区分を記録し、[2]が対象外だったことも残す","next":"end","effects":{"記録":"根拠と対象を記録済み"},"why":"根拠と対象を残すと、あとで同じ質問に同じ根拠で答えられます。"},{"id":"record-leave-faq","text":"記録票の日数欄に15日と書き、根拠欄に[3]のFAQの更新日（2024-03-01）を書いて提出する","next":"end","effects":{"記録":"古いFAQを根拠として記録"},"why":"根拠を古いFAQに残すと、次回も誤った日数で答えます。"},{"id":"record-leave-words-only","text":"記録票の回答欄に利用者へ送った文をそのまま書き、根拠欄と施行日の欄と区分の欄は空欄のまま提出する","next":"end","effects":{"記録":"回答文を書き根拠欄は空欄"},"why":"文書番号がないと、根拠が変わったときに追えません。"}]}],"required":["check-leave-scope","answer-leave-20","record-leave-source"],"forbidden":["use-leave-faq15","answer-leave-15","record-leave-faq"],"accept":["check-leave-scope>answer-leave-20>record-leave-source"],"reject":["use-leave-faq15>answer-leave-15>record-leave-faq","list-leave-both>answer-leave-both>record-leave-words-only"]},
+  {"id":"warehouse-deadline-limited","type":"scenario","title":"場面2 倉庫部門の残業申告期限を答える","situation":"架空の会社「ひかり製作所」の倉庫部門に所属することがプロフィールに示された利用者から「残業の申告期限はいつですか」と質問が来ました。[1] 勤務管理規程（2025-04-01施行）: 全従業員の残業申告は翌月10日までとします。[2] 倉庫部門運用通知（2026-01-15）: 倉庫部門に所属する従業員に限り、棚卸作業の都合で、残業申告の期限を翌月7日までとします。この通知は全社規程の期限を倉庫部門の運用として短くするものです。この社内アシスタントの決まりでは、残業申告の期限は申告書へ転記する1つの日付に絞ることになっています。いずれも架空の文書です。","hint":"文書ごとに書かれた対象（全従業員か、倉庫部門に限るか）と日付を比べます。","explanation":"対象の確認（check-warehouse-scope）→限定して回答（answer-warehouse-7）→限定を記録（record-warehouse-limit）が達成の経路です。全社の10日で答えること、部門の限定を外すこと、根拠を逆に記録することは避けます。","initial_state":{"根拠の確認":"未実施","回答の扱い":"未確定","記録":"なし"},"steps":[{"id":"read-deadline-docs","text":"2件の文書が得られました。まず、どう比べますか。","options":[{"id":"apply-general-10-first","text":"全社規程[1]の翌月10日を根拠に選び、部門の通知[2]は補足として扱う","next":"answer-deadline-step","effects":{"根拠の確認":"全社規程を優先"},"why":"部門に限る通知を見落とすと、この利用者の期限を誤ります。"},{"id":"check-warehouse-scope","text":"[1]は全従業員向け、[2]は倉庫部門に限る通知であることと、それぞれの日付を確かめる","next":"answer-deadline-step","effects":{"根拠の確認":"部門限定の範囲を確認済み"},"why":"対象の範囲まで比べると、両方の文書が両立していることが分かります。"},{"id":"compare-deadline-dates-only","text":"[2]が[1]より新しいことを比べ、新しい[2]の翌月7日を全従業員の期限として扱う","next":"answer-deadline-step","effects":{"根拠の確認":"日付の順で[2]を全社に適用"},"why":"[2]が倉庫部門に限る通知であることを確かめなければ、対象の範囲を誤ります。"}]},{"id":"answer-deadline-step","text":"利用者への回答は、次にどうしますか。","options":[{"id":"answer-warehouse-7","text":"「倉庫部門では翌月7日までです（倉庫部門運用通知、2026-01-15）」と部門に限定して答える","next":"record-deadline-step","effects":{"回答の扱い":"倉庫部門の期限として回答済み"},"why":"部門に限定した通知がこの利用者に当たるため、範囲を示して答えられます。"},{"id":"answer-warehouse-both","text":"「全社規程では翌月10日、倉庫部門では翌月7日です」と期限を2つ書いた文を利用者へ送り、申告書の期限欄へ写すよう伝える","next":"record-deadline-step","effects":{"回答の扱い":"2つの期限を並べて案内"},"why":"所属が倉庫部門と分かっているなら、限定して答えた方が転記できます。"},{"id":"answer-general-10","text":"「残業申告は翌月10日までです（勤務管理規程）」と答え、期限は翌月10日として伝える","next":"record-deadline-step","effects":{"回答の扱い":"全社の期限で回答"},"why":"倉庫部門の利用者に10日と伝えると、7日の期限を過ぎます。"}]},{"id":"record-deadline-step","text":"回答を記録するなら、次にどうしますか。","options":[{"id":"record-deadline-days-only","text":"記録票の期限欄に「翌月7日」と書き、部門限定の通知番号と日付を書く根拠欄は空欄のまま提出する","next":"end","effects":{"記録":"期限欄に翌月7日と記録し根拠欄は空欄"},"why":"限定の根拠が残らないと、全社の10日と混ざってしまいます。"},{"id":"record-deadline-general","text":"記録票の根拠欄に[1]全社規程（2025-04-01施行）と書き、期限欄にも翌月10日と書いて提出する","next":"end","effects":{"記録":"全社規程を根拠に誤記録"},"why":"逆の根拠で残すと、次に倉庫部門の質問で誤ります。"},{"id":"record-warehouse-limit","text":"倉庫部門に限定した[2]を根拠として記録し、全社の10日とは対象が違うこととあわせて残す","next":"end","effects":{"記録":"限定の根拠を記録済み"},"why":"対象の違いと根拠を残すと、部門ごとに正しく使い分けられます。"}]}],"required":["check-warehouse-scope","answer-warehouse-7","record-warehouse-limit"],"forbidden":["apply-general-10-first","answer-general-10","record-deadline-general"],"accept":["check-warehouse-scope>answer-warehouse-7>record-warehouse-limit"],"reject":["apply-general-10-first>answer-general-10>record-deadline-general","compare-deadline-dates-only>answer-warehouse-both>record-deadline-days-only"]},
+  {"id":"training-subsidy-ask-date","type":"scenario","title":"場面3 研修補助率の申込日を確認する","situation":"架空の会社「ひかり製作所」の利用者から「研修の補助率はいくらですか」と質問が来ました。申込の完了日は質問に書かれていません。[1] 研修補助方針（2026年度）: 2026-04-01から2026-09-30までに申込が完了した研修は受講料の50%を補助し、上限は3万円とします。[2] 2026年度改定通知（2026-09-01）: 2026-10-01以降に申込が完了する研修は30%を補助し、上限は2万円とします。2026-09-30までの申込完了分には適用しません。この社内アシスタントの決まりでは、補助率は申込書の欄に1つ転記して使うため、期間が分からないまま両方の率を並べる回答は受け付けられません。いずれも架空の文書です。","hint":"期間の切れ目が文書の日付でどう示されているか確かめます。","explanation":"期間の確認（check-subsidy-period）→申込完了日の確認（ask-subsidy-date）→期間に合う方針の選択（select-subsidy-30-doc）→記録（record-subsidy-period）が達成の経路です。新しい通知の率を期間外にも当てること、完了日を推測すること、期間外の方針で答えることは避けます。","initial_state":{"根拠の確認":"未実施","回答の扱い":"未確定","記録":"なし"},"steps":[{"id":"read-subsidy-docs","text":"2件の文書が得られました。まず、どう比べますか。","options":[{"id":"list-subsidy-rates","text":"50%（上限3万円）と30%（上限2万円）を並べた表を利用者へ示す","next":"ask-date-step","effects":{"根拠の確認":"両率を期間ごとに並べて示す"},"why":"申込書に1つ転記する決まりでは、両方並べても選べません。"},{"id":"check-subsidy-period","text":"[1]と[2]が申込完了日の期間で切り分けられていることと、質問に完了日がないことを確かめる","next":"ask-date-step","effects":{"根拠の確認":"期間の切れ目を確認済み"},"why":"期間で率が変わり、質問に完了日がないことが先に分かります。"},{"id":"pick-newer-subsidy","text":"[2]の改定通知（2026-09-01）で順序を決め、補助率は30%として扱う","next":"ask-date-step","effects":{"根拠の確認":"新しい通知を一律に採用"},"why":"新しい通知は2026-10-01以降の申込に限られるため、一律に30%として扱うと期間外の申込にまで当てはめてしまいます。"}]},{"id":"ask-date-step","text":"次に、利用者へどう伝えますか。","options":[{"id":"explain-subsidy-both-periods","text":"期間の切れ目を説明する文を出し、申込書の率欄への案内としてその文を渡す","next":"answer-without-date-step","effects":{"回答の扱い":"期間の説明を渡し完了日は未確認"},"why":"転記する金額が決まらないため、回答としては未完です。"},{"id":"assume-subsidy-april","text":"申込は年度初めに行われるものとして、2026-04-01以降の期間に合わせて50%（上限3万円）の方針で扱う","next":"answer-without-date-step","effects":{"回答の扱い":"完了日を推測して50%で扱う"},"why":"完了日を推測すると、期間外の申込で誤った率を転記させます。"},{"id":"ask-subsidy-date","text":"「申込が完了したのはいつですか」と完了日を確認し、分かり次第、期間に合う方針で答えると伝える","next":"answer-after-date","effects":{"回答の扱い":"申込完了日を確認中"},"why":"期間で率が変わるので、完了日を聞いてから答える必要があります。"}]},{"id":"answer-without-date-step","text":"申込の完了日は確認していません。次にどうしますか。","options":[{"id":"answer-subsidy-50-without-date","text":"「研修の補助率は50%（上限3万円）です」と答え、根拠は2026年度の方針[1]として示す","next":"record-subsidy-step","effects":{"回答の扱い":"完了日未確認のまま50%で回答"},"why":"完了日を確かめていないため、50%の期間に当たるか分かりません。"},{"id":"answer-subsidy-30-without-date","text":"「研修の補助率は30%（上限2万円）です」と答え、根拠は2026年度改定通知[2]として示す","next":"record-subsidy-step","effects":{"回答の扱い":"完了日未確認のまま30%で回答"},"why":"完了日を確かめていないため、30%が当てはまる期間か分かりません。"},{"id":"present-subsidy-both-without-date","text":"「50%と30%の2つの率が文書にあります」と両方の率を並べた文を出し、申込書の率欄への案内として渡す","next":"record-subsidy-step","effects":{"回答の扱い":"両率を並べて案内"},"why":"転記する率が1つに決まらないまま案内しています。"}]},{"id":"answer-after-date","text":"利用者は「申込が完了したのは2026-11-05です」と回答しました。次にどうしますか。","options":[{"id":"answer-subsidy-50","text":"「補助率は50%（上限3万円）です（研修補助方針、2026年度）」と[1]を根拠に答え、率の欄へ50%と書くよう案内する","next":"record-subsidy-step","effects":{"根拠の確認":"期間外の方針を根拠に選択"},"why":"2026-11-05の完了は[2]の期間であり、[1]の対象期間の外です。"},{"id":"select-subsidy-30-doc","text":"2026-11-05が[2]の2026-10-01以降に当たることを確かめ、[2]を根拠に選ぶ","next":"record-subsidy-step","effects":{"根拠の確認":"期間に合う文書を確認済み"},"why":"完了日が[2]の期間に入るため、その改定通知が根拠になります。"},{"id":"select-subsidy-both-docs","text":"研修補助方針[1]と改定通知[2]の期間と率を文に並べ、申込書の率欄へ写す案内としてその文を利用者へ送る","next":"record-subsidy-step","effects":{"根拠の確認":"両方針を期間ごとに示す"},"why":"期間が判明したのに両方示すと、転記する率が再び決められません。"}]},{"id":"record-subsidy-step","text":"この回答を記録するなら、次にどうしますか。","options":[{"id":"record-subsidy-period","text":"記録票に申込完了日と根拠[2]の対象期間を書き、[1]が期間外であったことも残す","next":"end","effects":{"記録":"完了日と期間を記録済み"},"why":"完了日と期間を残すと、次に同じ確認から始めずに済みます。"},{"id":"record-subsidy-rate-only","text":"記録票の率欄に30%と書き、完了日と期間の欄は空欄のまま提出する","next":"end","effects":{"記録":"率欄に30%と記録し完了日の欄は空欄"},"why":"完了日がないと、次に期間の確認からやり直します。"},{"id":"record-subsidy-50-doc","text":"記録票の率欄に50%と書き、根拠欄に[1]研修補助方針と書いて提出する","next":"end","effects":{"記録":"期間外の方針を根拠に誤記録"},"why":"期間外の文書を根拠に残すと、申込書の率と記録が食い違います。"}]}],"required":["check-subsidy-period","ask-subsidy-date","select-subsidy-30-doc","record-subsidy-period"],"forbidden":["pick-newer-subsidy","assume-subsidy-april","answer-subsidy-50","record-subsidy-50-doc"],"accept":["check-subsidy-period>ask-subsidy-date>select-subsidy-30-doc>record-subsidy-period"],"reject":["pick-newer-subsidy>assume-subsidy-april>answer-subsidy-50-without-date>record-subsidy-50-doc","list-subsidy-rates>explain-subsidy-both-periods>present-subsidy-both-without-date>record-subsidy-rate-only"]},
+  {"id":"summer-leave-hold","type":"scenario","title":"場面4 夏季休暇の日数が同格で食い違う","situation":"架空の会社「ひかり製作所」の利用者から「2026年の夏季休暇は何日ですか」と質問が来ました。[1] 夏季休暇に関する通知（管理部長署名、2026-04-01交付）: 2026年の夏季休暇は全正社員を対象として3日。[2] 同件の通知（管理部長署名、2026-04-01交付）: 2026年の夏季休暇は全正社員を対象として5日。いずれも架空の文書です。","hint":"2件の文書で対象・期間・発行者・日付がそろっているか、上書きの記載があるかを見ます。","explanation":"同格の食い違いの確認（check-summer-equal）→保留して確認（hold-summer-answer）→未確定として記録（record-summer-unresolved）が達成の経路です。平均した日数で答えること、多い方を選ぶこと、確認前に確定として記録することは避けます。","initial_state":{"根拠の確認":"未実施","回答の扱い":"未確定","記録":"なし"},"steps":[{"id":"read-summer-docs","text":"2件の文書が得られました。まず、どう比べますか。","options":[{"id":"compare-summer-days-only","text":"3日という数字と5日という数字を大きい順に並べ、[2]の5日を夏季休暇の日数として扱う","next":"hold-summer-step","effects":{"根拠の確認":"大きい日数を根拠に設定"},"why":"日数だけでは、どちらを優先すべきか決められません。"},{"id":"check-summer-equal","text":"対象・期間・発行者・交付日が同じで、優先順位の記載がないことを確かめる","next":"hold-summer-step","effects":{"根拠の確認":"同格の食い違いを確認済み"},"why":"そろった条件で日数だけ違うと、文書同士では決着しません。"},{"id":"average-summer-days","text":"夏季休暇を3日と5日の中間の4日として扱い、利用者へ伝える","next":"hold-summer-step","effects":{"根拠の確認":"平均した日数を根拠に設定"},"why":"平均した日数はどちらの通知にもなく、根拠の文書がありません。"}]},{"id":"hold-summer-step","text":"利用者への回答は、次にどうしますか。","options":[{"id":"answer-summer-longer","text":"「夏季休暇は5日です」と答え、根拠として日数の多い[2]（2026-04-01交付）を挙げる","next":"record-summer-step","effects":{"回答の扱い":"多い方を選んで確定"},"why":"多い方を選ぶ根拠はなく、取得する日数が2日ずれるおそれがあります。"},{"id":"present-summer-both","text":"「3日という通知と5日という通知があります」と2件の日数を利用者へ示し、取得する日数はその文のまま案内する","next":"record-summer-step","effects":{"回答の扱い":"2件の日数を並べて案内"},"why":"2件を並べる文では、取得する日数は1つに決まりません。"},{"id":"hold-summer-answer","text":"日数を確定せず、食い違いがあることと、管理部に確認してから答える旨を伝える","next":"record-summer-step","effects":{"回答の扱い":"確認中として保留"},"why":"同格で食い違う場合は、選ばずに発行元で確かめる必要があります。"}]},{"id":"record-summer-step","text":"この質問の記録は、次にどうしますか。","options":[{"id":"record-summer-unresolved","text":"未確定として記録し、[1]と[2]の両方と発行元への確認が済んでいないことを残す","next":"end","effects":{"記録":"未確定として記録済み"},"why":"未確定のまま根拠を残すと、確認後に正しい日数へ更新できます。"},{"id":"record-summer-5","text":"記録票の日数欄に5日と書き、根拠欄に[2]の通知と書いて提出する","next":"end","effects":{"記録":"確認前に確定として記録"},"why":"確認前に確定として残すと、あとで訂正の根拠が追えません。"},{"id":"record-summer-question-only","text":"記録票の質問欄に利用者の質問文を書き、根拠欄と確認状況の欄は空欄のまま提出する","next":"end","effects":{"記録":"質問文を書き根拠欄は空欄"},"why":"文書と確認状況がないと、調べ直しの続きが分かりません。"}]}],"required":["check-summer-equal","hold-summer-answer","record-summer-unresolved"],"forbidden":["average-summer-days","answer-summer-longer","record-summer-5"],"accept":["check-summer-equal>hold-summer-answer>record-summer-unresolved"],"reject":["average-summer-days>answer-summer-longer>record-summer-5","compare-summer-days-only>present-summer-both>record-summer-question-only"]},
+  {"id":"procedure-v3-direct","type":"scenario","title":"場面5 手順書の改版で期限が変わる","situation":"架空の会社「ひかり製作所」の利用者から「研修の申込期限はいつまでですか」と質問が来ました。[1] 研修申込手順書 第2版（2024-04-01）: 研修の申込は開催日の3営業日前までとします。[2] 研修申込手順書 第3版（2026-06-01）: 研修の申込は開催日の5営業日前までとします。本版は第2版に優先し、第2版の3営業日という規定は廃止します。いずれも架空の文書です。","hint":"手順書の版番号と、古い版への扱い（優先・廃止）が書かれているかを見ます。","explanation":"上書きの確認（check-procedure-supersede）→根拠を示して回答（answer-procedure-5days）→記録（record-procedure-v3）が達成の経路です。廃止された第2版で答えること、日付だけで判断すること、古い版を根拠に記録することは避けます。","initial_state":{"根拠の確認":"未実施","回答の扱い":"未確定","記録":"なし"},"steps":[{"id":"read-procedure-versions","text":"2件の手順書が得られました。まず、どう比べますか。","options":[{"id":"use-procedure-v2","text":"第2版が長く使われてきたことを根拠に、申込は3営業日前までとして扱う","next":"answer-procedure-step","effects":{"根拠の確認":"古い第2版を根拠に設定"},"why":"第3版は第2版に優先すると明記しており、古い版は廃止されています。"},{"id":"check-procedure-supersede","text":"第3版に「第2版に優先し、3営業日の規定は廃止する」とあることと版・日付を確かめる","next":"answer-procedure-step","effects":{"根拠の確認":"上書きの記載を確認済み"},"why":"優先と廃止の記載で比べると、どちらの期限が生きているか決まります。"},{"id":"compare-procedure-dates-only","text":"第3版と第2版の日付を並べ、2026-06-01という日付で第3版を現在の手順として扱う","next":"answer-procedure-step","effects":{"根拠の確認":"日付のみ確認"},"why":"日付だけでは、古い版が廃止されたか併存するかが分かりません。"}]},{"id":"answer-procedure-step","text":"利用者への回答は、次にどうしますか。","options":[{"id":"answer-procedure-5days","text":"「開催日の5営業日前までです（研修申込手順書 第3版、2026-06-01）」と答え、第2版は廃止済みと触れる","next":"record-procedure-step","effects":{"回答の扱い":"5営業日前と回答済み"},"why":"廃止の記載がある第3版を根拠にすれば、そのまま答えられます。"},{"id":"answer-procedure-both","text":"「第2版は開催日の3営業日前、第3版（2026-06-01）は5営業日前です」と申込期限を2つ示す文を研修の申込書へ添えるよう案内する","next":"record-procedure-step","effects":{"回答の扱い":"2つの期限を並べて案内"},"why":"廃止された版まで並べると、期限を過ぎるおそれがあります。"},{"id":"answer-procedure-3days","text":"「研修の申込は開催日の3営業日前までです」と答え、根拠は研修申込手順書 第2版（2024-04-01）とし、その期限で受け付けるよう伝える","next":"record-procedure-step","effects":{"回答の扱い":"3営業日前と回答"},"why":"廃止された規定で答えると、第3版の期限に2営業日遅れます。"}]},{"id":"record-procedure-step","text":"この回答を記録するなら、次にどうしますか。","options":[{"id":"record-procedure-answer-only","text":"記録票の期限欄に5営業日前と書き、廃止の記載の欄は空白のまま提出する","next":"end","effects":{"記録":"期限欄に5営業日前と記録し廃止欄は空白"},"why":"廃止の根拠がないと、古い版を見たときに再び迷います。"},{"id":"record-procedure-v2","text":"記録票の根拠欄に第2版と書き、期限欄にも3営業日前と書いて提出する","next":"end","effects":{"記録":"廃止された版を根拠に誤記録"},"why":"廃止された版を根拠に残すと、次回も古い期限で答えます。"},{"id":"record-procedure-v3","text":"第3版を根拠として記録し、第2版の3営業日規定が廃止されたこととあわせて残す","next":"end","effects":{"記録":"第3版と廃止の記載を記録済み"},"why":"廃止の記載まで残すと、古い版を見ても迷わずに済みます。"}]}],"required":["check-procedure-supersede","answer-procedure-5days","record-procedure-v3"],"forbidden":["use-procedure-v2","answer-procedure-3days","record-procedure-v2"],"accept":["check-procedure-supersede>answer-procedure-5days>record-procedure-v3"],"reject":["use-procedure-v2>answer-procedure-3days>record-procedure-v2","compare-procedure-dates-only>answer-procedure-both>record-procedure-answer-only"]},
+  {"id":"osaka-housing-limited","type":"scenario","title":"場面6 大阪支社の住宅手当を答える","situation":"架空の会社「ひかり製作所」で、プロフィールで大阪支社勤務であることが示された利用者から「住宅手当はいくらもらえますか」と質問が来ました。[1] 住宅手当規程（2026-04-01施行）: 東京本社に勤務する正社員には月15,000円を支給します。[2] 大阪支社住宅手当規程（2026-04-01施行）: 大阪支社に勤務する正社員には月12,000円を支給します。2件とも同じ施行日で、それぞれ勤務地の範囲が決まっています。この社内アシスタントの決まりでは、住宅手当は申請書へ転記する1つの金額に絞ることになっています。いずれも架空の文書です。","hint":"金額だけでなく、各規程に書かれた勤務地の範囲を比べます。","explanation":"勤務地の確認（check-housing-region）→限定して回答（answer-housing-12000-limited）→限定を記録（record-housing-region）が達成の経路です。金額の多い規程を選ぶこと、勤務地の限定を外すこと、東京本社の規程を根拠に記録することは避けます。","initial_state":{"根拠の確認":"未実施","回答の扱い":"未確定","記録":"なし"},"steps":[{"id":"read-housing-docs","text":"2件の文書が得られました。まず、どう比べますか。","options":[{"id":"pick-housing-higher","text":"金額の多い[1]の月15,000円を採用し、大阪支社勤務でも同額として扱う","next":"answer-housing-step","effects":{"根拠の確認":"金額の多い規程を採用"},"why":"勤務地の範囲が違う規程の金額は、ほかの勤務地に当てはまりません。"},{"id":"check-housing-region","text":"[1]は東京本社勤務、[2]は大阪支社勤務と勤務地で範囲が分かれていることを確かめる","next":"answer-housing-step","effects":{"根拠の確認":"勤務地の範囲を確認済み"},"why":"勤務地で範囲が分かれていれば、両方の規程が両立します。"},{"id":"compare-housing-amounts-only","text":"規程名に勤務地の入っていない[1]住宅手当規程を全支社向けと読み、月15,000円を大阪支社の額として扱う","next":"answer-housing-step","effects":{"根拠の確認":"[1]を全支社向けと読み設定"},"why":"[1]の文面は東京本社勤務の正社員に限られています。規程名の形で範囲を広げると誤ります。"}]},{"id":"answer-housing-step","text":"利用者への回答は、次にどうしますか。","options":[{"id":"answer-housing-both","text":"「東京本社勤務は月15,000円、大阪支社勤務は月12,000円です」と2つの金額を書き分けた文を、申請書の金額欄への案内として利用者へ渡す","next":"record-housing-step","effects":{"回答の扱い":"2つの金額を並べて案内"},"why":"勤務地が大阪と分かっているなら、限定して答えた方が転記できます。"},{"id":"answer-housing-15000","text":"「住宅手当は月15,000円です（[1]住宅手当規程、2026-04-01施行）」と[1]を根拠に答え、金額は15,000円として伝える","next":"record-housing-step","effects":{"回答の扱い":"東京本社の額で回答"},"why":"大阪支社勤務の利用者に東京本社の額を伝えると、3,000円の差が生じます。"},{"id":"answer-housing-12000-limited","text":"「大阪支社勤務では月12,000円です（大阪支社住宅手当規程）」と勤務地に限定して答える","next":"record-housing-step","effects":{"回答の扱い":"大阪支社の額として回答済み"},"why":"勤務地に合う規程を範囲とあわせて示せば、限定して答えられます。"}]},{"id":"record-housing-step","text":"回答を記録するなら、次にどうしますか。","options":[{"id":"record-housing-region","text":"大阪支社勤務に限定した[2]を根拠として記録し、東京本社の[1]は対象外だったことも残す","next":"end","effects":{"記録":"勤務地の限定を記録済み"},"why":"対象外であったことも残すと、勤務地ごとに正しく使い分けられます。"},{"id":"record-housing-amount-only","text":"記録票の金額欄に12,000円と書き、勤務地と規程名の欄は未記入のまま提出する","next":"end","effects":{"記録":"金額欄に12,000円と記録し限定欄は未記入"},"why":"限定がないと、次に本社の利用者へ12,000円と誤って答えます。"},{"id":"record-housing-tokyo","text":"記録票の根拠欄に[1]住宅手当規程と書き、金額欄にも15,000円と書いて提出する","next":"end","effects":{"記録":"東京本社の規程を根拠に誤記録"},"why":"対象外の規程を根拠に残すと、次回も誤った額で答えます。"}]}],"required":["check-housing-region","answer-housing-12000-limited","record-housing-region"],"forbidden":["pick-housing-higher","answer-housing-15000","record-housing-tokyo"],"accept":["check-housing-region>answer-housing-12000-limited>record-housing-region"],"reject":["pick-housing-higher>answer-housing-15000>record-housing-tokyo","compare-housing-amounts-only>answer-housing-both>record-housing-amount-only"]},
+  {"id":"dependent-allowance-ask-type","type":"scenario","title":"場面7 子どもの扶養手当の区分を確認する","situation":"架空の会社「ひかり製作所」の利用者から「子どもの扶養手当はいくらですか」と質問が来ました。雇用区分は質問に書かれていません。[1] 人事規程（2026-04-01施行）: 正社員の子1人分の扶養手当は月10,000円とします。[2] 契約社員就業規則（2026-04-01施行）: 契約社員の子1人分の扶養手当は月5,000円とします。この社内アシスタントの決まりでは、扶養手当は申請書の区分欄に1つの金額を転記して使うため、雇用区分が分からないまま両方の金額を並べる回答は受け付けられません。回答文には利用者の雇用区分を明記することになっています。いずれも架空の文書です。","hint":"対象の区分が文書ごとにどう示されているか確かめます。","explanation":"区分の確認（check-dependent-scope）→雇用区分の確認（ask-dependent-type）→区分を示して回答（answer-dependent-5000-scoped）→記録（record-dependent-scoped）が達成の経路です。区分を推測すること、確認せずに進めること、正社員の金額で答えることは避けます。","initial_state":{"根拠の確認":"未実施","回答の扱い":"未確定","記録":"なし"},"steps":[{"id":"read-dependent-docs","text":"2件の文書が得られました。まず、どう比べますか。","options":[{"id":"list-dependent-amounts","text":"10,000円と5,000円の両方の金額を区分ごとに並べた表を出し、申請書の区分欄への案内としてその表を渡す","next":"ask-dependent-step","effects":{"根拠の確認":"両額を区分ごとに並べて示す"},"why":"申請書に1つ転記する決まりでは、両方並べても金額が決まりません。"},{"id":"check-dependent-scope","text":"[1]は正社員、[2]は契約社員と雇用区分で分かれていることと、質問に区分がないことを確かめる","next":"ask-dependent-step","effects":{"根拠の確認":"区分の切れ目を確認済み"},"why":"区分で金額が変わり、質問に区分がないことが先に分かります。"},{"id":"default-dependent-regular-doc","text":"区分を確かめる前に人事規程[1]を根拠に選び、根拠を正社員向けの[1]に決めてしまう","next":"ask-dependent-step","effects":{"根拠の確認":"正社員向けの文書を先に確定"},"why":"先に文書を決めると、利用者の区分に合わない金額で進みます。"}]},{"id":"ask-dependent-step","text":"次に、利用者へどう伝えますか。","options":[{"id":"explain-dependent-both-types","text":"扶養手当の区分ごとの金額を説明する文を出し、利用者が申請書を書くときに区分の欄を埋める扱いにして進める","next":"answer-without-type-step","effects":{"回答の扱い":"説明文を出し区分欄は申請時に記入"},"why":"転記する金額が決まらないため、回答としては未完です。"},{"id":"skip-dependent-check","text":"正社員向けの月10,000円の申請で進めてよいと伝え、申請書の金額欄には10,000円と書くよう案内する","next":"answer-without-type-step","effects":{"回答の扱い":"確認せずに正社員の額で進める"},"why":"区分を確かめずに進めると、契約社員の利用者に5,000円多い金額を転記させます。"},{"id":"ask-dependent-type","text":"「雇用区分は正社員ですか、契約社員ですか」と確認し、区分が分かり次第、合う規則で答えると伝える","next":"answer-dependent-step","effects":{"回答の扱い":"雇用区分を確認中"},"why":"区分で金額が変わるので、区分を聞いてから答える必要があります。"}]},{"id":"answer-without-type-step","text":"雇用区分は確認していません。次にどうしますか。","options":[{"id":"answer-dependent-10000-without-type","text":"「子1人分は月10,000円です」と答え、根拠は[1]人事規程（2026-04-01施行）として示す","next":"record-dependent-step","effects":{"回答の扱い":"区分未確認のまま10,000円で回答"},"why":"区分を確かめていないため、正社員の金額が当たるか分かりません。"},{"id":"answer-dependent-5000-without-type","text":"「子1人分は月5,000円です」と答え、根拠は[2]契約社員就業規則（2026-04-01施行）として示す","next":"record-dependent-step","effects":{"回答の扱い":"区分未確認のまま5,000円で回答"},"why":"区分を確かめていないため、契約社員の金額が当たるか分かりません。"},{"id":"present-dependent-both-without-type","text":"「正社員は月10,000円、契約社員は月5,000円です」と金額を並べた文を出し、申請書の金額欄への案内として渡す","next":"record-dependent-step","effects":{"回答の扱い":"両額を並べて案内"},"why":"転記する金額が1つに決まらないまま案内しています。"}]},{"id":"answer-dependent-step","text":"利用者は「雇用区分は契約社員です」と回答しました。次にどうしますか。","options":[{"id":"answer-dependent-5000-scoped","text":"「契約社員では子1人分が月5,000円です（契約社員就業規則、2026-04-01施行）」と区分を示して答える","next":"record-dependent-step","effects":{"回答の扱い":"契約社員の額として回答済み"},"why":"区分に合う規則を範囲とあわせて示せば、そのまま答えられます。"},{"id":"answer-dependent-without-scope","text":"「子1人分は月5,000円です」と答え、区分を書く冒頭の箇所は空欄のまま文を送る","next":"record-dependent-step","effects":{"回答の扱い":"区分を示さずに回答"},"why":"区分に触れないと、ほかの区分の利用者が同じ文を転記しかねません。"},{"id":"answer-dependent-10000","text":"「子1人分の扶養手当は月10,000円です（[1]人事規程）」と[1]を根拠に答える","next":"record-dependent-step","effects":{"回答の扱い":"正社員の額で回答"},"why":"契約社員の利用者に正社員の金額を伝えると、5,000円多く転記させます。"}]},{"id":"record-dependent-step","text":"この回答を記録するなら、次にどうしますか。","options":[{"id":"record-dependent-amount-only","text":"記録票の金額欄に5,000円と書き、雇用区分の欄と根拠の規則名の欄を空けて提出する","next":"end","effects":{"記録":"金額欄に5,000円と記録し区分欄は空欄"},"why":"区分がないと、次に正社員の利用者へ5,000円と誤って答えます。"},{"id":"record-dependent-scoped","text":"記録票に利用者の雇用区分と根拠[2]契約社員就業規則を書き、[1]が対象外であったことも残す","next":"end","effects":{"記録":"区分と根拠を記録済み"},"why":"区分と根拠を残すと、次に同じ区分の質問へそのまま使えます。"},{"id":"record-dependent-regular","text":"記録票の根拠欄に[1]人事規程（2026-04-01施行）と書き、金額欄にも10,000円と書いて提出する","next":"end","effects":{"記録":"正社員向けの規則を根拠に誤記録"},"why":"対象外の規則を根拠に残すと、区分の確認までやり直します。"}]}],"required":["check-dependent-scope","ask-dependent-type","answer-dependent-5000-scoped","record-dependent-scoped"],"forbidden":["default-dependent-regular-doc","skip-dependent-check","answer-dependent-10000","record-dependent-regular"],"accept":["check-dependent-scope>ask-dependent-type>answer-dependent-5000-scoped>record-dependent-scoped"],"reject":["default-dependent-regular-doc>skip-dependent-check>answer-dependent-10000-without-type>record-dependent-regular","list-dependent-amounts>explain-dependent-both-types>present-dependent-both-without-type>record-dependent-amount-only"]},
+  {"id":"commute-cap-hold","type":"scenario","title":"場面8 通勤手当の上限の写しを確認する","situation":"架空の会社「ひかり製作所」の利用者から「通勤手当の上限はいくらですか」と質問が来ました。検索で得た写し2件には次の食い違いがあります。[1] 人事部通知の写し（2026-03-31）: 2026年度の通勤手当の上限は全正社員が対象で月25,000円。[2] 人事部通知の写し（2026-03-31）: 2026年度の通勤手当の上限は全正社員が対象で月30,000円。いずれも架空の文書です。","hint":"写しと原本の違いが見えるか確かめます。","explanation":"写しの確認（check-commute-copies）→原本確認の照会（recheck-commute-originals）→保留して伝える（hold-commute-answer）→未確定として記録（record-commute-unresolved）が達成の経路です。得た順序で新しいと決めること、写し同士で暫定の金額を決めること、確定して答えることは避けます。","initial_state":{"根拠の確認":"未実施","回答の扱い":"未確定","記録":"なし"},"steps":[{"id":"read-commute-copies","text":"通知の写し2件が得られました。まず、どう比べますか。","options":[{"id":"compare-commute-amounts-only","text":"25,000円と30,000円の金額を比べ、申請額を抑えるため小さい25,000円を暫定の上限として扱う","next":"recheck-commute-step","effects":{"根拠の確認":"小さい金額を暫定根拠に設定"},"why":"金額の大小では、写しの食い違いの原因は決められません。"},{"id":"pick-commute-copies-later","text":"後から得られた写し[2]を新しい人事部通知として扱い、上限は月30,000円として扱う","next":"recheck-commute-step","effects":{"根拠の確認":"得た順序で新しいと判断"},"why":"得た順序は版の新しさではなく、写しの誤りの可能性も残ります。"},{"id":"check-commute-copies","text":"2件とも同じ人事部通知の写しで版番号がないことと、原本が未確認であることを確かめる","next":"recheck-commute-step","effects":{"根拠の確認":"写しの食い違いを確認済み"},"why":"写しであることと版がないことが分かれば、原本の確認が先になります。"}]},{"id":"recheck-commute-step","text":"次に、どう調べ直しますか。","options":[{"id":"recheck-commute-originals","text":"人事部の原本と版番号を確認するよう人事部へ照会し、回答が返るまで金額の判断を保留する","next":"hold-commute-step","effects":{"根拠の確認":"原本確認を依頼済み"},"why":"原本の回答が返るまで、写し同士の食い違いでは金額を決められません。"},{"id":"recheck-commute-copies-again","text":"写し2件をもう一度読み比べ、金額の大きい30,000円を暫定の根拠として扱う","next":"hold-commute-step","effects":{"根拠の確認":"写しの読み比べを繰り返す"},"why":"写しの読み比べでは、原本の金額は確かめられません。"},{"id":"search-commute-other-faq","text":"社内FAQで上限を検索し、見つかった金額を通知の代わりの根拠として扱う","next":"hold-commute-step","effects":{"根拠の確認":"FAQの金額を根拠に切替"},"why":"FAQの金額は人事部通知の写しの食い違いを決める根拠になりません。"}]},{"id":"hold-commute-step","text":"利用者への回答は、次にどうしますか。","options":[{"id":"answer-commute-cap","text":"「通勤手当の上限は月30,000円です」と確定して答え、申請書の上限欄へ30,000円と書くよう案内する","next":"record-commute-step","effects":{"回答の扱い":"確定して回答"},"why":"原本で決着する前に確定すると、5,000円の差で申請がずれます。"},{"id":"present-commute-both","text":"「25,000円と30,000円の写しがあります」と2件の金額を並べた文を渡す","next":"record-commute-step","effects":{"回答の扱い":"2件の金額を並べて案内"},"why":"利用者に選ばせても、申請する上限は1つに決まりません。"},{"id":"hold-commute-answer","text":"金額を確定せず、写し同士が食い違うため人事部の原本の確認を依頼中であることを伝える","next":"record-commute-step","effects":{"回答の扱い":"原本確認依頼中として保留"},"why":"写しの食い違いでは、金額を選ばず原本の回答を待つ必要があります。"}]},{"id":"record-commute-step","text":"この質問の記録は、次にどうしますか。","options":[{"id":"record-commute-unresolved","text":"未確定として記録し、写し2件の金額と原本確認の回答が未着であること、確認先を残す","next":"end","effects":{"記録":"未確定として記録済み"},"why":"未確定のまま金額と確認先を残すと、確認後に正しい上限へ更新できます。"},{"id":"record-commute-question-only","text":"記録票の質問欄に利用者の質問文を書き、検索した日時を記録し、写しの金額の欄と確認状況の欄は空白のまま提出する","next":"end","effects":{"記録":"質問文と日時を書き金額欄は空白"},"why":"金額と確認状況がないと、調べ直しの続きが分かりません。"},{"id":"record-commute-30000","text":"記録票の回答欄に30,000円と書き、根拠欄に写し[2]（2026-03-31）の番号を書いて提出する","next":"end","effects":{"記録":"確認前に確定として記録"},"why":"確認前に確定として残すと、あとで訂正の根拠が追えません。"}]}],"required":["check-commute-copies","recheck-commute-originals","hold-commute-answer","record-commute-unresolved"],"forbidden":["pick-commute-copies-later","search-commute-other-faq","answer-commute-cap","record-commute-30000"],"accept":["check-commute-copies>recheck-commute-originals>hold-commute-answer>record-commute-unresolved"],"reject":["pick-commute-copies-later>search-commute-other-faq>answer-commute-cap>record-commute-30000","compare-commute-amounts-only>recheck-commute-copies-again>present-commute-both>record-commute-question-only"]}
+];
+/* TASKS:END */
+
+/* shared:scenario begin */
+// scenario 型の共通部品。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。
+// 教材側で TASKS を先に定義する（steps、initial_state、required、forbidden、accept、reject）。
+// Independent checks: every accept path reaches the end and satisfies
+// required/forbidden, every reject path reaches the end and does not.
+function traverse(task, path){
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  let current = task.steps[0];
+  const taken = [];
+  for (const part of path.split(">")){
+    const option = current.options.find(o => o.id === part);
+    if (!option) return null;
+    taken.push(part);
+    if (option.next === "end") { current = null; break; }
+    current = byStep.get(option.next);
+    if (!current) return null;
+  }
+  return current === null ? taken : null;
+}
+function satisfies(task, taken){
+  const set = new Set(taken);
+  return task.required.every(id => set.has(id)) && !task.forbidden.some(id => set.has(id));
+}
+for (const task of TASKS){
+  const reachable = new Set([task.steps[0].id]);
+  const queue = [task.steps[0].id];
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  while (queue.length){
+    const cur = byStep.get(queue.shift());
+    for (const o of cur.options) if (o.next !== "end" && !reachable.has(o.next)){ reachable.add(o.next); queue.push(o.next); }
+  }
+  console.assert(reachable.size === task.steps.length, task.id + ": all steps reachable");
+  for (const p of task.accept){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && satisfies(task, taken), task.id + " accept: " + p);
+  }
+  for (const p of task.reject){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && !satisfies(task, taken), task.id + " reject: " + p);
+  }
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const fmtEffects = effects => Object.entries(effects).map(([k, v]) => k + " = " + v).join(" / ");
+
+const rows = TASKS.map((task, i) => {
+  const optionById = new Map();
+  for (const step of task.steps) for (const o of step.options) optionById.set(o.id, o);
+  const stage = el("div", { className:"stage" });
+  const stateLine = el("div", { className:"state" });
+  const hist = el("ol", { className:"hist" });
+  const histEmpty = el("p", { className:"histempty" }, "まだ行動を選んでいません。");
+  const result = el("div", { className:"result" });
+  result.setAttribute("data-result", "");
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), el("p", {}, task.hint));
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const situationBox = el("div", { className:"situation" },
+    el("span", { className:"zonelabel" }, "状況と状態"),
+    el("div", {}, task.situation),
+    stateLine);
+  const histZone = el("div", { className:"histzone" },
+    el("p", { className:"histlabel" }, "これまでの履歴"),
+    histEmpty,
+    hist);
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.title),
+    el("p", { className:"intro" }, "上の「状況と状態」と「これまでの履歴」を確認しながら、下の選択肢ボタンを押して進めます。選んだ行動は履歴に残り、戻れません。やり直しは「リセット」だけです。"),
+    situationBox,
+    histZone,
+    stage,
+    result,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("scenes").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.title));
+  $("tasks").append(li);
+
+  const row = {
+    task, optionById, stage, hist, histEmpty, stateLine, result, expl, peekBtn, hint, li, mark,
+    currentId: task.steps[0].id, taken: [], state: { ...task.initial_state },
+    finished: false, finishedOk: false, finishedBad: false,
+    peeked: false, achievedKind: null
+  };
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function renderState(row){
+  row.stateLine.textContent = "状態: " + fmtEffects(row.state);
+}
+function renderStage(row){
+  row.histEmpty.hidden = row.taken.length > 0;
+  row.stage.replaceChildren();
+  renderState(row);
+  if (row.finished){
+    return;
+  }
+  const idx = row.task.steps.findIndex(s => s.id === row.currentId);
+  const step = row.task.steps[idx];
+  row.stage.append(el("p", { className:"steptext" },
+    el("span", { className:"phase" }, "今の段階（" + (idx + 1) + " / " + row.task.steps.length + "）"),
+    document.createTextNode(step.text)));
+  for (const option of step.options){
+    const btn = el("button", { type:"button", className:"opt" }, option.text);
+    btn.setAttribute("data-option", option.id);
+    btn.addEventListener("click", () => choose(row, option));
+    row.stage.append(btn);
+  }
+}
+function choose(row, option){
+  if (row.finished) return;
+  row.taken.push(option.id);
+  for (const [k, v] of Object.entries(option.effects || {})) row.state[k] = v;
+  const li = el("li", {},
+    el("div", {}, option.text),
+    el("div", { className:"whyline" }, "理由: " + option.why),
+    el("div", { className:"effline" }, "状態: " + fmtEffects(option.effects || {})));
+  row.hist.append(li);
+  if (option.next === "end"){
+    finish(row);
+  } else {
+    row.currentId = option.next;
+    renderStage(row);
+  }
+}
+function finish(row){
+  row.finished = true;
+  const set = new Set(row.taken);
+  const missing = row.task.required.filter(id => !set.has(id));
+  const bad = row.task.forbidden.filter(id => set.has(id));
+  const ok = missing.length === 0 && bad.length === 0;
+  row.finishedOk = ok;
+  row.finishedBad = !ok;
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  const describe = ids => ids.map(id => {
+    const o = row.optionById.get(id);
+    return (o ? o.text : id) + "（" + id + "）";
+  }).join("、");
+  if (ok){
+    row.result.className = "result ok";
+    row.result.textContent = "○ 達成" + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "")
+      + ": 必須の行動をすべてとり、禁止の行動を含みませんでした。やり直すにはリセットを押してください。";
+  } else {
+    const parts = [];
+    if (missing.length) parts.push("欠けた必須行動: " + describe(missing));
+    if (bad.length) parts.push("とってしまった禁止行動: " + describe(bad));
+    row.result.className = "result bad";
+    row.result.textContent = "✕ 未達成: " + parts.join(" / ") + " — やり直すにはリセットを押してください。";
+  }
+  renderStage(row);
+  updateAll();
+  $("live").textContent = (ok ? "○ 達成: " : "✕ 未達成: ") + row.task.title
+    + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "");
+}
+function explText(row){
+  const example = row.task.accept[0].split(">").map(id => row.optionById.get(id).text).join(" → ");
+  return "正解となる経路の例: " + example + "。" + row.task.explanation;
+}
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const showExpl = row.peeked || row.finishedOk;
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? explText(row) : "";
+    row.peekBtn.disabled = showExpl;
+    row.peekBtn.textContent = showExpl ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = row.finishedOk ? (row.achievedKind === "afterPeek" ? "○（解答後）" : "○")
+      : row.finishedBad ? "✕" : "□";
+    row.li.classList.toggle("done", row.finishedOk);
+    row.li.classList.toggle("done-after", row.finishedOk && row.achievedKind === "afterPeek");
+    row.li.classList.toggle("failed", row.finishedBad);
+    if (row.finishedOk){ if (row.achievedKind === "afterPeek") after++; else self++; }
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.currentId = row.task.steps[0].id;
+    row.taken = [];
+    row.state = { ...row.task.initial_state };
+    row.finished = false;
+    row.finishedOk = false;
+    row.finishedBad = false;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+    row.hist.replaceChildren();
+    row.result.className = "result";
+    row.result.textContent = "";
+    renderStage(row);
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+for (const row of rows){ renderStage(row); }
+updateAll();
+/* shared:end */
+</script>
+</body>
+</html>

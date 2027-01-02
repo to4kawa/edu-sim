@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>結合前の表から結果行数を求める</title>
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2430;--line:#2d3a4a;--text:#dbe4f0;--dim:#93a1b5;--accent:#5ea9e6;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.55}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:820px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide ul,section ul.defs{margin:4px 0 8px;padding-left:18px}
+  details.guide li,section ul.defs li{margin:2px 0}
+  details.card p{margin:6px 0;color:var(--dim)}
+  details.card strong{color:var(--text)}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 8px}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .tablewrap{overflow-x:auto;margin:0 0 12px;min-width:0}
+  .tablewrap:last-child{margin-bottom:2px}
+  table{border-collapse:collapse;font-family:Consolas,"Courier New",monospace;font-size:12px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 9px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul.tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  ul.tasks li.done{border-color:var(--ok)}
+  ul.tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul.tasks li .mark{font-family:Consolas,monospace;margin-right:4px}
+  ul.tasks li.done .mark{color:var(--ok)}
+  ul.tasks li.done-after .mark{color:var(--warn)}
+  .ref p{margin:6px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .ref .mono{color:var(--text)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<header>
+  <h1>結合前の表から結果行数を求める <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <ul>
+        <li><strong>できるようになること:</strong> 結合前に2つの小さい表を読み、INNER・LEFT・RIGHT・FULL OUTER JOIN の結果が何行になるか数えられます。</li>
+        <li><strong>進め方:</strong> 各問で結果の行数だけを入力して「回答」を押します。キーの重複と一致しない行を表で確かめてください。</li>
+        <li><strong>解く順番:</strong> 順不同です。</li>
+      </ul>
+    </details>
+
+    <details class="card">
+      <summary>前提知識・入力の決まり</summary>
+      <p><strong>前提知識:</strong> 前教材 data-join で学んだ結合の考え方を使います。この教材では SQL や pandas は実行しません。表に書かれた行をそのまま数えます。</p>
+      <p><strong>入力の決まり:</strong> 半角の整数で、結果の行数だけを書いてください（単位や「行」は付けません）。空白は無視し、全角の英数字と記号は半角にそろえます。空欄では判定しません。形式が違う入力には、正しい形式の例を表示します。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」で入力・判定・ヒントと解答の開閉を最初に戻します。</p>
+    </details>
+
+    <section>
+      <h2>結合の意味</h2>
+      <ul class="defs">
+        <li><strong>INNER JOIN:</strong> キーが一致する行同士だけを残します。一致しない行は両側とも出ません。</li>
+        <li><strong>LEFT JOIN:</strong> 左表の行をすべて残します。左1行につき、対応する右表の行数だけの行が出ます。対応がない左行は1行だけ残ります。右表だけの行は出ません。</li>
+        <li><strong>RIGHT JOIN:</strong> 右表の行をすべて残します。右1行につき、対応する左表の行数だけの行が出ます。対応がない右行は1行だけ残ります。左表だけの行は出ません。</li>
+        <li><strong>FULL OUTER JOIN:</strong> 一致する行同士はすべての組み合わせとして出ます。片方にだけある行は1行ずつ残ります。</li>
+      </ul>
+      <p class="note">数え方: まず結合するキー列（講座コード・資料コード）ごとに、左表に何行・右表に何行あるかを数えます。同じキーで左にa行、右にb行あるとき、一致する組合せは a×b 通りです。一致しない行は、残す結合では1行ずつ数えます。この教材ではキー列の値は重複してよく、表に書かれた行をそのまま数えます。名前・コードなどはすべて架空です。</p>
+    </section>
+
+    <section>
+      <h2>資料A（架空の表）</h2>
+      <p class="note">申込表を左、開講表を右として、講座コードで結合します。</p>
+      <div class="tablewrap">
+        <table>
+          <caption>資料A 申込表（左）</caption>
+          <thead><tr><th>申込ID</th><th>講座コード</th><th>受講者</th></tr></thead>
+          <tbody>
+            <tr><td>E01</td><td>C101</td><td>あや</td></tr>
+            <tr><td>E02</td><td>C101</td><td>けん</td></tr>
+            <tr><td>E03</td><td>C102</td><td>みお</td></tr>
+            <tr><td>E04</td><td>C102</td><td>そら</td></tr>
+            <tr><td>E05</td><td>C999</td><td>はる</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="tablewrap">
+        <table>
+          <caption>資料A 開講表（右）</caption>
+          <thead><tr><th>開講ID</th><th>講座コード</th><th>曜日</th></tr></thead>
+          <tbody>
+            <tr><td>O01</td><td>C101</td><td>月</td></tr>
+            <tr><td>O02</td><td>C101</td><td>水</td></tr>
+            <tr><td>O03</td><td>C102</td><td>火</td></tr>
+            <tr><td>O04</td><td>C201</td><td>木</td></tr>
+            <tr><td>O05</td><td>C201</td><td>金</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>資料Aの問題（「回答」かEnterで判定）</h2>
+      <div id="quizA"></div>
+    </section>
+
+    <section>
+      <h2>資料B（架空の表）</h2>
+      <p class="note">貸出表を左、所蔵表を右として、資料コードで結合します。</p>
+      <div class="tablewrap">
+        <table>
+          <caption>資料B 貸出表（左）</caption>
+          <thead><tr><th>貸出ID</th><th>資料コード</th><th>利用者</th></tr></thead>
+          <tbody>
+            <tr><td>L01</td><td>M101</td><td>あや</td></tr>
+            <tr><td>L02</td><td>M101</td><td>けん</td></tr>
+            <tr><td>L03</td><td>M101</td><td>みお</td></tr>
+            <tr><td>L04</td><td>M102</td><td>そら</td></tr>
+            <tr><td>L05</td><td>M102</td><td>はる</td></tr>
+            <tr><td>L06</td><td>M999</td><td>りん</td></tr>
+            <tr><td>L07</td><td>M999</td><td>たかし</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="tablewrap">
+        <table>
+          <caption>資料B 所蔵表（右）</caption>
+          <thead><tr><th>所蔵ID</th><th>資料コード</th><th>書架</th></tr></thead>
+          <tbody>
+            <tr><td>B01</td><td>M101</td><td>第1棚</td></tr>
+            <tr><td>B02</td><td>M101</td><td>第2棚</td></tr>
+            <tr><td>B03</td><td>M201</td><td>第3棚</td></tr>
+            <tr><td>B04</td><td>M102</td><td>第1棚</td></tr>
+            <tr><td>B05</td><td>M102</td><td>第2棚</td></tr>
+            <tr><td>B06</td><td>M201</td><td>第4棚</td></tr>
+            <tr><td>B07</td><td>M201</td><td>第5棚</td></tr>
+            <tr><td>B08</td><td>M202</td><td>第6棚</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>資料Bの問題（「回答」かEnterで判定）</h2>
+      <div id="quizB"></div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section>
+      <h2>タスク（達成状況）</h2>
+      <ul class="tasks" id="tasks"></ul>
+    </section>
+    <details class="card ref">
+      <summary>数え方の早見</summary>
+      <p class="mono">一致するコード: 左の行数 × 右の行数を通り数える</p>
+      <p class="mono">INNER JOIN: 一致分だけ</p>
+      <p class="mono">LEFT JOIN: 一致分＋左だけの行</p>
+      <p class="mono">RIGHT JOIN: 一致分＋右だけの行</p>
+      <p class="mono">FULL OUTER JOIN: 一致分＋左だけ＋右だけ</p>
+      <p>組み合わせの式は、コードごとに両表の行数を数えてから使います。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"a-inner", format:"decInt",
+    prompt:"資料Aで、申込表（左）と開講表（右）を講座コードで INNER JOIN すると、結果は何行か？",
+    hint:"両方の表にある講座コードだけを見ます。同じコードが両表にあるときは、左の行数と右の行数の組み合わせを数えてください。",
+    wrong:"左表や右表の行数だけを数えていませんか。同じコードが両表にあるときは、左×右の組み合わせを数えてください。",
+    explanation:"両方にあるのはC101とC102です。C101は2行×2行で4行、C102は2行×1行で2行になるので、合計6行です。C999の申込とC201の開講は一致しないので出ません。",
+    accept:["6"], reject:["4","5"] },
+  { id:"a-left", format:"decInt",
+    prompt:"資料Aで、申込表（左）と開講表（右）を講座コードで LEFT JOIN すると、結果は何行か？",
+    hint:"左表の行はすべて残ります。左1行につき、対応する右表の行数だけの行が出ます。対応がない左行は1行のまま残ります。",
+    wrong:"一致分に、残すべき一致しない行を加えましたか。コードごとに左×右の組み合わせを数えて、対応のない左行も1行ずつ加えてください。",
+    explanation:"C101は2行×2行で4行、C102は2行×1行で2行、合わせて一致分は6行です。開講表に対応のないC999の申込が1行残るので、6+1=7行です。",
+    accept:["7"], reject:["6","5"] },
+  { id:"a-right", format:"decInt",
+    prompt:"資料Aで、申込表（左）と開講表（右）を講座コードで RIGHT JOIN すると、結果は何行か？",
+    hint:"右表の行はすべて残ります。右1行につき、対応する左表の行数だけの行が出ます。対応がない右行は1行のまま残ります。",
+    wrong:"一致分に、残すべき一致しない行を加えましたか。コードごとに左×右の組み合わせを数えて、対応のない右行も1行ずつ加えてください。",
+    explanation:"C101は2行×2行で4行、C102は2行×1行で2行、合わせて一致分は6行です。申込表に対応のないC201が2行残るので、6+2=8行です。",
+    accept:["8"], reject:["6","10"] },
+  { id:"a-full-outer", format:"decInt",
+    prompt:"資料Aで、申込表（左）と開講表（右）を講座コードで FULL OUTER JOIN すると、結果は何行か？",
+    hint:"一致する講座コードの組合せに加えて、どちらか一方にだけある行も残ります。コードごとに両表の行数を数えてください。",
+    wrong:"一致分に、残すべき一致しない行を加えましたか。重複するコードの組合せを数え、一致しない行も1行ずつ残してください。",
+    explanation:"C101は2行×2行で4行、C102は2行×1行で2行、合わせて一致分は6行です。申込表だけのC999が1行、開講表だけのC201が2行残るので、6+1+2=9行です。",
+    accept:["9"], reject:["6","10"] },
+  { id:"b-inner", format:"decInt",
+    prompt:"資料Bで、貸出表（左）と所蔵表（右）を資料コードで INNER JOIN すると、結果は何行か？",
+    hint:"両方の表にある資料コードだけを見ます。同じコードが両表にあるときは、左の行数と右の行数の組み合わせを数えてください。",
+    wrong:"左表や右表の行数だけを数えていませんか。同じコードが両表にあるときは、左×右の組み合わせを数えてください。",
+    explanation:"両方にあるのはM101とM102です。M101は3行×2行で6行、M102は2行×2行で4行になるので、合計10行です。M999の貸出とM201・M202の所蔵は一致しないので出ません。",
+    accept:["10"], reject:["5","7"] },
+  { id:"b-left", format:"decInt",
+    prompt:"資料Bで、貸出表（左）と所蔵表（右）を資料コードで LEFT JOIN すると、結果は何行か？",
+    hint:"左表の行はすべて残ります。左1行につき、対応する右表の行数だけの行が出ます。対応がない左行は1行のまま残ります。",
+    wrong:"一致分に、残すべき一致しない行を加えましたか。コードごとに左×右の組み合わせを数えて、対応のない左行も1行ずつ加えてください。",
+    explanation:"M101は3行×2行で6行、M102は2行×2行で4行、合わせて一致分は10行です。所蔵表に対応のないM999の貸出が2行残るので、10+2=12行です。",
+    accept:["12"], reject:["10","7"] },
+  { id:"b-right", format:"decInt",
+    prompt:"資料Bで、貸出表（左）と所蔵表（右）を資料コードで RIGHT JOIN すると、結果は何行か？",
+    hint:"右表の行はすべて残ります。右1行につき、対応する左表の行数だけの行が出ます。対応がない右行は1行のまま残ります。",
+    wrong:"一致分に、残すべき一致しない行を加えましたか。コードごとに左×右の組み合わせを数えて、対応のない右行も1行ずつ加えてください。",
+    explanation:"M101は3行×2行で6行、M102は2行×2行で4行、合わせて一致分は10行です。貸出表に対応のないM201が3行とM202が1行残るので、10+4=14行です。",
+    accept:["14"], reject:["10","8"] },
+  { id:"b-full-outer", format:"decInt",
+    prompt:"資料Bで、貸出表（左）と所蔵表（右）を資料コードで FULL OUTER JOIN すると、結果は何行か？",
+    hint:"一致するコードの組合せに加えて、どちらか一方にだけある行も残ります。コードごとに両表の行数を数えてください。",
+    wrong:"一致分に、残すべき一致しない行を加えましたか。重複するコードの組合せを数え、一致しない行も1行ずつ残してください。",
+    explanation:"M101は3行×2行で6行、M102は2行×2行で4行、合わせて一致分は10行です。貸出表だけのM999が2行、所蔵表だけのM201が3行とM202が1行残るので、10+2+4=16行です。",
+    accept:["16"], reject:["10","15"] }
+];
+/* TASKS:END */
+
+const FORMAT_EXAMPLE = "半角の整数で、結果の行数だけを書いてください（例: 17）";
+const PLACEHOLDER = "例: 17";
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+function normalizeAnswer(raw){
+  const s0 = stripCommon(raw);
+  let sign = "", s = s0;
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  s = s.replace(/^0+(?=\d)/, "");
+  return (s === "0" ? "" : sign) + s;
+}
+function formatOk(raw){
+  return /^[+-]?\d+$/.test(stripCommon(raw));
+}
+
+// Independent join-count self-checks from the key columns of the tables above.
+const KEYS = {
+  aLeft:["C101","C101","C102","C102","C999"],
+  aRight:["C101","C101","C102","C201","C201"],
+  bLeft:["M101","M101","M101","M102","M102","M999","M999"],
+  bRight:["M101","M101","M201","M102","M102","M201","M201","M202"]
+};
+function countBy(keys){
+  const m = new Map();
+  for (const k of keys) m.set(k, (m.get(k) || 0) + 1);
+  return m;
+}
+function joinCount(leftKeys, rightKeys, kind){
+  const l = countBy(leftKeys), r = countBy(rightKeys);
+  let inner = 0, leftOnly = 0, rightOnly = 0;
+  for (const [k, n] of l) {
+    if (r.has(k)) inner += n * r.get(k);
+    else leftOnly += n;
+  }
+  for (const [k, n] of r) {
+    if (!l.has(k)) rightOnly += n;
+  }
+  if (kind === "inner") return inner;
+  if (kind === "left") return inner + leftOnly;
+  if (kind === "right") return inner + rightOnly;
+  return inner + leftOnly + rightOnly;
+}
+const EXPECTED = [
+  joinCount(KEYS.aLeft, KEYS.aRight, "inner"),
+  joinCount(KEYS.aLeft, KEYS.aRight, "left"),
+  joinCount(KEYS.aLeft, KEYS.aRight, "right"),
+  joinCount(KEYS.aLeft, KEYS.aRight, "full"),
+  joinCount(KEYS.bLeft, KEYS.bRight, "inner"),
+  joinCount(KEYS.bLeft, KEYS.bRight, "left"),
+  joinCount(KEYS.bLeft, KEYS.bRight, "right"),
+  joinCount(KEYS.bLeft, KEYS.bRight, "full")
+];
+TASKS.forEach((task, i) => {
+  console.assert(task.accept.length === 1 && Number(task.accept[0]) === EXPECTED[i], task.id + " join count");
+  console.assert(task.reject.every(x => !task.accept.includes(x)), task.id + " reject differs from accept");
+});
+console.assert(new Set(TASKS.map(t => t.accept[0])).size === TASKS.length, "accept values are distinct");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.dataset.result = "";
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $(i < 4 ? "quizA" : "quizB").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return;
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

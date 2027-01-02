@@ -792,7 +792,7 @@ catalog.split(/\r?\n/).forEach((raw, index) => {
     error(where, "version は \"MAJOR.MINOR.PATCH\" 形式にしてください: " + show(item.version));
   }
   if (typeof item.id === "string" && item.id) {
-    if (ids.has(item.id)) error(where, "id が重複しています: " + item.id);
+    if (ids.has(item.id)) error(where, "id が重複しています: " + item.id + "（master を取り込んで残った場合は node scripts/finish-merge.mjs --resolve-catalog）");
     ids.add(item.id);
     if (/[\\/:*?"<>|\u0000-\u001f]/.test(item.id) || item.id === "." || item.id === "..") {
       error(where, "id はダウンロードファイル名として使えません: " + item.id);

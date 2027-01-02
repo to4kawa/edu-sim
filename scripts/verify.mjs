@@ -17,6 +17,7 @@ run('node', ['scripts/build-dist.mjs']);
 const scope = process.argv.includes('--all') ? 'all'
   : execFileSync('node', ['scripts/changed-lessons.mjs'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
 run('node', ['scripts/check-review.mjs', ...(scope === 'all' ? ['--all'] : [scope])]);
+run('node', ['scripts/check-tasks.mjs', ...(scope === 'all' ? ['--all'] : [scope])]);
 // npx はそのままでは Windows の spawnSync で起動できないので、node で直接呼ぶ。
 run(process.execPath, ['node_modules/@playwright/test/cli.js', 'test'], { EDU_LESSONS: scope });
 if (scope !== 'none') run('node', ['scripts/check-overflow.mjs', ...(scope === 'all' ? [] : scope.split(','))]);

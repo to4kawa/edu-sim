@@ -31,6 +31,11 @@ const choiceCssLessons = rows.filter((r) => {
   try { return fs.readFileSync(`lessons/${r.path}index.html`, 'utf8').includes('shared:choice-css begin'); }
   catch { return false; }
 }).length;
+// shared/scenario.js を埋め込んでいる教材の数（CONTRIBUTING.md の記述用）
+const scenarioLessons = rows.filter((r) => {
+  try { return fs.readFileSync(`lessons/${r.path}index.html`, 'utf8').includes('shared:scenario begin'); }
+  catch { return false; }
+}).length;
 
 const targets = [
   {
@@ -56,6 +61,12 @@ const targets = [
     start: '<!-- counts:choice-css:start -->',
     end: '<!-- counts:choice-css:end -->',
     generated: `${choiceCssLessons}本`,
+  },
+  {
+    file: 'CONTRIBUTING.md',
+    start: '<!-- counts:scenario:start -->',
+    end: '<!-- counts:scenario:end -->',
+    generated: `${scenarioLessons}本`,
   },
 ];
 

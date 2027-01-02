@@ -71,6 +71,7 @@ const test = baseTest.extend({
           `PW_CDP_ENDPOINT=${endpoint} に接続できません`
           + '（Blood Browser などの Chromium がその CDP エンドポイントで起動しているか確認してください）: '
           + (e?.message ?? String(e)),
+          { cause: e },
         );
       }
     } else {

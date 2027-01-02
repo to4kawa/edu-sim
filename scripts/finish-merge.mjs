@@ -171,7 +171,7 @@ function insertIntoLessons(text, courseId, newIds, afterId) {
     if (idx < 0) fail(`--after ${afterId} はコース ${courseId} の中にありません`);
     const anchor = bodyLines[idx];
     const anchorComma = anchor.trimEnd().endsWith(',');
-    const inserted = newIds.map((id, i) => lineFor(id, true));
+    const inserted = newIds.map((id) => lineFor(id, true));
     inserted[inserted.length - 1] = lineFor(newIds[newIds.length - 1], anchorComma);
     if (!anchorComma) bodyLines[idx] = anchor + ',';
     bodyLines.splice(idx + 1, 0, ...inserted);

@@ -1,0 +1,435 @@
+schema: sim-spec/v1
+id: cloud-k8s-rollout
+version: 1.0.0
+case_sensitive: true
+title: '更新と戻し方の入り口: ロールアウトとロールバックの流れを追う'
+tool: kubectl（教材内の簡易実行環境、架空クラスター）
+audience: クラウドの基礎を学ぶ人（cloud-k8s-basics を終えた人）
+language: ja
+summary: 'kubectl 風のコマンドを書いて実行し、Deployment のイメージ更新（set image）、 revision と履歴、rollout status による完了確認、readiness probe で止まった更新の describe 読み取り、rollout undo によるロールバックを確認する 1 枚 HTML の教材。 新しい Pod が Ready になる更新と Ready にならず旧い Pod が残る更新を架空クラスターの 状態表示で扱う。全8問。実行ごとに初期クラスターから計算し直すため、何度書き直しても 同じ初期状態から始める。製品固有の全仕様ではなく、この教材で定義した範囲を扱う。
+
+  '
+external_standard: false
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+learning_goals:
+- kubectl set image deployment web app=<イメージ> で新しい revision を作り、履歴に残ることを確認できる
+- kubectl rollout status deployment web でロールアウトが完了したかどうかを区別できる
+- kubectl rollout history deployment web で revision の一覧とイメージを確認できる
+- 新しい Pod が READY 0/1 で止まったとき、旧い Ready な Pod が残り応答は続くこと、describe の Conditions と Events で理由を読むことを区別できる
+- kubectl rollout undo deployment web で直前の版に戻し、履歴が消えず新しい revision が作られることを確認できる
+- kubectl rollout undo deployment web --to-revision=<番号> で指定した版に戻せることを確認できる
+- scale と set image を組み合わせ、希望複製数4で新しい Pod が4件 Ready になることを追える
+prerequisites:
+- 'cloud-k8s-basics: Deployment の複製数、Pod のラベルと Ready 状態、Service のセレクタでエンドポイントが決まる考え方。ただし cloud-k8s-basics は複製数と到達判定を扱い、この教材はイメージ更新とロールバックを扱う'
+- 'revision と履歴: イメージを変えるたびに新しい revision が作られ、過去版も履歴に残る。この教材では履歴の件数で追う'
+- 'コマンド・リソース名・名前・イメージ名は大文字小文字を区別する（case_sensitive: true。実際の kubectl に合わせる）'
+dataset:
+  deployments:
+  - name: web
+    container: app
+    replicas: 3
+    image: example-web:2.4.0
+    revision: 1
+  replica_sets:
+  - name: web-r1
+    revision: 1
+    image: example-web:2.4.0
+    desired: 3
+  pods:
+  - name: web-r1-1
+    deployment: web
+    revision: 1
+    image: example-web:2.4.0
+    ready: true
+    status: Running
+  - name: web-r1-2
+    deployment: web
+    revision: 1
+    image: example-web:2.4.0
+    ready: true
+    status: Running
+  - name: web-r1-3
+    deployment: web
+    revision: 1
+    image: example-web:2.4.0
+    ready: true
+    status: Running
+  services:
+  - name: web-svc
+    type: ClusterIP
+    selector:
+      app: web
+    port: 80
+    target_port: 8080
+    cluster_ip: 10.96.0.21
+    node_port: null
+  checks:
+  - n: 1
+    label: example-web:2.4.0 の Ready Pod が1件以上ある
+  - n: 2
+    label: example-web:2.5.0 の Ready Pod が1件以上ある
+  - n: 3
+    label: example-web:2.5.1 の Pod があり、Ready でないものがある
+  - n: 4
+    label: example-web:2.5.2 の Ready Pod が1件以上ある
+  - n: 5
+    label: ロールアウトが完了している
+  - n: 6
+    label: Ready な Pod が1件以上あり、サービスに応答できる
+  - n: 7
+    label: 現在のテンプレートが example-web:2.4.0 である
+  - n: 8
+    label: 履歴が3件以上ある
+  probe_fail_image: example-web:2.5.1
+  notes:
+  - すべてのタスクで同じ初期クラスター（Deployment 1件・Pod 3件・Service 1件・履歴1件）と8件の状態プローブを使う。実行ごとに初期状態からやり直すため、タスクを解く順番に影響されない
+  - example-web:2.5.1 はこの教材で readiness probe に失敗する架空のイメージとして定義したもので、製品仕様の主張ではない。2.5.0 と 2.5.2 は新しい Pod が Ready になる
+  - '更新の決まり（教材の単純化）: set image で新しい revision が作られる。新しい Pod が Ready になれば旧い Pod は置き換わり完了する。Ready にならないイメージでは新しい Pod が READY 0/1 のままになり、maxUnavailable=0 のため旧い Ready な Pod は残る。戦略は画面に明示した maxSurge=1、maxUnavailable=0 で固定する'
+  - 初期状態の状態ベクトル（#1〜#8 を 1=満たす・0=満たさない）は 1,0,0,0,1,1,1,0 である
+kubectl_subset:
+- kubectl get deployments|deployment|deploy [名前]（Deployment の一覧。READY は応答できる Ready な Pod 数 / 希望数、UP-TO-DATE は現在テンプレートに一致する Pod 数 / 希望数、AVAILABLE は応答できる Pod 数、IMAGE は現在テンプレートのイメージ、REVISION は現在テンプレートの revision）
+- kubectl get pods|pod|po [名前] [--selector <k=v[,k=v...]> | --selector=<...> | -l <...>]（この教材で --selector が使えるのは get pods だけ。IMAGE と Pod のラベルを表示する）
+- kubectl get replicasets|replicaset|rs [名前]（ReplicaSet の一覧。DESIRED は希望数、CURRENT は Pod 数、READY は Ready な Pod 数）
+- kubectl get services|service|svc [名前]（Service の一覧）
+- kubectl scale deployment/<名前>|deployments/<名前>|deployment <名前>|deploy <名前> --replicas=<0〜10の整数>|--replicas <数>（現在サービスを提供している版の Pod数を変える。存在しない Deployment や範囲外の数値はエラー）
+- kubectl set image deployment/<名前>|deployments/<名前>|deployment <名前>|deploy <名前> app=<イメージ>（コンテナ名は app だけ。新しい revision を作って履歴に残す。同じイメージを指定しても履歴は増えない）
+- kubectl rollout status deployment <名前>（Deployment は web だけ。テンプレート版の Pod が希望数すべて Ready なら完了、その他は進行中か止まった状態としてメッセージを出す）
+- kubectl rollout history deployment <名前>（revision・イメージ・CHANGE-CAUSE の一覧）
+- kubectl rollout undo deployment <名前> [--to-revision=<番号>]（--to-revision なしはテンプレート revision より小で最も新しい履歴の版へ戻す。戻すときも新しい revision が作られ履歴は消えない。最初の版しかない状態や、履歴にない revision はエラー）
+- kubectl describe deployment <名前>（Name、Strategy、Replicas、Template、Serving、Conditions、ReplicaSets、Events を出す。新しい Pod が Ready でないときは ProbeFailed のイベントを出す。Deployment は web だけ）
+- '時間の扱い（教材の単純化）: 1回の実行では行を上から適用し、更新はその行の時点で Ready になった状態か Ready にならず止まった状態まで進んだものとして表す。実際の Pod 名と ReplicaSet 名はランダムであり、この教材では番号で簡易に表す'
+- '1 回の実行は初期クラスターから始め、行を上から順に適用する。空行と # で始まる行は読み飛ばす。エラーがある行で実行を止め、その実行では達成判定をしない（出力はエラー直前まで表示する）'
+- '大文字小文字は区別する（case_sensitive: true）。全角の英数字と記号は半角にそろえる（NFKC）。未対応のコマンド・オプション、存在しない名前・版・コンテナ名、範囲外の数値は行番号つきのエラー行に出し、クラッシュしない'
+judging:
+  type: command
+  semantics: '1 回の実行で得た状態ベクトル（プローブ #1〜#8 の満たす／満たさないの並び。 1=満たす・0=満たさないで表す）と tasks[].required_features の要素をすべて満たしたときに 達成する。required_features は次のとおり: status-complete は実行中のどこかで rollout status が完了状態を表示したこと、image-2.5.0-complete / image-2.5.2-complete / image-2.4.0-complete は実行後にロールアウトが完了しテンプレートのイメージが指定した 版であること、history-used は rollout history が実行されていること、 describe-while-stuck はプローブ失敗のイメージがテンプレートで止まった状態で describe が実行されていること、stuck-2.5.1 は実行後に 2.5.1 がテンプレートで 止まっており Ready な Pod が1件以上残っていること、bad-then-undo-good は 2.5.1 への 更新のあと undo でそれ以外（成功する版）に戻していること、good-then-undo は正常に完了した 更新のあと undo で戻していること、undo-to-rev1 は --to-revision=1 の undo が行われていること、 revision-at-least-3 / revision-at-least-4 は履歴の件数（新しい revision の数を含む）が 3件以上／4件以上であること、replicas-4 は希望複製数が4であること、 no-2.5.1-pods は 2.5.1 の Pod が残っていないこと、 history-250-before-252 は履歴に example-web:2.5.0 のエントリがあり、そのあとに example-web:2.5.2 のエントリがあること、 history-used-at-least-3 は履歴が3件以上ある時点で rollout history が実行されていること、 status-complete-at-replicas-4 は希望複製数が4でロールアウトが完了している状態で rollout status が完了表示をしたこと。 タスク文で指定された確認コマンド（status / history / describe / undo の場面）は 状態ベクトルだけでは区別できない場合があるため、この required_features で確かめる。 一度達成したタスクの ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+
+    '
+  ordering_note: '行の順序が結果に効く場合がある（undo は更新のあとに実行する、describe は止まった状態の あと undo の前に実行する）。最終状態だけで決まるタスクは、互いに影響しない行の順序を 入れ替えても結果は変わらない。
+
+    '
+input_rules:
+- コマンドはテキスト欄に 1 行に 1 コマンドずつ書く（複数行の回答は改行で区切る）
+- 'コマンド・リソース名・名前・イメージ名・コンテナ名は大文字小文字を区別する（case_sensitive: true）'
+- 全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す
+- 空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）+ 前提知識と決まり（閉じた details）/ 初期クラスターの表（Deployment・ReplicaSet・Pod・Service・履歴）/ 状態プローブの一覧（8 件）/ コマンド入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 実行結果（コマンド出力と状態プローブ表）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ kubectl の早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: '「実行」ボタンまたは Ctrl+Enter で判定する。空の回答は判定しない。 進捗は保存しない。リセットで入力・判定・出力・ヒントと解答の開閉をすべて戻す。
+
+    '
+verification_notes:
+- '状態ベクトルの検算（静的な読み直し）: 初期状態は 1,0,0,0,1,1,1,0（#1・#5・#6・#7 が満たす）。2.5.1 への更新で止まった状態は 1,0,1,0,0,1,0,0。2.5.0 への完了更新は 0,1,0,0,1,1,0,0。2.5.0 のあとの 2.5.2 への完了更新と履歴確認は 0,0,0,1,1,1,0,1。戻し先 2.4.0 への完了更新は 1,0,0,0,1,1,1,1（履歴3件以上で #8 も満たす）'
+- 'undo の確認（静的な読み直し）: 初期状態（履歴1件）で undo すると戻れる前の版がなくエラーになる。2.5.1 への更新のあとの undo は 2.4.0 に戻し 2.5.1 の Pod を消す。--to-revision=1 は履歴にない版を指定するとエラーになる'
+- 全 accept / reject は統合後のテストで実際に実行して確かめる（作成時点では静的確認のみ。ブラウザ実行はしていない）
+review:
+  compared_with: 実在の kubectl クラスターや製品とは比べていない。この教材は架空クラスターの簡易実行環境であり、特定製品の細部仕様の主張を避け、扱う範囲を画面の案内（前提知識と決まり）に限定したため。example-web:2.5.1 の probe 失敗も教材内の定義であり、製品仕様として位置づけていない
+  screen: "統合後の npm run verify でこの教材のブラウザテストを通した（幅375pxのはみ出しなし）。点検担当の指摘を直した後の確認であり、初めての人に解いてもらうことはしていない"
+  not_checked: ブラウザ実行（npm run verify、build、コンソールエラー、375pxでの横はみ出し）は作成時点では実施していない（指示により静的確認のみ）。実在の kubectl での動作照合もしていない。accept / reject の全件実行と done-after の表示は統合後のテストで確かめる必要がある
+tasks:
+- id: rollout-update-250-status
+  type: command
+  prompt: Deployment web のイメージを example-web:2.5.0 に更新し（kubectl set image、コンテナ名は app）、rollout status で完了を確認する。複製数は3のままにする
+  hint: 更新のコマンドと完了確認のコマンドを2行書きます。対象の Deployment 名とコンテナ名は初期状態の表で確認し、ロールアウトが完了したかどうかは状態プローブの「完了している」とテンプレート版で見てください。
+  required_features:
+  - image-2.5.0-complete
+  - status-complete
+  accept:
+  - 'kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl rollout status deployment web'
+  - 'kubectl set image deployment/web app=example-web:2.5.0
+
+    kubectl rollout status deployment/web'
+  - 'kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl rollout status deployment web
+
+    kubectl get deployments'
+  reject:
+  - kubectl set image deployment web app=example-web:2.5.0
+  - 'kubectl set image deployment web app=example-web:2.5.1
+
+    kubectl rollout status deployment web'
+  - kubectl get deployments
+  reference_query: 'kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl rollout status deployment web'
+  explanation: 2.5.0 への更新で revision 2 が作られ、新しい Pod 3件が Ready になって旧い Pod は置き換わります。status を実行した時点で完了状態なら達成します。status なしでは完了確認として扱わず、2.5.1 への更新では新しい Pod が Ready にならず完了しません。
+- id: rollout-history-two-updates
+  type: command
+  prompt: web を example-web:2.5.0 に更新したあと example-web:2.5.2 に更新し、rollout history で履歴を確認する。最後のテンプレートは 2.5.2 になるようにすること
+  hint: 更新を2回行うと履歴に版が積み上がります。history は更新のあとに実行し、履歴の件数は初期状態の表と比べてください。
+  required_features:
+  - image-2.5.2-complete
+  - history-used
+  - revision-at-least-3
+  - history-250-before-252
+  - history-used-at-least-3
+  accept:
+  - 'kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl set image deployment web app=example-web:2.5.2
+
+    kubectl rollout history deployment web'
+  reject:
+  - kubectl rollout history deployment web
+  - 'kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl rollout history deployment web'
+  - 'kubectl set image deployment web app=example-web:2.5.2
+
+    kubectl rollout history deployment web'
+  - 'kubectl rollout history deployment web
+
+    kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl set image deployment web app=example-web:2.5.2'
+  - 'kubectl set image deployment web app=example-web:9.9.9
+
+    kubectl set image deployment web app=example-web:2.5.2
+
+    kubectl rollout history deployment web'
+  reference_query: 'kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl set image deployment web app=example-web:2.5.2
+
+    kubectl rollout history deployment web'
+  explanation: 2回目の更新で revision 3 が作られ、履歴は revision 1〜3 の3件になります。history だけを実行しても履歴は1件のままで、2.5.0 で止めると最後のテンプレートが 2.5.2 になりません。履歴に 2.5.0 のあと 2.5.2 が残っていることと、履歴が3件以上ある時点で history を実行したことも必要です。
+- id: probe-stuck-reading
+  type: command
+  prompt: web を example-web:2.5.1 に更新し、describe deployment web で新しい ReplicaSet の状態と理由を確認する。更新は完了させず、旧い Ready な Pod が残っている状態にすること
+  hint: 更新のあと describe を実行し、Conditions と Events を読みます。get pods で新しい Pod と旧い Pod の READY を比べると、どちらがエンドポイントに入るかが分かります。
+  required_features:
+  - stuck-2.5.1
+  - describe-while-stuck
+  accept:
+  - 'kubectl set image deployment web app=example-web:2.5.1
+
+    kubectl describe deployment web'
+  - 'kubectl set image deployment web app=example-web:2.5.1
+
+    kubectl describe deployment web
+
+    kubectl get pods --selector app=web'
+  reject:
+  - kubectl set image deployment web app=example-web:2.5.1
+  - 'kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl describe deployment web'
+  - 'kubectl describe deployment web
+
+    kubectl set image deployment web app=example-web:2.5.1'
+  reference_query: 'kubectl set image deployment web app=example-web:2.5.1
+
+    kubectl describe deployment web'
+  explanation: 2.5.1 の新しい Pod は READY 0/1 で readiness probe に失敗し、describe の Events に理由が出ます。maxUnavailable=0 のため旧い Ready な Pod は残り、サービスへの応答は続きますが、ロールアウト自体は完了しません。describe を実行しないと、このタスクでは読み取りを確認したことになりません。
+- id: undo-after-probe-stuck
+  type: command
+  prompt: example-web:2.5.1 への更新で進まなくなった場面を再現し（set image）、rollout undo で直前の版に戻す。戻したあとは 2.5.1 の Pod が残っていないこと
+  hint: 更新して止まった状態を作ってから undo を実行します。undo は新しい revision を作って戻す操作です。戻したあとのテンプレート版と Pod のイメージを状態プローブで確認してください。
+  required_features:
+  - image-2.4.0-complete
+  - bad-then-undo-good
+  - no-2.5.1-pods
+  accept:
+  - 'kubectl set image deployment web app=example-web:2.5.1
+
+    kubectl rollout undo deployment web'
+  - 'kubectl set image deployment web app=example-web:2.5.1
+
+    kubectl rollout undo deployment web --to-revision=1'
+  reject:
+  - kubectl rollout undo deployment web
+  - 'kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl rollout undo deployment web'
+  - kubectl set image deployment web app=example-web:2.4.0
+  reference_query: 'kubectl set image deployment web app=example-web:2.5.1
+
+    kubectl rollout undo deployment web'
+  explanation: 止まった更新のあと undo すると、revision 3 として 2.4.0 のテンプレートが作られ、2.5.1 の Pod は消えます。最初から undo だけを書くと戻れる前の版がないためエラーになります。2.5.0 への正常な更新のあとの undo では「止まった更新を戻した」場面にならず、このタスクは満たしません。
+- id: undo-to-first-revision
+  type: command
+  prompt: web を example-web:2.5.0 に更新し、次に example-web:2.5.2 に更新したうえで、rollout undo --to-revision=1 で最初の版に戻す
+  hint: --to-revision を付けると、直前の版ではなく指定した revision のイメージへ戻します。履歴の番号は rollout history の表示で確認できます。
+  required_features:
+  - image-2.4.0-complete
+  - undo-to-rev1
+  - revision-at-least-4
+  - history-250-before-252
+  accept:
+  - 'kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl set image deployment web app=example-web:2.5.2
+
+    kubectl rollout undo deployment web --to-revision=1'
+  reject:
+  - 'kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl set image deployment web app=example-web:2.5.2
+
+    kubectl rollout undo deployment web'
+  - 'kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl rollout undo deployment web --to-revision=1'
+  - 'kubectl set image deployment web app=example-web:2.5.2
+
+    kubectl rollout undo deployment web --to-revision=1'
+  - 'kubectl set image deployment web app=example-web:9.9.9
+
+    kubectl set image deployment web app=example-web:2.5.2
+
+    kubectl rollout undo deployment web --to-revision=1'
+  reference_query: 'kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl set image deployment web app=example-web:2.5.2
+
+    kubectl rollout undo deployment web --to-revision=1'
+  explanation: 2回の更新のあと --to-revision=1 で戻すと、revision 4 として 2.4.0 のテンプレートが作られます。--to-revision を付けない undo では直前の 2.5.2 の前の版である 2.5.0 に戻り、1回だけ更新して戻すと revision 4 にはなりません。履歴に 2.5.0 のあと 2.5.2 が残っていることも必要です。
+- id: undo-good-update
+  type: command
+  prompt: web を example-web:2.5.0 に更新して完了させたあと、rollout undo で直前の版に戻す
+  hint: 正常に完了した更新のあとに undo を実行します。戻すと履歴は消えず、新しい revision として旧いイメージが作られます。
+  required_features:
+  - image-2.4.0-complete
+  - good-then-undo
+  - history-used-at-least-3
+  accept:
+  - 'kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl rollout undo deployment web
+
+    kubectl rollout history deployment web'
+  - 'kubectl set image deployment/web app=example-web:2.5.0
+
+    kubectl rollout undo deployment/web
+
+    kubectl rollout history deployment/web'
+  reject:
+  - 'kubectl set image deployment web app=example-web:2.5.1
+
+    kubectl rollout undo deployment web'
+  - kubectl set image deployment web app=example-web:2.5.0
+  - kubectl rollout undo deployment web
+  - 'kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl rollout undo deployment web'
+  reference_query: 'kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl rollout undo deployment web'
+  explanation: 完了した 2.5.0 への更新を undo すると revision 3 として 2.4.0 が作られ、Pod はすべて戻ります。2.5.1 への更新のあとの undo では場面が違うため、このタスクは満たしません。
+- id: scale-then-rollout
+  type: command
+  prompt: web の複製数を4にし、example-web:2.5.0 に更新して、rollout status で完了を確認する。複製数の変更と更新の順序は変えてよいが、status は両方のあとに実行する
+  hint: 複製数の変更とイメージ更新を両方行ったあとに rollout status を実行します。最後の複製数が4で、テンプレート版の Pod が4件 Ready になっていることを状態プローブで確認してください。
+  required_features:
+  - image-2.5.0-complete
+  - replicas-4
+  - status-complete
+  - status-complete-at-replicas-4
+  accept:
+  - 'kubectl scale deployment web --replicas=4
+
+    kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl rollout status deployment web'
+  - 'kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl scale deployment web --replicas=4
+
+    kubectl rollout status deployment web'
+  reject:
+  - kubectl scale deployment web --replicas=4
+  - 'kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl rollout status deployment web'
+  - 'kubectl scale deployment web --replicas=3
+
+    kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl rollout status deployment web'
+  - 'kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl rollout status deployment web
+
+    kubectl scale deployment web --replicas=4'
+  reference_query: 'kubectl scale deployment web --replicas=4
+
+    kubectl set image deployment web app=example-web:2.5.0
+
+    kubectl rollout status deployment web'
+  explanation: 複製数4で 2.5.0 に更新すると、新しい Pod が4件 Ready になりロールアウトが完了します。先に更新してから複製数を増やしても、status を両方のあとに実行すれば同じ最終状態になります。status を複製数を増やす前に実行しても、複製数4での完了確認にはなりません。複製数を変えるだけではイメージが旧いままで、更新だけでは複製数が3のままです。
+- id: capstone-stuck-read-and-undo
+  type: command
+  prompt: 次の操作をまとめて実行する。(1) example-web:2.5.1 に更新する、(2) describe deployment web で止まった状態と理由を確認する、(3) rollout undo --to-revision=1 で最初の版に戻す、(4) rollout history と rollout status で履歴と完了を確認する。history と status の順序は変えてよい
+  hint: describe は undo の前に実行します。戻したあとは履歴と status の両方を実行してください。途中の行を1つ省くと、このタスクの条件を満たしません。
+  required_features:
+  - image-2.4.0-complete
+  - bad-then-undo-good
+  - undo-to-rev1
+  - describe-while-stuck
+  - history-used
+  - status-complete
+  accept:
+  - 'kubectl set image deployment web app=example-web:2.5.1
+
+    kubectl describe deployment web
+
+    kubectl rollout undo deployment web --to-revision=1
+
+    kubectl rollout history deployment web
+
+    kubectl rollout status deployment web'
+  - 'kubectl set image deployment web app=example-web:2.5.1
+
+    kubectl describe deployment web
+
+    kubectl rollout undo deployment web --to-revision=1
+
+    kubectl rollout status deployment web
+
+    kubectl rollout history deployment web'
+  reject:
+  - 'kubectl set image deployment web app=example-web:2.5.1
+
+    kubectl rollout undo deployment web --to-revision=1
+
+    kubectl rollout history deployment web
+
+    kubectl rollout status deployment web'
+  - 'kubectl set image deployment web app=example-web:2.5.1
+
+    kubectl describe deployment web
+
+    kubectl rollout undo deployment web --to-revision=1
+
+    kubectl rollout status deployment web'
+  - 'kubectl set image deployment web app=example-web:2.5.1
+
+    kubectl describe deployment web
+
+    kubectl rollout undo deployment web
+
+    kubectl rollout history deployment web
+
+    kubectl rollout status deployment web'
+  reference_query: 'kubectl set image deployment web app=example-web:2.5.1
+
+    kubectl describe deployment web
+
+    kubectl rollout undo deployment web --to-revision=1
+
+    kubectl rollout history deployment web
+
+    kubectl rollout status deployment web'
+  explanation: 2.5.1 の新しい Pod が Ready にならず止まった状態で describe を読み、--to-revision=1 で revision 3 として 2.4.0 に戻し、履歴に3件が残ることと完了を status で確認します。describe を戻したあとに実行すると止まった状態の理由は読めず、history か status を省くと達成になりません。

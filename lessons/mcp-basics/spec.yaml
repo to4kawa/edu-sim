@@ -1,0 +1,301 @@
+schema: sim-spec/v1
+id: mcp-basics
+version: "1.0.0"
+case_sensitive: false
+title: "MCP の入り口: initialize からツール呼び出しまでの流れを追う"
+tool: "架空の MCP サーバとの JSON-RPC のやり取り（initialize、tools/list、tools/call）"
+audience: "HTTP リクエストの部品と、JSON の返事から値や型を読むことを終えた学習者"
+language: ja
+summary: >
+  架空の MCP サーバとの JSON-RPC のやり取りを読み、initialize リクエストの欄、
+  初期化の順序、id の無い通知、tools/list の定義から required な引数の読み取り、
+  tools/call の params.name と params.arguments、result.content の読み方、
+  一覧変更の通知への対応、プロトコルエラーと実行エラーの区別を選ぶ choice 型の教材。
+  全8問（うち1問は複数選択、ほかは単一選択）。サーバ名、道具名、本の題名はすべて架空。
+external_standard: true
+sources:
+  - title: "Lifecycle — Model Context Protocol Specification 2025-11-25"
+    url: "https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle"
+    version: "2025-11-25"
+    date: "記載なし"
+    checked: "2027-01-02"
+    note: "initialize リクエストと応答の欄（protocolVersion、capabilities、clientInfo、serverInfo）、版の交渉、応答のあとに notifications/initialized を送る順序、初期化の前に通常のリクエストを送らないことの根拠"
+  - title: "Tools — Model Context Protocol Specification 2025-11-25"
+    url: "https://modelcontextprotocol.io/specification/2025-11-25/server/tools.md"
+    version: "2025-11-25"
+    date: "記載なし"
+    checked: "2027-01-02"
+    note: "tools/list の返事（result.tools、inputSchema、required）、tools/call の params.name と params.arguments、返事の result.content と isError、notifications/tools/list_changed、error.code（-32602）によるプロトコルエラーと result.isError=true による実行エラーの区別の根拠"
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+learning_goals:
+  - initialize リクエストの protocolVersion と、クライアントや JSON-RPC の version を読み分ける
+  - initialize、result の返事、notifications/initialized の順序を説明できる
+  - id の無い通知と、id 付きのリクエストと返事を見分けられる
+  - tools/list の inputSchema から、道具ごとに required な引数を読み取れる
+  - tools/call の params.name と params.arguments の役割を区別できる
+  - tools/call の返事の result.content を要素ごとに読み、isError の意味が分かる
+  - notifications/tools/list_changed のあとに tools/list を取り直す流れを説明できる
+  - プロトコルエラー（error.code）と実行エラー（result.isError=true）を区別できる
+prerequisites:
+  - http-request-parts（メソッド、パス、クエリ、ヘッダー、本文の役割）
+  - http-json-read（JSON の返事から値と型を読むこと、項目の欠落と null の違い）
+tasks:
+  - id: initialize-request-version
+    type: choice
+    multiple: false
+    prompt: "initialize リクエストで、クライアントが対応するプロトコル版として送っている値はどれか"
+    material:
+      - "やり取りの記録（クライアントが送ったメッセージ）:"
+      - "{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"initialize\", \"params\": {\"protocolVersion\": \"2025-11-25\", \"capabilities\": {}, \"clientInfo\": {\"name\": \"yomi-client\", \"version\": \"1.4.0\"}}}"
+    hint: "version という名前の値が2か所出てきます。params の直下の欄と、clientInfo の中の欄では指しているものが違います。ルートの jsonrpc の値も見比べます。"
+    explanation: "正解は b（params.protocolVersion の \"2025-11-25\"）です。a の \"1.4.0\" は clientInfo.version で、クライアントというソフト自体の版です。c の \"2.0\" は jsonrpc の版で、MCP のプロトコル版ではありません。d の 1 はルートの id で、メッセージの対応づけに使う値です。"
+    choices:
+      - key: "a"
+        text: "params.clientInfo.version の \"1.4.0\""
+        why: "clientInfo.version はクライアントのソフト自体の版で、対応するプロトコル版ではありません。"
+      - key: "b"
+        text: "params.protocolVersion の \"2025-11-25\""
+        why: "params の直下の protocolVersion が、クライアントが対応するプロトコル版として送る欄です。"
+      - key: "c"
+        text: "ルートの jsonrpc の \"2.0\""
+        why: "\"2.0\" は JSON-RPC そのものの版です。MCP のプロトコル版とは別のものです。"
+      - key: "d"
+        text: "ルートの id の 1"
+        why: "id はメッセージの対応づけに使う値で、プロトコル版ではありません。"
+    accept:
+      - "b"
+    reject:
+      - "a"
+      - "c"
+      - "d"
+  - id: initialize-sequence
+    type: choice
+    multiple: false
+    prompt: "接続直後のメッセージの順番として正しいのはどれか"
+    material:
+      - "接続直後に現れる3通のメッセージ（A・B・C の順は記録の順ではない）:"
+      - "A: {\"method\": \"initialize\", \"params\": {...}}"
+      - "B: {\"result\": {\"protocolVersion\": \"2025-11-25\", ...}}"
+      - "C: {\"method\": \"notifications/initialized\"}"
+    hint: "各メッセージの形を見ます。result のあるもの、method が notifications/ で始まるもの、method: \"initialize\" のものを、それぞれの役割で並べてみます。"
+    explanation: "正解は c（initialize → result の返事 → notifications/initialized）です。クライアントが initialize リクエストを送り、サーバが result の返事を返し、そのあとクライアントが notifications/initialized を送ります。返事を受ける前に initialized 通知を送る a、通知から始める b、返事から始める d は順序が合いません。"
+    choices:
+      - key: "a"
+        text: "initialize → notifications/initialized → result の返事"
+        why: "notifications/initialized は initialize の返事を受け取ってから送るものです。"
+      - key: "b"
+        text: "notifications/initialized → initialize → result の返事"
+        why: "初期化の通知は、initialize のリクエストと返事のあとに送るものです。"
+      - key: "c"
+        text: "initialize → result の返事 → notifications/initialized"
+        why: "initialize のリクエスト、result の返事、notifications/initialized の順です。"
+      - key: "d"
+        text: "result の返事 → initialize → notifications/initialized"
+        why: "result の返事は initialize リクエストへの応答なので、最初には来ません。"
+    accept:
+      - "c"
+    reject:
+      - "a"
+      - "b"
+      - "d"
+  - id: notification-no-id-multi
+    type: choice
+    multiple: true
+    prompt: "やり取りの記録から、返事を待たない通知をすべて選ぶ"
+    material:
+      - "やり取りの記録（5通）:"
+      - "{\"id\": 1, \"method\": \"initialize\"}"
+      - "{\"id\": 1, \"result\": {...}}"
+      - "{\"method\": \"notifications/initialized\"}"
+      - "{\"id\": 4, \"method\": \"notifications/tools/list_changed\"}"
+      - "{\"method\": \"notifications/tools/list_changed\"}"
+    hint: "各メッセージに id の欄があるかを見比べます。"
+    explanation: "正解は c と e です。c の notifications/initialized と e の notifications/tools/list_changed は id の無い通知で、返事は返りません。a と d は id 付きで返事を待つ形です。d は method が notifications/ で始まっても id が付いているため通知ではありません。b は id 付きの返事です。"
+    choices:
+      - key: "a"
+        text: "{\"id\": 1, \"method\": \"initialize\"}"
+        why: "id 付きのリクエストで、返事を待つものです。"
+      - key: "b"
+        text: "{\"id\": 1, \"result\": {...}}"
+        why: "id 付きの返事で、リクエストへの応答です。通知ではありません。"
+      - key: "c"
+        text: "{\"method\": \"notifications/initialized\"}"
+        why: "method が notifications/ で始まり id が無い通知です。"
+      - key: "d"
+        text: "{\"id\": 4, \"method\": \"notifications/tools/list_changed\"}"
+        why: "method が notifications/ で始まっても id が付いているため、返事を待たない通知ではありません。"
+      - key: "e"
+        text: "{\"method\": \"notifications/tools/list_changed\"}"
+        why: "method が notifications/ で始まり id が無い通知です。"
+    accept:
+      - "c,e"
+    reject:
+      - "a,c,e"
+      - "c"
+  - id: tools-list-required-arg
+    type: choice
+    multiple: false
+    prompt: "検索語 query を渡して本を探す呼び方として、tools/list の定義に合うものはどれか"
+    material:
+      - "tools/list の返事（架空のサーバ kohaku-library-server）:"
+      - "{\"result\": {\"tools\": [{\"name\": \"find_book\", \"description\": \"タイトルや著者名で本を探す\", \"inputSchema\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}, \"limit\": {\"type\": \"integer\"}}, \"required\": [\"query\"]}}"
+      - "{\"name\": \"reserve_book\", \"description\": \"ISBNで借りる予約をする\", \"inputSchema\": {\"type\": \"object\", \"properties\": {\"isbn\": {\"type\": \"string\"}}, \"required\": [\"isbn\"]}}]}}"
+    hint: "各道具の required にある項目と、調べたい動作（本を探す）を比べます。properties にあっても required に無い項目は、必須ではありません。"
+    explanation: "正解は a（find_book で arguments {\"query\": \"短歌\"}）です。find_book の required は query で、説明も「本を探す」です。b の limit だけでは必須の query が欠けます。c の reserve_book に query を渡す形は定義と合いません。d の reserve_book に isbn を渡す呼び方は定義には合いますが、これは「探す」ではなく「予約をする」道具です。"
+    choices:
+      - key: "a"
+        text: "find_book で arguments {\"query\": \"短歌\"} を送る"
+        why: "find_book の required は query で、「本を探す」という説明にも合います。"
+      - key: "b"
+        text: "find_book で arguments {\"limit\": 2} だけを送る"
+        why: "limit は properties にあっても required には入っていません。検索語の query が欠けます。"
+      - key: "c"
+        text: "reserve_book で arguments {\"query\": \"短歌\"} を送る"
+        why: "reserve_book の required は isbn で、query はこの道具の定義にありません。"
+      - key: "d"
+        text: "reserve_book で arguments {\"isbn\": \"978-4-00-000001-7\"} を送る"
+        why: "定義には合う呼び方ですが、reserve_book は「探す」ではなく「予約をする」道具です。"
+    accept:
+      - "a"
+    reject:
+      - "b"
+      - "c"
+      - "d"
+  - id: tools-call-fields
+    type: choice
+    multiple: false
+    prompt: "tools/call リクエストで、実行する道具の名前としてサーバに伝わっているのはどれか"
+    material:
+      - "クライアントが送ったメッセージ:"
+      - "{\"jsonrpc\": \"2.0\", \"id\": 3, \"method\": \"tools/call\", \"params\": {\"name\": \"find_book\", \"arguments\": {\"query\": \"短歌\", \"limit\": 2}}}"
+    hint: "method の値と、params の中身を見ます。name と arguments では、入っているものの種類が違います。"
+    explanation: "正解は d（params.name の \"find_book\"）です。a の \"短歌\" は arguments.query の値で、検索語です。b の 2 は arguments.limit の値で、件数の指定です。c の \"tools/call\" は method で「道具を呼ぶ」という操作の種類を示し、どの道具かは params.name が決めます。"
+    choices:
+      - key: "a"
+        text: "params.arguments.query の \"短歌\""
+        why: "query の値は検索語で、道具の名前ではありません。"
+      - key: "b"
+        text: "params.arguments.limit の 2"
+        why: "limit の値は件数の指定で、道具の名前ではありません。"
+      - key: "c"
+        text: "method の \"tools/call\""
+        why: "method は「道具を呼ぶ」という操作の種類を示します。どの道具かは params.name です。"
+      - key: "d"
+        text: "params.name の \"find_book\""
+        why: "params.name が、実行する道具の名前としてサーバに伝わります。"
+    accept:
+      - "d"
+    reject:
+      - "a"
+      - "b"
+      - "c"
+  - id: tool-result-content-index
+    type: choice
+    multiple: false
+    prompt: "tools/call の返事で、2件目の本の題名として読めるのはどれか"
+    material:
+      - "サーバが返したメッセージ:"
+      - "{\"jsonrpc\": \"2.0\", \"id\": 3, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"『みずいろの本棚』 著者: 架空 太郎\"}, {\"type\": \"text\", \"text\": \"『駅前の古書店』 著者: 架空 花子\"}], \"isError\": false}}"
+    hint: "result.content の配列を先頭から数えます。各要素の type と text では、入っているものの種類が違います。"
+    explanation: "正解は b（content[1].text の「『駅前の古書店』」）です。a は content[0] で1件目です。c の \"text\" は2件目の要素の type で、題名ではありません。d の isError=false は実行が失敗ではなかったことを示す欄で、検索結果の本文ではありません。"
+    choices:
+      - key: "a"
+        text: "content[0].text の「『みずいろの本棚』 著者: 架空 太郎」"
+        why: "content[0] は配列の1件目です。2件目ではありません。"
+      - key: "b"
+        text: "content[1].text の「『駅前の古書店』 著者: 架空 花子」"
+        why: "content[1] が2件目で、その text に題名と著者が入っています。"
+      - key: "c"
+        text: "content[1].type の \"text\"（2件目の要素の type）"
+        why: "type の \"text\" は内容の種類を示す値で、題名ではありません。"
+      - key: "d"
+        text: "result.isError の false"
+        why: "isError=false は失敗ではなかったことを示します。題名は content の text に入っています。"
+    accept:
+      - "b"
+    reject:
+      - "a"
+      - "c"
+      - "d"
+  - id: list-changed-action
+    type: choice
+    multiple: false
+    prompt: "道具の一覧が変わったという通知のあと、次に何を送るか"
+    material:
+      - "やり取りの記録:"
+      - "1: {\"id\": 5, \"result\": {\"tools\": [{\"name\": \"find_book\"}]}}"
+      - "2: {\"method\": \"notifications/tools/list_changed\"}"
+      - "3: （このあとの操作を考える）"
+    hint: "一覧を返す依頼はどれかを考えます。"
+    explanation: "正解は d（tools/list を送り直して一覧を取り直す）です。a の通知に id を付けて返事を待つ形は通知の扱いと合いません。b のように道具名を推測して呼ぶと、定義を確認せずに実行することになります。c のように接続を切って initialize からやり直す必要はありません。"
+    choices:
+      - key: "a"
+        text: "notifications/tools/list_changed に id を付けて返事を待つ"
+        why: "通知には id を付けず、返事を待つものではありません。"
+      - key: "b"
+        text: "新しい道具名を推測して tools/call を送る"
+        why: "新しい道具の名前や引数はまだ分かりません。推測で呼ぶのは定義の確認を飛ばします。"
+      - key: "c"
+        text: "initialize からやり直すため接続を切る"
+        why: "一覧の変化に接続を切り直す必要はありません。初期化は接続の最初に一度行うものです。"
+      - key: "d"
+        text: "tools/list を送り直して一覧を取り直す"
+        why: "tools/list の返事に最新の道具の定義が並ぶので、それを取り直します。"
+    accept:
+      - "d"
+    reject:
+      - "a"
+      - "b"
+      - "c"
+  - id: error-kinds-distinguish
+    type: choice
+    multiple: false
+    prompt: "実行結果として返る失敗のうち、引数の渡し方を直す手がかりになるのはどれか"
+    material:
+      - "記録A: {\"jsonrpc\": \"2.0\", \"id\": 9, \"error\": {\"code\": -32602, \"message\": \"Unknown tool: read_shelf\"}}"
+      - "記録B: {\"jsonrpc\": \"2.0\", \"id\": 10, \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"limit の値が範囲外です\"}], \"isError\": true}}"
+    hint: "error の欄があるか、result.isError が true かを見比べます。message と content[0].text の内容も読みます。"
+    explanation: "正解は a（記録B の result.isError=true と content[0].text の文）です。記録B は result の中に isError=true と、limit の値が範囲外だという文が入った、道具の実行結果としての失敗です。b の記録A はルートの error.code=-32602 で、道具名が分からないというプロトコル側の失敗です。c の content[0].type の \"text\" は内容の種類を示す値で、失敗を示しません。d は記録A の error.message の文面だけで、実行結果の側の失敗ではありません。"
+    choices:
+      - key: "a"
+        text: "記録B: result.isError=true と content[0].text の文"
+        why: "result の中で isError=true となり、content[0].text に引数の値の手がかりが入っています。"
+      - key: "b"
+        text: "記録A: error.code=-32602 と message=Unknown tool"
+        why: "error.code の欄はプロトコル側の失敗を示し、Unknown tool は道具名の問題です。"
+      - key: "c"
+        text: "記録B: content[0].type の \"text\""
+        why: "type の \"text\" は内容の種類を示す値で、失敗の手がかりではありません。"
+      - key: "d"
+        text: "記録A: error.message の文面のみ"
+        why: "文面は道具名が分からないという内容で、プロトコル側の失敗です。実行結果の側ではありません。"
+    accept:
+      - "a"
+    reject:
+      - "b"
+      - "c"
+      - "d"
+dom:
+  tasks: 'data-task="<tasks[].id>" を各問の容器に付ける'
+  choice: 'data-choice="<key>" を選べる要素に付ける（単一選択はラジオ、複数選択はチェックボックス）'
+  result: 'data-result の要素に「○ 正解」か「✕ 不正解」を出す'
+  status: 'role="status" はページに 1 か所だけ'
+version_and_progress:
+  version:
+    - 'spec.yaml、catalog.jsonl、index.html の data-version を同じ 1.0.0 にする'
+    - '教材の id は公開後に変えない'
+  record_contract:
+    - '問題の一覧は #tasks > li。spec.yaml の tasks と同じ数、同じ順に並べる'
+    - '達成した問題の li には class done を付ける'
+    - '解答を見た後の達成には done に加えて done-after も付ける'
+  progress:
+    - '進捗は保存しない。リセットは入力、判定、ヒントの開閉をすべて戻す'
+review:
+  compared_with: "Model Context Protocol 公式仕様 2025-11-25 の Lifecycle（https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle）と Tools（https://modelcontextprotocol.io/specification/2025-11-25/server/tools.md）を開いて照合した。initialize と notifications/initialized の順序、protocolVersion・capabilities・clientInfo・serverInfo の欄、tools/list の result.tools と inputSchema・required、tools/call の params.name・arguments と result.content・isError、id の無い通知、error.code=-32602 と result.isError=true の区別は公式仕様どおり。例のサーバ名・道具名・本の題名はすべて架空。点検で照合した範囲は2025-11-25版のLifecycleとToolsの該当箇所である"
+  screen: "統合後の npm run verify でこの教材のブラウザテストを通した（幅375pxのはみ出しなし）。点検担当の指摘を直した後の確認であり、初めての人に解いてもらうことはしていない"
+  not_checked: "実際の MCP クライアントとサーバでの動作、ブラウザでの表示（幅375px を含む）、npm run verify は作成時点では未確認。別の担当による原文照合も未実施。未照合はschema全文・ページネーション・structuredContent・2026-07-28のTools全文とtransports・実際のクライアント動作・ブラウザ表示である"

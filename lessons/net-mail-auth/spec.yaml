@@ -1,0 +1,286 @@
+schema: sim-spec/v1
+id: net-mail-auth
+version: "1.0.0"
+case_sensitive: false
+title: "メール認証の入り口: SPF・DKIM・DMARCのDNSレコードを読んでなりすましかを判定する"
+tool: dig（教材内の簡易 dig・架空ゾーン aurora.test / midori.test / tsuki.test）
+audience: ネットワーク初学者（net-dns と net-mail-flow を終えた人）
+language: ja
+summary: >
+  架空ゾーン aurora.test・midori.test・tsuki.test を教材内に持ち、dig の部分集合
+  （dig 名前 レコード型、+short、+noall +answer、@サーバ）で SPF・DKIM・DMARC の
+  TXT レコードを問い合わせて、接続元 IP が SPF の許可リストにあるか、DKIM の公開鍵が
+  あるか・取り消されているか、From ドメインとの整列と DMARC の方針（p= / sp=）を読み、
+  そのメールをそのドメインのものとして扱えるか判断する 1 枚 HTML の教材。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+external_standard: true
+sources:
+  - title: "Sender Policy Framework (SPF) for Authorizing Use of Domains in Email, Version 1"
+    url: "https://www.rfc-editor.org/rfc/rfc7208"
+    version: "RFC 7208"
+    date: "2014年4月"
+    checked: "2027-01-02"
+    note: "TXT レコード v=spf1 の書式、ip4:・include: の指定、末尾の all（-all は Fail、~all は softfail など）と Pass/Fail の結果の根拠。MAIL FROM ドメインのレコードを見て送信サーバを許可する仕組み。"
+  - title: "DomainKeys Identified Mail (DKIM) Signatures"
+    url: "https://www.rfc-editor.org/rfc/rfc6376"
+    version: "RFC 6376"
+    date: "2011年9月"
+    checked: "2027-01-02"
+    note: "DKIM の公開鍵レコード（v=DKIM1; k=rsa; p= の書式）、名前は「セレクタ._domainkey.署名ドメイン」、p= が空欄の場合は公開鍵が取り消された（revoked）こと、署名ヘッダの d= と s= の意味の根拠。"
+  - title: "Domain-Based Message Authentication, Reporting, and Conformance (DMARC)"
+    url: "https://www.rfc-editor.org/rfc/rfc9989"
+    version: "RFC 9989（RFC 7489 と RFC 9091 を置換）"
+    date: "2026年5月"
+    checked: "2027-01-02"
+    note: "_dmarc.ドメイン の TXT レコード（v=DMARC1; p=none/quarantine/reject の書式）、sp= は存在するサブドメインで自身のレコードが無いときに適用される方針であり、存在しないサブドメインには np=（無ければ sp=、さらに無ければ p=）が対象であること、DMARC の成功には検証成功と Identifier Alignment が必要なことの根拠。RFC 9989 は RFC 7489 を置換する最新版であることを確認した。"
+  - title: "IPv4 Address Blocks Reserved for Documentation"
+    url: "https://www.rfc-editor.org/rfc/rfc5737"
+    version: "RFC 5737"
+    date: "2010年1月"
+    checked: "2027-01-02"
+    note: "例に使う 192.0.2.0/24 が文書用であることの根拠。net-dns と同じ出典。"
+
+learning_goals:
+  - "SPF レコード（v=spf1）の ip4: 指定と末尾の all を読み、接続元 IP がそのドメインの MAIL FROM として認められた送信サーバか判断できる"
+  - "-all（Fail）と ~all（softfail）の違いを区別できる"
+  - "DKIM の署名ヘッダ d= と s= から「セレクタ._domainkey.署名ドメイン」の名前を作り、公開鍵のレコードを引ける"
+  - "DKIM レコードの p= が空欄の場合は公開鍵が取り消されたことを読み分けられる"
+  - "_dmarc.ドメイン のレコードから p= の値（none / quarantine / reject）を読み、DMARC の検証に失敗したときの方針を区別できる"
+  - "sp= は存在するサブドメインで自身のレコードが無いときの方針で、存在しないサブドメインには np= が対象であることを区別できる"
+  - "SPF や DKIM の検証に成功しても From ドメインと整列していなければ DMARC は失敗することを、整列（alignment）の考え方で判断できる"
+
+prerequisites:
+  - "net-dns: dig の TXT レコードの読み方（+short、+noall +answer）と、名前・型・TTL の読み方。前教材で TXT を引いて v=spf1 -all を見たことがある"
+  - "net-mail-flow: MAIL FROM・From・MX などのメール配送の用語と、送信・中継・受信の流れ。SPF が MAIL FROM のドメインを見て、DMARC が From ドメインの方針であることの前提になる"
+  - "用語（SPF・DKIM・DMARC のタグの意味）は画面の早見表で説明する。根拠はレコード表と早見表だけにし、一般知識で補わないでください"
+
+dataset:
+  zones: ["aurora.test", "midori.test", "tsuki.test"]
+  servers:
+    - { role: 既定の再帰サーバ, name: "resolver.example.test", ip: "192.0.2.100", flags: "qr rd ra", note: "@ を付けない問い合わせ先" }
+    - { role: 権威サーバ（共有 DNS ホスティング）, name: "ns1.example.test", ip: "192.0.2.53", flags: "qr aa rd", note: "@192.0.2.53 か @ns1.example.test で直接問い合わせる。3ゾーンともこのサーバが権威" }
+  records:
+    - { name: "aurora.test", type: TXT, ttl: 3600, rdata: "\"v=spf1 ip4:192.0.2.30 ip4:192.0.2.31 -all\"", role: "SPF: 192.0.2.30 と 192.0.2.31 を認め、それ以外は Fail" }
+    - { name: "_dmarc.aurora.test", type: TXT, ttl: 3600, rdata: "\"v=DMARC1; p=reject; rua=mailto:dmarc@aurora.test\"", role: "DMARC: 検証失敗を拒否するよう指示" }
+    - { name: "s1._domainkey.aurora.test", type: TXT, ttl: 3600, rdata: "\"v=DKIM1; k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNALessonAuroraS1Key00000001\"", role: "DKIM セレクタ s1 の公開鍵（教材用の架空の短い表記）" }
+    - { name: "s2._domainkey.aurora.test", type: TXT, ttl: 3600, rdata: "\"v=DKIM1; k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNALessonAuroraS2Key00000002\"", role: "DKIM セレクタ s2 の公開鍵（教材用の架空の短い表記）" }
+    - { name: "midori.test", type: TXT, ttl: 3600, rdata: "\"v=spf1 ip4:192.0.2.60 ~all\"", role: "SPF: 192.0.2.60 のみ認め、それ以外は softfail" }
+    - { name: "_dmarc.midori.test", type: "TXT", ttl: 3600, rdata: "\"v=DMARC1; p=none; rua=mailto:dmarc@midori.test\"", role: "DMARC: 拒否・隔離の指示を出さない（モニタリング用と呼ばれる。失敗しても強制しない）" }
+    - { name: "s1._domainkey.midori.test", type: TXT, ttl: 3600, rdata: "\"v=DKIM1; k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNALessonMidoriS1Key00000003\"", role: "DKIM セレクタ s1 の公開鍵（教材用の架空の短い表記）" }
+    - { name: "tsuki.test", type: TXT, ttl: 3600, rdata: null, role: "SPF レコードなし（TXT を引くと NODATA）。DMARC は sp=reject を使い、org ドメインの検証成功には DKIM の整列に頼る形を想定する" }
+    - { name: "_dmarc.tsuki.test", type: TXT, ttl: 3600, rdata: "\"v=DMARC1; p=quarantine; sp=reject; rua=mailto:dmarc@tsuki.test\"", role: "DMARC: tsuki.test 自身は quarantine、存在するサブドメインで自身のレコードが無いときは sp=reject" }
+    - { name: "old._domainkey.tsuki.test", type: TXT, ttl: 3600, rdata: "\"v=DKIM1; k=rsa; p=\"", role: "DKIM: p= が空欄で公開鍵は取り消されている（revoked）" }
+    - { name: "mail.aurora.test", type: A, ttl: 3600, rdata: "192.0.2.30" }
+    - { name: "mail2.aurora.test", type: A, ttl: 3600, rdata: "192.0.2.31" }
+    - { name: "mail.midori.test", type: A, ttl: 3600, rdata: "192.0.2.60" }
+    - { name: "mail.tsuki.test", type: A, ttl: 3600, rdata: "192.0.2.80" }
+    - { name: "shop.tsuki.test", type: A, ttl: 3600, rdata: "192.0.2.81" }
+    - { name: "aurora.test", type: MX, ttl: 3600, rdata: "10 mail.aurora.test." }
+    - { name: "midori.test", type: MX, ttl: 3600, rdata: "10 mail.midori.test." }
+    - { name: "tsuki.test", type: MX, ttl: 3600, rdata: "10 mail.tsuki.test." }
+    - { name: "aurora.test", type: A, ttl: 3600, rdata: "192.0.2.10" }
+    - { name: "midori.test", type: A, ttl: 3600, rdata: "192.0.2.20" }
+    - { name: "tsuki.test", type: A, ttl: 3600, rdata: "192.0.2.40" }
+    - { name: "aurora.test", type: NS, ttl: 86400, rdata: "ns1.example.test." }
+    - { name: "midori.test", type: NS, ttl: 86400, rdata: "ns1.example.test." }
+    - { name: "tsuki.test", type: NS, ttl: 86400, rdata: "ns1.example.test." }
+    - { name: "aurora.test", type: SOA, ttl: 3600, rdata: "ns1.example.test. hostmaster.aurora.test. 2026123101 7200 3600 1209600 3600" }
+    - { name: "midori.test", type: SOA, ttl: 3600, rdata: "ns1.example.test. hostmaster.midori.test. 2026123101 7200 3600 1209600 3600" }
+    - { name: "tsuki.test", type: SOA, ttl: 3600, rdata: "ns1.example.test. hostmaster.tsuki.test. 2026123101 7200 3600 1209600 3600" }
+  messages:
+    - { id: M1, from: "staff@aurora.test", mail_from: "noreply@aurora.test", connecting_ip: "192.0.2.30", dkim_header: null, role: "SPF の ip4 一致（許可リスト内）" }
+    - { id: M2, from: "office@midori.test", mail_from: "info@midori.test", connecting_ip: "192.0.2.99", dkim_header: null, role: "SPF の ip4 不一致で ~all（softfail）" }
+    - { id: M3, from: "staff@aurora.test", mail_from: "noreply@aurora.test", connecting_ip: "192.0.2.30", dkim_header: { d: "aurora.test", s: "s1" }, role: "DKIM の公開鍵" }
+    - { id: M4, from: "hello@tsuki.test", mail_from: "hello@tsuki.test", connecting_ip: "192.0.2.80", dkim_header: { d: "tsuki.test", s: "old" }, role: "DKIM の公開鍵が取り消されている（p= 空欄）" }
+    - { id: M5, from: "staff@aurora.test", mail_from: "noreply@aurora.test", connecting_ip: "192.0.2.99", dkim_header: null, role: "SPF 不一致・DKIM なしで DMARC 失敗、方針は p=reject" }
+    - { id: M6, from: "office@midori.test", mail_from: "info@midori.test", connecting_ip: "192.0.2.99", dkim_header: null, role: "SPF 不一致・DKIM なしで DMARC 失敗、方針は p=none" }
+    - { id: M7, from: "shop@shop.tsuki.test", mail_from: "noreply@tsuki.test", connecting_ip: "192.0.2.80", dkim_header: null, role: "サブドメイン From で DMARC 失敗、適用される方針は sp=reject（shop.tsuki.test 自身の _dmarc レコードは無い）" }
+    - { id: M8, from: "staff@aurora.test", mail_from: "noreply@aurora.test", connecting_ip: "192.0.2.99", dkim_header: { d: "midori.test", s: "s1" }, role: "DKIM 署名ドメインが From ドメインと違い整列しない（SPF も不一致）" }
+  notes:
+    - "ドメインは .test、IP は RFC 5737 の TEST-NET-1（192.0.2.0/24）を使った架空のゾーンである"
+    - "DKIM レコードの p= の文字列は実際の公開鍵ではなく、教材用に短くした架空の表記である（画面にもその旨を書く）"
+    - "tsuki.test の apex には SPF の TXT レコードが無い（TXT を引くと NODATA）。この教材では org ドメインの DMARC 方針の読み分けに使い、org ドメイン自体の SPF 判定は問わない"
+    - "shop.tsuki.test はゾーンに存在するが、自身の _dmarc レコードは存在しない（NXDOMAIN）。存在するサブドメインの方針は _dmarc.tsuki.test の sp= で読む"
+    - "署名の暗号検証、転送で署名が壊れるケース、レポート送信は扱わない。画面の表示は状態を変えず、dig の問い合わせ結果だけを見せる"
+
+dig_subset:
+  - "dig [@サーバ] 名前 [レコード型] [+オプション] の形で1行で書く。+オプションと @サーバは名前の前後（型の後ろでもよい）のどこに置いてもよいが、名前はレコード型より前に書く。ただし +noall と +answer を両方書くときは +noall の後に +answer の順にする（オプションは書かれた順に表示を切り替えるため、逆順では後から書いた +noall が答え表示も消す）"
+  - "レコード型は A・MX・NS・TXT・SOA。省略すると既定の A になる（実物の dig と同じ）。名前を省略した問い合わせはできない"
+  - "末尾にドットを付けた名前（aurora.test.）も同じ名前として扱う。アンダースコアで始まるラベル（_dmarc や _domainkey）も名前として書ける。名前とレコード型と @サーバ名の大文字小文字は区別しない。一方、コマンド名 dig と +オプションは小文字で書く（実物の dig では +SHORT はエラーになる）"
+  - "使える +オプションは +short・+noall・+answer だけ。+noall の後に +answer を書くと答えのレコード行だけが表示され、+noall だけだと何も表示されない。+answer の後に +noall を書くと、後から書いた +noall が答え表示も消すため何も表示されない。+trace や -x は未対応でエラーにする"
+  - "@サーバは IP（192.0.2.53 / 192.0.2.100）のほか名前（ns1.example.test など）でもよい。指定しなければ既定の再帰サーバ 192.0.2.100 になる。問い合わせ先で返るレコードは同じで、この教材のタスクでは問い合わせ先は条件にしない"
+  - "ゾーン外の名前、未対応の型・オプション・サーバ、余分な語句は赤いエラー行に出し、クラッシュしない。実物の dig の表示から OPT PSEUDOSECTION と DNSSEC の記録は省略している"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で得た結果（status、答えのレコードの名前・型・TTL・内容）と tasks[].required_features の要素を全タスクと照らす。
+    required_features は次のとおり: explicit-type はレコード型を省略せずに書いたこと、ttl-visible は +short でも +noall だけでもなく TTL が見える表示であること、short は +short であること、
+    noall-answer は +noall と +answer の両方があり、最後の +noall より後に +answer が現れること。
+    +noall だけの表示（何も見えない）はどのタスクにも達成しない。一度達成したタスクの ○ はリセットまで消えない。
+    解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    表示のしかた（+short か、+noall +answer か、普通表示か）は結果の見た目を変えるため、
+    タスク文で指定した表示でないと達成にならない（たとえば +short を付けないタスクで
+    +short を付けると、答えのレコードは合っていても達成にならない）。各タスクの参照クエリは
+    そのタスクだけを達成し、他のタスクは達成しない（参照クエリ同士は互いに異なる署名になる）。
+
+input_rules:
+  - "dig コマンドは入力欄に1行で書く"
+  - "名前・レコード型・@サーバ名の大文字小文字は区別しない（case_sensitive: false）。コマンド名 dig と +オプション（+short など）は小文字で書く"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白（タブを含む）は1つの区切りとして扱う"
+  - "空欄は判定しない。日本語入力の変換確定のEnterでは実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ 前提知識・架空ゾーン・入力の決まり（折りたたみ）/ ゾーンのレコード表 / dig 入力欄と実行・クリアボタン・エラー行・role=status の判定文 / dig 出力（プリフォームドテキスト）と応答元の注記
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ メール認証レコードの早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Enter（変換確定の Enter は除く）で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: spf-aurora-ip4-pass
+    type: command
+    prompt: "M1 について、MAIL FROM のドメインの SPF レコードを +short で調べ、接続元 IP が許可リストに含まれるか確認する"
+    material: "M1: From は staff@aurora.test、MAIL FROM は noreply@aurora.test、接続してきたサーバの IP は 192.0.2.30 です。DKIM-Signature ヘッダは付いていません。"
+    hint: "SPF は MAIL FROM のドメインの TXT レコードです。v=spf1 の後ろの ip4: の値と、M1 の接続元 IP を比べます。"
+    required_features: [short]
+    accept:
+      - "dig aurora.test TXT +short"
+      - "dig +short aurora.test TXT"
+      - "dig @192.0.2.53 aurora.test TXT +short"
+    reject:
+      - "dig aurora.test TXT"
+      - "dig aurora.test TXT +noall +answer"
+      - "dig midori.test TXT +short"
+      - "dig aurora.test A +short"
+    reference_query: "dig aurora.test TXT +short"
+    explanation: "aurora.test の TXT は v=spf1 ip4:192.0.2.30 ip4:192.0.2.31 -all です。接続元 192.0.2.30 は ip4:192.0.2.30 に一致するので、このサーバは MAIL FROM に aurora.test を使うことを認められた送信サーバです。末尾の -all は、一致しない接続元を認めないという指定で、一致しなかった場合は Fail になります。なお、SPF が見るのは MAIL FROM のドメインであり、From ドメインのなりすまし対策は DMARC が担います。"
+  - id: spf-midori-softfail
+    type: command
+    prompt: "M2 について、MAIL FROM のドメインの SPF レコードを +noall +answer で調べ、接続元 IP が許可リストに含まれるかと、末尾の指定を確認する"
+    material: "M2: From は office@midori.test、MAIL FROM は info@midori.test、接続してきたサーバの IP は 192.0.2.99 です。"
+    hint: "SPF は MAIL FROM のドメインの TXT レコードです。ip4: の値と M2 の接続元 IP を比べ、最後の all の直前の記号の違いを見ます。"
+    required_features: [noall-answer]
+    accept:
+      - "dig midori.test TXT +noall +answer"
+      - "dig +noall +answer midori.test TXT"
+    reject:
+      - "dig midori.test TXT"
+      - "dig midori.test TXT +short"
+      - "dig aurora.test TXT +noall +answer"
+      - "dig midori.test TXT +answer +noall"
+    reference_query: "dig midori.test TXT +noall +answer"
+    explanation: "midori.test の TXT は v=spf1 ip4:192.0.2.60 ~all です。接続元 192.0.2.99 は ip4:192.0.2.60 に一致しません。末尾は -all ではなく ~all で、SPF の結果としては softfail（許可されたサーバではない可能性が高いが、Fail ほど明確に拒否する結果ではない）になります。-all であれば Fail として認められないことが明確になります。~all のときに受信側がどう扱うかは受信側の判断によります。"
+  - id: dkim-aurora-s1-key
+    type: command
+    prompt: "M3 の DKIM 署名を検証するため、セレクタ s1 に対応する公開鍵の TXT レコードを +short で調べる"
+    material: "M3: From は staff@aurora.test、DKIM-Signature ヘッダには d=aurora.test と s=s1 が書かれています。署名の値はここでは省略します。"
+    hint: "DKIM の公開鍵は「セレクタ._domainkey.署名ドメイン」の名前の TXT レコードに置かれます。署名ヘッダの s= と d= の値から名前を作ります。"
+    required_features: [short]
+    accept:
+      - "dig s1._domainkey.aurora.test TXT +short"
+      - "dig +short s1._domainkey.aurora.test TXT"
+      - "dig s1._domainkey.aurora.test. TXT +short"
+    reject:
+      - "dig s1._domainkey.aurora.test TXT"
+      - "dig s2._domainkey.aurora.test TXT +short"
+      - "dig aurora.test TXT +short"
+    reference_query: "dig s1._domainkey.aurora.test TXT +short"
+    explanation: "s1._domainkey.aurora.test の TXT は v=DKIM1; k=rsa; p= の形で公開鍵を持ちます。受信側はこの公開鍵を使って DKIM-Signature の署名を検証します。検証に成功すれば、対応する秘密鍵で署名したドメインがそのメッセージに責任を持つことを確認できます。セレクタが違う名前（s2 など）を引くと別の鍵が返り、この署名の検証には使えません。"
+  - id: dkim-tsuki-revoked-key
+    type: command
+    prompt: "M4 の DKIM 署名を検証するため、セレクタ old に対応する TXT レコードを TTL が見える表示（+short なし）で調べ、鍵の状態を確認する"
+    material: "M4: From は hello@tsuki.test、DKIM-Signature ヘッダには d=tsuki.test と s=old が書かれています。"
+    hint: "公開鍵の名前は「セレクタ._domainkey.署名ドメイン」です。TXT の中身で p= の後ろに値があるか、空かを確認します。"
+    required_features: [explicit-type, ttl-visible]
+    accept:
+      - "dig old._domainkey.tsuki.test TXT"
+      - "dig old._domainkey.tsuki.test. TXT"
+      - "dig OLD._domainkey.tsuki.test txt"
+      - "dig old._domainkey.tsuki.test TXT +noall +answer"
+    reject:
+      - "dig old._domainkey.tsuki.test"
+      - "dig old._domainkey.tsuki.test TXT +short"
+      - "dig s1._domainkey.aurora.test TXT"
+    reference_query: "dig old._domainkey.tsuki.test TXT"
+    explanation: "old._domainkey.tsuki.test の TXT は v=DKIM1; k=rsa; p= です。p= の値が空欄であることは、この公開鍵は取り消された（revoked）ことを意味します。取り消された鍵では署名を検証できないため、この DKIM 署名は検証に使えません。新しい鍵で署名し直す必要があります。"
+  - id: dmarc-aurora-reject
+    type: command
+    prompt: "M5 の From ドメインについて DMARC レコードを TTL が見える表示（+short なし）で調べ、DMARC の検証に失敗した場合の扱い（方針）を確認する"
+    material: "M5: From は staff@aurora.test、MAIL FROM は noreply@aurora.test、接続元 IP は 192.0.2.99 です。DKIM-Signature ヘッダは付いていません。"
+    hint: "DMARC レコードは「_dmarc.ドメイン」の名前の TXT レコードです。v=DMARC1 の後の p= の値が方針です。"
+    required_features: [explicit-type, ttl-visible]
+    accept:
+      - "dig _dmarc.aurora.test TXT"
+      - "dig _dmarc.aurora.test. TXT"
+      - "dig _DMARC.aurora.test txt"
+      - "dig _dmarc.aurora.test TXT +noall +answer"
+    reject:
+      - "dig aurora.test TXT"
+      - "dig _dmarc.midori.test TXT"
+      - "dig _dmarc.aurora.test"
+      - "dig _dmarc.aurora.test TXT +short"
+    reference_query: "dig _dmarc.aurora.test TXT"
+    explanation: "_dmarc.aurora.test の TXT は v=DMARC1; p=reject; rua=mailto:dmarc@aurora.test の形です。p=reject は、DMARC の検証に失敗したメッセージを拒否するよう受信側に指示する方針です。M5 は、接続元 192.0.2.99 が aurora.test の SPF 許可リストに無く DKIM 署名も無いため、From ドメインの aurora.test と合う形で検証に成功したものはありません。このため DMARC としては失敗し、p=reject の指示の対象になります。実際に拒否を実行するかどうかは受信側の処理によります。"
+  - id: dmarc-midori-none
+    type: command
+    prompt: "M6 の From ドメインについて DMARC レコードを +short で調べ、DMARC の検証に失敗した場合の方針を確認する"
+    material: "M6: From は office@midori.test、MAIL FROM は info@midori.test、接続元 IP は 192.0.2.99 です。DKIM-Signature ヘッダは付いていません。"
+    hint: "DMARC レコードは「_dmarc.From ドメイン」の名前の TXT レコードです。p= の値と、その方針が受信側に何を指示するかを早見表で確認します。"
+    required_features: [short]
+    accept:
+      - "dig _dmarc.midori.test TXT +short"
+      - "dig +short _dmarc.midori.test TXT"
+    reject:
+      - "dig _dmarc.midori.test TXT"
+      - "dig _dmarc.aurora.test TXT +short"
+      - "dig _dmarc.midori.test TXT +noall +answer"
+    reference_query: "dig _dmarc.midori.test TXT +short"
+    explanation: "_dmarc.midori.test の TXT は v=DMARC1; p=none; rua=mailto:dmarc@midori.test の形です。p=none は拒否・隔離の指示を出さない（モニタリング用と呼ばれる）方針で、検証に失敗してもこのレコードによって拒否や隔離をするよう指示しません。p=none の間は、DMARC の方針による強制は働かず、受信側は失敗を記録したり rua の宛先へ報告したりする扱いになります。"
+  - id: dmarc-tsuki-subdomain-sp
+    type: command
+    prompt: "M7 の From ドメインであるサブドメインに適用される DMARC 方針を調べるため、参照すべき DMARC レコードを +noall +answer で調べる"
+    material: "M7: From は shop@shop.tsuki.test です。shop.tsuki.test はゾーンに存在しますが、自身の _dmarc レコードはゾーンにありません。MAIL FROM は noreply@tsuki.test、接続元 IP は 192.0.2.80 です。DKIM-Signature ヘッダは付いていません。"
+    hint: "サブドメイン自身の _dmarc レコードが無いときは、組織ドメインのレコードを見ます。その中の p= と sp= の値の使い分けを確認します。"
+    required_features: [noall-answer]
+    accept:
+      - "dig _dmarc.tsuki.test TXT +noall +answer"
+      - "dig +noall +answer _dmarc.tsuki.test TXT"
+    reject:
+      - "dig _dmarc.tsuki.test TXT"
+      - "dig _dmarc.tsuki.test TXT +short"
+      - "dig _dmarc.shop.tsuki.test TXT +noall +answer"
+      - "dig _dmarc.aurora.test TXT +noall +answer"
+    reference_query: "dig _dmarc.tsuki.test TXT +noall +answer"
+    explanation: "_dmarc.tsuki.test の TXT は v=DMARC1; p=quarantine; sp=reject; rua=mailto:dmarc@tsuki.test の形です。p=quarantine は tsuki.test 自身の方針で、sp=reject は、存在するサブドメインで自身の DMARC レコードが無い場合にそのサブドメインへ適用される方針です。存在しないサブドメインには np=（無ければ sp=、さらに無ければ p=）が対象になります。shop.tsuki.test はゾーンに存在しますが自身の _dmarc レコードは無いため、sp= が対象です。M7 では接続元 IP 192.0.2.80 について SPF の検証成功はなく、DKIM 署名も付いていないため、DMARC の検証には失敗します。したがってサブドメイン用の sp=reject が適用され、拒否の指示の対象になります。"
+  - id: alignment-dkim-other-domain
+    type: command
+    prompt: "M8 の DKIM 署名が指すドメインの公開鍵レコードを +short で調べ、署名ドメインと From ドメインの関係を確認する"
+    material: "M8: From は staff@aurora.test、DKIM-Signature ヘッダには d=midori.test と s=s1 が書かれています。MAIL FROM は noreply@aurora.test、接続元 IP は 192.0.2.99 です。"
+    hint: "DKIM の公開鍵の名前は「セレクタ._domainkey.署名ドメイン」です。署名ヘッダの d= の値と、From のドメインを比べます。"
+    required_features: [short]
+    accept:
+      - "dig s1._domainkey.midori.test TXT +short"
+      - "dig +short s1._domainkey.midori.test TXT"
+    reject:
+      - "dig s1._domainkey.aurora.test TXT +short"
+      - "dig s1._domainkey.midori.test TXT"
+      - "dig aurora.test TXT +short"
+    reference_query: "dig s1._domainkey.midori.test TXT +short"
+    explanation: "s1._domainkey.midori.test の TXT には midori.test の公開鍵があります。その鍵で検証できても、それは midori.test が署名したことの確認であって、From の aurora.test とはドメインが違います。DMARC の検証成功には、SPF か DKIM の検証成功に加えて From ドメインとの整列（alignment）が必要です。M8 では SPF は接続元が許可リストに無いため整列する成功にはならず、DKIM は署名ドメインが異なるため整列しません。したがって DMARC としては失敗し、aurora.test の p=reject の指示の対象になります。"
+
+review:
+  compared_with: "RFC 7208（SPF の書式・ip4・-all/~all の結果）、RFC 6376（DKIM 公開鍵レコードの書式・セレクタ名・p= 空欄は revoked）、RFC 9989（DMARC レコードの書式・p=/sp= の使い分け・整列の必要性。RFC 7489 を置換する最新版）を公式ページで開いて確認し、レコードの書式とタグの意味を原文に合わせた。画面と accept/reject が通ることは根拠にしていない"
+  screen: "統合後の npm run verify でこの教材のブラウザテストを通した（幅375pxのはみ出しなし）。点検担当の指摘を直した後の確認であり、初めての人に解いてもらうことはしていない"
+  not_checked: "ブラウザでの実行確認（幅375pxでの表示、accept が全問達成になること、reject が達成にならないこと）は統合後の npm run verify で確認する。署名の暗号検証や実ドメインのレコードとの比較はこの教材の対象外"

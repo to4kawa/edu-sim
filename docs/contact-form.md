@@ -65,6 +65,10 @@ npx wrangler kv key get --remote --namespace-id <namespace id> "<key>"
 - Pages Functions はリポジトリ直下の `functions/` からデプロイされます（GitHub Actions の `wrangler pages deploy dist`）。初回デプロイで curl 確認をして、届かなければ `functions/` の置き場所を見直してください。
 - ローカルで試すときは `npm run build` の後に `npx wrangler pages dev dist --kv CONTACT_KV` を使います（要ログイン。KV の実物ではなくローカル模擬が使われます）。
 
+## 週 1 回の通知
+
+`workers/contact-notify/` が毎週月曜 09:00(JST)に、直近 7 日の件数だけをメールします(0 件でも送るので、届かない週は故障です)。本文や返信先は載せません。デプロイと宛先の設定は `workers/contact-notify/wrangler.toml` の先頭を見てください。
+
 ## 問い合わせ由来の教材（個人用 → 棚卸 → 昇格）
 
 「教材のリクエスト」（`kind=request`）への対応手順です。ルールの正は `AGENTS.md` の「問い合わせ由来の教材（個人用とサイト教材）」節、この節はその実行手順です。

@@ -1,0 +1,483 @@
+schema: sim-spec/v1
+id: net-cdn-cache
+version: "1.0.0"
+case_sensitive: true  # パスとクエリの名前・値は区別する（実際の HTTP と同じ）。キーワード・交換名・ホスト名・言語名は区別しない
+title: "CDNの入り口: キャッシュキーとTTLとパージで縁側の置き場を読み分ける"
+tool: CDN（縁側）交換シミュレータ（教材内の簡易実行環境）
+audience: ネットワーク初学者（net-proxy-cache を終えた人）
+language: ja
+summary: >
+  クライアント 10.40.1.20 から、縁側に置かれたコピーを返す架空の CDN
+  edge-kita.example（192.0.2.120）を経て、本体 origin.shop.example（192.0.2.130）へ行く
+  交換（C1〜C10）を対象に、get コマンドで資源を取得し、架空の記録（HIT / MISS / EXPIRED、
+  upstream の応答、保存の有無、t）から、キャッシュキー（ホスト・パス・クエリ・言語）、
+  TTL の期限、パージ（対象の鍵だけを消す場合と、パス文字列の先頭でまとめて消す場合）を
+  読み分けて追跡する 1 枚 HTML の教材。全8問。コマンドと記録の形式、鍵の作り方と
+  TTL の扱いは教材用に架空で統一し、特定製品の仕様や料金の主張は入れない。
+  net-proxy-cache はプロキシの HIT / MISS / STALE の読み方までを扱い、この教材は
+  その上に「URL や条件の違いで鍵が分かれること」「期限を過ぎたコピーの取り直し」
+  「期限が残っていてもパージで消せること」を重ねる。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - コピーが無い鍵を取得すると MISS で本体へ行き、結果が置かれることを確認できる
+  - 置いた時刻と TTL から期限を求め、期限前（t < 期限）は HIT で本体へ行かないことを確認できる
+  - 期限を過ぎた（t >= 期限、等しいときも含む）コピーは EXPIRED で本体へ取り直し、新しい内容に置き換えることを確認できる
+  - キャッシュキーはホスト・パス・クエリ（並び順をそろえる）・言語で作られ、ケースごとに含める範囲が違うため、書き方の違いが鍵に効く場合と効かない場合があることを確認できる
+  - クエリの値が違うと別の鍵になり、パスが同じでも本体へ行くことを確認できる
+  - 言語を鍵に入れないケースでは、別の言語で取得しても先に置かれた言語のコピーが返ることを確認できる
+  - 期限が残っていても、対象の鍵のパージでコピーを消し、続く取得を MISS にできることを確認できる
+  - パス文字列の先頭でまとめるパージでは、文字列が一致するパスだけが消え、似た名前のパスのコピーは残ることを確認できる
+
+prerequisites:
+  - net-proxy-cache: プロキシの記録で HIT / MISS を読み、本体へ行く場合とキャッシュから返す場合を見分ける考え方。この教材ではプロキシの再確認（304）ではなく、CDN の鍵・TTL・パージを扱う
+  - HTTP の読み方: URL は https://ホスト/パス?クエリ の形で、パスとクエリの名前・値は大小を区別する。言語はこの教材では URL の一部ではなく lang= の指定で表す
+  - CDN の記録形式は教材用の架空の形式で統一する（画面の早見表）。実際の製品の記録形式・仕様とは限らない
+
+dataset:
+  client:
+    ip: "10.40.1.20"
+    note: "全交換で同じクライアント"
+  edge:
+    host: "edge-kita.example"
+    ip: "192.0.2.120"
+    note: "縁側の置き場を返す架空の CDN。鍵の作り方はケースごとの設定（query_key、key_lang）で変わる"
+  origin:
+    host: "origin.shop.example"
+    ip: "192.0.2.130"
+    note: "本体の架空サーバ。192.0.2.0/24 はドキュメント用の範囲で、ホスト名は架空の .example 名である"
+  cases:
+    - id: C1
+      role: "初回取得（記録の置き場所は空です。正しいURLは https://www.shop.example/notice/spring）"
+      now: 600
+      query_key: all
+      key_lang: false
+      cache_initial: []
+      origin:
+        - { host: "www.shop.example", path: "/notice/spring", query: "", lang: null, status: 200, body: "spring notice poster", ttl: 300 }
+    - id: C2
+      role: "期限前のコピー（現在t=1200、置いたt=1000、TTL 600）"
+      now: 1200
+      query_key: all
+      key_lang: false
+      cache_initial:
+        - { host: "www.shop.example", path: "/assets/logo.png", query: "", lang: null, stored_at: 1000, ttl: 600, body: "logo blue v1" }
+      origin:
+        - { host: "www.shop.example", path: "/assets/logo.png", query: "", lang: null, status: 200, body: "logo red v2", ttl: 600 }
+    - id: C3
+      role: "期限切れで内容も変わったコピー（現在t=1800、置いたt=1000、TTL 600）"
+      now: 1800
+      query_key: all
+      key_lang: false
+      cache_initial:
+        - { host: "www.shop.example", path: "/menu/lunch", query: "", lang: null, stored_at: 1000, ttl: 600, body: "lunch menu april" }
+      origin:
+        - { host: "www.shop.example", path: "/menu/lunch", query: "", lang: null, status: 200, body: "lunch menu may", ttl: 600 }
+    - id: C4
+      role: "現在tが期限と等しいコピー（現在t=1600、置いたt=1000、TTL 600）"
+      now: 1600
+      query_key: all
+      key_lang: false
+      cache_initial:
+        - { host: "www.shop.example", path: "/club/poster", query: "", lang: null, stored_at: 1000, ttl: 600, body: "club poster april" }
+      origin:
+        - { host: "www.shop.example", path: "/club/poster", query: "", lang: null, status: 200, body: "club poster april", ttl: 600 }
+    - id: C5
+      role: "クエリの並び違い（鍵は id=7&size=m、期限前のコピーあり）"
+      now: 2000
+      query_key: all
+      key_lang: false
+      cache_initial:
+        - { host: "www.shop.example", path: "/item", query: "id=7&size=m", lang: null, stored_at: 1900, ttl: 600, body: "item 7 medium guide" }
+      origin:
+        - { host: "www.shop.example", path: "/item", query: "id=7&size=m", lang: null, status: 200, body: "item 7 medium guide", ttl: 600 }
+    - id: C6
+      role: "utm_* も鍵に入れるケース（鍵は id=7&size=m、期限前のコピーあり）"
+      now: 2000
+      query_key: all
+      key_lang: false
+      cache_initial:
+        - { host: "www.shop.example", path: "/item", query: "id=7&size=m", lang: null, stored_at: 1900, ttl: 600, body: "item 7 medium guide" }
+      origin:
+        - { host: "www.shop.example", path: "/item", query: "id=7&size=m", lang: null, status: 200, body: "item 7 medium guide", ttl: 600 }
+        - { host: "www.shop.example", path: "/item", query: "id=7&size=m&utm_source=spring", lang: null, status: 200, body: "item 7 medium guide", ttl: 600 }
+    - id: C7
+      role: "クエリの値が違う鍵（コピーありは id=7、期限前）"
+      now: 2000
+      query_key: all
+      key_lang: false
+      cache_initial:
+        - { host: "www.shop.example", path: "/item", query: "id=7&size=m", lang: null, stored_at: 1900, ttl: 600, body: "item 7 medium guide" }
+      origin:
+        - { host: "www.shop.example", path: "/item", query: "id=7&size=m", lang: null, status: 200, body: "item 7 medium guide", ttl: 600 }
+        - { host: "www.shop.example", path: "/item", query: "id=8&size=m", lang: null, status: 200, body: "item 8 medium guide", ttl: 600 }
+    - id: C8
+      role: "言語設定は鍵の組み合わせには含まれません（コピーは日本語版、期限前）"
+      now: 3000
+      query_key: all
+      key_lang: false
+      cache_initial:
+        - { host: "www.shop.example", path: "/guide/welcome", query: "", lang: "ja", stored_at: 2900, ttl: 600, body: "welcome guide japanese" }
+      origin:
+        - { host: "www.shop.example", path: "/guide/welcome", query: "", lang: "ja", status: 200, body: "welcome guide japanese", ttl: 600 }
+        - { host: "www.shop.example", path: "/guide/welcome", query: "", lang: "en", status: 200, body: "welcome guide english", ttl: 600 }
+    - id: C9
+      role: "パージの範囲（コピー3件、すべて期限前）"
+      now: 5000
+      query_key: all
+      key_lang: false
+      cache_initial:
+        - { host: "www.shop.example", path: "/assets/banner.png", query: "", lang: null, stored_at: 4900, ttl: 600, body: "banner spring" }
+        - { host: "www.shop.example", path: "/assets-old/banner.png", query: "", lang: null, stored_at: 4900, ttl: 600, body: "old banner corner" }
+        - { host: "www.shop.example", path: "/blog/story", query: "", lang: null, stored_at: 4900, ttl: 600, body: "blog story spring" }
+      origin:
+        - { host: "www.shop.example", path: "/assets/banner.png", query: "", lang: null, status: 200, body: "banner summer", ttl: 600 }
+        - { host: "www.shop.example", path: "/assets-old/banner.png", query: "", lang: null, status: 200, body: "old banner corner", ttl: 600 }
+        - { host: "www.shop.example", path: "/blog/story", query: "", lang: null, status: 200, body: "blog story spring", ttl: 600 }
+    - id: C10
+      role: "総合（期限前のコピーあり。id=3 は置いたt=5900、TTL 300）"
+      now: 6000
+      query_key: all
+      key_lang: false
+      cache_initial:
+        - { host: "www.shop.example", path: "/sale/today", query: "id=3", lang: null, stored_at: 5900, ttl: 300, body: "sale today morning" }
+      origin:
+        - { host: "www.shop.example", path: "/sale/today", query: "id=3", lang: null, status: 200, body: "sale today evening", ttl: 300 }
+        - { host: "www.shop.example", path: "/sale/today", query: "id=4", lang: null, status: 200, body: "sale item 4 flyer", ttl: 300 }
+  notes:
+    - "すべてのタスクで同じ10交換（C1〜C10）を使う。各実行は全交換の初期状態（カードの現在t・コピー初期値）から計算し、同じ実行の中では wait を書いた分だけ時刻が進む"
+    - "時刻 t は 10:00 からの秒数。各カードの現在 t はケースごとに示す。コピーの期限は 置いたt + TTL（stored_at + ttl）で求める"
+    - "記録の形式は架空で統一する: '[edge] case=C1 key=www.shop.example/notice/spring result=MISS upstream=200 stored=yes t=600 body=spring notice poster' のように、交換・鍵・結果（HIT / MISS / EXPIRED）・本体への応答（upstream、無いときは none）・保存したかどうか（stored）・判定した時点の t・返す内容（body）を1行で示す。実際の製品の記録とは限らない"
+    - "鍵の表示は ホスト + パス +（クエリが鍵に入る場合のみ ?クエリ、名前と値の順に並べ替えた形）+（言語が鍵に入る場合のみ |lang=言語）。ホスト名は小文字にそろえ、パスとクエリの名前・値はそのまま区別する。URL の # 以降は鍵にも本体の照合にも含めない"
+    - "鍵に入れるクエリの範囲はケースごとに違う（画面のカードに示す）: all はすべて、ignore-utm は utm_ で始まる名前を除く、none はクエリを入れない。この教材のデータでは query_key は all のケースだけを使うが、判定の仕組みは3つの設定を扱う"
+    - "言語は lang=ja のような別指定で表す。key_lang が false のときは言語指定を変えても鍵は変わらない。true のときだけ鍵に |lang= を付ける"
+    - "期限前（t < 期限）のコピーがあれば HIT で本体へ行かない。コピーが無ければ MISS、期限を過ぎていれば（t >= 期限、等しいときも期限切れ）EXPIRED で本体へ取り直す。この教材では etag による 304 の再確認はしない。取り直したコピーは取得した t から本体の TTL で置き直す"
+    - "本体にも無い鍵の取得は upstream=404、body=not found、stored=no として記録し処理を続ける。期限切れのコピーがあった場合はそのコピーを捨ててから 404 を返す"
+    - "purge は URL から同じ作り方で鍵を求め、その鍵のコピーだけを消す（removed=yes/no）。purge-prefix はパス文字列が指定の文字列で始まるコピーをすべて消す（removed=件数。host・クエリ・言語は問わない）"
+
+cdn_subset:
+  - "get <C1〜C10> <URL> [lang=<言語>]（1 行に 1 コマンド。URL は https://ホスト/パス?クエリ の形。# 以降は無視する）。この書式は教材だけのもので、実際の CDN のコマンドではない"
+  - "purge <C1〜C10> <URL> [lang=<言語>] は対象の鍵のコピーだけを消す。purge-prefix <C1〜C10> </パス文字列> はパスがその文字列で始まるコピーをまとめて消す"
+  - "wait <秒> はその実行の中で全ケースの現在 t を進める。show log <C1〜C10> と show all は教材だけの補助コマンド。その時点の交換ごとの取得・パージの件数と最後の結果を表示する。総合タスクでは必須にする"
+  - "状態に合わない取得（本体に無い鍵）は破棄せず、記録の行として出力し、処理を続ける。書式の誤り（未知の交換、URL の形式誤り、lang= でない追加指定など）は行番号つきで赤いエラー行に出し、その実行は結果を出さない。クラッシュしない"
+  - "キーワードと交換名・ホスト名・言語名の大文字小文字は区別しない。パスとクエリの名前・値は区別する。全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す。空行と ! で始まるコメント行は読み飛ばす"
+
+judging:
+  type: command
+  semantics: >
+    1 回の実行で起きたことが、tasks[].required_features の要素をすべて満たしたときに達成する。
+    ほかの交換の行や show を足しても達成できる（only- の条件がある問では、選ばなかった候補を
+    取得していないことも条件になる）。
+    required_features は次のとおり: c1-miss は C1 の /notice/spring の取得が MISS で
+    upstream=200 かつ stored=yes、c2-hit は C2 の /assets/logo.png が HIT で
+    upstream=none、c3-expired-new は C3 の /menu/lunch が EXPIRED で upstream=200 かつ
+    新しい内容 lunch menu may を返す、c5-hit-order は C5 をクエリの並びを変えた
+    size=m&id=7 で取得して HIT になる、c7-miss-id8 は C7 で lang= の指定なしに
+    id=8 を取得して MISS で upstream=200 かつ item 8 medium guide を返す、
+    c8-hit-other-lang は C8 を lang=en で取得して HIT で welcome guide japanese が返る、
+    c9-purge-scope は C9 で /assets/banner.png の対象鍵のパージのあとの MISS と
+    /assets-old/banner.png の HIT、そのあとの /assets/ の purge-prefix のあとの
+    /assets/banner.png の MISS と /assets-old/banner.png の HIT の順序を満たす、
+    purge-prefix-used は C9 で purge-prefix /assets/ が /assets/banner.png の
+    コピーを実際に消したこと、
+    c10-sequence は C10 で id=3 の HIT のあとに対象鍵のパージがあり、そのあとの
+    id=3 の MISS、id=4 の MISS、wait 300 のあとの id=3 の EXPIRED の順序を満たす、
+    c10-purge-effect は対象鍵のパージで id=3 のコピーが消えたあとの id=3 の MISS と、
+    wait のあとの id=3 の EXPIRED（本体へ取り直すこと）が順に起きたこと、
+    only-c2 / only-c3 は C2・C3・C4 のうちほかの交換を取得していないこと、
+    only-c5 / only-c7 は C5・C6・C7 のうちほかの交換を取得していないこと、
+    show-c10 は C10 の最後の取得のあとに show log C10 か show all が
+    実行されていること。
+    順序（パージしてからの MISS、wait してからの EXPIRED など）は最終状態だけでは
+    区別できない場合があるため、この required_features で確かめる。一度達成したタスクの
+    ○ はリセットまで消えない。解答を見てから達成した場合はその旨を表示する。
+  selection_order:
+    - "鍵を求める: ホスト（小文字）+ パス（そのまま）+ ケース設定の範囲のクエリ（名前・値の順に並べ替える）+（key_lang のときだけ）言語"
+    - "期限前のコピー（t < 置いたt + TTL）があれば HIT で本体へ行かない。無ければ MISS、期限を過ぎていれば（t >= 期限）EXPIRED で、そのコピーを捨てて本体へ行く"
+    - "本体から 200 を受け取ったら、取得した t から本体の TTL で置き直す（stored=yes）。本体に無い鍵は 404 で置かない（stored=no）"
+    - "purge は同じ作り方の鍵のコピーだけを消す。purge-prefix はパス文字列が指定で始まるコピーをすべて消す"
+  ordering_note: >
+    同じ実行の中で取得を書く順番はコピーの状態で決まるため、消す前に MISS する
+    ことはできない。wait は書いた位置より後の取得にだけ効く。show コマンドは
+    総合タスクだけで必須。
+    1 回の実行に複数交換分の行を書いてもよい（その場合は書かれた各交換が進む）。
+
+input_rules:
+  - "コマンドはテキスト欄に 1 行に 1 コマンドずつ書く（複数行の回答は改行で区切る）"
+  - "キーワードと交換名・ホスト名・言語名の大文字小文字は区別しない。パスとクエリの名前・値は区別する（実際の HTTP と同じ）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。テキスト欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定のEnterでは実行しない"
+
+verification_notes:
+  - "accept / reject は教材の JavaScript とは別に、各交換の資源表（鍵・コピーの置いたt・TTL・期限・本体の内容）と順序から判定し、HTML の判定と一致させる"
+  - "全タスク（node で検算）: accept はすべて達成条件を満たし、reject はどれも対象タスクの達成条件を満たさないことを確かめる。先のタスクの回答を貼り直しても後のタスクが達成にならないことを、全タスクの組み合わせで確かめる"
+  - "期限の検算: C2 は期限 1000+600=1600 で現在 1200 なので期限前（HIT）、C3 は期限 1600 で現在 1800 なので期限切れ、C4 は期限 1600 で現在も 1600 なので等号により期限切れに倒す。C10 は置き直し t=6000、TTL 300 で期限 6300 となり、wait 300 で t=6300 に達して等号により期限切れになる"
+  - "鍵の検算: C5 のコピーの鍵は www.shop.example/item?id=7&size=m で、size=m&id=7 と書いても名前・値の順に並べ替えると同じ鍵になる。C6 は query_key=all なので utm_source=spring を足すと鍵が変わる。C7 の id=8 は値が違う別鍵になる。C8 は key_lang=false なので lang=en でも鍵は www.shop.example/guide/welcome のままで、日本語版コピーに当たる"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態）/ 交換カード（10件 縁側と本体・コピー初期値）/ コマンド入力欄（textarea）と実行・クリアボタン・エラー行・role=status の判定文 / 実行結果（コマンド出力・交換ごとの対応表）
+    right: task checklist（ヒント・解答は最初は閉じた状態）+ CDN の早見表（折りたたみ）
+  style: dark palette, monospace inputs, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで入力・判定・ヒントと解答の開閉をすべて戻す。
+
+tasks:
+  - id: first-edge-miss
+    type: command
+    prompt: "C1 の本体にあるページを初めて取得し、どこから内容が返り、置かれるかを記録で確認する"
+    hint: "URL は C1 のカードの「本体」にあります。記録の result、upstream、stored を見ます。"
+    required_features: [c1-miss]
+    accept:
+      - "get C1 https://www.shop.example/notice/spring"
+      - "GET c1 HTTPS://WWW.SHOP.EXAMPLE/notice/spring"
+      - |-
+        get C1 https://www.shop.example/notice/spring
+        show log C1
+      - |-
+        get C2 https://www.shop.example/assets/logo.png
+        get C1 https://www.shop.example/notice/spring
+    reject:
+      - "get C1 https://www.shop.example/notice/fall"
+      - "get C1 https://www.shop.example/Notice/Spring"
+      - "get C2 https://www.shop.example/assets/logo.png"
+      - "show log C1"
+    reference_query: "get C1 https://www.shop.example/notice/spring"
+    explanation: "C1 には /notice/spring のコピーが無いので、MISS で本体へ行きます。本体から 200 で spring notice poster を受け取り、t=600 から TTL 300 秒で置きます（stored=yes）。本体に無いパスは 404 で、置かれません。パスは大文字と小文字が区別されるので、/Notice/Spring は別のパスです。"
+  - id: fresh-ttl-hit
+    type: command
+    prompt: "C2・C3・C4 のうち、コピーの期限がまだ来ていない交換をカードから1つ選び、その交換だけを取得して確認する"
+    hint: "3つのカードで、置いた t と TTL を足して期限を求め、現在 t と見比べます。"
+    required_features: [c2-hit, only-c2]
+    accept:
+      - "get C2 https://www.shop.example/assets/logo.png"
+      - |-
+        get C2 https://www.shop.example/assets/logo.png
+        show log C2
+      - |-
+        get C2 https://www.shop.example/assets/logo.png
+        get C2 https://www.shop.example/assets/logo.png
+    reject:
+      - "get C2 https://www.shop.example/assets/logo-old.png"
+      - "get C3 https://www.shop.example/menu/lunch"
+      - "get C4 https://www.shop.example/club/poster"
+      - |-
+        get C2 https://www.shop.example/assets/logo.png
+        get C3 https://www.shop.example/menu/lunch
+        get C4 https://www.shop.example/club/poster
+    reference_query: "get C2 https://www.shop.example/assets/logo.png"
+    explanation: "C2 のコピーの期限は置いた t=1000 に TTL 600 秒を足して t=1600 で、現在 t=1200 は期限前です。HIT になり、本体へ行かずに（upstream=none）置かれていた logo blue v1 が返ります。C3 は現在 t=1800 で期限 t=1600 を過ぎ、C4 は現在 t=1600 が期限と等しく、等しいときは期限切れに倒す決まりなので、本体へ行きます。"
+  - id: expired-ttl-refetch
+    type: command
+    prompt: "C2・C3・C4 のうち、コピーの期限を過ぎていて、本体の内容もコピーと変わっている交換をカードから1つ選び、その交換だけを取得して、新しい内容が返ることを確認する"
+    hint: "まず期限を求めて期限切れを探します。次に、コピーの内容と本体の内容を見比べます。"
+    required_features: [c3-expired-new, only-c3]
+    accept:
+      - "get C3 https://www.shop.example/menu/lunch"
+      - |-
+        get C3 https://www.shop.example/menu/lunch
+        show log C3
+      - |-
+        get C3 https://www.shop.example/menu/lunch
+        get C3 https://www.shop.example/menu/lunch
+    reject:
+      - "get C3 https://www.shop.example/menu/lunch-old"
+      - "get C2 https://www.shop.example/assets/logo.png"
+      - "get C4 https://www.shop.example/club/poster"
+      - |-
+        get C3 https://www.shop.example/menu/lunch
+        get C4 https://www.shop.example/club/poster
+    reference_query: "get C3 https://www.shop.example/menu/lunch"
+    explanation: "C3 のコピーの期限は t=1600 で、現在 t=1800 は過ぎています。EXPIRED で本体へ取り直すと、本体の lunch menu may はコピーの lunch menu april と違うので、200 で新しい内容を受け取り置き換えて返します。C4 も期限切れですが、本体の内容はコピーと同じ club poster april なので、新しい内容ではありません。"
+  - id: query-order-same-key
+    type: command
+    prompt: "C5・C6・C7 のうち、クエリの並びを変えて取得しても同じ鍵に当たり、キャッシュから返る交換をカードから1つ選び、その交換だけを取得して確認する"
+    hint: "鍵の作り方で、クエリの並びの扱いを見ます。カードに示された鍵と、取得する URL を見比べます。"
+    required_features: [c5-hit-order, only-c5]
+    accept:
+      - "get C5 https://www.shop.example/item?size=m&id=7"
+      - |-
+        get C5 https://www.shop.example/item?size=m&id=7
+        show log C5
+    reject:
+      - "get C5 https://www.shop.example/item?id=7&size=m"
+      - "get C6 https://www.shop.example/item?id=7&size=m&utm_source=spring"
+      - "get C7 https://www.shop.example/item?id=8&size=m"
+      - |-
+        get C5 https://www.shop.example/item?size=m&id=7
+        get C6 https://www.shop.example/item?id=7&size=m&utm_source=spring
+        get C7 https://www.shop.example/item?id=8&size=m
+    reference_query: "get C5 https://www.shop.example/item?size=m&id=7"
+    explanation: "C5 のコピーの鍵は www.shop.example/item?id=7&size=m です。クエリは名前と値の順に並べ替えて鍵を作るので、size=m&id=7 と書いても同じ鍵に当たり、期限前のコピーから item 7 medium guide が HIT で返ります。C6 は utm_source も鍵に入れる設定のため別鍵になり、C7 は id の値が違うため別鍵になります。"
+  - id: query-value-separate-key
+    type: command
+    prompt: "C5・C6・C7 のうち、言語の設定が同じになるよう lang= の指定を付けず、id の値を変えて取得すると別の鍵になり本体へ行く交換をカードから1つ選び、その交換だけを取得して確認する"
+    hint: "カードの鍵と本体にある URL を見比べます。クエリの値の違いに注目します。"
+    required_features: [c7-miss-id8, only-c7]
+    accept:
+      - "get C7 https://www.shop.example/item?id=8&size=m"
+      - |-
+        get C7 https://www.shop.example/item?id=8&size=m
+        show log C7
+    reject:
+      - "get C5 https://www.shop.example/item?size=m&id=7"
+      - "get C6 https://www.shop.example/item?id=7&size=m&utm_source=spring"
+      - "get C7 https://www.shop.example/item?id=7&size=m"
+      - "get C7 https://www.shop.example/item?id=8&size=m lang=en"
+      - |-
+        get C7 https://www.shop.example/item?id=8&size=m
+        get C5 https://www.shop.example/item?size=m&id=7
+    reference_query: "get C7 https://www.shop.example/item?id=8&size=m"
+    explanation: "C7 に置かれているのは id=7 のコピーです。id=8 は値が違うため別の鍵 www.shop.example/item?id=8&size=m になり、コピーが無いので MISS で本体へ行きます。本体から item 8 medium guide を受け取ります。パスが /item で同じでも、鍵が違えば置かれたコピーは使われません。"
+  - id: lang-not-in-key
+    type: command
+    prompt: "C8 の案内ページを英語で取得し、何が返るかを記録で確認する"
+    hint: "C8 のカードで、鍵の組み合わせに言語が含まれるかどうかを見ます。lang= の指定と、記録の body を見ます。"
+    required_features: [c8-hit-other-lang]
+    accept:
+      - "get C8 https://www.shop.example/guide/welcome lang=en"
+      - |-
+        get C8 https://www.shop.example/guide/welcome lang=en
+        show log C8
+      - |-
+        get C8 https://www.shop.example/guide/welcome lang=en
+        get C8 https://www.shop.example/guide/welcome lang=en
+    reject:
+      - "get C8 https://www.shop.example/guide/welcome lang=ja"
+      - "get C8 https://www.shop.example/guide/welcome"
+      - "get C8 https://www.shop.example/guide/welcome?lang=en"
+      - "show log C8"
+    reference_query: "get C8 https://www.shop.example/guide/welcome lang=en"
+    explanation: "C8 は言語を鍵に入れない設定なので、lang=en でも鍵は www.shop.example/guide/welcome のままで、期限前の日本語版コピーに当たります。そのため HIT で welcome guide japanese が返り、本体の英語版には行きません。lang=ja の指定や指定なしでは、この問が求める英語での取得にはなりません。"
+  - id: purge-scope
+    type: command
+    prompt: "C9 でパージの範囲を見分ける。1) /assets/banner.png の URL をパージしてから取得し、本体へ行くことを確認する。2) /assets-old/banner.png を取得し、キャッシュから返ることを確認する。3) /assets/ で始まるパスをまとめてパージする。4) /assets/banner.png を取得し、本体へ行くことを確認する。5) /assets-old/banner.png を取得し、キャッシュから返ることを確認する"
+    hint: "パージと取得を書く順番を確認します。パスの文字列の先頭を見比べます。"
+    required_features: [c9-purge-scope, purge-prefix-used]
+    accept:
+      - |-
+        purge C9 https://www.shop.example/assets/banner.png
+        get C9 https://www.shop.example/assets/banner.png
+        get C9 https://www.shop.example/assets-old/banner.png
+        purge-prefix C9 /assets/
+        get C9 https://www.shop.example/assets/banner.png
+        get C9 https://www.shop.example/assets-old/banner.png
+      - |-
+        purge C9 https://www.shop.example/assets/banner.png
+        get C9 https://www.shop.example/assets/banner.png
+        get C9 https://www.shop.example/assets-old/banner.png
+        purge-prefix C9 /assets/
+        get C9 https://www.shop.example/assets/banner.png
+        get C9 https://www.shop.example/assets-old/banner.png
+        show log C9
+    reject:
+      - |-
+        purge-prefix C9 /assets/
+        get C9 https://www.shop.example/assets/banner.png
+        get C9 https://www.shop.example/assets-old/banner.png
+        get C9 https://www.shop.example/assets/banner.png
+        get C9 https://www.shop.example/assets-old/banner.png
+      - |-
+        purge C9 https://www.shop.example/assets/banner.png
+        get C9 https://www.shop.example/assets/banner.png
+        get C9 https://www.shop.example/assets-old/banner.png
+      - |-
+        purge C9 https://www.shop.example/assets/banner.png
+        get C9 https://www.shop.example/assets/banner.png
+        get C9 https://www.shop.example/assets-old/banner.png
+        show log C9
+      - |-
+        purge C9 https://www.shop.example/assets/banner.png
+        get C9 https://www.shop.example/assets/banner.png
+        get C9 https://www.shop.example/assets-old/banner.png
+        purge-prefix C9 /assets
+        get C9 https://www.shop.example/assets/banner.png
+        get C9 https://www.shop.example/assets-old/banner.png
+      - |-
+        purge C9 https://www.shop.example/assets/banner.png
+        get C9 https://www.shop.example/assets-old/banner.png
+        get C9 https://www.shop.example/assets/banner.png
+        purge-prefix C9 /assets/
+        get C9 https://www.shop.example/assets/banner.png
+        get C9 https://www.shop.example/assets-old/banner.png
+    reference_query: |-
+      purge C9 https://www.shop.example/assets/banner.png
+      get C9 https://www.shop.example/assets/banner.png
+      get C9 https://www.shop.example/assets-old/banner.png
+      purge-prefix C9 /assets/
+      get C9 https://www.shop.example/assets/banner.png
+      get C9 https://www.shop.example/assets-old/banner.png
+    explanation: "1) の対象鍵のパージで /assets/banner.png のコピーだけが消えるため、取得は MISS で本体の banner summer が返ります。2) の /assets-old/banner.png は別の鍵なので残り、HIT で old banner corner が返ります。3) の /assets/ で始まるまとめたパージでも、パスが /assets/ で始まるのは /assets/banner.png だけなので、4) は再び MISS、5) は再び HIT になります。/assets-old/... は文字列の先頭が /assets/ ではないため消えません。末尾の / を外して /assets とすると、/assets-old/... も文字列が /assets で始まるため両方消えてしまいます。"
+  - id: combined-key-ttl-purge
+    type: command
+    prompt: "C10 の総合: 1) /sale/today?id=3 を取得してキャッシュから返ることを確認する、2) 同じ URL をパージする、3) 同じ URL を取得して本体の新しい内容を確認する、4) id=4 の URL を取得して本体へ行くことを確認する、5) wait 300 で時刻を進める、6) id=3 を再取得して本体へ行くことを確認する。最後に show log C10 で件数を確認する"
+    hint: "取得とパージは順番に1行ずつ書きます。wait を書く位置と、置き直したコピーの期限の関係を見ます。最後の show は最後の取得のあとに書きます。"
+    required_features: [c10-sequence, c10-purge-effect, show-c10]
+    accept:
+      - |-
+        get C10 https://www.shop.example/sale/today?id=3
+        purge C10 https://www.shop.example/sale/today?id=3
+        get C10 https://www.shop.example/sale/today?id=3
+        get C10 https://www.shop.example/sale/today?id=4
+        wait 300
+        get C10 https://www.shop.example/sale/today?id=3
+        show log C10
+      - |-
+        get C10 https://www.shop.example/sale/today?id=3
+        purge C10 https://www.shop.example/sale/today?id=3
+        get C10 https://www.shop.example/sale/today?id=3
+        get C10 https://www.shop.example/sale/today?id=4
+        wait 300
+        get C10 https://www.shop.example/sale/today?id=3
+        show all
+    reject:
+      - |-
+        get C10 https://www.shop.example/sale/today?id=3
+        purge C10 https://www.shop.example/sale/today?id=3
+        get C10 https://www.shop.example/sale/today?id=3
+        get C10 https://www.shop.example/sale/today?id=4
+        wait 300
+        get C10 https://www.shop.example/sale/today?id=3
+      - |-
+        purge C10 https://www.shop.example/sale/today?id=3
+        get C10 https://www.shop.example/sale/today?id=3
+        get C10 https://www.shop.example/sale/today?id=4
+        wait 300
+        get C10 https://www.shop.example/sale/today?id=3
+        show log C10
+      - |-
+        get C10 https://www.shop.example/sale/today?id=3
+        purge C10 https://www.shop.example/sale/today?id=3
+        get C10 https://www.shop.example/sale/today?id=3
+        get C10 https://www.shop.example/sale/today?id=4
+        get C10 https://www.shop.example/sale/today?id=3
+        show log C10
+      - |-
+        get C10 https://www.shop.example/sale/today?id=3
+        purge C10 https://www.shop.example/sale/today?id=3
+        get C10 https://www.shop.example/sale/today?id=4
+        get C10 https://www.shop.example/sale/today?id=3
+        wait 300
+        get C10 https://www.shop.example/sale/today?id=3
+        show log C10
+    reference_query: |-
+      get C10 https://www.shop.example/sale/today?id=3
+      purge C10 https://www.shop.example/sale/today?id=3
+      get C10 https://www.shop.example/sale/today?id=3
+      get C10 https://www.shop.example/sale/today?id=4
+      wait 300
+      get C10 https://www.shop.example/sale/today?id=3
+      show log C10
+    explanation: "まず id=3 は期限 t=6200 に対して現在 t=6000 なので HIT で sale today morning が返ります。パージでその鍵のコピーを消すと、2回目は MISS で本体の sale today evening を受け取り、t=6000 から TTL 300 秒（期限 t=6300）で置きます。id=4 は値が違う別鍵なので MISS で sale item 4 flyer が返ります。wait 300 で t=6300 になると、置いたばかりの id=3 のコピーも期限と等しくなって期限切れに倒れるため、3回目の id=3 は EXPIRED で本体へ取り直します。最後の show log C10 で取得4件を確認します。"
+review:
+  compared_with: "特定の製品とは比べていない（コマンド・記録・鍵とTTLの規則は教材用の架空で統一し、製品仕様や料金の主張は含まない）。各ケースの期限は stored_at+ttl で手検算し、t が期限と等しいときは期限切れに倒す決まりと合わせた"
+  screen: "統合後の npm run verify でこの教材のブラウザテストを通した（幅375pxのはみ出しなし）。点検担当の指摘を直した後の確認であり、初めての人に解いてもらうことはしていない"
+  not_checked: "実際のCDN製品での動作、ブラウザでの実行と画面表示、学習者による解き直し（作成時点では未実施）"

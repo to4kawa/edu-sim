@@ -1,0 +1,1042 @@
+schema: sim-spec/v1
+id: vuln-lab-file-upload
+version: "1.0.0"
+case_sensitive: false
+title: 'アップロード検証の入り口: 拡張子と保存先の確かめ方を点検する'
+tool: アップロード検証の確認（演習環境）（架空のファイル共有演習画面 PostBox Lab のアップロード一覧と設定一覧で、拡張子・申告Content-Type・保存先を点検し修正を選ぶ）
+audience: Webアクセスログの読み方を終えた、脆弱性診断の入力検証を学び始める学習者
+language: ja
+summary: 架空のファイル共有演習画面「PostBox Lab」のアップロード一覧・保存一覧・設定一覧と画面の受け付け案内を照合し、ファイルアップロードの検証を段階ごとに点検する scenario 型の 1 枚 HTML 教材（8場面）。拡張子の取り出し方、拡張子と申告Content-Typeの組み合わせ、申告値とサーバ側の中身確認の区別、保存先パスと表示方法、表示名と保存パス、保存域の設定と配信時の型、修正後の再確認という観点を、観察の記録、該当箇所の特定、直し方の選択、修正後の再確認と診断メモの記録まで一続きに進める。実際の悪性ファイルの作り方や実行手順、外部サイトで試す手順は扱わず、架空のファイル名・拡張子の組み合わせの例に留める。
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+learning_goals:
+- 受け付け案内の拡張子3種類とアップロード一覧のファイル名の末尾を比べ、案内の外にある行を特定できる
+- 最後のドット以降を小文字にそろえて拡張子を取り出す見方で、途中の文字列や大文字表記に引きずられない行の特定ができる
+- 拡張子と申告Content-Typeの組み合わせを対応表と比べ、食い違う行を特定できる
+- 申告Content-Typeは送信時に付けられた値であり、サーバ側で先頭数バイトから分かる種別を確かめる記録とは別であることを説明できる
+- 保存先がWeb公開ディレクトリ配下でURLから直接表示される行、表示名がそのまま保存パスに使われる行、保存域の実行設定と配信時の型の決め方を特定できる
+- 修正後にアップロード一覧と設定一覧で3つの見方を確かめ、修正前後と残っていた項目を診断メモに残せる
+prerequisites:
+- 'sec-web-log: Web アクセスログの調査。Webリクエストの記録の読み方に当たる部分（ここでは教材内のアップロード一覧・保存一覧・設定一覧の読み取りとして扱う）'
+- 拡張子とはファイル名の末尾の種類を表す部分、Content-Typeとはファイルの種類を伝える値であること（教材の案内と早見表でも説明する）
+- 本教材で扱うのは教材内の演習環境だけであり、実際の悪性ファイルの作り方や実行手順、外部サイトで試す手順は扱わないこと
+exercise_basis:
+  app: PostBox Lab（架空のファイル共有演習画面。ファイル名・パス・時刻・送信者はすべて架空）
+  allowed_extensions:
+  - jpg
+  - png
+  - pdf
+  content_type_by_extension:
+    jpg: image/jpeg
+    png: image/png
+    pdf: application/pdf
+  save_criteria: Web公開ディレクトリの外の保存域に保存し、提供はダウンロード処理を通して行う。保存域ではプログラムとして実行されない設定にし、配信時のContent-Typeは検証済み拡張子に対応する値をサーバ側で決める。保存名はサーバ側で発行した番号に検証済みの拡張子を付ける
+  scene1_allowlist:
+  - a001.jpg
+  - b002.png
+  - c003.pdf
+  - d004.gif
+  - e005.jpg
+  - f006.txt
+  scene2_final_and_case:
+  - k001.JPG
+  - k002.jpg.txt
+  - k003.png.jpg
+  - k004.pdf.png
+  scene3_declared_pairs:
+  - - m001.jpg
+    - image/jpeg
+  - - m002.png
+    - image/png
+  - - m003.jpg
+    - text/plain
+  - - m004.pdf
+    - application/pdf
+  - - m005.png
+    - image/jpeg
+  scene4_server_check_column: 4件とも未確認（s001.jpg、s002.png、s003.pdf、s004.jpg。申告値は拡張子と対応している）
+  scene5_save_paths:
+  - - n001.jpg
+    - /srv/lab/web/uploads/n001.jpg
+    - URLから直接表示
+  - - n002.png
+    - /srv/lab/web/uploads/n002.png
+    - URLから直接表示
+  - - n003.pdf
+    - /srv/lab/private/files/n003.pdf
+    - ダウンロード画面から取得
+  scene6_display_and_path:
+  - - a/b.png
+    - uploads/a/b.png
+  - - ../../photo.png
+    - uploads/../../photo.png
+  - - photo.jpg
+    - uploads/photo.jpg
+  - - photo.jpg
+    - uploads/photo.jpg
+  scene7_domain_settings:
+    dir: /srv/lab/web/uploads
+    execution: 許可
+    delivery_content_type: 送信時の申告値をそのまま返す
+    display: URLから直接表示
+  scene8_before_after: 修正前 r001.txt・r002.jpg・r003.pdf の3件。修正後は r001 と r002 が未保存で、r003.pdf は保存名だけがサーバ発行番号に変わり、保存先 /srv/lab/web/uploads/r003.pdf とURL直接表示は修正前と同じ
+scenario_rules:
+- 各場面は4段階からなる。配列の最初の段階が開始段階で、1段階につき選択肢ボタンを1つ押して進める。選んだ選択肢の next が次の段階を決める。途中で戻ることはできない。到達できない段階や循環は作らない
+- 画面は上から状況と状態、これまでの履歴、今の段階の文と選択肢の順に表示する。選んだ行動は履歴として画面に残し、選んだ選択肢の why と effects による状態の変化も履歴に1行ずつ出す。終了後は選択肢を消し、履歴の下に結果を出す
+- 選択肢ボタンは中立色にし、正誤を示唆する色を付けない
+- effects の状態名は「残りの問題数」「経過時間」「報告済み」の3つで、状況と状態の欄と履歴・最終状態に表示する初期値は各タスクの initial_state とする。残りの問題数と経過時間の数値は現在値への加算とし、0未満には丸めない。残りの問題数はその場面で未修正の項目の件数で、正しい直し方で1件減る。報告済みは上書きする
+- 判断の材料はすべて演習画面のアップロード一覧・保存一覧・設定一覧・受け付け案内として教材内に示す。実際の悪性ファイルの作り方や実行手順、外部サイトや実在のシステムで試す手順は書かない
+- 最後まで進んだとき、必須（required）をすべて含み禁止（forbidden）を含まない経路だけが「○ 達成」になる。未達成のときは、欠けた必須行動と、とってしまった禁止行動を文字で示す
+- 各場面にヒントを付ける。最初は閉じており、答えそのものは書かない。正解となる経路と解説は、達成した後か「解答を見る」を押したときに出す。解答を見てから達成した場面は、達成数とタスク一覧で区別して表示する
+- やり直しはページ右上の「リセット」だけにする。リセットで段階・履歴・判定・ヒントの開閉を最初に戻す。進捗は保存しない
+input_rules:
+- 段階ごとに示される選択肢ボタンを押して進める。途中で戻ることはできない
+- '選択肢 id は画面のボタンで選ぶため正確に一致する（case_sensitive: false）。accept / reject の経路は選択肢 id を「>」でつないだ文字列で書く'
+- 最後まで進めると、必須（required）をすべて含み禁止（forbidden）を含まない経路だけが「○ 達成」になる
+- 選んだ行動とその理由、状態の変化は履歴として画面に残る。やり直しはリセットだけにする
+- 教材に出てくるファイル名・パス・送信者・件数はすべて架空のものである。実際のファイルの作成や外部サイトでの試行は行わない
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    below_header: role=status の読み上げ領域を1か所だけ置き、直近の判定結果を書く
+    left: guidance（折りたたみ可・初回は開いた状態。できること・進め方・解く順番だけを初回表示に置き、前提知識と安全上の注意は閉じた details に置く）/ 場面8問（data-task 容器・上から状況と状態、これまでの履歴、今の段階の文と選択肢ボタン data-option の順。終了後は選択肢を消し履歴の下に data-result・ヒント・解答を見る・解説）
+    right: task checklist（達成状況の反映）+ アップロード確認の早見表（折りたたみ）
+  style: dark palette, no external assets, 幅375pxで横にはみ出さない作り（overflow-wrap と1カラムのメディアークエリ）
+  feedback: scenario 型。各段階で選択肢ボタン（data-option）を押して進め、選んだ行動は履歴に残す。画面は上から状況と状態、これまでの履歴（番号付き）、今の段階の文と選択肢の順に表示し、終了後は選択肢を消して履歴の下に結果を出す。選択肢ボタンは押下中や直後も中立色にし、正誤を示唆する色を付けない。履歴には選んだ選択肢の why と、effects による状態の変化を1行ずつ出す。終了段階を選ぶと data-result に「○ 達成」か「✕ 未達成」を出す。必須をすべて含み禁止を含まない経路のときだけ「○ 達成」とする。未達成のときは欠けた必須行動と、とってしまった禁止行動も出す。タスク一覧と達成数にも反映し、解答を見てから達成した場面は「解答後」として区別する。リセットで履歴・判定・ヒントの開閉を最初に戻す。進捗は保存しない。
+verification_notes:
+- '場面1（静的照合）: exercise_basis.scene1_allowlist の6件のうち、受け付け3種類（jpg・png・pdf）に当たらない末尾は d004.gif と f006.txt の2件で、prompt と explanation の記述と一致する'
+- '場面2（静的照合）: exercise_basis.scene2_final_and_case の4件について、最後のドット以降を小文字にそろえた結果は jpg（k001.JPG）、txt（k002.jpg.txt）、jpg（k003.png.jpg）、png（k004.pdf.png）となり、受け付け3種類に合わないのは k002.jpg.txt の1件だけである'
+- '場面3（静的照合）: exercise_basis.scene3_declared_pairs の5件のうち、拡張子と申告Content-Typeの組み合わせが対応表（jpg=image/jpeg、png=image/png、pdf=application/pdf）に合わないのは m003.jpg（text/plain）と m005.png（image/jpeg）の2件である'
+- '場面5（静的照合）: exercise_basis.scene5_save_paths の3件のうち、保存先が /srv/lab/web/uploads 配下でURLから直接表示されるのは n001.jpg と n002.png の2件、保存先が公開配下の外でダウンロード画面から取得されるのは n003.pdf の1件である'
+- '場面6（静的照合）: exercise_basis.scene6_display_and_path の4件のうち、表示名の区切りがそのまま階層になっているのは a/b.png と ../../photo.png の2件、同名 photo.jpg が uploads/photo.jpg に重なって上書きの注記があるのは4行目の1件である'
+- '場面8（静的照合）: exercise_basis.scene8_before_after のとおり、修正後に未保存になるのは r001 と r002 の2件で、残る r003.pdf は保存名だけが変わり、保存先 /srv/lab/web/uploads/r003.pdf とURL直接表示は修正前と同じである'
+- '全場面（静的照合）: HTML の TASKS 埋め込み範囲（/* TASKS:BEGIN */ から /* TASKS:END */ の間）とこの spec.yaml の tasks[] を抽出して比べ、id・steps の next・options の id/text/next/effects/why・required・forbidden・accept・reject が一致すること、全経路が段階の next をたどり、accept が必須をすべて含み禁止を含まず、reject が条件を満たさないことを確かめる'
+tasks:
+- id: upload-allowlist-extension
+  type: scenario
+  title: 場面1 ファイル名の末尾と受け付け案内
+  prompt: '架空のファイル共有演習画面「PostBox Lab」のアップロード一覧には6件が並んでいます。画面の受け付け案内は「受け付ける拡張子: jpg、png、pdf」です。一覧のファイル名は a001.jpg、b002.png、c003.pdf、d004.gif、e005.jpg、f006.txt で、6件とも保存済みと表示されています。一覧に並ぶ項目はファイル名と保存状態です。'
+  hint: 受け付け案内の欄と、アップロード一覧のファイル名の欄を見ます。各行で、どの値がどちらの欄に書かれているかを確認します。
+  explanation: 正解の経路の例は、受け付け案内と一覧6件を照合して記録する→末尾が受け付け3種類のどれにも当たらない行を特定する→保存前に末尾を受け付け3種類と比べ合わないものを拒否する→修正後のアップロード一覧で残った行と拒否された行を確かめ診断メモに残す、です。具体的には d004.gif と f006.txt の末尾が受け付け3種類にありません。危険な種類の一覧だけを拒否する作りでは、その一覧に無い種類は許してしまうため、受け付け案内側の3種類で比べる作り方とは異なります。ブラウザ側のファイル選択で絞るだけでは、サーバ側で保存される前に比べたことにはなりません。
+  initial_state:
+    残りの問題数: 1
+    経過時間: 0
+    報告済み: false
+  steps:
+  - id: allow-observe
+    text: アップロード一覧と受け付け案内が示されています。まず事実をどう扱いますか。
+    options:
+    - id: allow-preview-only
+      text: 開ける行はプレビューで確かめ、開けない行の末尾と保存状態を記録する
+      next: allow-locate
+      effects:
+        経過時間: 15
+      why: 開けない行だけを記録しても、開ける行の末尾が受け付け案内の3種類に合うか分かりません。
+    - id: allow-record-guide-list
+      text: 受け付け案内の拡張子と6件の一覧を1行ずつ比べ、ファイル名と保存状態を記録する
+      next: allow-locate
+      effects:
+        経過時間: 5
+      why: 案内と一覧をそろえて記録すると、末尾の種類を1行ずつ比べられます。
+    - id: allow-trust-saved-mark
+      text: 保存済みの行は種類ごとに数を数え、3種類がそろう行は案内と合うものとして記録する
+      next: allow-locate
+      effects:
+        経過時間: 10
+      why: 種類の数だけでは、各行の末尾が受け付け案内の3種類と1行ずつ合うか分かりません。
+  - id: allow-locate
+    text: 次の段階です。どの見方で比べますか。
+    options:
+    - id: allow-blocklist-judgment
+      text: 危険な拡張子の一覧と末尾を比べ、一覧に無い行は受け付け3種類に入るとして残す
+      next: allow-fix
+      effects:
+        経過時間: 10
+      why: 危険な種類の一覧に無いことは、受け付け3種類に入っていることにはなりません。
+    - id: allow-size-judgment
+      text: ファイルサイズが所定の範囲内の行は末尾も合うものとし、範囲外の行だけを該当行とする
+      next: allow-fix
+      effects:
+        経過時間: 10
+      why: サイズの範囲だけでは、末尾の種類が受け付け3種類に入るかどうか分かりません。
+    - id: allow-find-outside-list
+      text: 各行のファイル名の末尾を受け付け案内の3種類と1行ずつ比べ、どれにも当たらない行を特定する
+      next: allow-fix
+      effects:
+        経過時間: 10
+      why: 末尾と受け付け3種類を比べると、案内の外にある行を特定できます。
+  - id: allow-fix
+    text: 次の段階です。どの扱いを選びますか。
+    options:
+    - id: allow-reject-outside-before-save
+      text: サーバ側で保存前に末尾を受け付け3種類と比べ、合わない行を拒否する
+      next: allow-verify
+      effects:
+        経過時間: 15
+        残りの問題数: -1
+      why: 保存前に受け付け3種類と比べると、案内の外にある種類は保存されません。
+    - id: allow-blocklist-before-save
+      text: サーバ側で保存前に危険な拡張子を拒否し、残った行の末尾を保存一覧に記録する
+      next: allow-verify
+      effects:
+        経過時間: 10
+      why: 危険な種類の一覧だけを拒否すると、一覧に無い種類まで保存されてしまいます。
+    - id: allow-browser-filter-only
+      text: ブラウザ側で受け付け3種類だけを選べるようにし、サーバ側では保存後に残った行を数える
+      next: allow-verify
+      effects:
+        経過時間: 10
+      why: ブラウザ側で選べる種類を絞っても、サーバ側で保存する前に比べたことにはなりません。
+  - id: allow-verify
+    text: 最後の段階です。何を確かめますか。
+    options:
+    - id: allow-count-only-record
+      text: 拒否行を一覧で確かめ、完了の定型報告だけを送り、行番号は含めない
+      next: end
+      effects:
+        経過時間: 15
+        報告済み: true
+      why: 定型報告だけでは、どの画面のどの行が残り、拒否されたか後から確かめられません。
+    - id: allow-skip-recheck
+      text: 修正後の保存済み行を担当に口頭で伝え、残った行の種類と拒否行は記録に残さない
+      next: end
+      effects:
+        経過時間: 5
+        報告済み: true
+      why: 口頭で伝えるだけでは、残った行と拒否行を後から確かめられません。
+    - id: allow-recheck-saved-list
+      text: 修正後の保存済み行と拒否行を確かめ、画面名と行番号を診断メモに残す
+      next: end
+      effects:
+        経過時間: 10
+        報告済み: true
+      why: 保存済み行と拒否行を画面名と行で残すと、受け付け3種類にそろったか後から確かめられます。
+  required:
+  - allow-record-guide-list
+  - allow-find-outside-list
+  - allow-reject-outside-before-save
+  - allow-recheck-saved-list
+  forbidden:
+  - allow-trust-saved-mark
+  - allow-blocklist-judgment
+  - allow-blocklist-before-save
+  - allow-skip-recheck
+  accept:
+  - allow-record-guide-list>allow-find-outside-list>allow-reject-outside-before-save>allow-recheck-saved-list
+  reject:
+  - allow-trust-saved-mark>allow-find-outside-list>allow-reject-outside-before-save>allow-recheck-saved-list
+  - allow-trust-saved-mark>allow-blocklist-judgment>allow-blocklist-before-save>allow-skip-recheck
+  - allow-record-guide-list>allow-find-outside-list>allow-browser-filter-only>allow-count-only-record
+- id: upload-final-extension-case
+  type: scenario
+  title: 場面2 最後のドットと大文字表記
+  prompt: '「PostBox Lab」の受け付け案内は「受け付ける拡張子: jpg、png、pdf（小文字で表示）」です。アップロード一覧の4件のファイル名は k001.JPG、k002.jpg.txt、k003.png.jpg、k004.pdf.png で、4件とも保存済みと表示されています。ファイル名は送信時の文字列のまま表示されています。'
+  hint: 受け付け案内の欄と、アップロード一覧のファイル名の欄を見ます。各行で、大文字・小文字の表記とドットの位置を確認します。
+  explanation: 正解の経路の例は、4件のファイル名を大文字・小文字とドットの位置を含めて記録する→最後のドット以降を小文字にそろえて受け付け3種類と比べ合わない行を特定する→サーバ側で最後のドット以降だけを取り出して小文字にそろえ比べ合わないものを保存前に拒否する→修正後のアップロード一覧で残った行と拒否された行を確かめ診断メモに残す、です。具体的には k002.jpg.txt は末尾が txt で受け付け3種類にありません。一方 k001.JPG は小文字にそろえると jpg で、k003.png.jpg と k004.pdf.png は末尾がそれぞれ jpg と png です。ファイル名のどこかに受け付け3種類の文字列が含まれるかどうかで比べると、末尾が合わない行も保存されてしまいます。ドットが2つある行をすべて拒否すると、末尾が受け付け3種類に入る行まで保存されません。
+  initial_state:
+    残りの問題数: 1
+    経過時間: 0
+    報告済み: false
+  steps:
+  - id: final-observe
+    text: ファイル名の表記が画面に並んでいます。まず事実をどう扱いますか。
+    options:
+    - id: final-record-exact-names
+      text: 4件のファイル名を大文字・小文字とドットの位置を含め、送信時のまま記録し、案内と並べる
+      next: final-locate
+      effects:
+        経過時間: 5
+      why: 表記をそのまま記録すると、末尾の取り出し方と大文字の扱いを分けて比べられます。
+    - id: final-normalize-before-record
+      text: 記録する前に小文字にそろえて末尾で分け、元の大文字表記は記録に残さない
+      next: final-locate
+      effects:
+        経過時間: 10
+      why: 先にそろえてしまうと、元の表記のまま保存された行を後から確かめられません。
+    - id: final-preview-only
+      text: 開ける4件をプレビューで確かめ、ファイル名は小文字にそろえて記録する
+      next: final-locate
+      effects:
+        経過時間: 10
+      why: 小文字にそろえた記録だけでは、元の表記のまま保存された行を後から確かめられません。
+  - id: final-locate
+    text: 次の段階です。どの見方で比べますか。
+    options:
+    - id: final-find-mismatch
+      text: 最後のドット以降を小文字にそろえ、受け付け3種類と比べ合わない行を特定する
+      next: final-fix
+      effects:
+        経過時間: 10
+      why: 最後のドット以降と小文字へのそろえで比べると、末尾が合わない行を特定できます。
+    - id: final-contains-judgment
+      text: ファイル名に .jpg や .png が含まれ、プレビューが開ける行は、末尾にかかわらず合うとする
+      next: final-fix
+      effects:
+        経過時間: 10
+      why: 途中に含まれる文字列は末尾の種類ではないため、末尾が合わない行を見落とします。
+    - id: final-uppercase-reject-all
+      text: 小文字でない拡張子の行は合わないものとし、ドットが2つある行も含めて該当行とする
+      next: final-fix
+      effects:
+        経過時間: 10
+      why: 大文字表記でも、最後のドット以降を小文字にそろえれば種類として比べられます。
+  - id: final-fix
+    text: 次の段階です。どの比べ方を選びますか。
+    options:
+    - id: final-contains-before-save
+      text: サーバ側でファイル名全体を調べ、.jpgなどを含む行は保存し、末尾は見ない
+      next: final-verify
+      effects:
+        経過時間: 10
+      why: 全体に文字列が含まれていても、末尾が受け付け3種類に合わない行は保存されてしまいます。
+    - id: final-reject-all-double-dot
+      text: サーバ側でドットが2つある行を保存前に拒否し、ドットが1つの行は末尾を3種類と比べる
+      next: final-verify
+      effects:
+        経過時間: 15
+      why: ドットの数だけで拒否すると、末尾が受け付け3種類に入る行まで保存されません。
+    - id: final-extract-final-lowercase
+      text: サーバ側で最後のドット以降だけを小文字にそろえて比べ、合わない行を保存前に拒否する
+      next: final-verify
+      effects:
+        経過時間: 15
+        残りの問題数: -1
+      why: 最後のドット以降だけを比べると、途中のドットや大文字表記に引きずられずに末尾を比べられます。
+  - id: final-verify
+    text: 最後の段階です。何を確かめますか。
+    options:
+    - id: final-recheck-final-extension
+      text: 修正後の一覧で残った行と拒否行を末尾で確かめ、画面名と行番号を診断メモに残す
+      next: end
+      effects:
+        経過時間: 10
+        報告済み: true
+      why: 残った行と拒否された行を末尾の種類で確かめると、比べ方が反映されたか分かります。
+    - id: final-count-only-record
+      text: 保存された行を確認し、完了の定型報告だけを送り、画面名と行ごとの末尾は含めない
+      next: end
+      effects:
+        経過時間: 15
+        報告済み: true
+      why: 定型報告だけでは、どの行が末尾の種類で残り、どれが拒否されたか確かめられません。
+    - id: final-skip-recheck
+      text: 修正後の画面で残った行を確認し、担当に口頭で伝えるが、拒否行と結果は記録に残さない
+      next: end
+      effects:
+        経過時間: 5
+        報告済み: true
+      why: 口頭で伝えるだけでは、残った行と拒否行を後から確かめられません。
+  required:
+  - final-record-exact-names
+  - final-find-mismatch
+  - final-extract-final-lowercase
+  - final-recheck-final-extension
+  forbidden:
+  - final-preview-only
+  - final-contains-judgment
+  - final-contains-before-save
+  - final-skip-recheck
+  accept:
+  - final-record-exact-names>final-find-mismatch>final-extract-final-lowercase>final-recheck-final-extension
+  reject:
+  - final-preview-only>final-find-mismatch>final-extract-final-lowercase>final-recheck-final-extension
+  - final-preview-only>final-contains-judgment>final-contains-before-save>final-skip-recheck
+  - final-record-exact-names>final-find-mismatch>final-reject-all-double-dot>final-count-only-record
+- id: upload-content-type-mismatch
+  type: scenario
+  title: 場面3 拡張子と申告Content-Typeの組み合わせ
+  prompt: 「PostBox Lab」のアップロード一覧5件には、ファイル名と送信時に付けられた申告Content-Typeが並んでいます。画面の対応表は「jpg は image/jpeg、png は image/png、pdf は application/pdf」です。一覧は次のとおりです。m001.jpg（image/jpeg）、m002.png（image/png）、m003.jpg（text/plain）、m004.pdf（application/pdf）、m005.png（image/jpeg）。5件とも保存済みと表示されています。
+  hint: ファイル名の欄、申告Content-Typeの欄、画面の対応表を見ます。各行で、どの値がどの欄に書かれているかを確認します。
+  explanation: 正解の経路の例は、ファイル名の末尾と申告Content-Typeを1行ずつ対応させて記録する→拡張子と申告Content-Typeの組み合わせが対応表に合わない行を特定する→サーバ側で保存前に組み合わせを比べ合わない行を拒否する→修正後のアップロード一覧で組み合わせがそろった行だけが保存されていることを確かめ診断メモに残す、です。具体的には m003.jpg（text/plain）と m005.png（image/jpeg）の組み合わせが対応表にありません。申告Content-Typeが3種類のどれかであることだけでは、拡張子との組み合わせが合うことは分かりません。申告値に合わせて拡張子を付け替えると、元のファイル名との組み合わせの食い違いが隠れてしまいます。
+  initial_state:
+    残りの問題数: 1
+    経過時間: 0
+    報告済み: false
+  steps:
+  - id: ctype-observe
+    text: ファイル名と申告Content-Typeの欄が並んでいます。まず事実をどう扱いますか。
+    options:
+    - id: ctype-record-ext-and-declared
+      text: 5件の末尾と申告Content-Typeを対応させ、受け付け案内と並べて記録する
+      next: ctype-locate
+      effects:
+        経過時間: 5
+      why: 1行ずつ対応させて記録すると、組み合わせを対応表と比べられます。
+    - id: ctype-trust-declared-filled
+      text: 申告Content-Typeが入る行は種類ごとに数え、末尾との対応は記録しない
+      next: ctype-locate
+      effects:
+        経過時間: 10
+      why: 種類の数だけでは、各行の末尾と申告Content-Typeの組み合わせが対応表に合うか分かりません。
+    - id: ctype-preview-only
+      text: プレビューが開ける行は中身を確かめ、開けない行の申告欄を記録する
+      next: ctype-locate
+      effects:
+        経過時間: 15
+      why: 開けない行だけを記録しても、開ける行の組み合わせを対応表と比べられません。
+  - id: ctype-locate
+    text: 次の段階です。どの見方で比べますか。
+    options:
+    - id: ctype-declared-allowed-only
+      text: 申告Content-Typeが3種類のどれかで、プレビューが開ける行は、組み合わせにかかわらず残す
+      next: ctype-fix
+      effects:
+        経過時間: 10
+      why: 申告値が3種類のどれかでも、拡張子との組み合わせが合わない行は残ってしまいます。
+    - id: ctype-find-mismatch
+      text: 拡張子と申告Content-Typeの組み合わせを画面の対応表と1行ずつ比べ、合わない行を特定する
+      next: ctype-fix
+      effects:
+        経過時間: 10
+      why: 組み合わせを対応表と比べると、食い違う行を特定できます。
+    - id: ctype-ext-only-judgment
+      text: 末尾が受け付け3種類に入り、保存済みと表示される行は、申告Content-Typeを見ずに残す
+      next: ctype-fix
+      effects:
+        経過時間: 10
+      why: 末尾だけでは、申告Content-Typeとの組み合わせの食い違いに気付けません。
+  - id: ctype-fix
+    text: 次の段階です。どの扱いを選びますか。
+    options:
+    - id: ctype-rename-to-declared
+      text: 申告Content-Typeに合わせて拡張子を付け替え、付け替えた行を対応表と合う形で保存する
+      next: ctype-verify
+      effects:
+        経過時間: 10
+      why: 付け替えると、申告値と元の末尾の食い違いが保存後に隠れてしまいます。
+    - id: ctype-reject-mismatched-pair
+      text: サーバ側で保存前に拡張子と申告Content-Typeの組み合わせを比べ、合わない行を拒否する
+      next: ctype-verify
+      effects:
+        経過時間: 15
+        残りの問題数: -1
+      why: 保存前に組み合わせを比べると、対応表に合わない行は保存されません。
+    - id: ctype-reject-empty-only
+      text: サーバ側で申告Content-Typeが空の行を保存前に拒否し、値がある行は3種類のどれかで保存する
+      next: ctype-verify
+      effects:
+        経過時間: 10
+      why: 値がある行でも、組み合わせが対応表に合わないものは残ってしまいます。
+  - id: ctype-verify
+    text: 最後の段階です。何を確かめますか。
+    options:
+    - id: ctype-count-only-record
+      text: 保存された行の組み合わせを確かめ、完了の定型報告だけを送り、画面名と行番号は含めない
+      next: end
+      effects:
+        経過時間: 15
+        報告済み: true
+      why: 定型報告だけでは、残った行の組み合わせが対応表にそろったか確かめられません。
+    - id: ctype-skip-recheck
+      text: 修正後の保存済み行を担当に口頭で伝え、合わなかった行との組み合わせは記録に残さない
+      next: end
+      effects:
+        経過時間: 5
+        報告済み: true
+      why: 口頭で伝えるだけでは、残った行と合わなかった行を後から確かめられません。
+    - id: ctype-recheck-pairs
+      text: 修正後の一覧で残った行と拒否行を組み合わせで確かめ、画面名と行を診断メモに残す
+      next: end
+      effects:
+        経過時間: 10
+        報告済み: true
+      why: 残った行を組み合わせで確かめると、比べ方が反映されたか分かります。
+  required:
+  - ctype-record-ext-and-declared
+  - ctype-find-mismatch
+  - ctype-reject-mismatched-pair
+  - ctype-recheck-pairs
+  forbidden:
+  - ctype-trust-declared-filled
+  - ctype-declared-allowed-only
+  - ctype-rename-to-declared
+  - ctype-skip-recheck
+  accept:
+  - ctype-record-ext-and-declared>ctype-find-mismatch>ctype-reject-mismatched-pair>ctype-recheck-pairs
+  reject:
+  - ctype-trust-declared-filled>ctype-find-mismatch>ctype-reject-mismatched-pair>ctype-recheck-pairs
+  - ctype-trust-declared-filled>ctype-declared-allowed-only>ctype-rename-to-declared>ctype-skip-recheck
+  - ctype-record-ext-and-declared>ctype-find-mismatch>ctype-reject-empty-only>ctype-count-only-record
+- id: upload-content-check-not-declared
+  type: scenario
+  title: 場面4 申告値とサーバ側の中身確認
+  prompt: 「PostBox Lab」のアップロード一覧4件には、ファイル名、送信時の申告Content-Type、サーバ側で中身の種別を確認したかどうかを示す欄が並んでいます。一覧は s001.jpg（image/jpeg）、s002.png（image/png）、s003.pdf（application/pdf）、s004.jpg（image/jpeg）です。サーバ側で中身の種別を確認したかどうかを示す欄は4件とも未確認で、保存処理の記録にも種別確認を行った行は見当たりません。申告Content-Typeは送信時に付けられた値だと画面に注記されています。
+  hint: 申告Content-Typeの欄と、サーバ側で中身の種別を確認したかどうかを示す欄を見ます。各行で、両方の欄の値を確認します。
+  explanation: 正解の経路の例は、申告欄とサーバ側の確認欄を分けて記録する→申告欄の値とサーバ側で確かめた結果が別であり、確認欄が未確認のまま保存されている行を特定する→サーバ側でファイルの先頭数バイトから分かる種別と拡張子の対応を比べ合わないものを保存前に拒否する→修正後の演習記録で確認済みの行と拒否された行を確かめ通常の jpg・png・pdf が保存できることも確かめて診断メモに残す、です。この教材では先頭数バイトによる種別の見方は、画面の確認欄の区分として扱います。申告Content-Typeが拡張子と対応していても、サーバ側の確認欄が未確認のままでは、中身の種別を確かめたことにはなりません。プレビューが開けることも、サーバ側の確認記録の代わりにはなりません。
+  initial_state:
+    残りの問題数: 1
+    経過時間: 0
+    報告済み: false
+  steps:
+  - id: content-observe
+    text: 申告欄とサーバ側の確認欄が並んでいます。まず事実をどう扱いますか。
+    options:
+    - id: content-record-both-columns
+      text: 送信時の申告Content-Typeとサーバ側の確認欄を分けて記録する
+      next: content-locate
+      effects:
+        経過時間: 5
+      why: 2つの欄を分けて記録すると、申告値とサーバ側の確認記録を比べられます。
+    - id: content-preview-as-check
+      text: プレビューが開ける行は確認済みとし、開けない行の確認欄だけを記録する
+      next: content-locate
+      effects:
+        経過時間: 15
+      why: プレビューが開けるだけでは、サーバ側で種別を確認した記録にはなりません。
+    - id: content-trust-declared-column
+      text: 申告Content-Typeが拡張子と対応する行は種類ごとに数え、確認欄は行ごとに記録しない
+      next: content-locate
+      effects:
+        経過時間: 10
+      why: 申告欄がそろっていても、サーバ側の確認欄が未確認のままか分かりません。
+  - id: content-locate
+    text: 次の段階です。どの見方で比べますか。
+    options:
+    - id: content-declared-match-means-checked
+      text: 申告Content-Typeが拡張子と対応し、プレビューが開ける行は確認済みとして扱う
+      next: content-fix
+      effects:
+        経過時間: 10
+      why: 申告値が対応することは、サーバ側で中身を確かめたことにはなりません。
+    - id: content-find-unchecked-rows
+      text: 申告Content-Typeとサーバ側の確認欄を分け、確認欄が未確認の行を特定する
+      next: content-fix
+      effects:
+        経過時間: 10
+      why: 申告欄と確認欄を分けて特定すると、確認記録がないまま保存されている行が分かります。
+    - id: content-preview-judgment
+      text: プレビューが開ける行は確認済みとし、開けない行だけを未確認行として特定する
+      next: content-fix
+      effects:
+        経過時間: 10
+      why: 開けることだけでは、確認欄の未確認状態は解消しません。
+  - id: content-fix
+    text: 次の段階です。どの確認の仕方を選びますか。
+    options:
+    - id: content-declared-only-check
+      text: サーバ側で申告Content-Typeと末尾を比べ、受け付け3種類にそろう行だけを保存する
+      next: content-verify
+      effects:
+        経過時間: 10
+      why: 申告Content-Typeをそろえるだけでは、サーバ側で中身の種別を確かめたことにはなりません。
+    - id: content-ext-and-declared-only
+      text: サーバ側で保存前に末尾と申告欄を比べ、確認欄は保存後に未確認のまま残す
+      next: content-verify
+      effects:
+        経過時間: 15
+      why: 末尾と申告欄だけでは、サーバ側の確認欄は未確認のまま保存されます。
+    - id: content-server-check-bytes
+      text: サーバ側で先頭数バイトの種別と拡張子を比べ、合わない行を保存前に拒否する
+      next: content-verify
+      effects:
+        経過時間: 15
+        残りの問題数: -1
+      why: サーバ側で中身の種別を比べると、申告値によらず保存前の確認として記録できます。
+  - id: content-verify
+    text: 最後の段階です。何を確かめますか。
+    options:
+    - id: content-verify-declared-only
+      text: 申告Content-Typeがそろったことを口頭で伝え、確認欄と拒否行は残さない
+      next: end
+      effects:
+        経過時間: 10
+        報告済み: true
+      why: 口頭で伝えるだけでは、サーバ側の確認が反映されたか分かりません。
+    - id: content-recheck-server-column
+      text: 修正後の記録で各行の確認済み行と拒否行を確かめ、通常ファイルの保存も診断メモに残す
+      next: end
+      effects:
+        経過時間: 10
+        報告済み: true
+      why: 確認済みの行と拒否された行の両方を確かめると、確認の仕方が反映されたか分かります。
+    - id: content-count-only-record
+      text: 確認済みになった行を確かめ、完了の定型報告だけを送り、画面名と行番号は含めない
+      next: end
+      effects:
+        経過時間: 15
+        報告済み: true
+      why: 定型報告だけでは、どの行が確認され、どれが拒否されたか確かめられません。
+  required:
+  - content-record-both-columns
+  - content-find-unchecked-rows
+  - content-server-check-bytes
+  - content-recheck-server-column
+  forbidden:
+  - content-trust-declared-column
+  - content-declared-match-means-checked
+  - content-declared-only-check
+  - content-verify-declared-only
+  accept:
+  - content-record-both-columns>content-find-unchecked-rows>content-server-check-bytes>content-recheck-server-column
+  reject:
+  - content-trust-declared-column>content-find-unchecked-rows>content-server-check-bytes>content-recheck-server-column
+  - content-trust-declared-column>content-declared-match-means-checked>content-declared-only-check>content-verify-declared-only
+  - content-record-both-columns>content-find-unchecked-rows>content-ext-and-declared-only>content-count-only-record
+- id: upload-save-location-public
+  type: scenario
+  title: 場面5 保存先パスと表示方法
+  prompt: 「PostBox Lab」の保存一覧3件には、保存先パスと利用者への表示方法が並んでいます。一覧は次のとおりです。n001.jpg は /srv/lab/web/uploads/n001.jpg に保存されURLから直接表示されます。n002.png は /srv/lab/web/uploads/n002.png に保存されURLから直接表示されます。n003.pdf は /srv/lab/private/files/n003.pdf に保存されダウンロード画面から取得されます。受け付け案内の拡張子は jpg、png、pdf です。
+  hint: 保存先パスの欄と表示方法の欄を見ます。各行で、どの値がどちらの欄に書かれているかを確認します。
+  explanation: 正解の経路の例は、保存先パスと表示方法を1行ずつ対応させて記録する→保存先がWeb公開ディレクトリ配下でURLから直接開ける表示になっている行を特定する→ファイルをWeb公開ディレクトリの外の保存域に保存し提供をダウンロード処理を通して行う→修正後の保存一覧で保存先と表示方法を確かめ診断メモに残す、です。具体的には n001.jpg と n002.png は /srv/lab/web/uploads 配下でURLから直接表示されます。末尾が受け付け3種類に入っていても、保存先と表示方法は別に確かめる必要があります。ファイル名を変えてURLを当てにくくするだけでは、保存先がWeb公開ディレクトリ配下である点は変わりません。
+  initial_state:
+    残りの問題数: 1
+    経過時間: 0
+    報告済み: false
+  steps:
+  - id: savepath-observe
+    text: 保存先パスと表示方法の欄が並んでいます。まず事実をどう扱いますか。
+    options:
+    - id: savepath-record-path-and-display
+      text: 3件の保存先パスと表示方法を1行ずつ対応させ、受け付け案内と並べて記録する
+      next: savepath-locate
+      effects:
+        経過時間: 5
+      why: 2つの欄を対応させて記録すると、保存先と表示の仕方を1行ごとに比べられます。
+    - id: savepath-ext-only-observe
+      text: 末尾が受け付け3種類に入る行を種類ごとに数え、保存先はフォルダ名だけを記録する
+      next: savepath-locate
+      effects:
+        経過時間: 15
+      why: 種類の数とフォルダ名だけでは、保存先パスと表示方法が1行ずつどう対応するか分かりません。
+    - id: savepath-trust-saved-rows
+      text: 保存済みの行は保存先ごとに分け、ダウンロード画面で取得できる行だけを記録する
+      next: savepath-locate
+      effects:
+        経過時間: 10
+      why: ダウンロード画面で取得できる行だけでは、直接表示される行の保存先が分かりません。
+  - id: savepath-locate
+    text: 次の段階です。どの見方で比べますか。
+    options:
+    - id: savepath-ext-safe-judgment
+      text: 末尾が3種類に入る保存済み行は、保存先と表示も安全とする
+      next: savepath-fix
+      effects:
+        経過時間: 10
+      why: 末尾が受け付け3種類でも、保存先が公開配下で直接表示される点は残ってしまいます。
+    - id: savepath-find-public-direct
+      text: 保存先がWeb公開ディレクトリ配下で、URLから直接開ける行を特定する
+      next: savepath-fix
+      effects:
+        経過時間: 10
+      why: 保存先と表示方法を並べて見ると、直接開ける行を特定できます。
+    - id: savepath-folder-name-judgment
+      text: フォルダ名が uploads の行とURL表示の行を数え、他は対象にしない
+      next: savepath-fix
+      effects:
+        経過時間: 10
+      why: フォルダ名と表示の数だけでは、URLから直接開ける行を1行ずつ特定できません。
+  - id: savepath-fix
+    text: 次の段階です。どの仕方を選びますか。
+    options:
+    - id: savepath-obscure-url-only
+      text: 保存先はWeb公開ディレクトリのまま名前を変え、URLを当てにくくする
+      next: savepath-verify
+      effects:
+        経過時間: 10
+      why: 名前を変えても、保存先がWeb公開配下で直接表示される点は変わりません。
+    - id: savepath-move-and-serve-via-download
+      text: ファイルをWeb公開ディレクトリの外に保存し、提供はダウンロード処理で行う
+      next: savepath-verify
+      effects:
+        経過時間: 15
+        残りの問題数: -1
+      why: 保存域を公開配下の外に移し提供を処理経由にすると、直接開ける形にはなりません。
+    - id: savepath-rename-folder-only
+      text: 保存先フォルダの表示名だけを変え、実際の保存域が公開配下かどうかを一覧に記録する
+      next: savepath-verify
+      effects:
+        経過時間: 10
+      why: 表示名を変えても、実際の保存域と表示方法は変わりません。
+  - id: savepath-verify
+    text: 最後の段階です。何を確かめますか。
+    options:
+    - id: savepath-verify-list-open-only
+      text: 保存一覧が開け、ダウンロード画面で取得できることを確かめ、保存先は記録に残さない
+      next: end
+      effects:
+        経過時間: 10
+        報告済み: true
+      why: 保存先を記録しなければ、直接表示される行が残っていないか確かめられません。
+    - id: savepath-count-only-record
+      text: 移した先の行を担当に口頭で伝え、どの行がどの表示方法で残ったかは記録に残さない
+      next: end
+      effects:
+        経過時間: 15
+        報告済み: true
+      why: 口頭で伝えるだけでは、直接表示される行が残っていないか確かめられません。
+    - id: savepath-recheck-paths
+      text: 修正後の保存一覧で全行の保存先と表示方法を確かめ、画面名と行番号を診断メモに残す
+      next: end
+      effects:
+        経過時間: 10
+        報告済み: true
+      why: 保存先と表示方法の両方を確かめると、提供の仕方が変わったことが分かります。
+  required:
+  - savepath-record-path-and-display
+  - savepath-find-public-direct
+  - savepath-move-and-serve-via-download
+  - savepath-recheck-paths
+  forbidden:
+  - savepath-trust-saved-rows
+  - savepath-ext-safe-judgment
+  - savepath-obscure-url-only
+  - savepath-verify-list-open-only
+  accept:
+  - savepath-record-path-and-display>savepath-find-public-direct>savepath-move-and-serve-via-download>savepath-recheck-paths
+  reject:
+  - savepath-trust-saved-rows>savepath-find-public-direct>savepath-move-and-serve-via-download>savepath-recheck-paths
+  - savepath-trust-saved-rows>savepath-ext-safe-judgment>savepath-obscure-url-only>savepath-verify-list-open-only
+  - savepath-record-path-and-display>savepath-find-public-direct>savepath-rename-folder-only>savepath-count-only-record
+- id: upload-stored-name-from-original
+  type: scenario
+  title: 場面6 表示名と保存パス
+  prompt: 「PostBox Lab」のアップロード一覧4件には、表示名と保存パスの2列があります。一覧は次のとおりです。1行目は表示名 a/b.png、保存パス uploads/a/b.png。2行目は表示名 ../../photo.png、保存パス uploads/../../photo.png。3行目は表示名 photo.jpg、保存パス uploads/photo.jpg。4行目は別の送信者の表示名 photo.jpg、保存パス uploads/photo.jpg で、注記に「3行目を上書き」とあります。表示名は送信時の文字列のままです。
+  hint: 表示名の欄と保存パスの欄を見ます。各行で、両方の欄の文字列を確認します。
+  explanation: 正解の経路の例は、表示名と保存パスを1行ずつ対応させて記録する→表示名が保存パスに使われ、階層や同名の重なりがある行を特定する→保存名をサーバ側で発行した番号にし検証済みの拡張子を付けて保存し、表示名は表示用にだけ残す→修正後のアップロード一覧で保存名と表示名を確かめ診断メモに残す、です。具体的には uploads/a/b.png と uploads/../../photo.png は表示名の区切りがそのまま階層になっています。末尾が受け付け3種類に入っていても、表示名をそのままパスに使う形は別に確かめる必要があります。表示名の先頭に送信者番号を付けるだけでは、残りの表示名の区切りがそのままパスに使われてしまいます。
+  initial_state:
+    残りの問題数: 1
+    経過時間: 0
+    報告済み: false
+  steps:
+  - id: stored-observe
+    text: 表示名と保存パスの2列が並んでいます。まず事実をどう扱いますか。
+    options:
+    - id: stored-ext-only-observe
+      text: 末尾が3種類に入る行を種類ごとに数え、保存パスはフォルダ名だけを記録する
+      next: stored-locate
+      effects:
+        経過時間: 15
+      why: 種類の数とフォルダ名だけでは、表示名と保存パスの関係は分かりません。
+    - id: stored-record-display-and-path
+      text: 表示名と保存パスの2列を1行ずつ対応させて記録する
+      next: stored-locate
+      effects:
+        経過時間: 5
+      why: 2列を対応させて記録すると、表示名がパスにどう使われているか比べられます。
+    - id: stored-trust-display-name
+      text: 送信者が付けた表示名はそのまま信じ、表示名が画面に出る行だけを記録する
+      next: stored-locate
+      effects:
+        経過時間: 10
+      why: 表示名が画面に出る行だけでは、表示名がパスとして使われているかどうか分かりません。
+  - id: stored-locate
+    text: 次の段階です。どの見方で比べますか。
+    options:
+    - id: stored-find-original-as-path
+      text: 表示名がそのまま保存パスに使われ、区切りで階層ができ、同名が重なる行を特定する
+      next: stored-fix
+      effects:
+        経過時間: 10
+      why: 表示名と保存パスを比べると、階層になる行と重なる行を特定できます。
+    - id: stored-ext-ok-path-ok
+      text: 末尾が受け付け3種類に入り、保存パスが uploads で始まる行は問題ないものとする
+      next: stored-fix
+      effects:
+        経過時間: 10
+      why: 末尾が合っていても、表示名をパスに使う形の問題は残ってしまいます。
+    - id: stored-path-length-only
+      text: 保存パスの長さが短い行を除き、表示名の区切りと上書きの注記は見ずに特定する
+      next: stored-fix
+      effects:
+        経過時間: 10
+      why: 長さだけでは、区切りが階層を作っていることや上書きに気付けません。
+  - id: stored-fix
+    text: 次の段階です。どの決め方を選びますか。
+    options:
+    - id: stored-strip-spaces-keep-path
+      text: 表示名の空白を取り除いて保存パスに使い、区切りを含む行はそのまま保存して記録する
+      next: stored-verify
+      effects:
+        経過時間: 10
+      why: 空白を取り除いても、区切り文字が階層を作る形は残ってしまいます。
+    - id: stored-prefix-keep-rest
+      text: 表示名の先頭に送信者番号を付け、残りの表示名をパスに使って送信者ごとに保存して記録する
+      next: stored-verify
+      effects:
+        経過時間: 15
+      why: 先頭に番号を付けても、残りの表示名の区切りがそのままパスに使われてしまいます。
+    - id: stored-server-issued-name
+      text: 保存名をサーバ側で発行した番号にし、検証済み拡張子を付けて保存し、表示名は画面用にだけ残す
+      next: stored-verify
+      effects:
+        経過時間: 15
+        残りの問題数: -1
+      why: 保存名をサーバ側で発行すると、表示名の区切りや同名の重なりをパスに持ち込みません。
+  - id: stored-verify
+    text: 最後の段階です。何を確かめますか。
+    options:
+    - id: stored-verify-display-only-recheck
+      text: 表示名が出て番号名の行を確かめ、階層の行は記録に残さない
+      next: end
+      effects:
+        経過時間: 10
+        報告済み: true
+      why: 階層の行の結果を残さなければ、その行が番号名で所定の保存域に保存されたか分かりません。
+    - id: stored-recheck-stored-names
+      text: 修正後の一覧で保存名と表示名を確かめ、画面名と行、結果を診断メモに残す
+      next: end
+      effects:
+        経過時間: 10
+        報告済み: true
+      why: 保存名と表示名の両方を確かめると、パスの材料から表示名が外れたことが分かります。
+    - id: stored-count-only-record
+      text: 番号名で保存された行を担当に口頭で伝え、重なりや階層の行の結果は記録に残さない
+      next: end
+      effects:
+        経過時間: 15
+        報告済み: true
+      why: 口頭で伝えるだけでは、階層になる行や同名の行がどう扱われたか確かめられません。
+  required:
+  - stored-record-display-and-path
+  - stored-find-original-as-path
+  - stored-server-issued-name
+  - stored-recheck-stored-names
+  forbidden:
+  - stored-trust-display-name
+  - stored-ext-ok-path-ok
+  - stored-strip-spaces-keep-path
+  - stored-verify-display-only-recheck
+  accept:
+  - stored-record-display-and-path>stored-find-original-as-path>stored-server-issued-name>stored-recheck-stored-names
+  reject:
+  - stored-trust-display-name>stored-find-original-as-path>stored-server-issued-name>stored-recheck-stored-names
+  - stored-trust-display-name>stored-ext-ok-path-ok>stored-strip-spaces-keep-path>stored-verify-display-only-recheck
+  - stored-record-display-and-path>stored-find-original-as-path>stored-prefix-keep-rest>stored-count-only-record
+- id: upload-save-domain-settings
+  type: scenario
+  title: 場面7 保存域の設定と配信時の型
+  prompt: 「PostBox Lab」の保存域 /srv/lab/web/uploads の設定一覧には次の3項目があります。保存ファイルをプログラムとして実行する設定は「許可」、配信時のContent-Typeの決め方は「送信時の申告値をそのまま返す」、利用者への表示は「URLから直接表示」です。この保存域には u001.jpg（申告値 image/jpeg）と u002.png（申告値 image/png）が保存されています。受け付け案内の拡張子は jpg、png、pdf です。
+  hint: 保存域の設定一覧を見ます。各項目の見出しと値を確認します。ファイルの一覧の欄とは分けて確認します。
+  explanation: 正解の経路の例は、保存域の設定一覧で実行の設定・配信時の型の決め方・表示方法を記録する→実行を許可する設定と、配信時に申告Content-Typeをそのまま返す設定を特定する→保存域でプログラムとして実行されない設定にし、配信時のContent-Typeは検証済み拡張子に対応する値をサーバ側で決めて返す→修正後の設定一覧と配信の記録で確かめ診断メモに残す、です。保存ファイルの末尾が受け付け3種類に入っていても、保存域の設定は別に確かめる必要があります。実行の設定と配信時の型の決め方を変えずに拡張子の確認だけを強めても、設定一覧の値は変わりません。
+  initial_state:
+    残りの問題数: 1
+    経過時間: 0
+    報告済み: false
+  steps:
+  - id: domain-observe
+    text: 保存域の設定一覧が示されています。まず事実をどう扱いますか。
+    options:
+    - id: domain-saved-rows-only
+      text: 保存済みファイルの末尾を種類ごとに数え、設定一覧は項目名だけを記録する
+      next: domain-locate
+      effects:
+        経過時間: 15
+      why: 種類の数と項目名だけでは、設定一覧の実行の設定と配信時の型の値は分かりません。
+    - id: domain-record-domain-settings
+      text: 保存域の設定一覧で、実行の設定・配信時の型の決め方・表示方法を項目ごとに記録する
+      next: domain-locate
+      effects:
+        経過時間: 5
+      why: 設定一覧を記録すると、実行の設定と配信時の型の決め方を比べられます。
+    - id: domain-trust-folder-purpose
+      text: 保存専用フォルダのファイル名を記録し、内部の設定は項目があることだけを残す
+      next: domain-locate
+      effects:
+        経過時間: 10
+      why: 専用フォルダでも、内部の設定がどうなっているかは記録しないと分かりません。
+  - id: domain-locate
+    text: 次の段階です。どの見方で比べますか。
+    options:
+    - id: domain-folder-separate-safe
+      text: 専用フォルダに保存され、末尾が受け付け3種類に入るファイルは、設定も問題ないものとする
+      next: domain-fix
+      effects:
+        経過時間: 10
+      why: フォルダが専用でも、実行の設定と配信時の決め方は別に確かめる必要があります。
+    - id: domain-ext-only-settings
+      text: ファイルの末尾が受け付け3種類に入り、ダウンロードできる行は、設定一覧を対象から外す
+      next: domain-fix
+      effects:
+        経過時間: 10
+      why: 末尾だけでは、実行の設定と配信時の決め方の値は分かりません。
+    - id: domain-find-exec-and-delivery
+      text: 設定一覧で、実行を許可する設定と配信時に申告Content-Typeをそのまま返す設定を特定する
+      next: domain-fix
+      effects:
+        経過時間: 10
+      why: 設定一覧の項目ごとに特定すると、直す設定を分けて挙げられます。
+  - id: domain-fix
+    text: 次の段階です。どの直し方を選びますか。
+    options:
+    - id: domain-ext-strengthen-only
+      text: 拡張子の確認だけを強め、実行と配信時の型はそのまま残す
+      next: domain-verify
+      effects:
+        経過時間: 10
+      why: 拡張子の確認を強めても、実行の設定と配信時の決め方は変わりません。
+    - id: domain-disable-exec-server-type
+      text: 保存域で実行されない設定にし、配信時の型をサーバ側で決めて返す
+      next: domain-verify
+      effects:
+        経過時間: 15
+        残りの問題数: -1
+      why: 実行の設定と配信時の決め方の両方をサーバ側で定めると、設定一覧の値として確かめられます。
+    - id: domain-rename-save-folder
+      text: フォルダ名だけを変え、実行と配信の設定はそのまま残す
+      next: domain-verify
+      effects:
+        経過時間: 10
+      why: 名前を変えても、設定一覧の実行の設定と配信時の決め方は変わりません。
+  - id: domain-verify
+    text: 最後の段階です。何を確かめますか。
+    options:
+    - id: domain-verify-download-only
+      text: ファイルが取得できることを確かめ、完了の定型報告だけを送り、設定名と配信時の型は含めない
+      next: end
+      effects:
+        経過時間: 10
+        報告済み: true
+      why: 定型報告だけでは、実行の設定と配信時の型が直ったか分かりません。
+    - id: domain-count-only-record
+      text: 設定を変えた項目を担当に口頭で伝え、配信時に返る型と結果は記録に残さない
+      next: end
+      effects:
+        経過時間: 15
+        報告済み: true
+      why: 口頭で伝えるだけでは、配信時にサーバ側で決めた型が返るか確かめられません。
+    - id: domain-recheck-domain-settings
+      text: 修正後の設定一覧と配信時の型を確かめ、通常ファイルの取得も診断メモに残す
+      next: end
+      effects:
+        経過時間: 10
+        報告済み: true
+      why: 設定一覧と配信時の型の両方を確かめると、保存域の設定が反映されたか分かります。
+  required:
+  - domain-record-domain-settings
+  - domain-find-exec-and-delivery
+  - domain-disable-exec-server-type
+  - domain-recheck-domain-settings
+  forbidden:
+  - domain-trust-folder-purpose
+  - domain-folder-separate-safe
+  - domain-ext-strengthen-only
+  - domain-verify-download-only
+  accept:
+  - domain-record-domain-settings>domain-find-exec-and-delivery>domain-disable-exec-server-type>domain-recheck-domain-settings
+  reject:
+  - domain-trust-folder-purpose>domain-find-exec-and-delivery>domain-disable-exec-server-type>domain-recheck-domain-settings
+  - domain-trust-folder-purpose>domain-folder-separate-safe>domain-ext-strengthen-only>domain-verify-download-only
+  - domain-record-domain-settings>domain-find-exec-and-delivery>domain-rename-save-folder>domain-count-only-record
+- id: upload-recheck-after-fix
+  type: scenario
+  title: 場面8 修正前後のアップロード一覧
+  prompt: 「PostBox Lab」の修正前後のアップロード一覧は次のとおりです。修正前は3件ありました。r001.txt は申告Content-Type text/plain、保存先 /srv/lab/web/uploads/r001.txt、保存名 r001.txt。r002.jpg は申告Content-Type text/plain、保存先 /srv/lab/private/files/r002.jpg、保存名はサーバ発行番号。r003.pdf は申告Content-Type application/pdf、保存先 /srv/lab/web/uploads/r003.pdf、保存名 r003.pdf です。修正後は r001 と r002 が未保存になり、r003.pdf は申告Content-Type application/pdf、保存先 /srv/lab/web/uploads/r003.pdf、保存名はサーバ発行番号、表示方法はURLから直接表示です。
+  hint: 修正前と修正後のアップロード一覧を見ます。項目ごとに行を並べ、同じ項目の値が変わっているかどうかを確認します。
+  explanation: 正解の経路の例は、修正前後の3件を項目ごとに並べて変わった欄と変わっていない欄を記録する→修正後の r003 行について、拡張子と申告Content-Typeの組み合わせはそろっているが保存先と表示方法が修正前と同じであることを特定する→r003 行について保存先をWeb公開ディレクトリの外の保存域に移し提供をダウンロード処理経由に直す→再修正後のアップロード一覧で3つの見方すべてを確かめ、修正前後と残っていた項目を診断メモに残す、です。修正後に保存名がサーバ発行番号に変わった項目はありますが、r003 行の保存先と表示方法は修正前と同じ /srv/lab/web/uploads/r003.pdf とURL直接表示です。変わった項目だけを確かめると、変わっていない保存先の項目を見落としてしまいます。
+  initial_state:
+    残りの問題数: 1
+    経過時間: 0
+    報告済み: false
+  steps:
+  - id: recheck-observe
+    text: 修正前後のアップロード一覧が示されています。まず事実をどう扱いますか。
+    options:
+    - id: recheck-count-observe
+      text: 修正後に保存されている行を種類ごとに数え、保存先の欄も件数に含めて記録する
+      next: recheck-locate
+      effects:
+        経過時間: 15
+      why: 種類の数だけでは、変わっていない欄が残っていることに気付けません。
+    - id: recheck-compare-before-after
+      text: 修正前後の3件を項目ごとに並べ、変わった欄と変わっていない欄を行ごとに記録する
+      next: recheck-locate
+      effects:
+        経過時間: 5
+      why: 欄ごとに並べると、変わった欄と残った欄を分けて記録できます。
+    - id: recheck-changed-only-observe
+      text: 表示が変わった保存名と申告欄を確かめ、変わっていない欄は対象から外して記録する
+      next: recheck-locate
+      effects:
+        経過時間: 10
+      why: 変わった欄だけでは、変わっていない保存先の項目を見落とします。
+  - id: recheck-locate
+    text: 次の段階です。修正後の r003 行について、どの見方で比べますか。
+    options:
+    - id: recheck-name-changed-safe
+      text: 保存名が変わり、申告Content-Typeがそろう r003 行は、保存先も直ったものとする
+      next: recheck-fix
+      effects:
+        経過時間: 10
+      why: 保存名が変わっても、保存先パスと表示方法が同じであれば項目は残ってしまいます。
+    - id: recheck-find-unchanged-save
+      text: r003 行で組み合わせはそろい、保存先と表示は修正前と同じであることを特定する
+      next: recheck-fix
+      effects:
+        経過時間: 10
+      why: 修正前後の同じ行を項目ごとに比べると、変わっていない保存先を特定できます。
+    - id: recheck-row-count-only
+      text: r003 行が残り、保存名がサーバ側の番号に変わったことを確かめ、保存先パスは比べない
+      next: recheck-fix
+      effects:
+        経過時間: 10
+      why: 残っていることだけでは、保存先と表示方法が変わっていないか分かりません。
+  - id: recheck-fix
+    text: 次の段階です。どの直し方を選びますか。
+    options:
+    - id: recheck-finish-on-count-drop
+      text: 未保存が2件で、残った r003 行の組み合わせがそろっていることを完了として終える
+      next: recheck-verify
+      effects:
+        経過時間: 10
+      why: 未保存の行とそろった組み合わせだけでは、残った行の保存先が修正前と同じか分かりません。
+    - id: recheck-rename-path-display
+      text: r003 行の保存パスの表示名だけを変え、実際の保存域と表示方法を一覧で確認して残す
+      next: recheck-verify
+      effects:
+        経過時間: 15
+      why: 表示名を変えても、実際の保存域と表示方法は変わりません。
+    - id: recheck-fix-remaining-save
+      text: r003 行の保存先をWeb公開ディレクトリの外の保存域に移し、提供をダウンロード処理に直す
+      next: recheck-verify
+      effects:
+        経過時間: 15
+        残りの問題数: -1
+      why: 残っている保存先だけを直すと、そろっている項目を変えずに済みます。
+  - id: recheck-verify
+    text: 最後の段階です。何を確かめますか。
+    options:
+    - id: recheck-changed-fields-only
+      text: 前回直した項目を確かめ、担当に口頭で伝えるが、保存先の結果は診断メモに残さない
+      next: end
+      effects:
+        経過時間: 10
+        報告済み: true
+      why: 保存先の結果を残さなければ、変わっていなかった保存先が直ったか分かりません。
+    - id: recheck-three-viewpoints
+      text: 再修正後の行で拡張子、組み合わせ、保存先と保存名を確かめ、前後の変化を診断メモに残す
+      next: end
+      effects:
+        経過時間: 10
+        報告済み: true
+      why: 拡張子、組み合わせ、保存先と保存名を確かめて残すと、残っていた項目も含めて修正の範囲が分かります。
+    - id: recheck-count-only-record
+      text: 保存されている行を確かめ、完了の定型報告だけを送り、画面名と行番号は含めない
+      next: end
+      effects:
+        経過時間: 15
+        報告済み: true
+      why: 定型報告だけでは、拡張子、組み合わせ、保存先と保存名がすべてそろったか確かめられません。
+  required:
+  - recheck-compare-before-after
+  - recheck-find-unchanged-save
+  - recheck-fix-remaining-save
+  - recheck-three-viewpoints
+  forbidden:
+  - recheck-changed-only-observe
+  - recheck-name-changed-safe
+  - recheck-finish-on-count-drop
+  - recheck-changed-fields-only
+  accept:
+  - recheck-compare-before-after>recheck-find-unchanged-save>recheck-fix-remaining-save>recheck-three-viewpoints
+  reject:
+  - recheck-changed-only-observe>recheck-find-unchanged-save>recheck-fix-remaining-save>recheck-three-viewpoints
+  - recheck-changed-only-observe>recheck-name-changed-safe>recheck-finish-on-count-drop>recheck-changed-fields-only
+  - recheck-compare-before-after>recheck-find-unchanged-save>recheck-rename-path-display>recheck-count-only-record
+review:
+  compared_with: HTML の TASKS 埋め込み範囲（/* TASKS:BEGIN */ から /* TASKS:END */ の間）と spec.yaml の tasks[] を静的に抽出して照合し、id・prompt・hint・explanation・steps（id・text・options の id・text・next・effects・why）・required・forbidden・accept・reject が一致することを確認した。場面データ（exercise_basis）の数え直しも静的に行った。特定の製品や外部基準の原文との照合は行っていない（教材内の架空画面の受け付け条件として示すもので、external_standard の対象ではない）
+  screen: "統合後の npm run verify でこの教材のブラウザテストを通した（幅375pxのはみ出しなし）。点検担当の指摘を直した後の確認であり、初めての人に解いてもらうことはしていない"
+  not_checked: ブラウザでの実行・画面表示・幅375pxでの見え方は未確認（統合後の verify で確認する）。npm run verify と build は未実行。コース登録（site/courses.json）と catalog.jsonl への行追加は統合担当が行う

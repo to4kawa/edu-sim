@@ -1,0 +1,1979 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>サーバ経由の入り口：内部アドレスへ飛ばされる問題を見つける</title>
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2430;--line:#2d3a4a;--text:#dbe4f0;--dim:#93a1b5;--accent:#58a6ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341;--mono:Consolas,"Courier New",monospace}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.55}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+  #count{font-size:12px;color:var(--dim);min-width:0;overflow-wrap:anywhere}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:820px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.guide,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary.g,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary.g{font-size:13px;color:var(--text)}
+  .guide ul{margin:4px 0 8px;padding-left:18px}
+  .guide li{margin:2px 0;overflow-wrap:anywhere}
+  .guide p{margin:6px 0;color:var(--dim);overflow-wrap:anywhere}
+  .guide strong{color:var(--text)}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px;overflow-wrap:anywhere}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各場面の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .prompt{margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere}
+  .statepanel{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px}
+  .chip{background:#0b0f16;border:1px solid var(--line);border-radius:5px;padding:3px 8px;font-size:12px;overflow-wrap:anywhere}
+  .stageText{margin:0 0 8px;overflow-wrap:anywhere}
+  .stageNo{color:var(--accent);font-size:12px;margin:10px 0 4px}
+  .options{display:flex;flex-direction:column;gap:6px}
+  button.option{text-align:left;white-space:normal;overflow-wrap:anywhere;padding:8px 10px;font-size:13px}
+  button.option:active{background:var(--panel2);border-color:var(--accent)}
+  button.option:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+  [hidden]{display:none !important}
+  .histnote{color:var(--dim);font-size:12px;margin:8px 0 0}
+  ol.hist{list-style:decimal;margin:8px 0 0;padding-left:22px;display:flex;flex-direction:column;gap:6px}
+  ol.hist:empty{display:none}
+  .histitem{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:6px 8px;overflow-wrap:anywhere;min-width:0}
+  .histact{font-weight:600}
+  .histwhy{color:var(--dim);font-size:12px}
+  .histeff{color:var(--accent);font-size:12px}
+  .msg{font-size:12px;color:var(--dim);margin-top:8px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.result{font-size:13px}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul.tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li.taskitem{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.taskitem.done{border-color:var(--ok)}
+  li.taskitem.done-after{border-color:var(--warn);border-style:dashed}
+  li.taskitem .mark{font-family:var(--mono);margin-right:4px}
+  li.taskitem.done .mark{color:var(--ok)}
+  li.taskitem.done-after .mark{color:var(--warn)}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .ref strong{color:var(--text)}
+  .mono{font-family:var(--mono);overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<header>
+  <h1>サーバ経由の入り口：内部アドレスへ飛ばされる問題を見つける <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="guide" open>
+      <summary class="g">はじめに（できるようになること・進め方・解く順番）</summary>
+      <p><strong>できるようになること:</strong> 架空のプレビュー取得サービスで、利用者が入れたURLをサーバ側機能が取得する記録を読み、宛先の区分・名前解決・リダイレクト先を確認して、内部の宛先へ取得させない判断ができます。</p>
+      <p><strong>進め方:</strong> 各場面で選択肢ボタンを1つずつ押します。選んだ行動は履歴に残り、最後に「○ 達成」か「✕ 未達成」が出ます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの場面から始めても構いません。</p>
+    </details>
+    <details class="guide">
+      <summary class="g">前提知識・安全上の注意・記録について</summary>
+      <p><strong>前提知識:</strong> 「だれに見えているか：共有と許可の設定」で学ぶ「必要な人に必要な分だけ」という許可の考え方、「ネットの住所と名前」で学ぶIPアドレスとドメイン名・DNS・URLの読み方、「IP アドレスとサブネット設計」で学ぶアドレス範囲の見方があると進めやすくなります。アドレスの区分とURLの読み分け方は右側の早見表にもあります。</p>
+      <p><strong>安全上の注意:</strong> 対象はこの教材の中の架空のサービス「LinkPreviewLab」だけです。外部のサイトや実在のシステムに入力して試す手順、攻撃ツールの使い方は扱いません。学ぶのは、指定されたURLの宛先を確かめる観点と、内部アドレスを断る理由の判断です。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。やり直すときは右上の「リセット」を押してください（段階・履歴・判定・ヒントと解答の表示をすべて戻します）。ヒントと解答は最初は閉じています。解答を見てから達成した場面は達成数の中で区別して表示します。</p>
+    </details>
+    <section>
+      <h2>場面（8場面。選択肢ボタンを押して1段階ずつ進める）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul class="tasks" id="tasks"></ul></section>
+    <details class="card ref"><summary>宛先の読み方の早見表</summary>
+      <p><strong>アドレスの区分（この演習での表記）:</strong> 私用アドレスは 10.0.0.0/8、172.16.0.0/12（第2オクテットが16〜31）、192.168.0.0/16。ループバックアドレスは 127.0.0.0/8 で、自身のサーバを指します。演習での公開アドレスの例は 198.51.100.0/24 です。</p>
+      <p><strong>URLの読み分け:</strong> <span class="mono">スキーム://ホスト:ポート/パス</span> の形です。@がある場合は@の後がホストで、:の後ろはポートです。ホスト名は、名前解決の回答記録ではIPアドレスとして示されます。</p>
+      <p><strong>応答の行き先欄:</strong> 302応答の行き先欄に書かれたURLが、次に開く宛先になります。画面に返る見出しは、どの宛先を取得した結果かとは分けます。</p>
+      <p>表示が整っていることと、サーバ側で取得する宛先が確認されていることは別です。記録の欄をそろえて、行き先の区分から確かめます。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+// ==== ENGINE-BEGIN ====
+const TASKS = [
+ {
+  "id": "ssrf-server-side-fetch",
+  "type": "scenario",
+  "title": "場面1 取得ログの送信元",
+  "prompt": "架空のプレビュー取得サービス「LinkPreviewLab」（演習用）では、利用者がフォームにURLを入れると、プレビューの見出しが表示されます。送信記録には、10:02に利用者のブラウザ（記録上のアドレス 198.51.100.31）から対象URLが送信されたことが残っています。同じ10:02の取得機能ログには、同じURLへのGETがアドレス 198.51.100.40 から行われた記録が残っています。画面の表示欄には見出しが表示されていました。",
+  "hint": "送信記録と取得機能ログの欄を並べます。時刻・URL・アドレスの欄を順に見ます。",
+  "explanation": "正解の経路の例は、フォーム送信記録とサーバ側の取得ログを照合する→取得要求を出した主体とそのネットワーク上の位置を特定する→サーバ側取得の開始前に宛先を確認する処理を取得機能側に入れる→止めた宛先には取得ログが残らず通常の公開プレビューは取得できることを確かめる→診断メモに残す、です。ブラウザ側の表示や警告だけでサーバ側取得をそのまま通すと、確認をしたことにならず、利用者の画面が整っていることとサーバ側の取得は別です。",
+  "initial_state": {
+   "残りの問題数": 1,
+   "経過時間": 0,
+   "報告済み": false
+  },
+  "steps": [
+   {
+    "id": "fetch-observe",
+    "text": "送信記録と取得機能ログの両方が残っています。まず、事実をどう扱いますか。",
+    "options": [
+     {
+      "id": "fetch-match-logs",
+      "text": "フォーム送信記録と取得機能ログを、時刻・URL・アドレスで照合する",
+      "next": "fetch-locate",
+      "effects": {
+       "経過時間": 5
+      },
+      "why": "送信と取得の記録をそろえると、取得した主体を確認できます。"
+     },
+     {
+      "id": "fetch-assume-browser",
+      "text": "画面の見出しと送信時刻を、ブラウザの取得時刻として記録する",
+      "next": "fetch-locate",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "見出しと送信時刻だけでは、取得した主体は分かりません。"
+     },
+     {
+      "id": "fetch-ignore-sender",
+      "text": "送信記録の時刻とURLを、取得ログの時刻とURLで照合して記録する",
+      "next": "fetch-locate",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "時刻とURLだけでは、アドレスの違いから取得した主体を分けられません。"
+     }
+    ]
+   },
+   {
+    "id": "fetch-locate",
+    "text": "次の段階です。取得要求のどこを見ますか。",
+    "options": [
+     {
+      "id": "fetch-check-form-only",
+      "text": "フォームの必須項目の有無と、ブラウザの送信時刻を確かめる",
+      "next": "fetch-fix",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "フォームと送信時刻だけでは、取得機能の位置は分かりません。"
+     },
+     {
+      "id": "fetch-find-server-fetch",
+      "text": "取得機能のアドレスが、どのネットワーク上の位置か特定する",
+      "next": "fetch-fix",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "取得主体の位置が分かると、確認を入れる場所が決まります。"
+     },
+     {
+      "id": "fetch-check-image-type",
+      "text": "返却内容が見出しかどうかと、取得ログの時刻欄を確かめる",
+      "next": "fetch-fix",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "内容の種類と時刻だけでは、取得機能の位置は分かりません。"
+     }
+    ]
+   },
+   {
+    "id": "fetch-fix",
+    "text": "次の段階です。取得前の確認の仕方をどうしますか。",
+    "options": [
+     {
+      "id": "fetch-client-warning-only",
+      "text": "ブラウザに警告を出し、送信時刻とURLを記録したうえで取得を続ける",
+      "next": "fetch-verify",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "ブラウザの警告では、サーバ側取得そのものは止まりません。"
+     },
+     {
+      "id": "fetch-content-only-ok",
+      "text": "見出しだけが返る場合は、宛先アドレスを確認せず取得を続ける",
+      "next": "fetch-verify",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "見出しだけが返る場合も、宛先アドレスの確認は別に必要です。"
+     },
+     {
+      "id": "fetch-gate-server-fetch",
+      "text": "サーバ側の取得を開始する前に、取得機能側で宛先を確認する",
+      "next": "fetch-verify",
+      "effects": {
+       "残りの問題数": -1,
+       "経過時間": 15
+      },
+      "why": "取得機能側で事前に確認すると、表示によらず宛先を扱えます。"
+     }
+    ]
+   },
+   {
+    "id": "fetch-verify",
+    "text": "次の段階です。何を確かめ直しますか。",
+    "options": [
+     {
+      "id": "fetch-verify-display-only",
+      "text": "公開プレビューの見出しが返ることと、その取得時刻を記録で確かめる",
+      "next": "fetch-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "公開側だけでは、止めた宛先の確認が取得前に効いたか分かりません。"
+     },
+     {
+      "id": "fetch-verify-gate",
+      "text": "止めた宛先の取得ログがないことと、公開プレビューの取得を確かめる",
+      "next": "fetch-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "止める側と通す側の両方で、確認の位置が確かめられます。"
+     },
+     {
+      "id": "fetch-verify-code-only",
+      "text": "確認処理を入れた時刻と、止めた宛先のURLを記録で確かめる",
+      "next": "fetch-report",
+      "effects": {
+       "経過時間": 5
+      },
+      "why": "入れた時刻とURLだけでは、取得前に止まったか分かりません。"
+     }
+    ]
+   },
+   {
+    "id": "fetch-report",
+    "text": "最後の段階です。記録をどう残しますか。",
+    "options": [
+     {
+      "id": "fetch-close-no-record",
+      "text": "完了の定型報告だけを送り、場面の番号と再確認結果は含めない",
+      "next": "end",
+      "effects": {
+       "経過時間": 5,
+       "報告済み": false
+      },
+      "why": "定型報告だけでは、場面の番号と再確認結果が残りません。"
+     },
+     {
+      "id": "fetch-verbal-only",
+      "text": "担当に口頭で直した箇所だけ伝え、照合内容と結果は残さない",
+      "next": "end",
+      "effects": {
+       "経過時間": 10,
+       "報告済み": false
+      },
+      "why": "口頭だけでは、照合した記録と再確認の結果が残りません。"
+     },
+     {
+      "id": "fetch-write-diagnosis",
+      "text": "送信記録との照合・入れた確認・再確認結果を診断メモに残す",
+      "next": "end",
+      "effects": {
+       "経過時間": 5,
+       "報告済み": true
+      },
+      "why": "診断メモが残ると、同じ確認漏れを後から確かめられます。"
+     }
+    ]
+   }
+  ],
+  "required": [
+   "fetch-match-logs",
+   "fetch-find-server-fetch",
+   "fetch-gate-server-fetch",
+   "fetch-verify-gate",
+   "fetch-write-diagnosis"
+  ],
+  "forbidden": [
+   "fetch-assume-browser",
+   "fetch-check-form-only",
+   "fetch-client-warning-only",
+   "fetch-verify-display-only",
+   "fetch-close-no-record"
+  ],
+  "accept": [
+   "fetch-match-logs>fetch-find-server-fetch>fetch-gate-server-fetch>fetch-verify-gate>fetch-write-diagnosis"
+  ],
+  "reject": [
+   "fetch-assume-browser>fetch-find-server-fetch>fetch-gate-server-fetch>fetch-verify-gate>fetch-write-diagnosis",
+   "fetch-assume-browser>fetch-check-form-only>fetch-client-warning-only>fetch-verify-display-only>fetch-close-no-record",
+   "fetch-match-logs>fetch-find-server-fetch>fetch-client-warning-only>fetch-verify-gate>fetch-write-diagnosis"
+  ]
+ },
+ {
+  "id": "ssrf-private-ip-literal",
+  "type": "scenario",
+  "title": "場面2 入力URLと取得先のIP表記",
+  "prompt": "「LinkPreviewLab」の取得機能ログには、利用者がフォームに入れた「https://10.24.8.15/stock-display」へのGETと、見出し「在庫表示（演習データ）」の返却が同じ時刻に残っています。早見表のアドレス区分は画面右側にあります。",
+  "hint": "入力URLを早見表の読み分け方で分け、取得ログの欄と並べます。スキーム・ホスト・ポート・パスの欄を順に見ます。",
+  "explanation": "正解の経路の例は、入力URLのホスト部と取得ログを照合して記録する→ホスト部のIPアドレスがどの区分に入るか特定する→公開プレビュー取得では私用アドレス範囲の宛先を、取得前に拒否する→私用アドレス宛先が取得前に止まり公開アドレスの通常プレビューが返ることを確かめる→診断メモに残す、です。特定のパスの文字列だけを止めると、パスの違う同じ宛先が通り、httpsであることは宛先の区分とは別の項目です。",
+  "initial_state": {
+   "残りの問題数": 1,
+   "経過時間": 0,
+   "報告済み": false
+  },
+  "steps": [
+   {
+    "id": "priv-observe",
+    "text": "入力URLと取得ログが残っています。まず、事実をどう扱いますか。",
+    "options": [
+     {
+      "id": "priv-judge-by-path",
+      "text": "パス「/stock-display」と返却時刻をログと照合して記録する",
+      "next": "priv-locate",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "パスと返却時刻だけでは、ホスト部の区分は分かりません。"
+     },
+     {
+      "id": "priv-record-host",
+      "text": "入力URLのホスト部と取得先を照合し、表記と時刻を記録する",
+      "next": "priv-locate",
+      "effects": {
+       "経過時間": 5
+      },
+      "why": "ホスト部をそろえると、区分の確認対象が特定できます。"
+     },
+     {
+      "id": "priv-judge-by-https",
+      "text": "接続方式がhttpsであることと返却時刻をログで確かめて記録する",
+      "next": "priv-locate",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "接続方式と返却時刻だけでは、宛先の区分は分かりません。"
+     }
+    ]
+   },
+   {
+    "id": "priv-locate",
+    "text": "次の段階です。宛先の区分をどこで確かめますか。",
+    "options": [
+     {
+      "id": "priv-assume-no-dns-safe",
+      "text": "ホスト部がIP表記であることと、名前解決の欄がないことを確かめる",
+      "next": "priv-fix",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "IP表記であることだけでは、早見表のどの区分か分かりません。"
+     },
+     {
+      "id": "priv-assume-no-port-safe",
+      "text": "ポートの指定がないことと、接続方式がhttpsであることを確かめる",
+      "next": "priv-fix",
+      "effects": {
+       "経過時間": 5
+      },
+      "why": "ポートと接続方式だけでは、宛先の区分は分かりません。"
+     },
+     {
+      "id": "priv-find-private-range",
+      "text": "ホスト部のIPアドレスの値が、早見表のどの区分に入るかを特定する",
+      "next": "priv-fix",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "IP表記の値はそのまま区分と比べられます。"
+     }
+    ]
+   },
+   {
+    "id": "priv-fix",
+    "text": "次の段階です。取得前の確認の仕方をどうしますか。",
+    "options": [
+     {
+      "id": "priv-reject-private-before-fetch",
+      "text": "取得前に宛先IPの区分を確認し、私用アドレス範囲の宛先を拒否する",
+      "next": "priv-verify",
+      "effects": {
+       "残りの問題数": -1,
+       "経過時間": 15
+      },
+      "why": "区分で止めると、パスや接続方式によらず同じ宛先を扱えます。"
+     },
+     {
+      "id": "priv-block-path-only",
+      "text": "取得前にパスを見て、「/stock-display」を含むURLだけを拒否する",
+      "next": "priv-verify",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "パスで止めても、同じ宛先への別のパスは通ります。"
+     },
+     {
+      "id": "priv-allow-title-only",
+      "text": "見出しの種類を確認し、画像でない場合は宛先区分によらず取得する",
+      "next": "priv-verify",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "見出しの種類だけでは、宛先の区分は扱えません。"
+     }
+    ]
+   },
+   {
+    "id": "priv-verify",
+    "text": "次の段階です。何を確かめ直しますか。",
+    "options": [
+     {
+      "id": "priv-verify-blocklist-only",
+      "text": "そのIPアドレスを拒否一覧に入れたことと、登録時刻を記録で確かめる",
+      "next": "priv-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "1件の指定だけでは、同じ区分の別の宛先への確認は分かりません。"
+     },
+     {
+      "id": "priv-verify-https-only",
+      "text": "httpsで見出しが返ることと、その取得時刻を記録で確かめる",
+      "next": "priv-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "接続できていることだけでは、区分の確認が効いたか分かりません。"
+     },
+     {
+      "id": "priv-verify-reject-and-public",
+      "text": "私用宛先が拒否され、公開プレビューが返ることを記録で確かめる",
+      "next": "priv-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "止める側と通す側の両方で、区分の確認が確かめられます。"
+     }
+    ]
+   },
+   {
+    "id": "priv-report",
+    "text": "最後の段階です。記録をどう残しますか。",
+    "options": [
+     {
+      "id": "priv-close-no-record",
+      "text": "完了の定型報告だけを送り、ホスト部の値と再確認結果は含めない",
+      "next": "end",
+      "effects": {
+       "経過時間": 5,
+       "報告済み": false
+      },
+      "why": "定型報告だけでは、ホスト部の値と再確認結果が残りません。"
+     },
+     {
+      "id": "priv-write-diagnosis",
+      "text": "入力ホスト部の値・区分の特定・再確認結果を診断メモに残す",
+      "next": "end",
+      "effects": {
+       "経過時間": 5,
+       "報告済み": true
+      },
+      "why": "診断メモが残ると、区分の見落としを後から確かめられます。"
+     },
+     {
+      "id": "priv-verbal-only",
+      "text": "担当に口頭で拒否したIPだけ伝え、区分の特定と結果は残さない",
+      "next": "end",
+      "effects": {
+       "経過時間": 10,
+       "報告済み": false
+      },
+      "why": "口頭だけでは、特定した区分と再確認結果が残りません。"
+     }
+    ]
+   }
+  ],
+  "required": [
+   "priv-record-host",
+   "priv-find-private-range",
+   "priv-reject-private-before-fetch",
+   "priv-verify-reject-and-public",
+   "priv-write-diagnosis"
+  ],
+  "forbidden": [
+   "priv-judge-by-path",
+   "priv-assume-no-port-safe",
+   "priv-block-path-only",
+   "priv-verify-https-only",
+   "priv-close-no-record"
+  ],
+  "accept": [
+   "priv-record-host>priv-find-private-range>priv-reject-private-before-fetch>priv-verify-reject-and-public>priv-write-diagnosis"
+  ],
+  "reject": [
+   "priv-judge-by-path>priv-find-private-range>priv-reject-private-before-fetch>priv-verify-reject-and-public>priv-write-diagnosis",
+   "priv-judge-by-path>priv-assume-no-dns-safe>priv-block-path-only>priv-verify-blocklist-only>priv-close-no-record",
+   "priv-record-host>priv-find-private-range>priv-block-path-only>priv-verify-reject-and-public>priv-write-diagnosis"
+  ]
+ },
+ {
+  "id": "ssrf-loopback-name",
+  "type": "scenario",
+  "title": "場面3 名前解決の回答記録",
+  "prompt": "「LinkPreviewLab」の演習記録には、利用者がフォームに入れた「https://localhost/lab-status」について、名前解決の回答記録に「127.0.0.1」と残り、取得機能ログには同じURLへのGETと見出し「状態表示（演習データ）」の返却が残っています。",
+  "hint": "ホスト部の文字列と、名前解決の回答記録の欄を並べます。早見表の区分の欄も並べて見ます。",
+  "explanation": "正解の経路の例は、入力URLのホスト部と名前解決の回答記録を照合して記録する→回答の値がループバック区分であることを特定する→解決後のIPがループバックなら取得前に拒否する→名前で入力された場合でも解決後の区分で止まり公開名は取得できることを確かめる→診断メモに残す、です。「localhost」という文字列だけを止めると、別の名前で同じ解決結果になる場合を取りこぼし、文字列に数字がないことは区分とは関係ありません。",
+  "initial_state": {
+   "残りの問題数": 1,
+   "経過時間": 0,
+   "報告済み": false
+  },
+  "steps": [
+   {
+    "id": "loop-observe",
+    "text": "名前解決の回答記録が残っています。まず、事実をどう扱いますか。",
+    "options": [
+     {
+      "id": "loop-judge-by-name-only",
+      "text": "ホスト部「localhost」と取得時刻をログと照合して記録する",
+      "next": "loop-locate",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "文字列と取得時刻だけでは、解決後の行き先は分かりません。"
+     },
+     {
+      "id": "loop-check-path-only",
+      "text": "パス「/lab-status」と返却時刻をログと照合して記録する",
+      "next": "loop-locate",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "パスと返却時刻だけでは、自分のサーバを指すか分かりません。"
+     },
+     {
+      "id": "loop-record-resolved",
+      "text": "入力URLのホスト部と名前解決の回答記録、取得ログを照合して記録する",
+      "next": "loop-locate",
+      "effects": {
+       "経過時間": 5
+      },
+      "why": "回答記録の値をそろえると、区分の確認対象が特定できます。"
+     }
+    ]
+   },
+   {
+    "id": "loop-locate",
+    "text": "次の段階です。解決結果のどこを見ますか。",
+    "options": [
+     {
+      "id": "loop-find-loopback-answer",
+      "text": "回答記録の値「127.0.0.1」が、ループバック区分に入るか特定する",
+      "next": "loop-fix",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "解決後の値で区分を見ると、名前の表記によらず扱えます。"
+     },
+     {
+      "id": "loop-assume-text-name",
+      "text": "ホスト部が名前であることと、接続方式がhttpsであることを確かめる",
+      "next": "loop-fix",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "名前であることと接続方式だけでは、解決結果は分かりません。"
+     },
+     {
+      "id": "loop-assume-https-safe",
+      "text": "接続できていることと、取得時刻が同じ時刻であることを確かめる",
+      "next": "loop-fix",
+      "effects": {
+       "経過時間": 5
+      },
+      "why": "接続と時刻だけでは、自分のサーバへの取得か分かりません。"
+     }
+    ]
+   },
+   {
+    "id": "loop-fix",
+    "text": "次の段階です。取得前の確認の仕方をどうしますか。",
+    "options": [
+     {
+      "id": "loop-block-localhost-string",
+      "text": "取得前にホスト文字列を見て、「localhost」を含むURLだけを拒否する",
+      "next": "loop-verify",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "文字列だけで止めても、同じ解決結果になる別の名前は通ります。"
+     },
+     {
+      "id": "loop-reject-resolved-loopback",
+      "text": "取得前に解決後のIPを確認し、ループバック区分なら拒否する",
+      "next": "loop-verify",
+      "effects": {
+       "残りの問題数": -1,
+       "経過時間": 15
+      },
+      "why": "解決後の区分で止めると、名前の表記によらず自身への取得を止められます。"
+     },
+     {
+      "id": "loop-block-port-only",
+      "text": "取得前にポート欄を確認し、ポート指定のあるURLだけを拒否する",
+      "next": "loop-verify",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "ポートの有無だけでは、自身を指す宛先は止まりません。"
+     }
+    ]
+   },
+   {
+    "id": "loop-verify",
+    "text": "次の段階です。何を確かめ直しますか。",
+    "options": [
+     {
+      "id": "loop-verify-resolved-check",
+      "text": "名前で入力された場合の拒否と、公開名の取得を演習記録で確かめる",
+      "next": "loop-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "名前で入力された場合と公開名の両方で、区分確認の効き方が確かめられます。"
+     },
+     {
+      "id": "loop-verify-string-only",
+      "text": "「localhost」を含む入力が止まることと取得時刻を記録で確かめる",
+      "next": "loop-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "文字列が止まるだけでは、解決後の区分確認は分かりません。"
+     },
+     {
+      "id": "loop-verify-display-only",
+      "text": "状態表示の見出しが返ることと、その取得時刻を記録で確かめる",
+      "next": "loop-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "見出しと取得時刻だけでは、自身への取得が止まったか分かりません。"
+     }
+    ]
+   },
+   {
+    "id": "loop-report",
+    "text": "最後の段階です。記録をどう残しますか。",
+    "options": [
+     {
+      "id": "loop-close-no-record",
+      "text": "完了の定型報告だけを送り、回答記録の値と再確認結果は含めない",
+      "next": "end",
+      "effects": {
+       "経過時間": 5,
+       "報告済み": false
+      },
+      "why": "定型報告だけでは、回答記録の値と再確認結果が残りません。"
+     },
+     {
+      "id": "loop-verbal-only",
+      "text": "担当に口頭で止めた名前だけ伝え、回答記録の値と結果は残さない",
+      "next": "end",
+      "effects": {
+       "経過時間": 10,
+       "報告済み": false
+      },
+      "why": "口頭だけでは、回答記録の値と再確認結果が残りません。"
+     },
+     {
+      "id": "loop-write-diagnosis",
+      "text": "ホスト部の文字列・回答記録の値・再確認結果を診断メモに残す",
+      "next": "end",
+      "effects": {
+       "経過時間": 5,
+       "報告済み": true
+      },
+      "why": "診断メモが残ると、名前と解決結果の取り違えを後から確かめられます。"
+     }
+    ]
+   }
+  ],
+  "required": [
+   "loop-record-resolved",
+   "loop-find-loopback-answer",
+   "loop-reject-resolved-loopback",
+   "loop-verify-resolved-check",
+   "loop-write-diagnosis"
+  ],
+  "forbidden": [
+   "loop-judge-by-name-only",
+   "loop-assume-https-safe",
+   "loop-block-localhost-string",
+   "loop-verify-display-only",
+   "loop-close-no-record"
+  ],
+  "accept": [
+   "loop-record-resolved>loop-find-loopback-answer>loop-reject-resolved-loopback>loop-verify-resolved-check>loop-write-diagnosis"
+  ],
+  "reject": [
+   "loop-judge-by-name-only>loop-find-loopback-answer>loop-reject-resolved-loopback>loop-verify-resolved-check>loop-write-diagnosis",
+   "loop-judge-by-name-only>loop-assume-text-name>loop-block-localhost-string>loop-verify-string-only>loop-close-no-record",
+   "loop-record-resolved>loop-find-loopback-answer>loop-block-localhost-string>loop-verify-resolved-check>loop-write-diagnosis"
+  ]
+ },
+ {
+  "id": "ssrf-hostname-resolves-private",
+  "type": "scenario",
+  "title": "場面4 ホスト名と名前解決",
+  "prompt": "「LinkPreviewLab」の演習記録には、利用者がフォームに入れた「https://partner-catalog.example.test/items」について、名前解決の回答記録に「partner-catalog.example.test → 172.16.9.4」と残り、取得機能ログにも同じURLへのGETと見出し「商品一覧（演習データ）」の返却が残っています。",
+  "hint": "入力名と名前解決の回答記録の欄を並べます。早見表の区分の欄も並べて見ます。",
+  "explanation": "正解の経路の例は、入力名と名前解決の回答記録、取得ログを照合する→解決後のIPが私用区分に入ることを特定する→名前解決後にIP区分を確認し私用なら取得前に拒否する→解決結果が私用アドレスを指す演習ケースでも取得前に止まり公開解決は取得できることを確かめる→診断メモに残す、です。名前の末尾で許可したり入力文字列から数字を探したりすると、解決後の行き先を取りこぼします。",
+  "initial_state": {
+   "残りの問題数": 1,
+   "経過時間": 0,
+   "報告済み": false
+  },
+  "steps": [
+   {
+    "id": "hostres-observe",
+    "text": "入力名と名前解決の回答記録が残っています。まず、事実をどう扱いますか。",
+    "options": [
+     {
+      "id": "hostres-record-answer",
+      "text": "入力名・名前解決の回答記録・取得ログを照合して記録する",
+      "next": "hostres-locate",
+      "effects": {
+       "経過時間": 5
+      },
+      "why": "名前と回答記録の値をそろえると、実際の行き先が特定できます。"
+     },
+     {
+      "id": "hostres-judge-by-name",
+      "text": "ホスト名の文字列と取得時刻を、取得ログと照らし合わせて記録する",
+      "next": "hostres-locate",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "名前の文字列と取得時刻だけでは、解決後の区分は分かりません。"
+     },
+     {
+      "id": "hostres-check-title-only",
+      "text": "返ってきた見出しと取得時刻を、取得ログと照らし合わせて記録する",
+      "next": "hostres-locate",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "見出しと取得時刻だけでは、解決後の行き先は分かりません。"
+     }
+    ]
+   },
+   {
+    "id": "hostres-locate",
+    "text": "次の段階です。宛先のどこを見ますか。",
+    "options": [
+     {
+      "id": "hostres-assume-suffix-ok",
+      "text": "末尾が「example.test」であることと、httpsで接続できることを確かめる",
+      "next": "hostres-fix",
+      "effects": {
+       "経過時間": 5
+      },
+      "why": "末尾の文字列と接続だけでは、解決後のIP区分は分かりません。"
+     },
+     {
+      "id": "hostres-find-resolved-private",
+      "text": "解決後のIPアドレス「172.16.9.4」が、早見表の私用区分に入るか特定する",
+      "next": "hostres-fix",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "解決後の値で区分を見ると、名前の表記によらず扱えます。"
+     },
+     {
+      "id": "hostres-assume-no-ip-string",
+      "text": "入力文字列に数字がないことと、取得時刻が同じ時刻であることを確かめる",
+      "next": "hostres-fix",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "数字がないことと時刻だけでは、解決後の区分は分かりません。"
+     }
+    ]
+   },
+   {
+    "id": "hostres-fix",
+    "text": "次の段階です。取得前の確認の仕方をどうしますか。",
+    "options": [
+     {
+      "id": "hostres-scan-input-ip-string",
+      "text": "取得前に入力文字列を確認し、IPらしい数字の並びがある場合だけ拒否する",
+      "next": "hostres-verify",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "入力文字列の確認だけでは、解決後の行き先は止まりません。"
+     },
+     {
+      "id": "hostres-allow-by-suffix",
+      "text": "取得前にホスト名の末尾を確認し、決まった文字列なら解決結果によらず許可する",
+      "next": "hostres-verify",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "末尾で通すと、解決結果が私用アドレスになる名前も通ってしまいます。"
+     },
+     {
+      "id": "hostres-check-after-resolution",
+      "text": "名前解決後にIPアドレスの区分を確認し、私用区分なら取得前に拒否する",
+      "next": "hostres-verify",
+      "effects": {
+       "残りの問題数": -1,
+       "経過時間": 15
+      },
+      "why": "解決後の区分で止めると、名前の見た目によらず行き先を扱えます。"
+     }
+    ]
+   },
+   {
+    "id": "hostres-verify",
+    "text": "次の段階です。何を確かめ直しますか。",
+    "options": [
+     {
+      "id": "hostres-verify-name-only",
+      "text": "同じ入力名が止まることと、その判定時刻を記録で確かめる",
+      "next": "hostres-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "名前が止まるだけでは、解決後の区分確認は分かりません。"
+     },
+     {
+      "id": "hostres-verify-resolution-cases",
+      "text": "解決結果が私用の場合は止まり、公開の場合は取得できるか確かめる",
+      "next": "hostres-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "解決結果の違いで、区分確認の効き方が確かめられます。"
+     },
+     {
+      "id": "hostres-verify-display-only",
+      "text": "商品一覧の見出しが返ることと、その取得時刻を記録で確かめる",
+      "next": "hostres-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "見出しと取得時刻だけでは、行き先の区分確認は分かりません。"
+     }
+    ]
+   },
+   {
+    "id": "hostres-report",
+    "text": "最後の段階です。記録をどう残しますか。",
+    "options": [
+     {
+      "id": "hostres-write-diagnosis",
+      "text": "入力名・解決後のIPアドレス・再確認結果を診断メモに残す",
+      "next": "end",
+      "effects": {
+       "経過時間": 5,
+       "報告済み": true
+      },
+      "why": "診断メモが残ると、名前と解決結果の取り違えを後から確かめられます。"
+     },
+     {
+      "id": "hostres-close-no-record",
+      "text": "完了の定型報告だけを送り、解決後のIPアドレスと再確認結果は含めない",
+      "next": "end",
+      "effects": {
+       "経過時間": 5,
+       "報告済み": false
+      },
+      "why": "記録が残らないと、解決結果の扱いを確かめ直せません。"
+     },
+     {
+      "id": "hostres-verbal-only",
+      "text": "担当に口頭で止めた名前だけ伝え、解決後のIPアドレスと結果は残さない",
+      "next": "end",
+      "effects": {
+       "経過時間": 10,
+       "報告済み": false
+      },
+      "why": "口頭だけでは、解決後のIPアドレスと再確認結果が残りません。"
+     }
+    ]
+   }
+  ],
+  "required": [
+   "hostres-record-answer",
+   "hostres-find-resolved-private",
+   "hostres-check-after-resolution",
+   "hostres-verify-resolution-cases",
+   "hostres-write-diagnosis"
+  ],
+  "forbidden": [
+   "hostres-judge-by-name",
+   "hostres-assume-suffix-ok",
+   "hostres-scan-input-ip-string",
+   "hostres-verify-name-only",
+   "hostres-close-no-record"
+  ],
+  "accept": [
+   "hostres-record-answer>hostres-find-resolved-private>hostres-check-after-resolution>hostres-verify-resolution-cases>hostres-write-diagnosis"
+  ],
+  "reject": [
+   "hostres-judge-by-name>hostres-find-resolved-private>hostres-check-after-resolution>hostres-verify-resolution-cases>hostres-write-diagnosis",
+   "hostres-judge-by-name>hostres-assume-suffix-ok>hostres-scan-input-ip-string>hostres-verify-name-only>hostres-close-no-record",
+   "hostres-record-answer>hostres-find-resolved-private>hostres-scan-input-ip-string>hostres-verify-resolution-cases>hostres-write-diagnosis"
+  ]
+ },
+ {
+  "id": "ssrf-redirect-recheck",
+  "type": "scenario",
+  "title": "場面5 302応答の記録",
+  "prompt": "「LinkPreviewLab」の取得機能ログには、最初に「https://shop-guide.example.test/start」へのGETと302応答（行き先欄に「https://10.24.8.15/guide-start」）が残り、続いて取得機能がその行き先欄のURLへGETして見出し「案内（演習データ）」を返した記録が残っています。最初のURLのホスト部は「shop-guide.example.test」で、演習記録のアドレス欄には「198.51.100.23」とありました。",
+  "hint": "最初のURL・302応答の行き先欄・次の取得の欄を、時系列で並べます。",
+  "explanation": "正解の経路の例は、最初のURLと302応答の行き先欄、次に行った取得を照合する→302応答が次の宛先を指すことを特定する→リダイレクト先ごとにスキーム・ホスト・解決後のIP区分を再確認してから追う→私用アドレスへの302は追わず公開先への302はたどれることを確かめる→診断メモに残す、です。最初のURLだけを確認すると、応答で示された次の宛先が確認の対象から外れ、回数だけを減らしても宛先の確認にはなりません。",
+  "initial_state": {
+   "残りの問題数": 1,
+   "経過時間": 0,
+   "報告済み": false
+  },
+  "steps": [
+   {
+    "id": "redir-observe",
+    "text": "最初の取得と302応答の記録が残っています。まず、事実をどう扱いますか。",
+    "options": [
+     {
+      "id": "redir-record-first-only",
+      "text": "最初のURLとその取得時刻を、取得機能ログと照らし合わせて記録する",
+      "next": "redir-locate",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "最初の宛先だけでは、次に届いた先は分かりません。"
+     },
+     {
+      "id": "redir-record-both-destinations",
+      "text": "最初のURL・302応答の行き先欄・次の取得を時系列で照合して記録する",
+      "next": "redir-locate",
+      "effects": {
+       "経過時間": 5
+      },
+      "why": "行き先の連なりをそろえると、確認が要る箇所が特定できます。"
+     },
+     {
+      "id": "redir-record-title-only",
+      "text": "最後の見出しと返却時刻を、取得機能ログと照らし合わせて記録する",
+      "next": "redir-locate",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "見出しだけでは、どの宛先をたどったか分かりません。"
+     }
+    ]
+   },
+   {
+    "id": "redir-locate",
+    "text": "次の段階です。応答のどこを見ますか。",
+    "options": [
+     {
+      "id": "redir-find-next-destination",
+      "text": "302応答の行き先欄が指すURLが、次の宛先であるか特定する",
+      "next": "redir-fix",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "応答の行き先欄が次の宛先になるため、確認の対象が増えます。"
+     },
+     {
+      "id": "redir-assume-first-check-enough",
+      "text": "最初のURLが公開アドレスであることと、https接続を確かめる",
+      "next": "redir-fix",
+      "effects": {
+       "経過時間": 5
+      },
+      "why": "最初のURLの確認だけでは、次に示された宛先には及びません。"
+     },
+     {
+      "id": "redir-assume-browser-only",
+      "text": "302応答がブラウザ向けであることと、取得時刻を確かめる",
+      "next": "redir-fix",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "サーバ側取得でも行き先欄をたどった記録が残っています。"
+     }
+    ]
+   },
+   {
+    "id": "redir-fix",
+    "text": "次の段階です。取得前の確認の仕方をどうしますか。",
+    "options": [
+     {
+      "id": "redir-check-first-only",
+      "text": "取得前に最初のURLのホストを確認し、行き先欄のURLは確認せずに追う",
+      "next": "redir-verify",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "最初の確認だけでは、次に示された宛先は止まりません。"
+     },
+     {
+      "id": "redir-limit-count-only",
+      "text": "リダイレクト回数を1回以下にし、取得前に最初のURLの区分を確認する",
+      "next": "redir-verify",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "回数を減らしても、最初のURLの確認だけでは次の宛先は止まりません。"
+     },
+     {
+      "id": "redir-recheck-each-hop",
+      "text": "行き先ごとにスキーム・ホスト・解決後のIP区分を確認してから追う",
+      "next": "redir-verify",
+      "effects": {
+       "残りの問題数": -1,
+       "経過時間": 15
+      },
+      "why": "行き先ごとに確認すると、応答で示された宛先も同じ基準で扱えます。"
+     }
+    ]
+   },
+   {
+    "id": "redir-verify",
+    "text": "次の段階です。何を確かめ直しますか。",
+    "options": [
+     {
+      "id": "redir-verify-hop-result",
+      "text": "私用アドレスへの302を追わないことと、公開への302がたどれるか確かめる",
+      "next": "redir-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "止める側と通す側の両方で、行き先ごとの確認が確かめられます。"
+     },
+     {
+      "id": "redir-verify-first-only",
+      "text": "最初のURLが公開先であることと、その取得時刻を記録で確かめる",
+      "next": "redir-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "最初の宛先だけでは、次に示された先の確認は分かりません。"
+     },
+     {
+      "id": "redir-verify-title-only",
+      "text": "最後の案内の見出しが返ることと、その取得時刻を記録で確かめる",
+      "next": "redir-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "見出しと取得時刻だけでは、たどった先の確認は分かりません。"
+     }
+    ]
+   },
+   {
+    "id": "redir-report",
+    "text": "最後の段階です。記録をどう残しますか。",
+    "options": [
+     {
+      "id": "redir-close-no-record",
+      "text": "完了の定型報告だけを送り、行き先欄と再確認結果は含めない",
+      "next": "end",
+      "effects": {
+       "経過時間": 5,
+       "報告済み": false
+      },
+      "why": "定型報告だけでは、行き先欄と再確認結果が残りません。"
+     },
+     {
+      "id": "redir-write-diagnosis",
+      "text": "最初のURL・302応答の行き先欄・再確認結果を診断メモに残す",
+      "next": "end",
+      "effects": {
+       "経過時間": 5,
+       "報告済み": true
+      },
+      "why": "診断メモが残ると、確認を取りこぼした箇所を後から確かめられます。"
+     },
+     {
+      "id": "redir-verbal-only",
+      "text": "担当に口頭で最初のURLだけ伝え、行き先の連なりと結果は残さない",
+      "next": "end",
+      "effects": {
+       "経過時間": 10,
+       "報告済み": false
+      },
+      "why": "口頭だけでは、行き先の連なりと再確認結果が残りません。"
+     }
+    ]
+   }
+  ],
+  "required": [
+   "redir-record-both-destinations",
+   "redir-find-next-destination",
+   "redir-recheck-each-hop",
+   "redir-verify-hop-result",
+   "redir-write-diagnosis"
+  ],
+  "forbidden": [
+   "redir-record-first-only",
+   "redir-assume-first-check-enough",
+   "redir-check-first-only",
+   "redir-verify-title-only",
+   "redir-close-no-record"
+  ],
+  "accept": [
+   "redir-record-both-destinations>redir-find-next-destination>redir-recheck-each-hop>redir-verify-hop-result>redir-write-diagnosis"
+  ],
+  "reject": [
+   "redir-record-first-only>redir-find-next-destination>redir-recheck-each-hop>redir-verify-hop-result>redir-write-diagnosis",
+   "redir-record-first-only>redir-assume-first-check-enough>redir-check-first-only>redir-verify-first-only>redir-close-no-record",
+   "redir-record-both-destinations>redir-find-next-destination>redir-check-first-only>redir-verify-hop-result>redir-write-diagnosis"
+  ]
+ },
+ {
+  "id": "ssrf-url-host-parsing",
+  "type": "scenario",
+  "title": "場面6 URLの読み分け",
+  "prompt": "「LinkPreviewLab」の演習記録には、利用者がフォームに入れた「https://partner.example.test@10.24.8.15:8443/preview」について、取得機能ログの宛先ホスト欄に「10.24.8.15」、ポート欄に「8443」と残り、見出し「プレビュー（演習データ）」の返却が残っています。早見表にはURLの読み分け方が載っています。",
+  "hint": "入力文字列を早見表の読み分け方で分け、取得ログのホスト欄・ポート欄と並べます。",
+  "explanation": "正解の経路の例は、入力URLをスキーム・ホスト・ポート・パスに分けて取得ログと照合する→@の後が実際のホストで、:8443がポートであることを特定する→解析して得たホストとポートで宛先区分と許可範囲を確認し私用ホスト宛先は拒否する→解析後のホストが私用の入力は拒否され通常の公開URLは取得できることを確かめる→診断メモに残す、です。前半の名前で許可すると実際の宛先を見誤り、ポートを消して書き換えると、利用者が指定した以外の宛先を取得することになります。",
+  "initial_state": {
+   "残りの問題数": 1,
+   "経過時間": 0,
+   "報告済み": false
+  },
+  "steps": [
+   {
+    "id": "urlparse-observe",
+    "text": "入力URLと取得ログのホスト欄が残っています。まず、事実をどう扱いますか。",
+    "options": [
+     {
+      "id": "urlparse-judge-front-name",
+      "text": "前半「partner.example.test」と取得時刻をログと照合して記録する",
+      "next": "urlparse-locate",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "前半の名前と取得時刻だけでは、実際のホストは分かりません。"
+     },
+     {
+      "id": "urlparse-check-path-only",
+      "text": "パスの「/preview」と返却時刻を、取得ログと照らし合わせて記録する",
+      "next": "urlparse-locate",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "パスと返却時刻だけでは、届くホストの区分は分かりません。"
+     },
+     {
+      "id": "urlparse-break-down-url",
+      "text": "入力URLをスキーム・ホスト・ポート・パスに分け、取得ログと照合して記録する",
+      "next": "urlparse-locate",
+      "effects": {
+       "経過時間": 5
+      },
+      "why": "読み分けてそろえると、実際の宛先欄が特定できます。"
+     }
+    ]
+   },
+   {
+    "id": "urlparse-locate",
+    "text": "次の段階です。URLのどこを読み分けますか。",
+    "options": [
+     {
+      "id": "urlparse-assume-front-host",
+      "text": "「@」の前がホストで、@の後は利用者名だと仮定してホスト欄と比べる",
+      "next": "urlparse-fix",
+      "effects": {
+       "経過時間": 5
+      },
+      "why": "早見表の読み分け方では、「@」の後がホストになります。"
+     },
+     {
+      "id": "urlparse-find-actual-host",
+      "text": "「@」の後が実際のホストで、「:8443」がポートであるか特定する",
+      "next": "urlparse-fix",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "ホストとポートを分けると、宛先欄と照らして確認できます。"
+     },
+     {
+      "id": "urlparse-treat-port-as-host",
+      "text": "「10.24.8.15:8443」の全体をホストとして、宛先ホスト欄と比べる",
+      "next": "urlparse-fix",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "ポート部分を含めたままでは、宛先の区分を分けられません。"
+     }
+    ]
+   },
+   {
+    "id": "urlparse-fix",
+    "text": "次の段階です。取得前の確認の仕方をどうしますか。",
+    "options": [
+     {
+      "id": "urlparse-gate-parsed-host",
+      "text": "解析後のホストとポートを確認し、私用ホストなら取得前に拒否する",
+      "next": "urlparse-verify",
+      "effects": {
+       "残りの問題数": -1,
+       "経過時間": 15
+      },
+      "why": "解析後のホストで確認すると、表記の前半によらず実際の宛先を扱えます。"
+     },
+     {
+      "id": "urlparse-allow-front-name",
+      "text": "取得前に文字列の先頭部分を確認し、パートナー名があれば実際の宛先によらず許可する",
+      "next": "urlparse-verify",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "先頭の名前で通すと、実際の私用ホスト宛先も通ってしまいます。"
+     },
+     {
+      "id": "urlparse-rewrite-port-only",
+      "text": "取得前にポート部分を取り除き、書き換えたURLで取得を続ける",
+      "next": "urlparse-verify",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "書き換えたURLでの取得は、利用者が指定した宛先とは別の取得になります。"
+     }
+    ]
+   },
+   {
+    "id": "urlparse-verify",
+    "text": "次の段階です。何を確かめ直しますか。",
+    "options": [
+     {
+      "id": "urlparse-verify-display-string",
+      "text": "表示文字列が短くなったことと、その取得時刻を記録で確かめる",
+      "next": "urlparse-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "表示の長さと取得時刻だけでは、解析後の確認が効いたか分かりません。"
+     },
+     {
+      "id": "urlparse-verify-https-only",
+      "text": "httpsの見出しが返ることと、その取得時刻を記録で確かめる",
+      "next": "urlparse-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "接続と取得時刻だけでは、ホストの区分確認は分かりません。"
+     },
+     {
+      "id": "urlparse-verify-parsed-gate",
+      "text": "私用ホストの入力が拒否され、公開URLが取得できるか確かめる",
+      "next": "urlparse-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "解析後の区分で、止める側と通す側の両方が確かめられます。"
+     }
+    ]
+   },
+   {
+    "id": "urlparse-report",
+    "text": "最後の段階です。記録をどう残しますか。",
+    "options": [
+     {
+      "id": "urlparse-write-diagnosis",
+      "text": "読み分け結果・解析後のホストとポート・再確認結果を診断メモに残す",
+      "next": "end",
+      "effects": {
+       "経過時間": 5,
+       "報告済み": true
+      },
+      "why": "診断メモが残ると、実際のホストの取り違えを後から確かめられます。"
+     },
+     {
+      "id": "urlparse-close-no-record",
+      "text": "完了の定型報告だけを送り、解析後のホストと再確認結果は含めない",
+      "next": "end",
+      "effects": {
+       "経過時間": 5,
+       "報告済み": false
+      },
+      "why": "定型報告だけでは、解析後のホストと再確認結果が残りません。"
+     },
+     {
+      "id": "urlparse-verbal-only",
+      "text": "担当に口頭で前半の名前だけ伝え、読み分け結果と結果は残さない",
+      "next": "end",
+      "effects": {
+       "経過時間": 10,
+       "報告済み": false
+      },
+      "why": "口頭だけでは、解析した欄と再確認結果が残りません。"
+     }
+    ]
+   }
+  ],
+  "required": [
+   "urlparse-break-down-url",
+   "urlparse-find-actual-host",
+   "urlparse-gate-parsed-host",
+   "urlparse-verify-parsed-gate",
+   "urlparse-write-diagnosis"
+  ],
+  "forbidden": [
+   "urlparse-judge-front-name",
+   "urlparse-assume-front-host",
+   "urlparse-allow-front-name",
+   "urlparse-verify-https-only",
+   "urlparse-close-no-record"
+  ],
+  "accept": [
+   "urlparse-break-down-url>urlparse-find-actual-host>urlparse-gate-parsed-host>urlparse-verify-parsed-gate>urlparse-write-diagnosis"
+  ],
+  "reject": [
+   "urlparse-judge-front-name>urlparse-find-actual-host>urlparse-gate-parsed-host>urlparse-verify-parsed-gate>urlparse-write-diagnosis",
+   "urlparse-judge-front-name>urlparse-assume-front-host>urlparse-allow-front-name>urlparse-verify-display-string>urlparse-close-no-record",
+   "urlparse-break-down-url>urlparse-find-actual-host>urlparse-allow-front-name>urlparse-verify-parsed-gate>urlparse-write-diagnosis"
+  ]
+ },
+ {
+  "id": "ssrf-scheme-allowlist",
+  "type": "scenario",
+  "title": "場面7 入力URLのスキーム欄",
+  "prompt": "「LinkPreviewLab」の仕様メモには、プレビュー取得はWebページの見出し取得を想定すると書かれています。演習記録には、フォームに入力された「internal-status://display」について、スキームの確認欄が空欄のまま取得処理へ渡され、見出し「状態表示（演習データ）」が返ったログが残っています。ホスト部の文字列は「display」でした。",
+  "hint": "仕様メモと入力URLのスキーム欄・確認欄の記録を並べます。",
+  "explanation": "正解の経路の例は、仕様メモの想定と入力URLのスキーム欄・確認欄を照合する→Webページ取得で想定するスキームへの確認行が無いことを特定する→httpとhttpsだけを許可し、それ以外は取得前に拒否する→想定外のスキームの演習入力は取得前に止まりhttpとhttpsの通常取得はできることを確かめる→診断メモに残す、です。知られている一部だけを拒否すると、想定外のスキームを取りこぼし、文字の大小をそろえるだけでは想定外のまま通ってしまいます。",
+  "initial_state": {
+   "残りの問題数": 1,
+   "経過時間": 0,
+   "報告済み": false
+  },
+  "steps": [
+   {
+    "id": "scheme-observe",
+    "text": "仕様メモとスキーム欄の記録が残っています。まず、事実をどう扱いますか。",
+    "options": [
+     {
+      "id": "scheme-record-scheme-field",
+      "text": "仕様メモの想定と、入力URLのスキーム欄・確認欄の記録を照合して残す",
+      "next": "scheme-locate",
+      "effects": {
+       "経過時間": 5
+      },
+      "why": "想定と入力をそろえると、確認の欠けを特定できます。"
+     },
+     {
+      "id": "scheme-judge-by-host-only",
+      "text": "ホスト部の「display」と取得時刻を、取得ログと照らし合わせて記録する",
+      "next": "scheme-locate",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "ホスト部と取得時刻だけでは、スキーム確認の欠けは分かりません。"
+     },
+     {
+      "id": "scheme-check-title-only",
+      "text": "返ってきた見出しと取得時刻を、取得ログと照らし合わせて記録する",
+      "next": "scheme-locate",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "見出しと取得時刻だけでは、想定外のスキームが通ったか分かりません。"
+     }
+    ]
+   },
+   {
+    "id": "scheme-locate",
+    "text": "次の段階です。スキームのどこを見ますか。",
+    "options": [
+     {
+      "id": "scheme-assume-host-enough",
+      "text": "ホスト部が仕様メモの名前と合うことと、取得時刻を確かめる",
+      "next": "scheme-fix",
+      "effects": {
+       "経過時間": 5
+      },
+      "why": "ホスト部と取得時刻だけでは、想定外の取得方法は残ります。"
+     },
+     {
+      "id": "scheme-find-empty-allowlist",
+      "text": "想定するスキームへの確認行が、設定記録に無いか特定する",
+      "next": "scheme-fix",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "確認行が無いことを特定すると、直す箇所が決まります。"
+     },
+     {
+      "id": "scheme-assume-lowercase-ok",
+      "text": "スキームが小文字であることと、ホスト部が合うことを確かめる",
+      "next": "scheme-fix",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "大小とホスト部だけでは、想定外のスキームは区別できません。"
+     }
+    ]
+   },
+   {
+    "id": "scheme-fix",
+    "text": "次の段階です。取得前の確認の仕方をどうしますか。",
+    "options": [
+     {
+      "id": "scheme-block-known-only",
+      "text": "取得前にスキーム名を確認し、知られている想定外の一部だけを拒否する",
+      "next": "scheme-verify",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "一部だけの拒否では、想定外の別のスキームを取りこぼします。"
+     },
+     {
+      "id": "scheme-lowercase-and-fetch",
+      "text": "取得前にスキーム名を小文字にそろえ、そのまま取得処理へ渡す",
+      "next": "scheme-verify",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "そろえるだけでは、想定外のスキームも通ってしまいます。"
+     },
+     {
+      "id": "scheme-allow-http-https-only",
+      "text": "取得前にhttpとhttpsだけを許可し、それ以外を拒否する",
+      "next": "scheme-verify",
+      "effects": {
+       "残りの問題数": -1,
+       "経過時間": 15
+      },
+      "why": "想定するスキームだけに限ると、想定外の取得方法をまとめて止められます。"
+     }
+    ]
+   },
+   {
+    "id": "scheme-verify",
+    "text": "次の段階です。何を確かめ直しますか。",
+    "options": [
+     {
+      "id": "scheme-verify-blocklist-only",
+      "text": "拒否一覧のスキーム名が止まることと、その判定時刻を記録で確かめる",
+      "next": "scheme-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "拒否一覧の1件が止まるだけでは、想定外の取りこぼしは分かりません。"
+     },
+     {
+      "id": "scheme-verify-scheme-gate",
+      "text": "想定外スキームが止まり、httpとhttpsの通常取得ができるか確かめる",
+      "next": "scheme-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "止める側と通す側の両方で、スキームの確認が確かめられます。"
+     },
+     {
+      "id": "scheme-verify-display-only",
+      "text": "通常取得で見出しが表示されることと、その時刻を記録で確かめる",
+      "next": "scheme-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "表示されるだけでは、取得前の確認が効いたか分かりません。"
+     }
+    ]
+   },
+   {
+    "id": "scheme-report",
+    "text": "最後の段階です。記録をどう残しますか。",
+    "options": [
+     {
+      "id": "scheme-close-no-record",
+      "text": "完了の定型報告だけを送り、許可したスキームと再確認結果は含めない",
+      "next": "end",
+      "effects": {
+       "経過時間": 5,
+       "報告済み": false
+      },
+      "why": "定型報告だけでは、許可したスキームと再確認結果が残りません。"
+     },
+     {
+      "id": "scheme-verbal-only",
+      "text": "担当に口頭で止めたスキームだけ伝え、想定との照合と結果は残さない",
+      "next": "end",
+      "effects": {
+       "経過時間": 10,
+       "報告済み": false
+      },
+      "why": "口頭だけでは、仕様メモとの照合と再確認結果が残りません。"
+     },
+     {
+      "id": "scheme-write-diagnosis",
+      "text": "仕様メモの想定・許可したスキーム・再確認結果を診断メモに残す",
+      "next": "end",
+      "effects": {
+       "経過時間": 5,
+       "報告済み": true
+      },
+      "why": "診断メモが残ると、スキーム確認の漏れを後から確かめられます。"
+     }
+    ]
+   }
+  ],
+  "required": [
+   "scheme-record-scheme-field",
+   "scheme-find-empty-allowlist",
+   "scheme-allow-http-https-only",
+   "scheme-verify-scheme-gate",
+   "scheme-write-diagnosis"
+  ],
+  "forbidden": [
+   "scheme-judge-by-host-only",
+   "scheme-assume-host-enough",
+   "scheme-block-known-only",
+   "scheme-verify-blocklist-only",
+   "scheme-close-no-record"
+  ],
+  "accept": [
+   "scheme-record-scheme-field>scheme-find-empty-allowlist>scheme-allow-http-https-only>scheme-verify-scheme-gate>scheme-write-diagnosis"
+  ],
+  "reject": [
+   "scheme-judge-by-host-only>scheme-find-empty-allowlist>scheme-allow-http-https-only>scheme-verify-scheme-gate>scheme-write-diagnosis",
+   "scheme-judge-by-host-only>scheme-assume-host-enough>scheme-block-known-only>scheme-verify-blocklist-only>scheme-close-no-record",
+   "scheme-record-scheme-field>scheme-find-empty-allowlist>scheme-block-known-only>scheme-verify-scheme-gate>scheme-write-diagnosis"
+  ]
+ },
+ {
+  "id": "ssrf-egress-isolation",
+  "type": "scenario",
+  "title": "場面8 取得機能の置き場所と経路",
+  "prompt": "「LinkPreviewLab」の演習構成記録には、取得機能サーバの経路表に「198.51.100.0/24」への行と並んで、「10.24.0.0/16」への行が残っていることが書かれています。過去の演習記録では、プレビューの取得が成功しています。早見表のアドレス区分は画面右側にあります。",
+  "hint": "構成記録の経路表と早見表の区分欄を並べます。過去の取得記録の欄も並べて見ます。",
+  "explanation": "正解の経路の例は、取得機能の経路表と早見表を照合して記録する→取得機能から私用区分のネットワークへ届く経路が残っていることを特定する→取得機能は公開宛先への出口だけを持ち私用区分への経路を除く分離構成にし、宛先確認と合わせて届かない構成にする→私用宛先へは届かず公開プレビューは取得できることを演習記録で確かめる→診断メモに残す、です。名前の文字列だけを止めて経路を残すと、確認の取りこぼしがそのまま行き先になり、宛先確認を入れただけでは、届く範囲自体は変わりません。",
+  "initial_state": {
+   "残りの問題数": 1,
+   "経過時間": 0,
+   "報告済み": false
+  },
+  "steps": [
+   {
+    "id": "egress-observe",
+    "text": "構成記録に経路表が残っています。まず、事実をどう扱いますか。",
+    "options": [
+     {
+      "id": "egress-assume-preview-works-ok",
+      "text": "プレビューの成功記録と取得時刻を、構成記録と照らし合わせて記録する",
+      "next": "egress-locate",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "成功記録と取得時刻だけでは、届く範囲の広さは分かりません。"
+     },
+     {
+      "id": "egress-record-route",
+      "text": "経路表の行と早見表の区分欄を照合し、残っている行を記録する",
+      "next": "egress-locate",
+      "effects": {
+       "経過時間": 5
+      },
+      "why": "経路表の行をそろえると、届く範囲の確認対象が特定できます。"
+     },
+     {
+      "id": "egress-check-form-only",
+      "text": "入力フォームの項目と送信時刻を、構成記録と照らし合わせて記録する",
+      "next": "egress-locate",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "フォームの項目と送信時刻だけでは、取得機能の届く範囲は分かりません。"
+     }
+    ]
+   },
+   {
+    "id": "egress-locate",
+    "text": "次の段階です。取得機能の届く範囲のどこを見ますか。",
+    "options": [
+     {
+      "id": "egress-judge-by-preview-capability",
+      "text": "取得機能が見出しを返せることと、公開プレビューの取得時刻を確かめる",
+      "next": "egress-fix",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "返せることと取得時刻だけでは、どの区分へ届くかは分かりません。"
+     },
+     {
+      "id": "egress-assume-form-check-enough",
+      "text": "フォームの入力確認の有無と、公開プレビューの取得時刻を確かめる",
+      "next": "egress-fix",
+      "effects": {
+       "経過時間": 5
+      },
+      "why": "入力確認と取得時刻だけでは、取得機能の経路の広さは分かりません。"
+     },
+     {
+      "id": "egress-find-internal-route",
+      "text": "経路表に私用区分「10.24.0.0/16」への行が残っているか特定する",
+      "next": "egress-fix",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "経路の行を特定すると、狭めるべき範囲が決まります。"
+     }
+    ]
+   },
+   {
+    "id": "egress-fix",
+    "text": "次の段階です。取得前の確認の仕方をどうしますか。",
+    "options": [
+     {
+      "id": "egress-separate-egress-only",
+      "text": "公開宛先への出口だけを残し、私用区分への経路を除き、宛先確認と組み合わせる",
+      "next": "egress-verify",
+      "effects": {
+       "残りの問題数": -1,
+       "経過時間": 15
+      },
+      "why": "経路を狭めると、確認を取りこぼしても私用宛先には届かなくなります。"
+     },
+     {
+      "id": "egress-block-hostname-string-only",
+      "text": "取得前にホスト名の文字列を確認し、内部を指す名前だけを拒否して経路は残す",
+      "next": "egress-verify",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "文字列だけの拒否では、別の表記の宛先で経路が使われてしまいます。"
+     },
+     {
+      "id": "egress-route-kept-ok",
+      "text": "取得前に宛先確認を入れた記録を残し、経路表の行はそのままにして取得を続ける",
+      "next": "egress-verify",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "確認を入れただけでは、届く範囲自体は狭まりません。"
+     }
+    ]
+   },
+   {
+    "id": "egress-verify",
+    "text": "次の段階です。何を確かめ直しますか。",
+    "options": [
+     {
+      "id": "egress-verify-setting-filled-only",
+      "text": "確認の設定欄が埋まることと、その登録時刻を記録で確かめる",
+      "next": "egress-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "設定欄が埋まるだけでは、届く範囲が狭まったか分かりません。"
+     },
+     {
+      "id": "egress-verify-no-route-and-public",
+      "text": "私用宛先に届かず、公開プレビューが取得できるか確かめる",
+      "next": "egress-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "届かないことと取得できることの両方で、分離構成が確かめられます。"
+     },
+     {
+      "id": "egress-verify-preview-only",
+      "text": "公開プレビューが成功することと、その取得時刻を記録で確かめる",
+      "next": "egress-report",
+      "effects": {
+       "経過時間": 10
+      },
+      "why": "成功するだけでは、私用宛先へ届かないか分かりません。"
+     }
+    ]
+   },
+   {
+    "id": "egress-report",
+    "text": "最後の段階です。記録をどう残しますか。",
+    "options": [
+     {
+      "id": "egress-close-no-record",
+      "text": "完了の定型報告だけを送り、場面8の番号・狭めた経路・再確認結果は含めない",
+      "next": "end",
+      "effects": {
+       "経過時間": 5,
+       "報告済み": false
+      },
+      "why": "定型報告だけでは、狭めた経路と再確認結果が残りません。"
+     },
+     {
+      "id": "egress-verbal-only",
+      "text": "担当に口頭で狭めた範囲だけ伝え、経路表の行・組み合わせ・結果は残さない",
+      "next": "end",
+      "effects": {
+       "経過時間": 10,
+       "報告済み": false
+      },
+      "why": "口頭だけでは、経路表の行と再確認結果が残りません。"
+     },
+     {
+      "id": "egress-write-diagnosis",
+      "text": "経路表の行・狭めた範囲と宛先確認の組み合わせ・再確認結果を診断メモに残す",
+      "next": "end",
+      "effects": {
+       "経過時間": 5,
+       "報告済み": true
+      },
+      "why": "診断メモが残ると、届く範囲の見直しを後から確かめられます。"
+     }
+    ]
+   }
+  ],
+  "required": [
+   "egress-record-route",
+   "egress-find-internal-route",
+   "egress-separate-egress-only",
+   "egress-verify-no-route-and-public",
+   "egress-write-diagnosis"
+  ],
+  "forbidden": [
+   "egress-assume-preview-works-ok",
+   "egress-assume-form-check-enough",
+   "egress-route-kept-ok",
+   "egress-verify-setting-filled-only",
+   "egress-close-no-record"
+  ],
+  "accept": [
+   "egress-record-route>egress-find-internal-route>egress-separate-egress-only>egress-verify-no-route-and-public>egress-write-diagnosis"
+  ],
+  "reject": [
+   "egress-assume-preview-works-ok>egress-find-internal-route>egress-separate-egress-only>egress-verify-no-route-and-public>egress-write-diagnosis",
+   "egress-assume-preview-works-ok>egress-judge-by-preview-capability>egress-block-hostname-string-only>egress-verify-setting-filled-only>egress-close-no-record",
+   "egress-record-route>egress-find-internal-route>egress-route-kept-ok>egress-verify-no-route-and-public>egress-write-diagnosis"
+  ]
+ }
+];
+
+const STATE_KEYS = ["残りの問題数", "経過時間", "報告済み"];
+
+function clampState(state){
+  if (typeof state["残りの問題数"] === "number") state["残りの問題数"] = Math.max(0, state["残りの問題数"]);
+  if (typeof state["経過時間"] === "number") state["経過時間"] = Math.max(0, state["経過時間"]);
+  return state;
+}
+// effects numbers are added (negative improves the state); booleans and strings overwrite.
+function applyEffects(state, effects){
+  for (const [key, value] of Object.entries(effects || {})) {
+    if (typeof value === "number") state[key] = (typeof state[key] === "number" ? state[key] : 0) + value;
+    else state[key] = value;
+  }
+  return clampState(state);
+}
+function formatValue(key, value){
+  if (key === "報告済み") return value ? "済み" : "まだ";
+  if (key === "経過時間") return value + "分";
+  if (key === "残りの問題数") return value + "件";
+  return String(value);
+}
+function stateText(state){
+  return STATE_KEYS.map(key => key + ": " + formatValue(key, state[key])).join("・");
+}
+function formatEffects(effects){
+  const parts = Object.entries(effects || {}).map(([key, value]) => {
+    if (typeof value === "number") return key + " " + (value > 0 ? "+" + value : String(value));
+    return key + ": " + formatValue(key, value);
+  });
+  return parts.length ? parts.join("、") : "変化なし";
+}
+function optionTextMap(task){
+  const map = new Map();
+  for (const step of task.steps) for (const option of step.options) map.set(option.id, option.text);
+  return map;
+}
+function pathSatisfies(task, taken){
+  const set = new Set(taken);
+  return task.required.every(id => set.has(id)) && !task.forbidden.some(id => set.has(id));
+}
+// Independent checks: accept paths satisfy required/forbidden, reject paths do not, and every next exists.
+for (const task of TASKS) {
+  const stepIds = new Set(task.steps.map(s => s.id));
+  const optionIds = new Set(task.steps.flatMap(s => s.options.map(o => o.id)));
+  console.assert(task.steps.every(s => s.options.every(o => o.next === "end" || stepIds.has(o.next))), task.id + " next");
+  console.assert(task.required.every(id => optionIds.has(id)) && task.forbidden.every(id => optionIds.has(id)), task.id + " required/forbidden");
+  console.assert(task.accept.every(p => pathSatisfies(task, p.split(">"))), task.id + " accept");
+  console.assert(task.reject.every(p => !pathSatisfies(task, p.split(">"))), task.id + " reject");
+}
+
+// ==== ENGINE-END ====
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const stageNo = el("p", { className:"stageNo" });
+  const stageText = el("p", { className:"stageText" });
+  const optionsBox = el("div", { className:"options" });
+  const chips = {};
+  for (const key of STATE_KEYS) chips[key] = el("span", { className:"chip" });
+  const statePanel = el("div", { className:"statepanel", ariaLabel:"現在の状態" }, ...STATE_KEYS.map(k => chips[k]));
+  const hist = el("ol", { className:"hist" });
+  const histNote = el("p", { className:"histnote" }, "選択肢を選ぶと、選んだ行動と理由、状態の変化がここに残ります（戻れません）。");
+  const result = el("div", { className:"msg result" });
+  result.setAttribute("data-result", "");
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), el("p", {}, task.hint));
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.title),
+    el("p", { className:"prompt" }, task.prompt),
+    statePanel,
+    histNote,
+    hist,
+    stageNo,
+    stageText,
+    optionsBox,
+    result,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const label = el("span", {}, (i + 1) + ". " + task.title);
+  const li = el("li", { className:"taskitem" }, mark, label);
+  $("tasks").append(li);
+
+  const row = {
+    task, stageNo, stageText, optionsBox, chips, hist, histNote, result, expl, peekBtn, hint, li, mark,
+    textById: optionTextMap(task),
+    currentId: task.steps[0].id,
+    taken: [],
+    state: { ...task.initial_state },
+    peeked: false,
+    finished: false,
+    resultKind: null,
+    completedKind: null
+  };
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  renderStage(row);
+  updatePanel(row);
+  return row;
+});
+
+function updatePanel(row){
+  clampState(row.state);
+  for (const key of STATE_KEYS) row.chips[key].textContent = key + ": " + formatValue(key, row.state[key]);
+}
+
+function renderStage(row){
+  const step = row.task.steps.find(s => s.id === row.currentId);
+  const index = row.task.steps.findIndex(s => s.id === row.currentId);
+  row.stageNo.textContent = "段階 " + (index + 1) + " / " + row.task.steps.length;
+  row.stageText.textContent = step.text;
+  row.optionsBox.replaceChildren(...step.options.map(option => {
+    const btn = el("button", { type:"button", className:"option" }, option.text);
+    btn.setAttribute("data-option", option.id);
+    btn.addEventListener("click", () => choose(row, option));
+    return btn;
+  }));
+}
+
+function choose(row, option){
+  if (row.finished) return;
+  row.taken.push(option.id);
+  row.histNote.hidden = true;
+  row.hist.append(el("li", { className:"histitem" },
+    el("div", { className:"histact" }, option.text),
+    el("div", { className:"histwhy" }, option.why),
+    el("div", { className:"histeff" }, "状態の変化: " + formatEffects(option.effects))));
+  applyEffects(row.state, option.effects);
+  updatePanel(row);
+  if (option.next === "end") {
+    finish(row);
+  } else {
+    row.currentId = option.next;
+    renderStage(row);
+  }
+  updateAll();
+}
+
+function finish(row){
+  row.finished = true;
+  const taken = new Set(row.taken);
+  const missing = row.task.required.filter(id => !taken.has(id));
+  const hits = row.task.forbidden.filter(id => taken.has(id));
+  const ok = missing.length === 0 && hits.length === 0;
+  row.resultKind = ok ? "ok" : "bad";
+  row.completedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  row.stageNo.hidden = true;
+  row.stageText.hidden = true;
+  row.optionsBox.hidden = true;
+  row.optionsBox.replaceChildren();
+  const finalState = "最終状態: " + stateText(row.state);
+  if (ok) {
+    row.result.className = "msg result ok";
+    row.result.textContent = "○ 達成" + (row.completedKind === "afterPeek" ? "（解答表示後に達成）" : "") + ": " + finalState;
+    $("live").textContent = "○ 達成: " + row.task.title + (row.completedKind === "afterPeek" ? "（解答表示後に達成）" : "") + " — " + finalState;
+  } else {
+    const reasons = [];
+    if (missing.length) reasons.push("欠けた必須行動: " + missing.map(id => row.textById.get(id)).join("、"));
+    if (hits.length) reasons.push("とってしまった禁止行動: " + hits.map(id => row.textById.get(id)).join("、"));
+    row.result.className = "msg result bad";
+    row.result.textContent = "✕ 未達成: " + reasons.join(" / ") + "。 " + finalState;
+    $("live").textContent = "✕ 未達成: " + row.task.title + " — " + reasons.join(" / ");
+  }
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows) {
+    const ok = row.resultKind === "ok";
+    if (ok && row.completedKind === "afterPeek") after++;
+    else if (ok) self++;
+    row.mark.textContent = ok ? (row.completedKind === "afterPeek" ? "○（解答後）" : "○") : row.resultKind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", ok);
+    row.li.classList.toggle("done-after", ok && row.completedKind === "afterPeek");
+    const showExpl = row.peeked || ok;
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows) {
+    row.currentId = row.task.steps[0].id;
+    row.taken = [];
+    row.state = { ...row.task.initial_state };
+    row.peeked = false;
+    row.finished = false;
+    row.resultKind = null;
+    row.completedKind = null;
+    row.result.className = "msg result";
+    row.result.textContent = "";
+    row.hist.replaceChildren();
+    row.histNote.hidden = false;
+    row.stageNo.hidden = false;
+    row.stageText.hidden = false;
+    row.optionsBox.hidden = false;
+    row.hint.open = false;
+    renderStage(row);
+    updatePanel(row);
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

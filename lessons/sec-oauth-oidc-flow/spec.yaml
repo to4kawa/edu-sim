@@ -1,0 +1,295 @@
+schema: sim-spec/v1
+id: sec-oauth-oidc-flow
+version: "1.0.0"
+case_sensitive: false
+title: "認可コードフローの入り口: 画面推移とredirect_uri検証とトークンのaud/expを読む"
+tool: "OAuth 2.0 認可コードフローと OpenID Connect の画面推移、redirect_uri の検証、id_token の aud/exp の読み方（架空の場面）"
+audience: HTTP の認証エラーとトークンの期限の基本を終えた学習者
+language: ja
+summary: >
+  架空の認可サーバーと予約アプリの場面で、認可リクエストと認可コードの戻り、
+  redirect_uri の正確な一致、トークンエンドポイントでの交換、
+  id_token の aud と exp の確認を選ぶ choice 型の教材。
+  全8問（すべて単一選択）。ドメイン・client_id・コードはすべて架空。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+external_standard: true
+sources:
+  - title: "The OAuth 2.0 Authorization Framework"
+    url: "https://www.rfc-editor.org/rfc/rfc6749"
+    version: "RFC 6749"
+    date: "2012年10月"
+    checked: "2027-01-02"
+    note: "認可コードフローの認可リクエスト（4.1.1節: response_type=code、client_id、redirect_uri、state）、認可コードをクエリに付けて戻す認可レスポンス（4.1.2節）、トークンリクエストで grant_type=authorization_code と code を送り、認可リクエストで指定した redirect_uri と同一の値を送ること（4.1.3節）、redirect_uri は絶対 URI でフラグメントを含まないこと（3.1.2節）の根拠。"
+  - title: "OpenID Connect Core 1.0 incorporating errata set 2"
+    url: "https://openid.net/specs/openid-connect-core-1_0.html"
+    version: "OpenID Connect Core 1.0 incorporating errata set 2"
+    date: "2023年12月15日"
+    checked: "2027-01-02"
+    note: "認可コードフローの手順（3.1.1節）、OIDC の認可リクエストで scope に openid が必須であることと redirect_uri が登録済みの値と正確に一致すること（3.1.2.1節）、id_token の aud は Relying Party の client_id を含み配列でもよいことと exp はその時刻以降受け付けない期限であること（2節 ID Token）、および aud と exp を含む id_token の検証（3.1.3.7節）の根拠。"
+
+learning_goals:
+  - 認可コードフローの認可リクエストに response_type=code、client_id、redirect_uri を入れ、OIDC では scope に openid を含めることを選べる
+  - 認可の後、認可コードが登録済み redirect_uri のクエリに付けて戻る画面推移を追える
+  - redirect_uri は登録済みの値と正確に一致しなければならず、ホスト名が同じだけでは足りないことを説明できる
+  - トークン交換では、認可リクエストで指定した redirect_uri と同一の値をトークンエンドポイントへ送ることを選べる
+  - 認可コードは認可エンドポイントではなくトークンエンドポイントでの交換に使い、client_secret をブラウザの URL に載せないことを選べる
+  - id_token の aud に自分の client_id が含まれているか、現在時刻が exp より前かを、署名検証とは分けて確認できる
+
+prerequisites:
+  - "http-auth-errors: HTTP の 401 と 403、期限切れのトークンへの対応、鍵を URL に入れないこと。この教材ではその続きとして、トークンをどう受け取るかへ進む"
+
+tasks:
+  - id: auth-request-code
+    type: choice
+    multiple: false
+    prompt: "認可コードフローの開始時に、認可サーバーへ送るリクエストへ入れる組み合わせを選ぶ"
+    material:
+      - "場面: OIDC のログインが必要な予約アプリ（client_id=yoyaku-app-7x2）が、利用者を認可サーバーへ送ろうとしています。登録済みの戻り先の1つは https://yoyaku.hikari-example.example/app/callback です。"
+    hint: "認可リクエストの項目を1つずつ、選択肢同士で比べます。"
+    explanation: "正解は b です。認可コードフローでは response_type=code とし、client_id と redirect_uri を入れます。OIDC のリクエストでは scope に openid が必要です。response_type=token は別の流れで、redirect_uri や client_id の省略は、OIDC の必須項目を欠くため誤りです。"
+    choices:
+      - key: "a"
+        text: "response_type=token、client_id=yoyaku-app-7x2、redirect_uri=https://yoyaku.hikari-example.example/app/callback、scope=openid、state=st-731"
+        why: "response_type の値が認可コードフローと異なるため、code を受け取る流れになりません。"
+      - key: "b"
+        text: "response_type=code、client_id=yoyaku-app-7x2、redirect_uri=https://yoyaku.hikari-example.example/app/callback、scope=openid、state=st-731"
+        why: "認可コードフローに必要な response_type、client_id、redirect_uri と、OIDC の scope がそろっています。"
+      - key: "c"
+        text: "response_type=code、client_id=yoyaku-app-7x2、redirect_uri なし、scope=openid、state=st-731"
+        why: "OIDC の認可リクエストでは redirect_uri が必須で、登録済みの URI と正確に一致させる必要があります。"
+      - key: "d"
+        text: "response_type=code、redirect_uri=https://yoyaku.hikari-example.example/app/callback、scope=openid、state=st-731"
+        why: "どのクライアントからのリクエストかを示す client_id が必須で、省略すると特定できません。"
+    accept:
+      - "b"
+    reject:
+      - "a"
+      - "c"
+      - "d"
+  - id: auth-response-code-return
+    type: choice
+    multiple: false
+    prompt: "利用者が認可サーバーで同意した後、ブラウザの戻り先へ渡される内容を選ぶ"
+    material:
+      - "場面: 認可サーバーは、登録済みの戻り先 https://yoyaku.hikari-example.example/app/callback へ利用者を戻そうとしています。リクエストには state=st-731 が含まれていました。"
+    hint: "認可の結果として戻る値が、戻り先の URI のどこに付くかを見ます。"
+    explanation: "正解は a です。認可コードフローでは、認可サーバーは code を登録済み redirect_uri のクエリに付けて戻します。リクエストに state があれば同じ値も戻ります。id_token や access_token は、この戻りでは渡されず、code の交換後にトークンエンドポイントから受け取ります。"
+    choices:
+      - key: "a"
+        text: "クエリに code と state=st-731 を付け、登録済みの戻り先へリダイレクトする"
+        why: "認可コードは登録済み redirect_uri のクエリに付けて戻され、state は元の値のまま戻ります。"
+      - key: "b"
+        text: "フラグメントに id_token を付け、登録済みの戻り先へリダイレクトする"
+        why: "id_token は認可の戻りではなく、code をトークンエンドポイントで交換した後に受け取ります。"
+      - key: "c"
+        text: "クエリに access_token を付け、登録済みの戻り先へリダイレクトする"
+        why: "access_token をこの戻りで渡すのは認可コードフローではなく、別の流れの受け渡し方です。"
+      - key: "d"
+        text: "クエリに code と state=st-731 を付け、リクエストで指定された任意の戻り先へ送る"
+        why: "戻り先は指定された任意の URI ではなく、登録済みの redirect_uri と正確に一致する必要があります。"
+    accept:
+      - "a"
+    reject:
+      - "b"
+      - "c"
+      - "d"
+  - id: redirect-uri-not-registered
+    type: choice
+    multiple: false
+    prompt: "登録済みでない戻り先が指定された認可リクエストへの対応を選ぶ"
+    material:
+      - "登録済みの redirect_uri: https://yoyaku.hikari-example.example/app/callback"
+      - "今回のリクエストの redirect_uri: https://yoyaku.hikari-example.example/app/callback/extra"
+      - "ホスト名は同じで、パスが /extra だけ異なります。"
+    hint: "ホスト名だけでなく、URI 全体を登録済みの値と比べてみます。"
+    explanation: "正解は c です。OIDC では redirect_uri は登録済みの値の1つと正確に一致しなければならず、一致しない場合は認可サーバーはその URI へリダイレクトしません。ホスト名が同じことや、利用者が同意したことは、正確な一致の代わりになりません。/extra を落として推測で戻すことも、登録済みの値とは一致しません。"
+    choices:
+      - key: "a"
+        text: "ホスト名が同じなので、今回は /extra 付きの URI へ code を付けて送る"
+        why: "ホスト名が同じでも URI 全体は登録済みの値と一致しないため、そのまま送ることはできません。"
+      - key: "b"
+        text: "利用者が同意したので、今回は /extra 付きの URI へ code を付けて送る"
+        why: "利用者の同意は認可の可否であり、戻り先の URI が登録済みかどうかとは別の条件です。"
+      - key: "c"
+        text: "登録済みの値と一致しないので、その URI へはリダイレクトせずに止める"
+        why: "redirect_uri は登録済みの値と正確に一致しなければならず、一致しない先へ code を送れません。"
+      - key: "d"
+        text: "末尾の /extra を落とし、登録済みの URI へ code を付けて送る"
+        why: "登録済みの URI でも、リクエストで指定された値と異なる先へ推測で送ることは一致の確認になりません。"
+    accept:
+      - "c"
+    reject:
+      - "a"
+      - "b"
+      - "d"
+  - id: token-request-redirect-uri-same
+    type: choice
+    multiple: false
+    prompt: "トークン交換リクエストで redirect_uri を渡すときの値を選ぶ"
+    material:
+      - "場面: 認可リクエストでは redirect_uri=https://yoyaku.hikari-example.example/app/callback を指定しました。次に、クライアントが認可コードをトークンに交換するリクエストを作ります。"
+    hint: "認可リクエストで指定した値と、トークンリクエストで送る値を見比べます。末尾の記号の違いも含めて考えます。"
+    explanation: "正解は d です。認可リクエストで redirect_uri を指定した場合は、トークンリクエストでも同じ値が必要です。省略したり、末尾のスラッシュや文字の大小を変えたりすると、指定した値と同一にはなりません。"
+    choices:
+      - key: "a"
+        text: "grant_type=authorization_code と code だけを送り、redirect_uri は省略する"
+        why: "認可リクエストで指定した redirect_uri は、トークン交換でも送る必要があります。"
+      - key: "b"
+        text: "末尾にスラッシュを付けた https://yoyaku.hikari-example.example/app/callback/ を送る"
+        why: "末尾のスラッシュが付くと、認可リクエストで指定した値と同一の文字列にはなりません。"
+      - key: "c"
+        text: "パスを /App/Callback と大文字を混ぜた https://yoyaku.hikari-example.example/App/Callback を送る"
+        why: "文字の大小を変えると、指定した値と同一にはなりません。"
+      - key: "d"
+        text: "認可リクエストで指定した https://yoyaku.hikari-example.example/app/callback と同じ値を送る"
+        why: "認可リクエストで指定した redirect_uri と同じ値を、トークン交換でも送ります。"
+    accept:
+      - "d"
+    reject:
+      - "a"
+      - "b"
+      - "c"
+  - id: token-exchange-post-direct
+    type: choice
+    multiple: false
+    prompt: "受け取った認可コードをトークンに交換する手順を選ぶ"
+    material:
+      - "場面: サーバー側で動く予約アプリが、ブラウザから戻ってきた認可コードを受け取りました。アプリは自分の client_secret を持っています。"
+      - "トークンエンドポイントへのリクエストは POST で行います。"
+    hint: "認可コードを送る先と、送る主体をそれぞれ見ます。"
+    explanation: "正解は b です。認可コードフローでは、クライアントがトークンエンドポイントへ grant_type=authorization_code、code、redirect_uri とクライアント認証を送り、トークンを受け取ります。認可エンドポイントは戻りの入口であり、交換の入口ではありません。client_secret を URL に付けて送ると、履歴や記録に残るおそれがあります。"
+    choices:
+      - key: "a"
+        text: "認可コードをブラウザに渡して、ブラウザでトークンエンドポイントへ code を送り、トークンを取りに行く"
+        why: "トークン交換はブラウザではなくサーバー側で行うため、ブラウザにトークンを取りに行かせる手順ではありません。"
+      - key: "b"
+        text: "サーバー側から POST でトークンエンドポイントへ grant_type、code、redirect_uri と認証情報を送る"
+        why: "トークンはトークンエンドポイントとの交換で受け取り、秘密情報はブラウザの URL に載せません。"
+      - key: "c"
+        text: "認可エンドポイントへ POST し、grant_type=authorization_code と code だけを送る"
+        why: "認可エンドポイントは利用者を送る入口で、認可コードをトークンに交換する入口ではありません。"
+      - key: "d"
+        text: "ブラウザで認可エンドポイントをもう一度呼び、code を付けて id_token を受け取る"
+        why: "id_token は認可エンドポイントへの再呼び出しではなく、トークンエンドポイントでの交換後に受け取ります。"
+    accept:
+      - "b"
+    reject:
+      - "a"
+      - "c"
+      - "d"
+  - id: id-token-aud-other-client
+    type: choice
+    multiple: false
+    prompt: "aud が別のクライアントを示す id_token を受けたときの対応を選ぶ"
+    material:
+      - "id_token の claims（架空）: iss=https://idp.hikari-example.example、aud=kaimono-app-42、sub=user-731、exp=1780003600"
+      - "現在時刻は 1780000000 で、署名は発行元の鍵で検証できています。"
+      - "このアプリの client_id は yoyaku-app-7x2 です。"
+    hint: "署名と期限は置いておき、aud の値とこのアプリの client_id を見比べます。"
+    explanation: "正解は a です。id_token は、想定される受け手である aud に自分の client_id が含まれている場合に、その受け手向けのトークンとして扱えます。署名が検証でき期限内でも、aud が別のクライアント向けなら、このアプリでログインに使えません。aud を書き換えると発行元の署名とも一致しなくなります。"
+    choices:
+      - key: "a"
+        text: "aud に自分の client_id がないので、この id_token は受け取らない"
+        why: "id_token の想定される受け手に自分の client_id が含まれていないため、このアプリ向けではありません。"
+      - key: "b"
+        text: "署名が検証でき期限内なので、この id_token でログインさせる"
+        why: "署名と期限は確認できても、想定される受け手が別のクライアントではこのアプリで使えません。"
+      - key: "c"
+        text: "sub が入っているので、この id_token でログインさせる"
+        why: "sub は利用者の識別子であり、想定される受け手である aud の代わりにはなりません。"
+      - key: "d"
+        text: "aud を自分の client_id に書き換えて、この id_token でログインさせる"
+        why: "発行された内容を書き換えると、発行元の署名と一致しなくなります。"
+    accept:
+      - "a"
+    reject:
+      - "b"
+      - "c"
+      - "d"
+  - id: id-token-expired
+    type: choice
+    multiple: false
+    prompt: "有効期限を過ぎた id_token を受けたとき、その id_token 自体の扱いを選ぶ"
+    material:
+      - "id_token の claims（架空）: iss=https://idp.hikari-example.example、aud=yoyaku-app-7x2、sub=user-731、exp=1779996400"
+      - "現在時刻は 1780000000 で、署名は発行元の鍵で検証できています。"
+      - "このアプリの client_id は yoyaku-app-7x2 です。"
+    hint: "aud と署名は置いておき、現在時刻と exp の時刻を比べます。"
+    explanation: "正解は d です。exp は、その時刻以降は id_token を受け付けない期限を表します。現在時刻が exp より後なので、aud が自分の client_id で署名が検証できても、この id_token でログインはできません。期限の値を書き換えることもできません。"
+    choices:
+      - key: "a"
+        text: "aud が自分の client_id なので、期限を過ぎていてもログインさせる"
+        why: "想定される受け手が合っていても、現在時刻が exp より後では受け付けられません。"
+      - key: "b"
+        text: "署名が検証できているので、期限を過ぎていてもログインさせる"
+        why: "署名の検証は発行元を確認するもので、有効期限を過ぎたことの代わりにはなりません。"
+      - key: "c"
+        text: "exp の値を現在時刻より後ろに書き換えてからログインさせる"
+        why: "期限などの内容を書き換えると、発行元の署名と一致しなくなります。"
+      - key: "d"
+        text: "現在時刻が exp より後なので、この id_token は受け取らない"
+        why: "exp は受け付けない期限であり、現在時刻がそれを過ぎている場合は使えません。"
+    accept:
+      - "d"
+    reject:
+      - "a"
+      - "b"
+      - "c"
+  - id: id-token-aud-array-contains
+    type: choice
+    multiple: false
+    prompt: "aud が配列形式の id_token を受けたときの扱いを選ぶ"
+    material:
+      - "id_token の claims（架空）: iss=https://idp.hikari-example.example、aud=[yoyaku-app-7x2]、sub=user-731、exp=1780003600"
+      - "現在時刻は 1780000000 で、署名は発行元の鍵で検証できています。"
+      - "このアプリの client_id は yoyaku-app-7x2 です。"
+    hint: "aud の中身と自分の client_id、exp と現在時刻をそれぞれ比べます。"
+    explanation: "正解は c です。aud は配列で表されることがあり、その中に自分の client_id が含まれていれば想定される受け手として確認できます。文字列でなければならないわけではありません。この場合は期限内であり、署名も検証できているため、ログインに使うことができます。"
+    choices:
+      - key: "a"
+        text: "aud が文字列ではないので、この id_token は受け取らない"
+        why: "aud は配列で表されることがあり、文字列でないことだけでは受け取らない理由にはなりません。"
+      - key: "b"
+        text: "aud が配列なので、sub の値でログイン先を決め直してから使う"
+        why: "ログイン先の確認は aud の中身で行い、sub は利用者の識別子で aud の代わりにはなりません。"
+      - key: "c"
+        text: "aud の中に自分の client_id があり期限内なので、ログインに使う"
+        why: "aud の配列の中に自分の client_id が含まれ、現在時刻が exp より前であれば受け手と期限を確認できます。"
+      - key: "d"
+        text: "aud が配列なので access_token として扱い、この id_token ではログインしない"
+        why: "このトークンは id_token であり、aud の形式でトークンの種類が変わることはありません。"
+    accept:
+      - "c"
+    reject:
+      - "a"
+      - "b"
+      - "d"
+
+dom:
+  tasks: 'data-task="<tasks[].id>" を各問の容器に付ける'
+  choice: 'data-choice="<key>" を選べる要素に付ける（単一選択はラジオ、複数選択はチェックボックス）'
+  result: 'data-result の要素に「○ 正解」か「✕ 不正解」を出す'
+  status: 'role="status" はページに 1 か所だけ'
+
+version_and_progress:
+  version:
+    - 'spec.yaml、catalog.jsonl、index.html の data-version を同じ 1.0.0 にする'
+    - '教材の id は公開後に変えない'
+  record_contract:
+    - '問題の一覧は #tasks > li。spec.yaml の tasks と同じ数、同じ順に並べる'
+    - '達成した問題の li には class done を付ける'
+    - '解答を見た後の達成には done に加えて done-after も付ける'
+  progress:
+    - '進捗は保存しない。リセットは入力、判定、ヒントの開閉をすべて戻す'
+
+review:
+  compared_with: "作成時に公式ページを開き、RFC 6749（https://www.rfc-editor.org/rfc/rfc6749、2012年10月）の3.1.2節・4.1.1節・4.1.2節・4.1.3節と、OpenID Connect Core 1.0 incorporating errata set 2（https://openid.net/specs/openid-connect-core-1_0.html、2023年12月15日）の2節・3.1.1節・3.1.2.1節・3.1.3.7節と照らした。点検でも、RFC 6749 の3.1.2節・4.1.1節・4.1.2節・4.1.3節と OpenID Connect Core の2節・3.1.1節・3.1.2.1節・3.1.3.7節が確認された照合範囲である。"
+  screen: "統合後の npm run verify でこの教材のブラウザテストを通した（幅375pxのはみ出しなし）。点検担当の指摘を直した後の確認であり、初めての人に解いてもらうことはしていない"
+  not_checked: "ブラウザでの実行と npm run verify は確かめていない。照らしていない範囲は、PKCE、nonce、署名検証の細部、refresh_token、実際の認可サーバーでの動作、一覧の全節である。PKCE、nonce、署名検証の細部、refresh_token は教材では扱っていない。"

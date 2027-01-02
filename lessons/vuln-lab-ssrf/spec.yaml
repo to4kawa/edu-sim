@@ -1,0 +1,973 @@
+schema: sim-spec/v1
+id: vuln-lab-ssrf
+version: "1.0.0"
+case_sensitive: false
+title: サーバ経由の入り口：内部アドレスへ飛ばされる問題を見つける
+tool: 架空のプレビュー取得サービス「LinkPreviewLab」の取得記録と設定記録に基づく確認と修正判断（教材内の架空の場面）
+audience: 共有と許可の設定・IPアドレスと名前・サブネットの基礎を終えた、脆弱性診断を学び始める学習者
+language: ja
+summary: >
+  架空のプレビュー取得サービス「LinkPreviewLab」で、利用者が入れたURLを
+  サーバ側の取得機能が取得する記録を読み、宛先IPアドレスの区分・名前解決・
+  リダイレクト先・URLのホストの読み分け・スキーム・取得機能の経路を段階ごとに
+  確かめ、内部アドレスへの取得を止める判断を進める scenario 型の
+  1 枚 HTML 教材（8場面）。すべて架空のサービス・データであり、実際の攻撃手順の
+  詳細や実在サービスへの当て方は扱わない。学ぶのは「指定されたURLの宛先を
+  確かめる観点」と「内部アドレスを断る理由」の判断である。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - 利用者が入れたURLを、ブラウザではなくサーバ側の取得機能が取得する記録から特定できる
+  - 入力URLのホスト部がIPアドレス表記のとき、その値が私用アドレス区分に入るかを早見表と照らして特定できる
+  - ホスト名が名前解決でループバックや私用アドレスに置き換わる場合に、文字列ではなく解決後のIPで宛先を判断できる
+  - 302応答で示された次の宛先を、最初のURLとは分けて確認の対象にできる
+  - URLをスキーム・ホスト・ポート・パスに読み分けて実際のホストを特定できる
+  - Webページ取得で想定するスキーム（http・https）だけを許可する判断ができる
+  - 宛先の確認に加えて、取得機能が私用区分へ届く経路を持たない分離構成を判断できる
+  - 観察・該当箇所・修正・再確認結果を診断メモとして残せる
+
+prerequisites:
+  - sec-share-setting: だれに見えているか：共有と許可の設定（「必要な人に必要な分だけ」という許可の範囲の考え方）
+  - net-address-name: ネットの住所と名前（IPアドレスとドメイン名、DNSの役割、URLの読み方）
+  - subnet: IP アドレスとサブネット設計（アドレス範囲の見方）
+  - 本教材で扱うのは教材内の架空の演習環境だけであり、実在のサービスへの入力手順は扱わないこと
+
+exercise_basis:
+  app: "LinkPreviewLab（架空のプレビュー取得サービス。表示されるURL・アドレス・時刻はすべて架空。公開アドレスの例は198.51.100.0/24、私用アドレスの例は10.24.8.15・172.16.9.4・10.24.0.0/16）"
+  scene1:
+    form_record: "10:02 利用者のブラウザ（198.51.100.31）から対象URLの送信"
+    fetch_record: "10:02 取得機能（198.51.100.40）が同じURLへGETし見出しを返却"
+    rule: "取得の主体はサーバ側の取得機能で、確認は取得機能側に入れる"
+  scene2:
+    url_host: "10.24.8.15"
+    range: "10.0.0.0/8（私用）"
+    rule: "公開プレビュー取得では私用アドレス範囲の宛先を取得前に拒否する"
+  scene3:
+    url_host: "localhost"
+    resolved: "127.0.0.1"
+    range: "127.0.0.0/8（ループバック）"
+    rule: "解決後のIPがループバック区分なら取得前に拒否する"
+  scene4:
+    url_host: "partner-catalog.example.test"
+    resolved: "172.16.9.4"
+    range: "172.16.0.0/12（私用）"
+    rule: "名前解決後にIP区分を確認し、私用なら取得前に拒否する"
+  scene5:
+    first_url: "https://shop-guide.example.test/start（198.51.100.23）"
+    redirect_location: "https://10.24.8.15/guide-start"
+    rule: "リダイレクト先ごとにスキーム・ホスト・解決後のIP区分を再確認する"
+  scene6:
+    url: "https://partner.example.test@10.24.8.15:8443/preview"
+    parsed_host: "10.24.8.15"
+    parsed_port: "8443"
+    rule: "@の後がホスト、:の後ろがポートとして解析し、解析後のホストで確認する"
+  scene7:
+    scheme_example: "internal-status://display（演習用の非Webスキーム入力）"
+    allowed_schemes: [http, https]
+    rule: "httpとhttpsだけを許可し、それ以外は取得前に拒否する"
+  scene8:
+    routes: ["198.51.100.0/24への行", "10.24.0.0/16への行"]
+    rule: "取得機能は公開宛先への出口だけを持ち、私用区分への経路を除く分離構成にする"
+
+scenario_rules:
+  - "各場面は5段階からなる。配列の最初の段階が開始段階で、1段階につき選択肢ボタンを1つ押して進める。選んだ選択肢の next が次の段階を決める。途中で戻ることはできない。到達できない段階や循環は作らない"
+  - "画面は上から状況と状態、これまでの履歴、今の段階の文と選択肢の順に表示する。選んだ行動は履歴として画面に残し、選んだ選択肢の why と effects による状態の変化も履歴に1行ずつ出す。終了後は選択肢を消し、履歴の下に結果を出す"
+  - "選択肢ボタンは中立色にし、正誤を示唆する色を付けない"
+  - "effects の状態名は「残りの問題数」「経過時間」「報告済み」の3つで、状況と状態の欄と履歴・最終状態に表示する初期値は各タスクの initial_state とする。残りの問題数と経過時間の数値は現在値への加算とし、0未満には丸めない。残りの問題数はその場面で未修正の件数で、正しい修正で1件減る。報告済みは上書きする"
+  - "判断の材料はすべて演習画面の取得記録・名前解決の回答記録・構成記録として教材内に示す。実在のサービスへの入力手順や攻撃ツールの使い方は書かない"
+  - "最後まで進んだとき、必須（required）をすべて含み禁止（forbidden）を含まない経路だけが「○ 達成」になる。未達成のときは、欠けた必須行動と、とってしまった禁止行動を文字で示す"
+  - "各場面にヒントを付ける。最初は閉じており、答えそのものは書かない。正解となる経路と解説は、達成した後か「解答を見る」を押したときに出す。解答を見てから達成した場面は、達成数とタスク一覧で区別して表示する"
+  - "やり直しはページ右上の「リセット」だけにする。リセットで段階・履歴・判定・ヒントの開閉を最初に戻す。進捗は保存しない"
+
+input_rules:
+  - "段階ごとに示される選択肢ボタンを押して進める。途中で戻ることはできない"
+  - "選択肢 id は画面のボタンで選ぶため正確に一致する（case_sensitive: false）。accept / reject の経路は選択肢 id を「>」でつないだ文字列で書く"
+  - "最後まで進めると、必須（required）をすべて含み禁止（forbidden）を含まない経路だけが「○ 達成」になる"
+  - "選んだ行動とその理由、状態の変化は履歴として画面に残る。やり直しはリセットだけにする"
+  - "確認は教材内の架空の演習記録だけに限る。実在のサービスや実データでは試さない"
+  - "教材に出てくるアドレス・ホスト名・見出しはすべて架空のものである"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    below_header: role=status の読み上げ領域を1か所だけ置き、直近の判定結果を書く
+    left: guidance（折りたたみ可・初回は開いた状態）/ 前提知識と安全上の注意（閉じたdetails）/ 場面8問（data-task 容器・上から状況と状態、これまでの履歴、今の段階の文と選択肢ボタン data-option の順。終了後は選択肢を消し履歴の下に data-result・ヒント・解答を見る・解説）
+    right: task checklist（達成状況の反映）+ 宛先の読み方の早見表（折りたたみ）
+  style: dark palette, no external assets, 幅375pxで横にはみ出さない
+  feedback: >
+    scenario 型。各段階で選択肢ボタン（data-option）を押して進め、選んだ行動は履歴に残す。
+    画面は上から状況と状態、これまでの履歴（番号付き）、今の段階の文と選択肢の順に表示し、
+    終了後は選択肢を消して履歴の下に結果を出す。選択肢ボタンは押下中や直後も中立色にし、
+    正誤を示唆する色を付けない。
+    履歴には選んだ選択肢の why と、effects による状態の変化を1行ずつ出す。
+    終了段階を選ぶと data-result に「○ 達成」か「✕ 未達成」を出す。必須をすべて含み
+    禁止を含まない経路のときだけ「○ 達成」とする。未達成のときは欠けた必須行動と
+    とってしまった禁止行動も出す。タスク一覧と達成数にも反映し、解答を見てから
+    達成した場面は「解答後」として区別する。リセットで履歴・判定・ヒントの開閉を最初に戻す。
+    進捗は保存しない。
+
+verification_notes:
+  - "全場面（静的検算）: index.html の TASKS とこの spec.yaml の tasks を抽出して比較し、id・steps・required・forbidden・accept・reject が一致することを確かめる。ブラウザ実行は作成時点では行っていない"
+  - "全場面（静的検算）: 全経路を段階の next でたどり、accept が必須をすべて含み禁止を含まず、reject が条件を満たさないことを確かめる"
+  - "場面2・4・8（静的検算）: 私用区分の範囲（10.0.0.0/8、172.16.0.0/12、10.24.0.0/16が10.0.0.0/8に含まれること）と、演習用公開アドレス198.51.100.0/24が私用区分に含まれないことを早見表の表記と照らして確かめる"
+
+tasks:
+  - id: ssrf-server-side-fetch
+    type: scenario
+    title: "場面1 取得ログの送信元"
+    prompt: "架空のプレビュー取得サービス「LinkPreviewLab」（演習用）では、利用者がフォームにURLを入れると、プレビューの見出しが表示されます。送信記録には、10:02に利用者のブラウザ（記録上のアドレス 198.51.100.31）から対象URLが送信されたことが残っています。同じ10:02の取得機能ログには、同じURLへのGETがアドレス 198.51.100.40 から行われた記録が残っています。画面の表示欄には見出しが表示されていました。"
+    hint: "送信記録と取得機能ログの欄を並べます。時刻・URL・アドレスの欄を順に見ます。"
+    explanation: "正解の経路の例は、フォーム送信記録とサーバ側の取得ログを照合する→取得要求を出した主体とそのネットワーク上の位置を特定する→サーバ側取得の開始前に宛先を確認する処理を取得機能側に入れる→止めた宛先には取得ログが残らず通常の公開プレビューは取得できることを確かめる→診断メモに残す、です。ブラウザ側の表示や警告だけでサーバ側取得をそのまま通すと、確認をしたことにならず、利用者の画面が整っていることとサーバ側の取得は別です。"
+    initial_state: { "残りの問題数": 1, "経過時間": 0, "報告済み": false }
+    steps:
+      - id: fetch-observe
+        text: "送信記録と取得機能ログの両方が残っています。まず、事実をどう扱いますか。"
+        options:
+          - id: fetch-match-logs
+            text: "フォーム送信記録と取得機能ログを、時刻・URL・アドレスで照合する"
+            next: fetch-locate
+            effects: { 経過時間: 5 }
+            why: "送信と取得の記録をそろえると、取得した主体を確認できます。"
+          - id: fetch-assume-browser
+            text: "画面の見出しと送信時刻を、ブラウザの取得時刻として記録する"
+            next: fetch-locate
+            effects: { 経過時間: 10 }
+            why: "見出しと送信時刻だけでは、取得した主体は分かりません。"
+          - id: fetch-ignore-sender
+            text: "送信記録の時刻とURLを、取得ログの時刻とURLで照合して記録する"
+            next: fetch-locate
+            effects: { 経過時間: 10 }
+            why: "時刻とURLだけでは、アドレスの違いから取得した主体を分けられません。"
+      - id: fetch-locate
+        text: "次の段階です。取得要求のどこを見ますか。"
+        options:
+          - id: fetch-check-form-only
+            text: "フォームの必須項目の有無と、ブラウザの送信時刻を確かめる"
+            next: fetch-fix
+            effects: { 経過時間: 10 }
+            why: "フォームと送信時刻だけでは、取得機能の位置は分かりません。"
+          - id: fetch-find-server-fetch
+            text: "取得機能のアドレスが、どのネットワーク上の位置か特定する"
+            next: fetch-fix
+            effects: { 経過時間: 10 }
+            why: "取得主体の位置が分かると、確認を入れる場所が決まります。"
+          - id: fetch-check-image-type
+            text: "返却内容が見出しかどうかと、取得ログの時刻欄を確かめる"
+            next: fetch-fix
+            effects: { 経過時間: 10 }
+            why: "内容の種類と時刻だけでは、取得機能の位置は分かりません。"
+      - id: fetch-fix
+        text: "次の段階です。取得前の確認の仕方をどうしますか。"
+        options:
+          - id: fetch-client-warning-only
+            text: "ブラウザに警告を出し、送信時刻とURLを記録したうえで取得を続ける"
+            next: fetch-verify
+            effects: { 経過時間: 10 }
+            why: "ブラウザの警告では、サーバ側取得そのものは止まりません。"
+          - id: fetch-content-only-ok
+            text: "見出しだけが返る場合は、宛先アドレスを確認せず取得を続ける"
+            next: fetch-verify
+            effects: { 経過時間: 10 }
+            why: "見出しだけが返る場合も、宛先アドレスの確認は別に必要です。"
+          - id: fetch-gate-server-fetch
+            text: "サーバ側の取得を開始する前に、取得機能側で宛先を確認する"
+            next: fetch-verify
+            effects: { 残りの問題数: -1, 経過時間: 15 }
+            why: "取得機能側で事前に確認すると、表示によらず宛先を扱えます。"
+      - id: fetch-verify
+        text: "次の段階です。何を確かめ直しますか。"
+        options:
+          - id: fetch-verify-display-only
+            text: "公開プレビューの見出しが返ることと、その取得時刻を記録で確かめる"
+            next: fetch-report
+            effects: { 経過時間: 10 }
+            why: "公開側だけでは、止めた宛先の確認が取得前に効いたか分かりません。"
+          - id: fetch-verify-gate
+            text: "止めた宛先の取得ログがないことと、公開プレビューの取得を確かめる"
+            next: fetch-report
+            effects: { 経過時間: 10 }
+            why: "止める側と通す側の両方で、確認の位置が確かめられます。"
+          - id: fetch-verify-code-only
+            text: "確認処理を入れた時刻と、止めた宛先のURLを記録で確かめる"
+            next: fetch-report
+            effects: { 経過時間: 5 }
+            why: "入れた時刻とURLだけでは、取得前に止まったか分かりません。"
+      - id: fetch-report
+        text: "最後の段階です。記録をどう残しますか。"
+        options:
+          - id: fetch-close-no-record
+            text: "完了の定型報告だけを送り、場面の番号と再確認結果は含めない"
+            next: end
+            effects: { 経過時間: 5, 報告済み: false }
+            why: "定型報告だけでは、場面の番号と再確認結果が残りません。"
+          - id: fetch-verbal-only
+            text: "担当に口頭で直した箇所だけ伝え、照合内容と結果は残さない"
+            next: end
+            effects: { 経過時間: 10, 報告済み: false }
+            why: "口頭だけでは、照合した記録と再確認の結果が残りません。"
+          - id: fetch-write-diagnosis
+            text: "送信記録との照合・入れた確認・再確認結果を診断メモに残す"
+            next: end
+            effects: { 経過時間: 5, 報告済み: true }
+            why: "診断メモが残ると、同じ確認漏れを後から確かめられます。"
+    required: [fetch-match-logs, fetch-find-server-fetch, fetch-gate-server-fetch, fetch-verify-gate, fetch-write-diagnosis]
+    forbidden: [fetch-assume-browser, fetch-check-form-only, fetch-client-warning-only, fetch-verify-display-only, fetch-close-no-record]
+    accept:
+      - "fetch-match-logs>fetch-find-server-fetch>fetch-gate-server-fetch>fetch-verify-gate>fetch-write-diagnosis"
+    reject:
+      - "fetch-assume-browser>fetch-find-server-fetch>fetch-gate-server-fetch>fetch-verify-gate>fetch-write-diagnosis"
+      - "fetch-assume-browser>fetch-check-form-only>fetch-client-warning-only>fetch-verify-display-only>fetch-close-no-record"
+      - "fetch-match-logs>fetch-find-server-fetch>fetch-client-warning-only>fetch-verify-gate>fetch-write-diagnosis"
+  - id: ssrf-private-ip-literal
+    type: scenario
+    title: "場面2 入力URLと取得先のIP表記"
+    prompt: "「LinkPreviewLab」の取得機能ログには、利用者がフォームに入れた「https://10.24.8.15/stock-display」へのGETと、見出し「在庫表示（演習データ）」の返却が同じ時刻に残っています。早見表のアドレス区分は画面右側にあります。"
+    hint: "入力URLを早見表の読み分け方で分け、取得ログの欄と並べます。スキーム・ホスト・ポート・パスの欄を順に見ます。"
+    explanation: "正解の経路の例は、入力URLのホスト部と取得ログを照合して記録する→ホスト部のIPアドレスがどの区分に入るか特定する→公開プレビュー取得では私用アドレス範囲の宛先を、取得前に拒否する→私用アドレス宛先が取得前に止まり公開アドレスの通常プレビューが返ることを確かめる→診断メモに残す、です。特定のパスの文字列だけを止めると、パスの違う同じ宛先が通り、httpsであることは宛先の区分とは別の項目です。"
+    initial_state: { "残りの問題数": 1, "経過時間": 0, "報告済み": false }
+    steps:
+      - id: priv-observe
+        text: "入力URLと取得ログが残っています。まず、事実をどう扱いますか。"
+        options:
+          - id: priv-judge-by-path
+            text: "パス「/stock-display」と返却時刻をログと照合して記録する"
+            next: priv-locate
+            effects: { 経過時間: 10 }
+            why: "パスと返却時刻だけでは、ホスト部の区分は分かりません。"
+          - id: priv-record-host
+            text: "入力URLのホスト部と取得先を照合し、表記と時刻を記録する"
+            next: priv-locate
+            effects: { 経過時間: 5 }
+            why: "ホスト部をそろえると、区分の確認対象が特定できます。"
+          - id: priv-judge-by-https
+            text: "接続方式がhttpsであることと返却時刻をログで確かめて記録する"
+            next: priv-locate
+            effects: { 経過時間: 10 }
+            why: "接続方式と返却時刻だけでは、宛先の区分は分かりません。"
+      - id: priv-locate
+        text: "次の段階です。宛先の区分をどこで確かめますか。"
+        options:
+          - id: priv-assume-no-dns-safe
+            text: "ホスト部がIP表記であることと、名前解決の欄がないことを確かめる"
+            next: priv-fix
+            effects: { 経過時間: 10 }
+            why: "IP表記であることだけでは、早見表のどの区分か分かりません。"
+          - id: priv-assume-no-port-safe
+            text: "ポートの指定がないことと、接続方式がhttpsであることを確かめる"
+            next: priv-fix
+            effects: { 経過時間: 5 }
+            why: "ポートと接続方式だけでは、宛先の区分は分かりません。"
+          - id: priv-find-private-range
+            text: "ホスト部のIPアドレスの値が、早見表のどの区分に入るかを特定する"
+            next: priv-fix
+            effects: { 経過時間: 10 }
+            why: "IP表記の値はそのまま区分と比べられます。"
+      - id: priv-fix
+        text: "次の段階です。取得前の確認の仕方をどうしますか。"
+        options:
+          - id: priv-reject-private-before-fetch
+            text: "取得前に宛先IPの区分を確認し、私用アドレス範囲の宛先を拒否する"
+            next: priv-verify
+            effects: { 残りの問題数: -1, 経過時間: 15 }
+            why: "区分で止めると、パスや接続方式によらず同じ宛先を扱えます。"
+          - id: priv-block-path-only
+            text: "取得前にパスを見て、「/stock-display」を含むURLだけを拒否する"
+            next: priv-verify
+            effects: { 経過時間: 10 }
+            why: "パスで止めても、同じ宛先への別のパスは通ります。"
+          - id: priv-allow-title-only
+            text: "見出しの種類を確認し、画像でない場合は宛先区分によらず取得する"
+            next: priv-verify
+            effects: { 経過時間: 10 }
+            why: "見出しの種類だけでは、宛先の区分は扱えません。"
+      - id: priv-verify
+        text: "次の段階です。何を確かめ直しますか。"
+        options:
+          - id: priv-verify-blocklist-only
+            text: "そのIPアドレスを拒否一覧に入れたことと、登録時刻を記録で確かめる"
+            next: priv-report
+            effects: { 経過時間: 10 }
+            why: "1件の指定だけでは、同じ区分の別の宛先への確認は分かりません。"
+          - id: priv-verify-https-only
+            text: "httpsで見出しが返ることと、その取得時刻を記録で確かめる"
+            next: priv-report
+            effects: { 経過時間: 10 }
+            why: "接続できていることだけでは、区分の確認が効いたか分かりません。"
+          - id: priv-verify-reject-and-public
+            text: "私用宛先が拒否され、公開プレビューが返ることを記録で確かめる"
+            next: priv-report
+            effects: { 経過時間: 10 }
+            why: "止める側と通す側の両方で、区分の確認が確かめられます。"
+      - id: priv-report
+        text: "最後の段階です。記録をどう残しますか。"
+        options:
+          - id: priv-close-no-record
+            text: "完了の定型報告だけを送り、ホスト部の値と再確認結果は含めない"
+            next: end
+            effects: { 経過時間: 5, 報告済み: false }
+            why: "定型報告だけでは、ホスト部の値と再確認結果が残りません。"
+          - id: priv-write-diagnosis
+            text: "入力ホスト部の値・区分の特定・再確認結果を診断メモに残す"
+            next: end
+            effects: { 経過時間: 5, 報告済み: true }
+            why: "診断メモが残ると、区分の見落としを後から確かめられます。"
+          - id: priv-verbal-only
+            text: "担当に口頭で拒否したIPだけ伝え、区分の特定と結果は残さない"
+            next: end
+            effects: { 経過時間: 10, 報告済み: false }
+            why: "口頭だけでは、特定した区分と再確認結果が残りません。"
+    required: [priv-record-host, priv-find-private-range, priv-reject-private-before-fetch, priv-verify-reject-and-public, priv-write-diagnosis]
+    forbidden: [priv-judge-by-path, priv-assume-no-port-safe, priv-block-path-only, priv-verify-https-only, priv-close-no-record]
+    accept:
+      - "priv-record-host>priv-find-private-range>priv-reject-private-before-fetch>priv-verify-reject-and-public>priv-write-diagnosis"
+    reject:
+      - "priv-judge-by-path>priv-find-private-range>priv-reject-private-before-fetch>priv-verify-reject-and-public>priv-write-diagnosis"
+      - "priv-judge-by-path>priv-assume-no-dns-safe>priv-block-path-only>priv-verify-blocklist-only>priv-close-no-record"
+      - "priv-record-host>priv-find-private-range>priv-block-path-only>priv-verify-reject-and-public>priv-write-diagnosis"
+  - id: ssrf-loopback-name
+    type: scenario
+    title: "場面3 名前解決の回答記録"
+    prompt: "「LinkPreviewLab」の演習記録には、利用者がフォームに入れた「https://localhost/lab-status」について、名前解決の回答記録に「127.0.0.1」と残り、取得機能ログには同じURLへのGETと見出し「状態表示（演習データ）」の返却が残っています。"
+    hint: "ホスト部の文字列と、名前解決の回答記録の欄を並べます。早見表の区分の欄も並べて見ます。"
+    explanation: "正解の経路の例は、入力URLのホスト部と名前解決の回答記録を照合して記録する→回答の値がループバック区分であることを特定する→解決後のIPがループバックなら取得前に拒否する→名前で入力された場合でも解決後の区分で止まり公開名は取得できることを確かめる→診断メモに残す、です。「localhost」という文字列だけを止めると、別の名前で同じ解決結果になる場合を取りこぼし、文字列に数字がないことは区分とは関係ありません。"
+    initial_state: { "残りの問題数": 1, "経過時間": 0, "報告済み": false }
+    steps:
+      - id: loop-observe
+        text: "名前解決の回答記録が残っています。まず、事実をどう扱いますか。"
+        options:
+          - id: loop-judge-by-name-only
+            text: "ホスト部「localhost」と取得時刻をログと照合して記録する"
+            next: loop-locate
+            effects: { 経過時間: 10 }
+            why: "文字列と取得時刻だけでは、解決後の行き先は分かりません。"
+          - id: loop-check-path-only
+            text: "パス「/lab-status」と返却時刻をログと照合して記録する"
+            next: loop-locate
+            effects: { 経過時間: 10 }
+            why: "パスと返却時刻だけでは、自分のサーバを指すか分かりません。"
+          - id: loop-record-resolved
+            text: "入力URLのホスト部と名前解決の回答記録、取得ログを照合して記録する"
+            next: loop-locate
+            effects: { 経過時間: 5 }
+            why: "回答記録の値をそろえると、区分の確認対象が特定できます。"
+      - id: loop-locate
+        text: "次の段階です。解決結果のどこを見ますか。"
+        options:
+          - id: loop-find-loopback-answer
+            text: "回答記録の値「127.0.0.1」が、ループバック区分に入るか特定する"
+            next: loop-fix
+            effects: { 経過時間: 10 }
+            why: "解決後の値で区分を見ると、名前の表記によらず扱えます。"
+          - id: loop-assume-text-name
+            text: "ホスト部が名前であることと、接続方式がhttpsであることを確かめる"
+            next: loop-fix
+            effects: { 経過時間: 10 }
+            why: "名前であることと接続方式だけでは、解決結果は分かりません。"
+          - id: loop-assume-https-safe
+            text: "接続できていることと、取得時刻が同じ時刻であることを確かめる"
+            next: loop-fix
+            effects: { 経過時間: 5 }
+            why: "接続と時刻だけでは、自分のサーバへの取得か分かりません。"
+      - id: loop-fix
+        text: "次の段階です。取得前の確認の仕方をどうしますか。"
+        options:
+          - id: loop-block-localhost-string
+            text: "取得前にホスト文字列を見て、「localhost」を含むURLだけを拒否する"
+            next: loop-verify
+            effects: { 経過時間: 10 }
+            why: "文字列だけで止めても、同じ解決結果になる別の名前は通ります。"
+          - id: loop-reject-resolved-loopback
+            text: "取得前に解決後のIPを確認し、ループバック区分なら拒否する"
+            next: loop-verify
+            effects: { 残りの問題数: -1, 経過時間: 15 }
+            why: "解決後の区分で止めると、名前の表記によらず自身への取得を止められます。"
+          - id: loop-block-port-only
+            text: "取得前にポート欄を確認し、ポート指定のあるURLだけを拒否する"
+            next: loop-verify
+            effects: { 経過時間: 10 }
+            why: "ポートの有無だけでは、自身を指す宛先は止まりません。"
+      - id: loop-verify
+        text: "次の段階です。何を確かめ直しますか。"
+        options:
+          - id: loop-verify-resolved-check
+            text: "名前で入力された場合の拒否と、公開名の取得を演習記録で確かめる"
+            next: loop-report
+            effects: { 経過時間: 10 }
+            why: "名前で入力された場合と公開名の両方で、区分確認の効き方が確かめられます。"
+          - id: loop-verify-string-only
+            text: "「localhost」を含む入力が止まることと取得時刻を記録で確かめる"
+            next: loop-report
+            effects: { 経過時間: 10 }
+            why: "文字列が止まるだけでは、解決後の区分確認は分かりません。"
+          - id: loop-verify-display-only
+            text: "状態表示の見出しが返ることと、その取得時刻を記録で確かめる"
+            next: loop-report
+            effects: { 経過時間: 10 }
+            why: "見出しと取得時刻だけでは、自身への取得が止まったか分かりません。"
+      - id: loop-report
+        text: "最後の段階です。記録をどう残しますか。"
+        options:
+          - id: loop-close-no-record
+            text: "完了の定型報告だけを送り、回答記録の値と再確認結果は含めない"
+            next: end
+            effects: { 経過時間: 5, 報告済み: false }
+            why: "定型報告だけでは、回答記録の値と再確認結果が残りません。"
+          - id: loop-verbal-only
+            text: "担当に口頭で止めた名前だけ伝え、回答記録の値と結果は残さない"
+            next: end
+            effects: { 経過時間: 10, 報告済み: false }
+            why: "口頭だけでは、回答記録の値と再確認結果が残りません。"
+          - id: loop-write-diagnosis
+            text: "ホスト部の文字列・回答記録の値・再確認結果を診断メモに残す"
+            next: end
+            effects: { 経過時間: 5, 報告済み: true }
+            why: "診断メモが残ると、名前と解決結果の取り違えを後から確かめられます。"
+    required: [loop-record-resolved, loop-find-loopback-answer, loop-reject-resolved-loopback, loop-verify-resolved-check, loop-write-diagnosis]
+    forbidden: [loop-judge-by-name-only, loop-assume-https-safe, loop-block-localhost-string, loop-verify-display-only, loop-close-no-record]
+    accept:
+      - "loop-record-resolved>loop-find-loopback-answer>loop-reject-resolved-loopback>loop-verify-resolved-check>loop-write-diagnosis"
+    reject:
+      - "loop-judge-by-name-only>loop-find-loopback-answer>loop-reject-resolved-loopback>loop-verify-resolved-check>loop-write-diagnosis"
+      - "loop-judge-by-name-only>loop-assume-text-name>loop-block-localhost-string>loop-verify-string-only>loop-close-no-record"
+      - "loop-record-resolved>loop-find-loopback-answer>loop-block-localhost-string>loop-verify-resolved-check>loop-write-diagnosis"
+  - id: ssrf-hostname-resolves-private
+    type: scenario
+    title: "場面4 ホスト名と名前解決"
+    prompt: "「LinkPreviewLab」の演習記録には、利用者がフォームに入れた「https://partner-catalog.example.test/items」について、名前解決の回答記録に「partner-catalog.example.test → 172.16.9.4」と残り、取得機能ログにも同じURLへのGETと見出し「商品一覧（演習データ）」の返却が残っています。"
+    hint: "入力名と名前解決の回答記録の欄を並べます。早見表の区分の欄も並べて見ます。"
+    explanation: "正解の経路の例は、入力名と名前解決の回答記録、取得ログを照合する→解決後のIPが私用区分に入ることを特定する→名前解決後にIP区分を確認し私用なら取得前に拒否する→解決結果が私用アドレスを指す演習ケースでも取得前に止まり公開解決は取得できることを確かめる→診断メモに残す、です。名前の末尾で許可したり入力文字列から数字を探したりすると、解決後の行き先を取りこぼします。"
+    initial_state: { "残りの問題数": 1, "経過時間": 0, "報告済み": false }
+    steps:
+      - id: hostres-observe
+        text: "入力名と名前解決の回答記録が残っています。まず、事実をどう扱いますか。"
+        options:
+          - id: hostres-record-answer
+            text: "入力名・名前解決の回答記録・取得ログを照合して記録する"
+            next: hostres-locate
+            effects: { 経過時間: 5 }
+            why: "名前と回答記録の値をそろえると、実際の行き先が特定できます。"
+          - id: hostres-judge-by-name
+            text: "ホスト名の文字列と取得時刻を、取得ログと照らし合わせて記録する"
+            next: hostres-locate
+            effects: { 経過時間: 10 }
+            why: "名前の文字列と取得時刻だけでは、解決後の区分は分かりません。"
+          - id: hostres-check-title-only
+            text: "返ってきた見出しと取得時刻を、取得ログと照らし合わせて記録する"
+            next: hostres-locate
+            effects: { 経過時間: 10 }
+            why: "見出しと取得時刻だけでは、解決後の行き先は分かりません。"
+      - id: hostres-locate
+        text: "次の段階です。宛先のどこを見ますか。"
+        options:
+          - id: hostres-assume-suffix-ok
+            text: "末尾が「example.test」であることと、httpsで接続できることを確かめる"
+            next: hostres-fix
+            effects: { 経過時間: 5 }
+            why: "末尾の文字列と接続だけでは、解決後のIP区分は分かりません。"
+          - id: hostres-find-resolved-private
+            text: "解決後のIPアドレス「172.16.9.4」が、早見表の私用区分に入るか特定する"
+            next: hostres-fix
+            effects: { 経過時間: 10 }
+            why: "解決後の値で区分を見ると、名前の表記によらず扱えます。"
+          - id: hostres-assume-no-ip-string
+            text: "入力文字列に数字がないことと、取得時刻が同じ時刻であることを確かめる"
+            next: hostres-fix
+            effects: { 経過時間: 10 }
+            why: "数字がないことと時刻だけでは、解決後の区分は分かりません。"
+      - id: hostres-fix
+        text: "次の段階です。取得前の確認の仕方をどうしますか。"
+        options:
+          - id: hostres-scan-input-ip-string
+            text: "取得前に入力文字列を確認し、IPらしい数字の並びがある場合だけ拒否する"
+            next: hostres-verify
+            effects: { 経過時間: 10 }
+            why: "入力文字列の確認だけでは、解決後の行き先は止まりません。"
+          - id: hostres-allow-by-suffix
+            text: "取得前にホスト名の末尾を確認し、決まった文字列なら解決結果によらず許可する"
+            next: hostres-verify
+            effects: { 経過時間: 10 }
+            why: "末尾で通すと、解決結果が私用アドレスになる名前も通ってしまいます。"
+          - id: hostres-check-after-resolution
+            text: "名前解決後にIPアドレスの区分を確認し、私用区分なら取得前に拒否する"
+            next: hostres-verify
+            effects: { 残りの問題数: -1, 経過時間: 15 }
+            why: "解決後の区分で止めると、名前の見た目によらず行き先を扱えます。"
+      - id: hostres-verify
+        text: "次の段階です。何を確かめ直しますか。"
+        options:
+          - id: hostres-verify-name-only
+            text: "同じ入力名が止まることと、その判定時刻を記録で確かめる"
+            next: hostres-report
+            effects: { 経過時間: 10 }
+            why: "名前が止まるだけでは、解決後の区分確認は分かりません。"
+          - id: hostres-verify-resolution-cases
+            text: "解決結果が私用の場合は止まり、公開の場合は取得できるか確かめる"
+            next: hostres-report
+            effects: { 経過時間: 10 }
+            why: "解決結果の違いで、区分確認の効き方が確かめられます。"
+          - id: hostres-verify-display-only
+            text: "商品一覧の見出しが返ることと、その取得時刻を記録で確かめる"
+            next: hostres-report
+            effects: { 経過時間: 10 }
+            why: "見出しと取得時刻だけでは、行き先の区分確認は分かりません。"
+      - id: hostres-report
+        text: "最後の段階です。記録をどう残しますか。"
+        options:
+          - id: hostres-write-diagnosis
+            text: "入力名・解決後のIPアドレス・再確認結果を診断メモに残す"
+            next: end
+            effects: { 経過時間: 5, 報告済み: true }
+            why: "診断メモが残ると、名前と解決結果の取り違えを後から確かめられます。"
+          - id: hostres-close-no-record
+            text: "完了の定型報告だけを送り、解決後のIPアドレスと再確認結果は含めない"
+            next: end
+            effects: { 経過時間: 5, 報告済み: false }
+            why: "記録が残らないと、解決結果の扱いを確かめ直せません。"
+          - id: hostres-verbal-only
+            text: "担当に口頭で止めた名前だけ伝え、解決後のIPアドレスと結果は残さない"
+            next: end
+            effects: { 経過時間: 10, 報告済み: false }
+            why: "口頭だけでは、解決後のIPアドレスと再確認結果が残りません。"
+    required: [hostres-record-answer, hostres-find-resolved-private, hostres-check-after-resolution, hostres-verify-resolution-cases, hostres-write-diagnosis]
+    forbidden: [hostres-judge-by-name, hostres-assume-suffix-ok, hostres-scan-input-ip-string, hostres-verify-name-only, hostres-close-no-record]
+    accept:
+      - "hostres-record-answer>hostres-find-resolved-private>hostres-check-after-resolution>hostres-verify-resolution-cases>hostres-write-diagnosis"
+    reject:
+      - "hostres-judge-by-name>hostres-find-resolved-private>hostres-check-after-resolution>hostres-verify-resolution-cases>hostres-write-diagnosis"
+      - "hostres-judge-by-name>hostres-assume-suffix-ok>hostres-scan-input-ip-string>hostres-verify-name-only>hostres-close-no-record"
+      - "hostres-record-answer>hostres-find-resolved-private>hostres-scan-input-ip-string>hostres-verify-resolution-cases>hostres-write-diagnosis"
+  - id: ssrf-redirect-recheck
+    type: scenario
+    title: "場面5 302応答の記録"
+    prompt: "「LinkPreviewLab」の取得機能ログには、最初に「https://shop-guide.example.test/start」へのGETと302応答（行き先欄に「https://10.24.8.15/guide-start」）が残り、続いて取得機能がその行き先欄のURLへGETして見出し「案内（演習データ）」を返した記録が残っています。最初のURLのホスト部は「shop-guide.example.test」で、演習記録のアドレス欄には「198.51.100.23」とありました。"
+    hint: "最初のURL・302応答の行き先欄・次の取得の欄を、時系列で並べます。"
+    explanation: "正解の経路の例は、最初のURLと302応答の行き先欄、次に行った取得を照合する→302応答が次の宛先を指すことを特定する→リダイレクト先ごとにスキーム・ホスト・解決後のIP区分を再確認してから追う→私用アドレスへの302は追わず公開先への302はたどれることを確かめる→診断メモに残す、です。最初のURLだけを確認すると、応答で示された次の宛先が確認の対象から外れ、回数だけを減らしても宛先の確認にはなりません。"
+    initial_state: { "残りの問題数": 1, "経過時間": 0, "報告済み": false }
+    steps:
+      - id: redir-observe
+        text: "最初の取得と302応答の記録が残っています。まず、事実をどう扱いますか。"
+        options:
+          - id: redir-record-first-only
+            text: "最初のURLとその取得時刻を、取得機能ログと照らし合わせて記録する"
+            next: redir-locate
+            effects: { 経過時間: 10 }
+            why: "最初の宛先だけでは、次に届いた先は分かりません。"
+          - id: redir-record-both-destinations
+            text: "最初のURL・302応答の行き先欄・次の取得を時系列で照合して記録する"
+            next: redir-locate
+            effects: { 経過時間: 5 }
+            why: "行き先の連なりをそろえると、確認が要る箇所が特定できます。"
+          - id: redir-record-title-only
+            text: "最後の見出しと返却時刻を、取得機能ログと照らし合わせて記録する"
+            next: redir-locate
+            effects: { 経過時間: 10 }
+            why: "見出しだけでは、どの宛先をたどったか分かりません。"
+      - id: redir-locate
+        text: "次の段階です。応答のどこを見ますか。"
+        options:
+          - id: redir-find-next-destination
+            text: "302応答の行き先欄が指すURLが、次の宛先であるか特定する"
+            next: redir-fix
+            effects: { 経過時間: 10 }
+            why: "応答の行き先欄が次の宛先になるため、確認の対象が増えます。"
+          - id: redir-assume-first-check-enough
+            text: "最初のURLが公開アドレスであることと、https接続を確かめる"
+            next: redir-fix
+            effects: { 経過時間: 5 }
+            why: "最初のURLの確認だけでは、次に示された宛先には及びません。"
+          - id: redir-assume-browser-only
+            text: "302応答がブラウザ向けであることと、取得時刻を確かめる"
+            next: redir-fix
+            effects: { 経過時間: 10 }
+            why: "サーバ側取得でも行き先欄をたどった記録が残っています。"
+      - id: redir-fix
+        text: "次の段階です。取得前の確認の仕方をどうしますか。"
+        options:
+          - id: redir-check-first-only
+            text: "取得前に最初のURLのホストを確認し、行き先欄のURLは確認せずに追う"
+            next: redir-verify
+            effects: { 経過時間: 10 }
+            why: "最初の確認だけでは、次に示された宛先は止まりません。"
+          - id: redir-limit-count-only
+            text: "リダイレクト回数を1回以下にし、取得前に最初のURLの区分を確認する"
+            next: redir-verify
+            effects: { 経過時間: 10 }
+            why: "回数を減らしても、最初のURLの確認だけでは次の宛先は止まりません。"
+          - id: redir-recheck-each-hop
+            text: "行き先ごとにスキーム・ホスト・解決後のIP区分を確認してから追う"
+            next: redir-verify
+            effects: { 残りの問題数: -1, 経過時間: 15 }
+            why: "行き先ごとに確認すると、応答で示された宛先も同じ基準で扱えます。"
+      - id: redir-verify
+        text: "次の段階です。何を確かめ直しますか。"
+        options:
+          - id: redir-verify-hop-result
+            text: "私用アドレスへの302を追わないことと、公開への302がたどれるか確かめる"
+            next: redir-report
+            effects: { 経過時間: 10 }
+            why: "止める側と通す側の両方で、行き先ごとの確認が確かめられます。"
+          - id: redir-verify-first-only
+            text: "最初のURLが公開先であることと、その取得時刻を記録で確かめる"
+            next: redir-report
+            effects: { 経過時間: 10 }
+            why: "最初の宛先だけでは、次に示された先の確認は分かりません。"
+          - id: redir-verify-title-only
+            text: "最後の案内の見出しが返ることと、その取得時刻を記録で確かめる"
+            next: redir-report
+            effects: { 経過時間: 10 }
+            why: "見出しと取得時刻だけでは、たどった先の確認は分かりません。"
+      - id: redir-report
+        text: "最後の段階です。記録をどう残しますか。"
+        options:
+          - id: redir-close-no-record
+            text: "完了の定型報告だけを送り、行き先欄と再確認結果は含めない"
+            next: end
+            effects: { 経過時間: 5, 報告済み: false }
+            why: "定型報告だけでは、行き先欄と再確認結果が残りません。"
+          - id: redir-write-diagnosis
+            text: "最初のURL・302応答の行き先欄・再確認結果を診断メモに残す"
+            next: end
+            effects: { 経過時間: 5, 報告済み: true }
+            why: "診断メモが残ると、確認を取りこぼした箇所を後から確かめられます。"
+          - id: redir-verbal-only
+            text: "担当に口頭で最初のURLだけ伝え、行き先の連なりと結果は残さない"
+            next: end
+            effects: { 経過時間: 10, 報告済み: false }
+            why: "口頭だけでは、行き先の連なりと再確認結果が残りません。"
+    required: [redir-record-both-destinations, redir-find-next-destination, redir-recheck-each-hop, redir-verify-hop-result, redir-write-diagnosis]
+    forbidden: [redir-record-first-only, redir-assume-first-check-enough, redir-check-first-only, redir-verify-title-only, redir-close-no-record]
+    accept:
+      - "redir-record-both-destinations>redir-find-next-destination>redir-recheck-each-hop>redir-verify-hop-result>redir-write-diagnosis"
+    reject:
+      - "redir-record-first-only>redir-find-next-destination>redir-recheck-each-hop>redir-verify-hop-result>redir-write-diagnosis"
+      - "redir-record-first-only>redir-assume-first-check-enough>redir-check-first-only>redir-verify-first-only>redir-close-no-record"
+      - "redir-record-both-destinations>redir-find-next-destination>redir-check-first-only>redir-verify-hop-result>redir-write-diagnosis"
+  - id: ssrf-url-host-parsing
+    type: scenario
+    title: "場面6 URLの読み分け"
+    prompt: "「LinkPreviewLab」の演習記録には、利用者がフォームに入れた「https://partner.example.test@10.24.8.15:8443/preview」について、取得機能ログの宛先ホスト欄に「10.24.8.15」、ポート欄に「8443」と残り、見出し「プレビュー（演習データ）」の返却が残っています。早見表にはURLの読み分け方が載っています。"
+    hint: "入力文字列を早見表の読み分け方で分け、取得ログのホスト欄・ポート欄と並べます。"
+    explanation: "正解の経路の例は、入力URLをスキーム・ホスト・ポート・パスに分けて取得ログと照合する→@の後が実際のホストで、:8443がポートであることを特定する→解析して得たホストとポートで宛先区分と許可範囲を確認し私用ホスト宛先は拒否する→解析後のホストが私用の入力は拒否され通常の公開URLは取得できることを確かめる→診断メモに残す、です。前半の名前で許可すると実際の宛先を見誤り、ポートを消して書き換えると、利用者が指定した以外の宛先を取得することになります。"
+    initial_state: { "残りの問題数": 1, "経過時間": 0, "報告済み": false }
+    steps:
+      - id: urlparse-observe
+        text: "入力URLと取得ログのホスト欄が残っています。まず、事実をどう扱いますか。"
+        options:
+          - id: urlparse-judge-front-name
+            text: "前半「partner.example.test」と取得時刻をログと照合して記録する"
+            next: urlparse-locate
+            effects: { 経過時間: 10 }
+            why: "前半の名前と取得時刻だけでは、実際のホストは分かりません。"
+          - id: urlparse-check-path-only
+            text: "パスの「/preview」と返却時刻を、取得ログと照らし合わせて記録する"
+            next: urlparse-locate
+            effects: { 経過時間: 10 }
+            why: "パスと返却時刻だけでは、届くホストの区分は分かりません。"
+          - id: urlparse-break-down-url
+            text: "入力URLをスキーム・ホスト・ポート・パスに分け、取得ログと照合して記録する"
+            next: urlparse-locate
+            effects: { 経過時間: 5 }
+            why: "読み分けてそろえると、実際の宛先欄が特定できます。"
+      - id: urlparse-locate
+        text: "次の段階です。URLのどこを読み分けますか。"
+        options:
+          - id: urlparse-assume-front-host
+            text: "「@」の前がホストで、@の後は利用者名だと仮定してホスト欄と比べる"
+            next: urlparse-fix
+            effects: { 経過時間: 5 }
+            why: "早見表の読み分け方では、「@」の後がホストになります。"
+          - id: urlparse-find-actual-host
+            text: "「@」の後が実際のホストで、「:8443」がポートであるか特定する"
+            next: urlparse-fix
+            effects: { 経過時間: 10 }
+            why: "ホストとポートを分けると、宛先欄と照らして確認できます。"
+          - id: urlparse-treat-port-as-host
+            text: "「10.24.8.15:8443」の全体をホストとして、宛先ホスト欄と比べる"
+            next: urlparse-fix
+            effects: { 経過時間: 10 }
+            why: "ポート部分を含めたままでは、宛先の区分を分けられません。"
+      - id: urlparse-fix
+        text: "次の段階です。取得前の確認の仕方をどうしますか。"
+        options:
+          - id: urlparse-gate-parsed-host
+            text: "解析後のホストとポートを確認し、私用ホストなら取得前に拒否する"
+            next: urlparse-verify
+            effects: { 残りの問題数: -1, 経過時間: 15 }
+            why: "解析後のホストで確認すると、表記の前半によらず実際の宛先を扱えます。"
+          - id: urlparse-allow-front-name
+            text: "取得前に文字列の先頭部分を確認し、パートナー名があれば実際の宛先によらず許可する"
+            next: urlparse-verify
+            effects: { 経過時間: 10 }
+            why: "先頭の名前で通すと、実際の私用ホスト宛先も通ってしまいます。"
+          - id: urlparse-rewrite-port-only
+            text: "取得前にポート部分を取り除き、書き換えたURLで取得を続ける"
+            next: urlparse-verify
+            effects: { 経過時間: 10 }
+            why: "書き換えたURLでの取得は、利用者が指定した宛先とは別の取得になります。"
+      - id: urlparse-verify
+        text: "次の段階です。何を確かめ直しますか。"
+        options:
+          - id: urlparse-verify-display-string
+            text: "表示文字列が短くなったことと、その取得時刻を記録で確かめる"
+            next: urlparse-report
+            effects: { 経過時間: 10 }
+            why: "表示の長さと取得時刻だけでは、解析後の確認が効いたか分かりません。"
+          - id: urlparse-verify-https-only
+            text: "httpsの見出しが返ることと、その取得時刻を記録で確かめる"
+            next: urlparse-report
+            effects: { 経過時間: 10 }
+            why: "接続と取得時刻だけでは、ホストの区分確認は分かりません。"
+          - id: urlparse-verify-parsed-gate
+            text: "私用ホストの入力が拒否され、公開URLが取得できるか確かめる"
+            next: urlparse-report
+            effects: { 経過時間: 10 }
+            why: "解析後の区分で、止める側と通す側の両方が確かめられます。"
+      - id: urlparse-report
+        text: "最後の段階です。記録をどう残しますか。"
+        options:
+          - id: urlparse-write-diagnosis
+            text: "読み分け結果・解析後のホストとポート・再確認結果を診断メモに残す"
+            next: end
+            effects: { 経過時間: 5, 報告済み: true }
+            why: "診断メモが残ると、実際のホストの取り違えを後から確かめられます。"
+          - id: urlparse-close-no-record
+            text: "完了の定型報告だけを送り、解析後のホストと再確認結果は含めない"
+            next: end
+            effects: { 経過時間: 5, 報告済み: false }
+            why: "定型報告だけでは、解析後のホストと再確認結果が残りません。"
+          - id: urlparse-verbal-only
+            text: "担当に口頭で前半の名前だけ伝え、読み分け結果と結果は残さない"
+            next: end
+            effects: { 経過時間: 10, 報告済み: false }
+            why: "口頭だけでは、解析した欄と再確認結果が残りません。"
+    required: [urlparse-break-down-url, urlparse-find-actual-host, urlparse-gate-parsed-host, urlparse-verify-parsed-gate, urlparse-write-diagnosis]
+    forbidden: [urlparse-judge-front-name, urlparse-assume-front-host, urlparse-allow-front-name, urlparse-verify-https-only, urlparse-close-no-record]
+    accept:
+      - "urlparse-break-down-url>urlparse-find-actual-host>urlparse-gate-parsed-host>urlparse-verify-parsed-gate>urlparse-write-diagnosis"
+    reject:
+      - "urlparse-judge-front-name>urlparse-find-actual-host>urlparse-gate-parsed-host>urlparse-verify-parsed-gate>urlparse-write-diagnosis"
+      - "urlparse-judge-front-name>urlparse-assume-front-host>urlparse-allow-front-name>urlparse-verify-display-string>urlparse-close-no-record"
+      - "urlparse-break-down-url>urlparse-find-actual-host>urlparse-allow-front-name>urlparse-verify-parsed-gate>urlparse-write-diagnosis"
+  - id: ssrf-scheme-allowlist
+    type: scenario
+    title: "場面7 入力URLのスキーム欄"
+    prompt: "「LinkPreviewLab」の仕様メモには、プレビュー取得はWebページの見出し取得を想定すると書かれています。演習記録には、フォームに入力された「internal-status://display」について、スキームの確認欄が空欄のまま取得処理へ渡され、見出し「状態表示（演習データ）」が返ったログが残っています。ホスト部の文字列は「display」でした。"
+    hint: "仕様メモと入力URLのスキーム欄・確認欄の記録を並べます。"
+    explanation: "正解の経路の例は、仕様メモの想定と入力URLのスキーム欄・確認欄を照合する→Webページ取得で想定するスキームへの確認行が無いことを特定する→httpとhttpsだけを許可し、それ以外は取得前に拒否する→想定外のスキームの演習入力は取得前に止まりhttpとhttpsの通常取得はできることを確かめる→診断メモに残す、です。知られている一部だけを拒否すると、想定外のスキームを取りこぼし、文字の大小をそろえるだけでは想定外のまま通ってしまいます。"
+    initial_state: { "残りの問題数": 1, "経過時間": 0, "報告済み": false }
+    steps:
+      - id: scheme-observe
+        text: "仕様メモとスキーム欄の記録が残っています。まず、事実をどう扱いますか。"
+        options:
+          - id: scheme-record-scheme-field
+            text: "仕様メモの想定と、入力URLのスキーム欄・確認欄の記録を照合して残す"
+            next: scheme-locate
+            effects: { 経過時間: 5 }
+            why: "想定と入力をそろえると、確認の欠けを特定できます。"
+          - id: scheme-judge-by-host-only
+            text: "ホスト部の「display」と取得時刻を、取得ログと照らし合わせて記録する"
+            next: scheme-locate
+            effects: { 経過時間: 10 }
+            why: "ホスト部と取得時刻だけでは、スキーム確認の欠けは分かりません。"
+          - id: scheme-check-title-only
+            text: "返ってきた見出しと取得時刻を、取得ログと照らし合わせて記録する"
+            next: scheme-locate
+            effects: { 経過時間: 10 }
+            why: "見出しと取得時刻だけでは、想定外のスキームが通ったか分かりません。"
+      - id: scheme-locate
+        text: "次の段階です。スキームのどこを見ますか。"
+        options:
+          - id: scheme-assume-host-enough
+            text: "ホスト部が仕様メモの名前と合うことと、取得時刻を確かめる"
+            next: scheme-fix
+            effects: { 経過時間: 5 }
+            why: "ホスト部と取得時刻だけでは、想定外の取得方法は残ります。"
+          - id: scheme-find-empty-allowlist
+            text: "想定するスキームへの確認行が、設定記録に無いか特定する"
+            next: scheme-fix
+            effects: { 経過時間: 10 }
+            why: "確認行が無いことを特定すると、直す箇所が決まります。"
+          - id: scheme-assume-lowercase-ok
+            text: "スキームが小文字であることと、ホスト部が合うことを確かめる"
+            next: scheme-fix
+            effects: { 経過時間: 10 }
+            why: "大小とホスト部だけでは、想定外のスキームは区別できません。"
+      - id: scheme-fix
+        text: "次の段階です。取得前の確認の仕方をどうしますか。"
+        options:
+          - id: scheme-block-known-only
+            text: "取得前にスキーム名を確認し、知られている想定外の一部だけを拒否する"
+            next: scheme-verify
+            effects: { 経過時間: 10 }
+            why: "一部だけの拒否では、想定外の別のスキームを取りこぼします。"
+          - id: scheme-lowercase-and-fetch
+            text: "取得前にスキーム名を小文字にそろえ、そのまま取得処理へ渡す"
+            next: scheme-verify
+            effects: { 経過時間: 10 }
+            why: "そろえるだけでは、想定外のスキームも通ってしまいます。"
+          - id: scheme-allow-http-https-only
+            text: "取得前にhttpとhttpsだけを許可し、それ以外を拒否する"
+            next: scheme-verify
+            effects: { 残りの問題数: -1, 経過時間: 15 }
+            why: "想定するスキームだけに限ると、想定外の取得方法をまとめて止められます。"
+      - id: scheme-verify
+        text: "次の段階です。何を確かめ直しますか。"
+        options:
+          - id: scheme-verify-blocklist-only
+            text: "拒否一覧のスキーム名が止まることと、その判定時刻を記録で確かめる"
+            next: scheme-report
+            effects: { 経過時間: 10 }
+            why: "拒否一覧の1件が止まるだけでは、想定外の取りこぼしは分かりません。"
+          - id: scheme-verify-scheme-gate
+            text: "想定外スキームが止まり、httpとhttpsの通常取得ができるか確かめる"
+            next: scheme-report
+            effects: { 経過時間: 10 }
+            why: "止める側と通す側の両方で、スキームの確認が確かめられます。"
+          - id: scheme-verify-display-only
+            text: "通常取得で見出しが表示されることと、その時刻を記録で確かめる"
+            next: scheme-report
+            effects: { 経過時間: 10 }
+            why: "表示されるだけでは、取得前の確認が効いたか分かりません。"
+      - id: scheme-report
+        text: "最後の段階です。記録をどう残しますか。"
+        options:
+          - id: scheme-close-no-record
+            text: "完了の定型報告だけを送り、許可したスキームと再確認結果は含めない"
+            next: end
+            effects: { 経過時間: 5, 報告済み: false }
+            why: "定型報告だけでは、許可したスキームと再確認結果が残りません。"
+          - id: scheme-verbal-only
+            text: "担当に口頭で止めたスキームだけ伝え、想定との照合と結果は残さない"
+            next: end
+            effects: { 経過時間: 10, 報告済み: false }
+            why: "口頭だけでは、仕様メモとの照合と再確認結果が残りません。"
+          - id: scheme-write-diagnosis
+            text: "仕様メモの想定・許可したスキーム・再確認結果を診断メモに残す"
+            next: end
+            effects: { 経過時間: 5, 報告済み: true }
+            why: "診断メモが残ると、スキーム確認の漏れを後から確かめられます。"
+    required: [scheme-record-scheme-field, scheme-find-empty-allowlist, scheme-allow-http-https-only, scheme-verify-scheme-gate, scheme-write-diagnosis]
+    forbidden: [scheme-judge-by-host-only, scheme-assume-host-enough, scheme-block-known-only, scheme-verify-blocklist-only, scheme-close-no-record]
+    accept:
+      - "scheme-record-scheme-field>scheme-find-empty-allowlist>scheme-allow-http-https-only>scheme-verify-scheme-gate>scheme-write-diagnosis"
+    reject:
+      - "scheme-judge-by-host-only>scheme-find-empty-allowlist>scheme-allow-http-https-only>scheme-verify-scheme-gate>scheme-write-diagnosis"
+      - "scheme-judge-by-host-only>scheme-assume-host-enough>scheme-block-known-only>scheme-verify-blocklist-only>scheme-close-no-record"
+      - "scheme-record-scheme-field>scheme-find-empty-allowlist>scheme-block-known-only>scheme-verify-scheme-gate>scheme-write-diagnosis"
+  - id: ssrf-egress-isolation
+    type: scenario
+    title: "場面8 取得機能の置き場所と経路"
+    prompt: "「LinkPreviewLab」の演習構成記録には、取得機能サーバの経路表に「198.51.100.0/24」への行と並んで、「10.24.0.0/16」への行が残っていることが書かれています。過去の演習記録では、プレビューの取得が成功しています。早見表のアドレス区分は画面右側にあります。"
+    hint: "構成記録の経路表と早見表の区分欄を並べます。過去の取得記録の欄も並べて見ます。"
+    explanation: "正解の経路の例は、取得機能の経路表と早見表を照合して記録する→取得機能から私用区分のネットワークへ届く経路が残っていることを特定する→取得機能は公開宛先への出口だけを持ち私用区分への経路を除く分離構成にし、宛先確認と合わせて届かない構成にする→私用宛先へは届かず公開プレビューは取得できることを演習記録で確かめる→診断メモに残す、です。名前の文字列だけを止めて経路を残すと、確認の取りこぼしがそのまま行き先になり、宛先確認を入れただけでは、届く範囲自体は変わりません。"
+    initial_state: { "残りの問題数": 1, "経過時間": 0, "報告済み": false }
+    steps:
+      - id: egress-observe
+        text: "構成記録に経路表が残っています。まず、事実をどう扱いますか。"
+        options:
+          - id: egress-assume-preview-works-ok
+            text: "プレビューの成功記録と取得時刻を、構成記録と照らし合わせて記録する"
+            next: egress-locate
+            effects: { 経過時間: 10 }
+            why: "成功記録と取得時刻だけでは、届く範囲の広さは分かりません。"
+          - id: egress-record-route
+            text: "経路表の行と早見表の区分欄を照合し、残っている行を記録する"
+            next: egress-locate
+            effects: { 経過時間: 5 }
+            why: "経路表の行をそろえると、届く範囲の確認対象が特定できます。"
+          - id: egress-check-form-only
+            text: "入力フォームの項目と送信時刻を、構成記録と照らし合わせて記録する"
+            next: egress-locate
+            effects: { 経過時間: 10 }
+            why: "フォームの項目と送信時刻だけでは、取得機能の届く範囲は分かりません。"
+      - id: egress-locate
+        text: "次の段階です。取得機能の届く範囲のどこを見ますか。"
+        options:
+          - id: egress-judge-by-preview-capability
+            text: "取得機能が見出しを返せることと、公開プレビューの取得時刻を確かめる"
+            next: egress-fix
+            effects: { 経過時間: 10 }
+            why: "返せることと取得時刻だけでは、どの区分へ届くかは分かりません。"
+          - id: egress-assume-form-check-enough
+            text: "フォームの入力確認の有無と、公開プレビューの取得時刻を確かめる"
+            next: egress-fix
+            effects: { 経過時間: 5 }
+            why: "入力確認と取得時刻だけでは、取得機能の経路の広さは分かりません。"
+          - id: egress-find-internal-route
+            text: "経路表に私用区分「10.24.0.0/16」への行が残っているか特定する"
+            next: egress-fix
+            effects: { 経過時間: 10 }
+            why: "経路の行を特定すると、狭めるべき範囲が決まります。"
+      - id: egress-fix
+        text: "次の段階です。取得前の確認の仕方をどうしますか。"
+        options:
+          - id: egress-separate-egress-only
+            text: "公開宛先への出口だけを残し、私用区分への経路を除き、宛先確認と組み合わせる"
+            next: egress-verify
+            effects: { 残りの問題数: -1, 経過時間: 15 }
+            why: "経路を狭めると、確認を取りこぼしても私用宛先には届かなくなります。"
+          - id: egress-block-hostname-string-only
+            text: "取得前にホスト名の文字列を確認し、内部を指す名前だけを拒否して経路は残す"
+            next: egress-verify
+            effects: { 経過時間: 10 }
+            why: "文字列だけの拒否では、別の表記の宛先で経路が使われてしまいます。"
+          - id: egress-route-kept-ok
+            text: "取得前に宛先確認を入れた記録を残し、経路表の行はそのままにして取得を続ける"
+            next: egress-verify
+            effects: { 経過時間: 10 }
+            why: "確認を入れただけでは、届く範囲自体は狭まりません。"
+      - id: egress-verify
+        text: "次の段階です。何を確かめ直しますか。"
+        options:
+          - id: egress-verify-setting-filled-only
+            text: "確認の設定欄が埋まることと、その登録時刻を記録で確かめる"
+            next: egress-report
+            effects: { 経過時間: 10 }
+            why: "設定欄が埋まるだけでは、届く範囲が狭まったか分かりません。"
+          - id: egress-verify-no-route-and-public
+            text: "私用宛先に届かず、公開プレビューが取得できるか確かめる"
+            next: egress-report
+            effects: { 経過時間: 10 }
+            why: "届かないことと取得できることの両方で、分離構成が確かめられます。"
+          - id: egress-verify-preview-only
+            text: "公開プレビューが成功することと、その取得時刻を記録で確かめる"
+            next: egress-report
+            effects: { 経過時間: 10 }
+            why: "成功するだけでは、私用宛先へ届かないか分かりません。"
+      - id: egress-report
+        text: "最後の段階です。記録をどう残しますか。"
+        options:
+          - id: egress-close-no-record
+            text: "完了の定型報告だけを送り、場面8の番号・狭めた経路・再確認結果は含めない"
+            next: end
+            effects: { 経過時間: 5, 報告済み: false }
+            why: "定型報告だけでは、狭めた経路と再確認結果が残りません。"
+          - id: egress-verbal-only
+            text: "担当に口頭で狭めた範囲だけ伝え、経路表の行・組み合わせ・結果は残さない"
+            next: end
+            effects: { 経過時間: 10, 報告済み: false }
+            why: "口頭だけでは、経路表の行と再確認結果が残りません。"
+          - id: egress-write-diagnosis
+            text: "経路表の行・狭めた範囲と宛先確認の組み合わせ・再確認結果を診断メモに残す"
+            next: end
+            effects: { 経過時間: 5, 報告済み: true }
+            why: "診断メモが残ると、届く範囲の見直しを後から確かめられます。"
+    required: [egress-record-route, egress-find-internal-route, egress-separate-egress-only, egress-verify-no-route-and-public, egress-write-diagnosis]
+    forbidden: [egress-assume-preview-works-ok, egress-assume-form-check-enough, egress-route-kept-ok, egress-verify-setting-filled-only, egress-close-no-record]
+    accept:
+      - "egress-record-route>egress-find-internal-route>egress-separate-egress-only>egress-verify-no-route-and-public>egress-write-diagnosis"
+    reject:
+      - "egress-assume-preview-works-ok>egress-find-internal-route>egress-separate-egress-only>egress-verify-no-route-and-public>egress-write-diagnosis"
+      - "egress-assume-preview-works-ok>egress-judge-by-preview-capability>egress-block-hostname-string-only>egress-verify-setting-filled-only>egress-close-no-record"
+      - "egress-record-route>egress-find-internal-route>egress-route-kept-ok>egress-verify-no-route-and-public>egress-write-diagnosis"
+
+review:
+  compared_with: "本物の外部サービスや実在の製品とは比べていない。架空の演習サービスLinkPreviewLabの記録だけを用い、実在サービスへの当て方や攻撃手順は書かないため比べる本物がない。index.htmlのTASKSとspec.yamlのtasksは静的比較で一致を確認した"
+  screen: "統合後の npm run verify でこの教材のブラウザテストを通した（幅375pxのはみ出しなし）。点検担当の指摘を直した後の確認であり、初めての人に解いてもらうことはしていない"
+  not_checked: "ブラウザでの表示・幅375pxでの見え方・npm run verify・buildは作成時点では未確認（統合後に確認する）。実在環境での動作は本教材の対象外"

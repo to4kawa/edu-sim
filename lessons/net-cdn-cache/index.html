@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CDNの入り口: キャッシュキーとTTLとパージで縁側の置き場を読み分ける</title>
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2430;--line:#2d3a4a;--text:#dbe4f0;--dim:#93a1b5;--accent:#58a6ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341;--mono:Consolas,"Courier New",monospace}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.55}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:820px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary.g{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary.g{cursor:pointer}
+  .guide ul{margin:4px 0 8px;padding-left:18px}
+  .guide li{margin:2px 0}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .cmdrow{display:flex;gap:6px;align-items:flex-start}
+  #runcmd{flex:1 1 auto;min-width:0;width:100%;min-height:6.5em;background:#0b1626;border:1px solid #2b4a73;border-radius:5px;color:#dceeff;padding:7px 9px;font-family:var(--mono);font-size:13px;resize:vertical}
+  #runcmd.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  #runcmd:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  #err{color:var(--bad);font-size:12px;min-height:1.2em;margin-top:4px;word-break:break-word}
+  #err:empty{display:none}
+  #status{font-size:12.5px;margin:4px 0 0;min-height:1.2em;color:var(--dim);word-break:break-word}
+  #status.ok{color:var(--ok)}
+  .tablewrap{overflow-x:auto;margin:0 0 10px;max-width:100%}
+  .tablewrap:last-child{margin-bottom:2px}
+  table{border-collapse:collapse;font-family:var(--mono);font-size:12px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 8px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.wrap{white-space:normal;min-width:200px;word-break:break-word}
+  td.num,th.num{text-align:right}
+  pre.cmdout{background:#0a0f16;border:1px solid var(--line);border-radius:5px;padding:8px 10px;font-family:var(--mono);font-size:12px;line-height:1.45;white-space:pre-wrap;word-break:break-word;margin:0 0 10px;overflow-x:auto}
+  .empty{color:var(--dim);padding:6px 0}
+  ul.tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:var(--panel2);min-width:0}
+  ul.tasks li.done{border-color:var(--ok);box-shadow:inset 3px 0 0 var(--ok)}
+  .mark{font-weight:700;color:var(--ok);min-height:1em}
+  .mark:empty{display:none}
+  .prompt{font-size:12.5px;line-height:1.45;margin-top:2px;overflow-wrap:anywhere}
+  .btns{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+  .hint,.answerbox{margin-top:6px;color:var(--dim);font-size:12px;word-break:break-word}
+  .hint[hidden],.answerbox[hidden]{display:none}
+  .answerbox{color:var(--text);background:#121a26;border:1px solid var(--line);border-radius:5px;padding:7px 9px}
+  .answerbox code{display:block;font-family:var(--mono);font-size:12px;color:#9fd0ff;white-space:pre-wrap;word-break:break-word;margin-bottom:5px}
+  .answerbox p{margin:0}
+  .mono{font-family:var(--mono);overflow-wrap:anywhere}
+  .ref p,.ref ul{margin:6px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .ref ul{padding-left:18px}
+  .ref .mono{color:var(--text)}
+  #count{font-size:12px;color:var(--dim)}
+  #resMeta{font-size:12px;color:var(--dim);font-weight:400}
+</style>
+</head>
+<body>
+<header>
+  <h1>CDNの入り口: キャッシュキーとTTLとパージで縁側の置き場を読み分ける <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count">達成 0 / 8</span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<main>
+  <div class="col">
+    <details class="card guide" open><summary class="g">はじめに（進め方）</summary><ul><li><p><strong>できるようになること:</strong> 縁側の記録を読み、鍵・期限・パージで返る内容を見分けられます。</p></li><li><p><strong>進め方:</strong> get・purge・wait を書いて実行し、記録の result と body で確かめます。</p></li><li><p><strong>解く順番:</strong> 順不同です。番号順だと期限から鍵、パージへ進めます。</p></li></ul></details><details class="card" style="margin-top:10px"><summary>前提知識・書式・記録について</summary><p style="color:var(--dim)"><strong>前提知識:</strong> 前教材 net-proxy-cache（プロキシの HIT / MISS の読み方）を終えておくと読み進めやすくなります。TTL・鍵・パージの決まりは下の早見表と交換カードで説明します。根拠は交換カードと早見表だけにし、一般知識で補わないでください。</p><p style="color:var(--dim)"><strong>書式:</strong> <span class="mono">get C2 https://www.shop.example/assets/logo.png?size=m</span> のように記録します（1 行に 1 コマンド）。これはこの教材だけの書式です。キーワードと交換名・ホスト名・言語名の大文字小文字は区別しません。パスとクエリの名前・値は区別します。全角は半角にそろえます。空行と ! で始まる行は読み飛ばします。</p><p style="color:var(--dim)"><strong>記録について:</strong> CDN edge-kita.example（192.0.2.120）、本体 origin.shop.example（192.0.2.130）、クライアント 10.40.1.20 はすべて架空です。記録の形式（result・upstream・stored・t・key）は教材用に架空で統一したもので、特定製品の仕様や料金とは関係ありません。進捗は保存しません。再読み込みで最初に戻ります。</p></details>
+
+    <section>
+      <h2>交換カード（10件：CDN edge-kita.example、本体 origin.shop.example）</h2>
+      <p class="note">クライアントは 10.40.1.20 です。各交換の現在 t（10:00 からの秒数）、置かれているコピーと本体の内容を示します。ホスト名とアドレスはすべて架空です。</p>
+      <div class="tablewrap"><table id="exchangeSheet"></table></div>
+    </section>
+
+    <section>
+      <h2>コマンドを実行する</h2>
+      <label for="runcmd" class="note" style="display:block">コマンドを入力する（1 行に 1 コマンド。例: get C2 https://www.shop.example/assets/logo.png?size=m）</label>
+      <div class="cmdrow">
+        <textarea id="runcmd" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="get C2 https://www.shop.example/assets/logo.png?size=m"></textarea>
+        <button id="run" type="button">実行</button>
+        <button id="clear" type="button">クリア</button>
+      </div>
+      <div id="err"></div>
+      <p id="status" role="status"></p>
+    </section>
+
+    <section>
+      <h2>実行結果 <span id="resMeta"></span></h2>
+      <div id="result"><div class="empty">コマンドを実行すると、記録と交換ごとの対応表が出ます。上の交換カードと比べてください。</div></div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section>
+      <h2>タスク</h2>
+      <ul class="tasks" id="tasks"></ul>
+    </section>
+    <details class="card ref">
+      <summary class="g">CDN の早見表（鍵・TTL・パージの読み方）</summary>
+      <p>書式: <span class="mono">get &lt;C1〜C10&gt; &lt;URL&gt; [lang=&lt;言語&gt;]</span>、<span class="mono">purge &lt;C1〜C10&gt; &lt;URL&gt; [lang=&lt;言語&gt;]</span>、<span class="mono">purge-prefix &lt;C1〜C10&gt; &lt;/パス文字列&gt;</span>、<span class="mono">wait &lt;秒&gt;</span>。URL は <span class="mono">https://ホスト/パス?クエリ</span> の形です。# 以降は鍵にも本体の照合にも含めません。複数行で順に書けます。</p>
+      <p><strong>縁側の置き場（CDN）:</strong> 利用者の近くにコピーを置き、条件が合えば本体へ行かずに返します。どのコピーを使うかは「鍵」で決まります。</p>
+      <p><strong>鍵の作り方:</strong> ホスト名（小文字にそろえます）＋ パス（そのまま。大小を区別します）＋ クエリ（下）＋ 言語（下）です。記録では <span class="mono">ホスト/パス?クエリ</span> の形で出ます（言語が鍵に入る場合だけ <span class="mono">|lang=言語</span> が付きます）。</p>
+      <ul>
+        <li><strong>クエリ:</strong> 名前と値の順に並べ替えてから鍵にします。書く順番は鍵に効きません。鍵に入れる範囲はケースごとにカードに示します（すべて／utm_ で始まる名前を除く／入れない）。</li>
+        <li><strong>言語:</strong> <span class="mono">lang=ja</span> のような別指定で表します。カードが「言語を鍵に入れる」場合だけ鍵に含め、入れない場合は指定を変えても鍵は変わりません。</li>
+        <li><strong>期限（TTL）:</strong> コピーを置いた t に TTL 秒を足したものが期限です。現在 t が期限未満なら新しいコピー（HIT）、現在 t が期限以上なら期限切れです。等しいときは期限切れに倒します。</li>
+      </ul>
+      <p><strong>記録の読み方（教材用の架空形式で統一）:</strong> <span class="mono">[edge] case=C1 key=... result=... upstream=... stored=... t=... body=...</span> の1行です。</p>
+      <ul>
+        <li><strong>result=HIT:</strong> 期限前のコピーを返しました。本体へは行きません（upstream=none）。stored=no です。</li>
+        <li><strong>result=MISS:</strong> その鍵のコピーが無かったため本体へ行きました（upstream=200 など）。本体から受け取った内容は置かれます（stored=yes）。</li>
+        <li><strong>result=EXPIRED:</strong> コピーの期限が切れていたため、古いコピーを捨てて本体へ取り直しました。upstream=200 のときは、新しい内容を取得した t から本体の TTL で置き直します（stored=yes）。この教材では etag による 304 の再確認はしません。</li>
+        <li><strong>本体に無い鍵:</strong> upstream=404、body=not found、stored=no として記録を出し、処理を続けます。</li>
+      </ul>
+      <p><strong>パージ:</strong> <span class="mono">purge</span> は URL から同じ作り方で求めた鍵のコピーだけを消します（記録は <span class="mono">[purge] ... removed=yes/no</span>）。期限が残っていても消えます。<span class="mono">purge-prefix</span> は、パス文字列が指定した文字列で始まるコピーをすべて消します（記録は <span class="mono">removed=件数</span>）。文字列の一致で見るため、<span class="mono">/assets/</span> と <span class="mono">/assets</span> では消える範囲が違います。</p>
+      <p><strong>時刻:</strong> t は 10:00 からの秒数です。<span class="mono">wait 300</span> と書くと、その実行の中でその位置より後の取得の現在 t が 300 秒進みます。各実行はカードの初期状態に戻ります。</p>
+      <p><span class="mono">show log &lt;Cn&gt;</span> と <span class="mono">show all</span> はこの教材だけの確認用コマンドです（実際の CDN のコマンドではありません）。</p>
+      <p>ホスト名・アドレス・コマンドと記録の形式はすべて架空です。実際の製品の仕様とは限りません。</p>
+    </details>
+  </div>
+</main>
+<script>
+(function(){
+  "use strict";
+  const $ = id => document.getElementById(id);
+  function el(tag, props, ...kids){
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (k.includes("-")) e.setAttribute(k, v);
+      else e[k] = v;
+    }
+    for (const kid of kids) {
+      if (kid === null || kid === undefined) continue;
+      e.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    }
+    return e;
+  }
+  const CASES = [{"id": "C1", "memo": "現在 t=600／本体 www.shop.example/notice/spring（TTL 300）／記録の置き場所は空です／鍵の範囲: クエリすべて、言語は入れない"}, {"id": "C2", "memo": "現在 t=1200／コピー www.shop.example/assets/logo.png（置いた t=1000、TTL 600、期限 t=1600、logo blue v1）／本体 logo red v2（TTL 600）／鍵の範囲: クエリすべて、言語は入れない"}, {"id": "C3", "memo": "現在 t=1800／コピー www.shop.example/menu/lunch（置いた t=1000、TTL 600、期限 t=1600、lunch menu april）／本体 lunch menu may（TTL 600）／鍵の範囲: クエリすべて、言語は入れない"}, {"id": "C4", "memo": "現在 t=1600／コピー www.shop.example/club/poster（置いた t=1000、TTL 600、期限 t=1600、club poster april）／本体 club poster april（TTL 600）／鍵の範囲: クエリすべて、言語は入れない"}, {"id": "C5", "memo": "現在 t=2000／コピー www.shop.example/item?id=7&size=m（置いた t=1900、TTL 600、期限 t=2500、item 7 medium guide）／本体 同じ鍵 item 7 medium guide（TTL 600）／鍵の範囲: クエリすべて、言語は入れない"}, {"id": "C6", "memo": "現在 t=2000／コピー www.shop.example/item?id=7&size=m（置いた t=1900、TTL 600、期限 t=2500、item 7 medium guide）／本体 www.shop.example/item?id=7&size=m と www.shop.example/item?id=7&size=m&utm_source=spring（どちらも item 7 medium guide、TTL 600）／鍵の範囲: クエリすべて、言語は入れない"}, {"id": "C7", "memo": "現在 t=2000／コピー www.shop.example/item?id=7&size=m（置いた t=1900、TTL 600、期限 t=2500、item 7 medium guide）／本体 id=7 は item 7 medium guide、id=8 は item 8 medium guide（どちらも TTL 600）／鍵の範囲: クエリすべて、言語は入れない"}, {"id": "C8", "memo": "現在 t=3000／コピー www.shop.example/guide/welcome（日本語版として置いた t=2900、TTL 600、期限 t=3500、welcome guide japanese）／本体 日本語版 welcome guide japanese と英語版 welcome guide english（どちらも TTL 600）／鍵の範囲: クエリすべて、言語設定は鍵の組み合わせには含まれません"}, {"id": "C9", "memo": "現在 t=5000／コピー3件: www.shop.example/assets/banner.png（置いた t=4900、TTL 600、banner spring）、www.shop.example/assets-old/banner.png（同じく old banner corner）、www.shop.example/blog/story（同じく blog story spring）／本体: banner summer、old banner corner、blog story spring（どちらも TTL 600）／鍵の範囲: クエリすべて、言語は入れない"}, {"id": "C10", "memo": "現在 t=6000／コピー www.shop.example/sale/today?id=3（置いた t=5900、TTL 300、期限 t=6200、sale today morning）／本体 id=3 は sale today evening、id=4 は sale item 4 flyer（どちらも TTL 300）／鍵の範囲: クエリすべて、言語は入れない"}];
+  const MODEL = [{"id": "C1", "now": 600, "query_key": "all", "key_lang": false, "cache_initial": [], "origin": [{"host": "www.shop.example", "path": "/notice/spring", "query": "", "lang": null, "status": 200, "body": "spring notice poster", "ttl": 300}]}, {"id": "C2", "now": 1200, "query_key": "all", "key_lang": false, "cache_initial": [{"host": "www.shop.example", "path": "/assets/logo.png", "query": "", "lang": null, "stored_at": 1000, "ttl": 600, "body": "logo blue v1"}], "origin": [{"host": "www.shop.example", "path": "/assets/logo.png", "query": "", "lang": null, "status": 200, "body": "logo red v2", "ttl": 600}]}, {"id": "C3", "now": 1800, "query_key": "all", "key_lang": false, "cache_initial": [{"host": "www.shop.example", "path": "/menu/lunch", "query": "", "lang": null, "stored_at": 1000, "ttl": 600, "body": "lunch menu april"}], "origin": [{"host": "www.shop.example", "path": "/menu/lunch", "query": "", "lang": null, "status": 200, "body": "lunch menu may", "ttl": 600}]}, {"id": "C4", "now": 1600, "query_key": "all", "key_lang": false, "cache_initial": [{"host": "www.shop.example", "path": "/club/poster", "query": "", "lang": null, "stored_at": 1000, "ttl": 600, "body": "club poster april"}], "origin": [{"host": "www.shop.example", "path": "/club/poster", "query": "", "lang": null, "status": 200, "body": "club poster april", "ttl": 600}]}, {"id": "C5", "now": 2000, "query_key": "all", "key_lang": false, "cache_initial": [{"host": "www.shop.example", "path": "/item", "query": "id=7&size=m", "lang": null, "stored_at": 1900, "ttl": 600, "body": "item 7 medium guide"}], "origin": [{"host": "www.shop.example", "path": "/item", "query": "id=7&size=m", "lang": null, "status": 200, "body": "item 7 medium guide", "ttl": 600}]}, {"id": "C6", "now": 2000, "query_key": "all", "key_lang": false, "cache_initial": [{"host": "www.shop.example", "path": "/item", "query": "id=7&size=m", "lang": null, "stored_at": 1900, "ttl": 600, "body": "item 7 medium guide"}], "origin": [{"host": "www.shop.example", "path": "/item", "query": "id=7&size=m", "lang": null, "status": 200, "body": "item 7 medium guide", "ttl": 600}, {"host": "www.shop.example", "path": "/item", "query": "id=7&size=m&utm_source=spring", "lang": null, "status": 200, "body": "item 7 medium guide", "ttl": 600}]}, {"id": "C7", "now": 2000, "query_key": "all", "key_lang": false, "cache_initial": [{"host": "www.shop.example", "path": "/item", "query": "id=7&size=m", "lang": null, "stored_at": 1900, "ttl": 600, "body": "item 7 medium guide"}], "origin": [{"host": "www.shop.example", "path": "/item", "query": "id=7&size=m", "lang": null, "status": 200, "body": "item 7 medium guide", "ttl": 600}, {"host": "www.shop.example", "path": "/item", "query": "id=8&size=m", "lang": null, "status": 200, "body": "item 8 medium guide", "ttl": 600}]}, {"id": "C8", "now": 3000, "query_key": "all", "key_lang": false, "cache_initial": [{"host": "www.shop.example", "path": "/guide/welcome", "query": "", "lang": "ja", "stored_at": 2900, "ttl": 600, "body": "welcome guide japanese"}], "origin": [{"host": "www.shop.example", "path": "/guide/welcome", "query": "", "lang": "ja", "status": 200, "body": "welcome guide japanese", "ttl": 600}, {"host": "www.shop.example", "path": "/guide/welcome", "query": "", "lang": "en", "status": 200, "body": "welcome guide english", "ttl": 600}]}, {"id": "C9", "now": 5000, "query_key": "all", "key_lang": false, "cache_initial": [{"host": "www.shop.example", "path": "/assets/banner.png", "query": "", "lang": null, "stored_at": 4900, "ttl": 600, "body": "banner spring"}, {"host": "www.shop.example", "path": "/assets-old/banner.png", "query": "", "lang": null, "stored_at": 4900, "ttl": 600, "body": "old banner corner"}, {"host": "www.shop.example", "path": "/blog/story", "query": "", "lang": null, "stored_at": 4900, "ttl": 600, "body": "blog story spring"}], "origin": [{"host": "www.shop.example", "path": "/assets/banner.png", "query": "", "lang": null, "status": 200, "body": "banner summer", "ttl": 600}, {"host": "www.shop.example", "path": "/assets-old/banner.png", "query": "", "lang": null, "status": 200, "body": "old banner corner", "ttl": 600}, {"host": "www.shop.example", "path": "/blog/story", "query": "", "lang": null, "status": 200, "body": "blog story spring", "ttl": 600}]}, {"id": "C10", "now": 6000, "query_key": "all", "key_lang": false, "cache_initial": [{"host": "www.shop.example", "path": "/sale/today", "query": "id=3", "lang": null, "stored_at": 5900, "ttl": 300, "body": "sale today morning"}], "origin": [{"host": "www.shop.example", "path": "/sale/today", "query": "id=3", "lang": null, "status": 200, "body": "sale today evening", "ttl": 300}, {"host": "www.shop.example", "path": "/sale/today", "query": "id=4", "lang": null, "status": 200, "body": "sale item 4 flyer", "ttl": 300}]}];
+  const CASE_IDS = CASES.map(x => x.id);
+  const CFG = {};
+  for (const ex of MODEL) CFG[ex.id] = ex;
+  function parsePairs(qs){
+    if (!qs) return [];
+    return qs.split("&").map(p => {
+      const i = p.indexOf("=");
+      return [p.slice(0, i), p.slice(i + 1)];
+    });
+  }
+  function pairsStr(pairs){ return pairs.map(p => p[0] + "=" + p[1]).join("&"); }
+  function sortedPairs(pairs){
+    return pairs.slice().sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+  }
+  function filterForKey(cfg, pairs){
+    if (cfg.query_key === "none") return [];
+    if (cfg.query_key === "ignore-utm") return sortedPairs(pairs.filter(p => !p[0].startsWith("utm_")));
+    return sortedPairs(pairs);
+  }
+  function filterForOrigin(cfg, pairs){
+    if (cfg.query_key === "ignore-utm") return sortedPairs(pairs.filter(p => !p[0].startsWith("utm_")));
+    return sortedPairs(pairs);
+  }
+  function makeCacheKey(cfg, host, path, pairs, langRaw){
+    const q = pairs.length ? "?" + pairsStr(pairs) : "";
+    const langPart = cfg.key_lang ? "|lang=" + langRaw : "";
+    return host + path + q + langPart;
+  }
+  function makeOriginKey(host, path, pairs, langRaw){
+    const q = pairs.length ? "?" + pairsStr(pairs) : "";
+    return host + path + q + "|lang=" + langRaw;
+  }
+  const FORMAT_HINT = "書式: get C1 https://www.shop.example/notice/spring（例: get C2 https://www.shop.example/assets/logo.png?size=m）";
+  function parseUrl(token, where){
+    let s = String(token);
+    const hash = s.indexOf("#");
+    if (hash >= 0) s = s.slice(0, hash);
+    if (!/^https:\/\//i.test(s)) throw new Error(where + "URL " + token + " は https://ホスト/パス の形で書いてください。" + FORMAT_HINT);
+    const rest = s.slice(8);
+    const slash = rest.indexOf("/");
+    if (slash < 0) throw new Error(where + "URL " + token + " にはパスが必要です（https://ホスト/パス の形）。" + FORMAT_HINT);
+    const host = rest.slice(0, slash).toLowerCase();
+    if (!host || host.includes(":") || host.includes("?")) throw new Error(where + "URL " + token + " のホストの形が違います。" + FORMAT_HINT);
+    const pathQuery = rest.slice(slash);
+    const qpos = pathQuery.indexOf("?");
+    const path = qpos < 0 ? pathQuery : pathQuery.slice(0, qpos);
+    const queryStr = qpos < 0 ? "" : pathQuery.slice(qpos + 1);
+    const pairs = [];
+    if (queryStr !== "") {
+      for (const part of queryStr.split("&")) {
+        const eq = part.indexOf("=");
+        if (eq <= 0) throw new Error(where + "クエリ " + part + " は 名前=値 の形で書いてください。" + FORMAT_HINT);
+        pairs.push([part.slice(0, eq), part.slice(eq + 1)]);
+      }
+    }
+    return { host, path, pairs };
+  }
+  function parseLang(tokens, where){
+    if (tokens.length === 3) return "";
+    if (tokens.length !== 4) throw new Error(where + "この行の語の数が違います。get C8 https://www.shop.example/guide/welcome lang=en の形で書いてください。" + FORMAT_HINT);
+    const m = tokens[3].match(/^lang=([^\s]+)$/i);
+    if (!m) throw new Error(where + "追加の指定は lang=en の形で書いてください（付近: " + tokens[3] + "）。" + FORMAT_HINT);
+    return m[1].toLowerCase();
+  }
+  function showLine(id, st){
+    const last = st.events[st.events.length - 1];
+    return id + ": 取得 " + st.events.length + "件 パージ " + st.purges.length + "件" + (last ? " 最後の結果 " + last.result + " upstream=" + last.upstream + " t=" + last.t : " 取得なし");
+  }
+  function runProgram(text){
+    const state = {};
+    for (const ex of MODEL) {
+      const cache = {};
+      for (const c of (ex.cache_initial || [])) {
+        const key = makeCacheKey(ex, c.host.toLowerCase(), c.path, filterForKey(ex, parsePairs(c.query)), c.lang || "");
+        cache[key] = { key, host: c.host.toLowerCase(), path: c.path, body: c.body, storedAt: c.stored_at, ttl: c.ttl };
+      }
+      const originMap = {};
+      for (const r of (ex.origin || [])) {
+        const okey = makeOriginKey(r.host.toLowerCase(), r.path, filterForOrigin(ex, parsePairs(r.query)), r.lang || "");
+        originMap[okey] = r;
+      }
+      state[ex.id] = { cache, originMap, events: [], purges: [], shownAtSeq: -1, lastFetchSeq: 0 };
+    }
+    const out = [];
+    let commands = 0;
+    let seq = 0;
+    let waitOffset = 0;
+    const lines = String(text).split(/\r?\n/);
+    lines.forEach((rawLine, idx) => {
+      const lineNo = idx + 1;
+      const line = rawLine.trim();
+      if (!line || line.startsWith("!")) return;
+      commands++;
+      seq++;
+      const mySeq = seq;
+      const where = lineNo + "行目: ";
+      out.push("> " + line);
+      const tokens = line.split(/\s+/);
+      const lc = tokens.map(t => t.toLowerCase());
+      if (lc[0] === "show") {
+        if (lc[1] === "all" && tokens.length === 2) {
+          for (const id of CASE_IDS) { state[id].shownAtSeq = mySeq; out.push(showLine(id, state[id])); }
+        } else if (lc[1] === "log" && tokens.length === 3) {
+          const id = tokens[2].toUpperCase();
+          if (!CASE_IDS.includes(id)) throw new Error(where + "交換 " + tokens[2] + " がありません（C1〜C10 から選んでください）。" + FORMAT_HINT);
+          state[id].shownAtSeq = mySeq;
+          out.push(showLine(id, state[id]));
+        } else {
+          throw new Error(where + "解釈できない show の行です（付近: " + line + "）。show log C1 か show all の形で書いてください");
+        }
+        return;
+      }
+      if (lc[0] === "wait") {
+        if (tokens.length !== 2 || !/^\d+$/.test(tokens[1])) throw new Error(where + "wait の行は wait 300 の形で書いてください（付近: " + line + "）。" + FORMAT_HINT);
+        const sec = parseInt(tokens[1], 10);
+        waitOffset += sec;
+        out.push("[clock] +" + sec + "秒進めました（各ケースの現在 t に加算されます）");
+        return;
+      }
+      if (lc[0] === "purge-prefix") {
+        if (tokens.length !== 3) throw new Error(where + "purge-prefix の行は purge-prefix C9 /assets/ の形で書いてください（付近: " + line + "）。" + FORMAT_HINT);
+        const exId = tokens[1].toUpperCase();
+        if (!CASE_IDS.includes(exId)) throw new Error(where + "交換 " + tokens[1] + " がありません（C1〜C10 から選んでください）。" + FORMAT_HINT);
+        const prefix = tokens[2];
+        if (!prefix.startsWith("/") || prefix.includes("?") || prefix.includes("#")) throw new Error(where + "purge-prefix の指定 " + tokens[2] + " は / から始まるパス文字列で書いてください。" + FORMAT_HINT);
+        const st = state[exId];
+        const removedKeys = Object.values(st.cache).filter(e => e.path.startsWith(prefix)).map(e => e.key);
+        for (const k of removedKeys) delete st.cache[k];
+        st.purges.push({ opType: "purge", kind: "prefix", prefix, removedKeys, seq: mySeq });
+        out.push("[purge] case=" + exId + " kind=prefix path=" + prefix + " removed=" + removedKeys.length);
+        return;
+      }
+      if (lc[0] === "purge") {
+        if (tokens.length < 3 || tokens.length > 4) throw new Error(where + "purge の行は purge C9 https://www.shop.example/assets/banner.png の形で書いてください（付近: " + line + "）。" + FORMAT_HINT);
+        const exId = tokens[1].toUpperCase();
+        if (!CASE_IDS.includes(exId)) throw new Error(where + "交換 " + tokens[1] + " がありません（C1〜C10 から選んでください）。" + FORMAT_HINT);
+        const langRaw = parseLang(tokens, where);
+        const parsed = parseUrl(tokens[2], where);
+        const cfg = CFG[exId];
+        const key = makeCacheKey(cfg, parsed.host, parsed.path, filterForKey(cfg, parsed.pairs), langRaw);
+        const st = state[exId];
+        const removed = Object.prototype.hasOwnProperty.call(st.cache, key);
+        if (removed) delete st.cache[key];
+        st.purges.push({ opType: "purge", kind: "exact", key, removedKeys: removed ? [key] : [], seq: mySeq });
+        out.push("[purge] case=" + exId + " kind=exact key=" + key + " removed=" + (removed ? "yes" : "no"));
+        return;
+      }
+      if (lc[0] !== "get") {
+        throw new Error(where + "解釈できない行です（付近: " + line + "）。使えるのは get …、purge …、purge-prefix …、wait …、show log …、show all です。" + FORMAT_HINT);
+      }
+      if (tokens.length < 3 || tokens.length > 4) throw new Error(where + "get の行は get C1 https://www.shop.example/notice/spring の形で書いてください（付近: " + line + "）。" + FORMAT_HINT);
+      const exId = tokens[1].toUpperCase();
+      if (!CASE_IDS.includes(exId)) throw new Error(where + "交換 " + tokens[1] + " がありません（C1〜C10 から選んでください）。" + FORMAT_HINT);
+      const langRaw = parseLang(tokens, where);
+      const parsed = parseUrl(tokens[2], where);
+      const cfg = CFG[exId];
+      const st = state[exId];
+      const now = cfg.now + waitOffset;
+      const key = makeCacheKey(cfg, parsed.host, parsed.path, filterForKey(cfg, parsed.pairs), langRaw);
+      const okey = makeOriginKey(parsed.host, parsed.path, filterForOrigin(cfg, parsed.pairs), langRaw);
+      const entry = st.cache[key] || null;
+      let ev;
+      if (entry && now < entry.storedAt + entry.ttl) {
+        ev = { opType: "fetch", path: parsed.path, host: parsed.host, key, rawPairsStr: pairsStr(parsed.pairs), langRaw, result: "HIT", upstream: "none", stored: "no", body: entry.body, t: now, seq: mySeq };
+      } else {
+        const expired = !!entry;
+        if (expired) delete st.cache[key];
+        const origin = st.originMap[okey] || null;
+        const result = expired ? "EXPIRED" : "MISS";
+        if (!origin) {
+          ev = { opType: "fetch", path: parsed.path, host: parsed.host, key, rawPairsStr: pairsStr(parsed.pairs), langRaw, result, upstream: "404", stored: "no", body: "not found", t: now, seq: mySeq };
+        } else {
+          st.cache[key] = { key, host: parsed.host, path: parsed.path, body: origin.body, storedAt: now, ttl: origin.ttl };
+          ev = { opType: "fetch", path: parsed.path, host: parsed.host, key, rawPairsStr: pairsStr(parsed.pairs), langRaw, result, upstream: String(origin.status), stored: "yes", body: origin.body, t: now, seq: mySeq };
+        }
+      }
+      st.events.push(ev);
+      st.lastFetchSeq = mySeq;
+      out.push("[edge] case=" + exId + " key=" + key + " result=" + ev.result + " upstream=" + ev.upstream + " stored=" + ev.stored + " t=" + ev.t + " body=" + ev.body);
+    });
+    if (!commands) throw new Error("コマンドがありません。" + FORMAT_HINT);
+    const evs = id => state[id].events;
+    const purgesOf = id => state[id].purges;
+    const has = (id, pred) => evs(id).some(pred);
+    const opsOf = id => evs(id).concat(purgesOf(id)).sort((a, b) => a.seq - b.seq);
+    const only = others => others.every(o => !evs(o).length);
+    function c9Scope(){
+      const bannerKey = "www.shop.example/assets/banner.png";
+      let stage = 0;
+      for (const op of opsOf("C9")) {
+        if (stage === 0 && op.opType === "purge" && op.kind === "exact" && op.removedKeys.includes(bannerKey)) stage = 1;
+        else if (stage === 1 && op.opType === "fetch" && op.result === "MISS" && op.path === "/assets/banner.png" && op.body === "banner summer") stage = 2;
+        else if (stage === 2 && op.opType === "fetch" && op.result === "HIT" && op.path === "/assets-old/banner.png" && op.body === "old banner corner") stage = 3;
+        else if (stage === 3 && op.opType === "purge" && op.kind === "prefix" && op.prefix === "/assets/" && op.removedKeys.includes(bannerKey)) stage = 4;
+        else if (stage === 4 && op.opType === "fetch" && op.result === "MISS" && op.path === "/assets/banner.png" && op.body === "banner summer") stage = 5;
+        else if (stage === 5 && op.opType === "fetch" && op.result === "HIT" && op.path === "/assets-old/banner.png" && op.body === "old banner corner") return true;
+      }
+      return false;
+    }
+    function c10Sequence(){
+      const key3 = "www.shop.example/sale/today?id=3";
+      const key4 = "www.shop.example/sale/today?id=4";
+      let stage = 0;
+      for (const op of opsOf("C10")) {
+        if (stage === 0 && op.opType === "fetch" && op.result === "HIT" && op.key === key3) stage = 1;
+        else if (stage === 1 && op.opType === "purge" && op.removedKeys.includes(key3)) stage = 2;
+        else if (stage === 2 && op.opType === "fetch" && op.result === "MISS" && op.key === key3 && op.body === "sale today evening") stage = 3;
+        else if (stage === 3 && op.opType === "fetch" && op.result === "MISS" && op.key === key4 && op.body === "sale item 4 flyer") stage = 4;
+        else if (stage === 4 && op.opType === "fetch" && op.result === "EXPIRED" && op.key === key3) return true;
+      }
+      return false;
+    }
+    function c9PurgePrefixUsed(){
+      return purgesOf("C9").some(p => p.opType === "purge" && p.kind === "prefix" && p.prefix === "/assets/" && p.removedKeys.includes("www.shop.example/assets/banner.png"));
+    }
+    function c10PurgeEffect(){
+      const key3 = "www.shop.example/sale/today?id=3";
+      let stage = 0;
+      for (const op of opsOf("C10")) {
+        if (stage === 0 && op.opType === "purge" && op.kind === "exact" && op.removedKeys.includes(key3)) stage = 1;
+        else if (stage === 1 && op.opType === "fetch" && op.result === "MISS" && op.key === key3 && op.body === "sale today evening") stage = 2;
+        else if (stage === 2 && op.opType === "fetch" && op.result === "EXPIRED" && op.key === key3) return true;
+      }
+      return false;
+    }
+    const features = {
+      "c1-miss": has("C1", e => e.path === "/notice/spring" && e.result === "MISS" && e.upstream === "200" && e.stored === "yes"),
+      "c2-hit": has("C2", e => e.path === "/assets/logo.png" && e.result === "HIT" && e.upstream === "none"),
+      "c3-expired-new": has("C3", e => e.path === "/menu/lunch" && e.result === "EXPIRED" && e.upstream === "200" && e.body === "lunch menu may"),
+      "c5-hit-order": has("C5", e => e.path === "/item" && e.result === "HIT" && e.rawPairsStr === "size=m&id=7"),
+      "c7-miss-id8": has("C7", e => e.key === "www.shop.example/item?id=8&size=m" && e.result === "MISS" && e.upstream === "200" && e.body === "item 8 medium guide" && e.langRaw === ""),
+      "c8-hit-other-lang": has("C8", e => e.path === "/guide/welcome" && e.result === "HIT" && e.langRaw === "en" && e.body === "welcome guide japanese"),
+      "c9-purge-scope": c9Scope(),
+      "purge-prefix-used": c9PurgePrefixUsed(),
+      "c10-sequence": c10Sequence(),
+      "c10-purge-effect": c10PurgeEffect(),
+      "only-c2": only(["C3", "C4"]),
+      "only-c3": only(["C2", "C4"]),
+      "only-c5": only(["C6", "C7"]),
+      "only-c7": only(["C5", "C6"]),
+      "show-c10": state.C10.lastFetchSeq > 0 && state.C10.shownAtSeq > state.C10.lastFetchSeq
+    };
+    return { state, out: out.join("\n"), features };
+  }
+
+  const TASKS = [{"id":"first-edge-miss","required":["c1-miss"],"prompt":"C1 の本体にあるページを初めて取得し、どこから内容が返り、置かれるかを記録で確認する","hint":"URL は C1 のカードの「本体」にあります。記録の result、upstream、stored を見ます。","ref":"get C1 https://www.shop.example/notice/spring","answer":"C1 には /notice/spring のコピーが無いので、MISS で本体へ行きます。本体から 200 で spring notice poster を受け取り、t=600 から TTL 300 秒で置きます（stored=yes）。本体に無いパスは 404 で、置かれません。パスは大文字と小文字が区別されるので、/Notice/Spring は別のパスです。"},{"id":"fresh-ttl-hit","required":["c2-hit","only-c2"],"prompt":"C2・C3・C4 のうち、コピーの期限がまだ来ていない交換をカードから1つ選び、その交換だけを取得して確認する","hint":"3つのカードで、置いた t と TTL を足して期限を求め、現在 t と見比べます。","ref":"get C2 https://www.shop.example/assets/logo.png","answer":"C2 のコピーの期限は置いた t=1000 に TTL 600 秒を足して t=1600 で、現在 t=1200 は期限前です。HIT になり、本体へ行かずに（upstream=none）置かれていた logo blue v1 が返ります。C3 は現在 t=1800 で期限 t=1600 を過ぎ、C4 は現在 t=1600 が期限と等しく、等しいときは期限切れに倒す決まりなので、本体へ行きます。"},{"id":"expired-ttl-refetch","required":["c3-expired-new","only-c3"],"prompt":"C2・C3・C4 のうち、コピーの期限を過ぎていて、本体の内容もコピーと変わっている交換をカードから1つ選び、その交換だけを取得して、新しい内容が返ることを確認する","hint":"まず期限を求めて期限切れを探します。次に、コピーの内容と本体の内容を見比べます。","ref":"get C3 https://www.shop.example/menu/lunch","answer":"C3 のコピーの期限は t=1600 で、現在 t=1800 は過ぎています。EXPIRED で本体へ取り直すと、本体の lunch menu may はコピーの lunch menu april と違うので、200 で新しい内容を受け取り置き換えて返します。C4 も期限切れですが、本体の内容はコピーと同じ club poster april なので、新しい内容ではありません。"},{"id":"query-order-same-key","required":["c5-hit-order","only-c5"],"prompt":"C5・C6・C7 のうち、クエリの並びを変えて取得しても同じ鍵に当たり、キャッシュから返る交換をカードから1つ選び、その交換だけを取得して確認する","hint":"鍵の作り方で、クエリの並びの扱いを見ます。カードに示された鍵と、取得する URL を見比べます。","ref":"get C5 https://www.shop.example/item?size=m&id=7","answer":"C5 のコピーの鍵は www.shop.example/item?id=7&size=m です。クエリは名前と値の順に並べ替えて鍵を作るので、size=m&id=7 と書いても同じ鍵に当たり、期限前のコピーから item 7 medium guide が HIT で返ります。C6 は utm_source も鍵に入れる設定のため別鍵になり、C7 は id の値が違うため別鍵になります。"},{"id":"query-value-separate-key","required":["c7-miss-id8","only-c7"],"prompt":"C5・C6・C7 のうち、言語の設定が同じになるよう lang= の指定を付けず、id の値を変えて取得すると別の鍵になり本体へ行く交換をカードから1つ選び、その交換だけを取得して確認する","hint":"カードの鍵と本体にある URL を見比べます。クエリの値の違いに注目します。","ref":"get C7 https://www.shop.example/item?id=8&size=m","answer":"C7 に置かれているのは id=7 のコピーです。id=8 は値が違うため別の鍵 www.shop.example/item?id=8&size=m になり、コピーが無いので MISS で本体へ行きます。本体から item 8 medium guide を受け取ります。パスが /item で同じでも、鍵が違えば置かれたコピーは使われません。"},{"id":"lang-not-in-key","required":["c8-hit-other-lang"],"prompt":"C8 の案内ページを英語で取得し、何が返るかを記録で確認する","hint":"C8 のカードで、鍵の組み合わせに言語が含まれるかどうかを見ます。lang= の指定と、記録の body を見ます。","ref":"get C8 https://www.shop.example/guide/welcome lang=en","answer":"C8 は言語を鍵に入れない設定なので、lang=en でも鍵は www.shop.example/guide/welcome のままで、期限前の日本語版コピーに当たります。そのため HIT で welcome guide japanese が返り、本体の英語版には行きません。lang=ja の指定や指定なしでは、この問が求める英語での取得にはなりません。"},{"id":"purge-scope","required":["c9-purge-scope","purge-prefix-used"],"prompt":"C9 でパージの範囲を見分ける。1) /assets/banner.png の URL をパージしてから取得し、本体へ行くことを確認する。2) /assets-old/banner.png を取得し、キャッシュから返ることを確認する。3) /assets/ で始まるパスをまとめてパージする。4) /assets/banner.png を取得し、本体へ行くことを確認する。5) /assets-old/banner.png を取得し、キャッシュから返ることを確認する","hint":"パージと取得を書く順番を確認します。パスの文字列の先頭を見比べます。","ref":"purge C9 https://www.shop.example/assets/banner.png\nget C9 https://www.shop.example/assets/banner.png\nget C9 https://www.shop.example/assets-old/banner.png\npurge-prefix C9 /assets/\nget C9 https://www.shop.example/assets/banner.png\nget C9 https://www.shop.example/assets-old/banner.png","answer":"1) の対象鍵のパージで /assets/banner.png のコピーだけが消えるため、取得は MISS で本体の banner summer が返ります。2) の /assets-old/banner.png は別の鍵なので残り、HIT で old banner corner が返ります。3) の /assets/ で始まるまとめたパージでも、パスが /assets/ で始まるのは /assets/banner.png だけなので、4) は再び MISS、5) は再び HIT になります。/assets-old/... は文字列の先頭が /assets/ ではないため消えません。末尾の / を外して /assets とすると、/assets-old/... も文字列が /assets で始まるため両方消えてしまいます。"},{"id":"combined-key-ttl-purge","required":["c10-sequence","c10-purge-effect","show-c10"],"prompt":"C10 の総合: 1) /sale/today?id=3 を取得してキャッシュから返ることを確認する、2) 同じ URL をパージする、3) 同じ URL を取得して本体の新しい内容を確認する、4) id=4 の URL を取得して本体へ行くことを確認する、5) wait 300 で時刻を進める、6) id=3 を再取得して本体へ行くことを確認する。最後に show log C10 で件数を確認する","hint":"取得とパージは順番に1行ずつ書きます。wait を書く位置と、置き直したコピーの期限の関係を見ます。最後の show は最後の取得のあとに書きます。","ref":"get C10 https://www.shop.example/sale/today?id=3\npurge C10 https://www.shop.example/sale/today?id=3\nget C10 https://www.shop.example/sale/today?id=3\nget C10 https://www.shop.example/sale/today?id=4\nwait 300\nget C10 https://www.shop.example/sale/today?id=3\nshow log C10","answer":"まず id=3 は期限 t=6200 に対して現在 t=6000 なので HIT で sale today morning が返ります。パージでその鍵のコピーを消すと、2回目は MISS で本体の sale today evening を受け取り、t=6000 から TTL 300 秒（期限 t=6300）で置きます。id=4 は値が違う別鍵なので MISS で sale item 4 flyer が返ります。wait 300 で t=6300 になると、置いたばかりの id=3 のコピーも期限と等しくなって期限切れに倒れるため、3回目の id=3 は EXPIRED で本体へ取り直します。最後の show log C10 で取得4件を確認します。"}];
+
+  function taskSatisfied(task, ev){
+    for (const req of (task.required || [])) if (!ev.features[req]) return false;
+    return true;
+  }
+  for (const t of TASKS) {
+    const r = runProgram(t.ref);
+    t.refOk = taskSatisfied(t, r);
+  }
+  console.assert(TASKS.every(t => t.refOk), "net-cdn-cache: reference commands satisfy their tasks");
+
+  const errEl = $("err"), statusEl = $("status"), countEl = $("count"), cmdInput = $("runcmd"), resultEl = $("result"), resMetaEl = $("resMeta");
+  const RESULT_PLACEHOLDER = "コマンドを実行すると、CDN の記録と交換ごとの対応表が出ます。上の交換カードと比べてください。";
+
+  (function renderInitial(){
+    const head = el("tr", {},
+      el("th", {}, "交換"), el("th", {}, "CDN と本体・コピー初期値"));
+    const body = CASES.map(x => el("tr", {},
+      el("td", {}, x.id),
+      el("td", { className: "wrap" }, x.memo)));
+    $("exchangeSheet").append(el("caption", {}, "交換カード（10件、クライアント 10.40.1.20 → CDN edge-kita.example → 本体 origin.shop.example）"), el("thead", {}, head), el("tbody", {}, ...body));
+  })();
+
+  function renderResult(res){
+    resultEl.replaceChildren();
+    resMetaEl.textContent = "";
+    if (!res) { resultEl.append(el("div", { className: "empty" }, RESULT_PLACEHOLDER)); return; }
+    resultEl.append(el("pre", { className: "cmdout" }, res.out));
+    const head = el("tr", {},
+      el("th", {}, "交換"), el("th", { className: "num" }, "取得数"), el("th", {}, "記録の列"));
+    const body = CASE_IDS.map(id => {
+      const st = res.state[id];
+      const ops = st.events.concat(st.purges).sort((a, b) => a.seq - b.seq);
+      const seq = ops.length ? ops.map(o => o.opType === "fetch" ? o.path + " " + o.result + "(upstream=" + o.upstream + ")" : (o.kind === "prefix" ? "purge-prefix " + o.prefix + " removed=" + o.removedKeys.length : "purge " + o.key + " removed=" + (o.removedKeys.length ? "yes" : "no"))).join(" ／ ") : "（未取得）";
+      return el("tr", {},
+        el("td", {}, id),
+        el("td", { className: "num" }, String(st.events.length)),
+        el("td", { className: "wrap" }, seq));
+    });
+    resultEl.append(el("div", { className: "tablewrap" },
+      el("table", {}, el("caption", {}, "交換ごとの対応表（10件）"), el("thead", {}, head), el("tbody", {}, ...body))));
+    resMetaEl.textContent = "";
+  }
+
+  const taskStates = TASKS.map((t, i) => {
+    const mark = el("div", { className: "mark", "data-result": "" });
+    const hintBox = el("div", { className: "hint", hidden: true }, t.hint);
+    const answerBox = el("div", { className: "answerbox", hidden: true },
+      el("code", {}, t.ref), el("p", {}, t.answer));
+    const hintBtn = el("button", { type: "button" }, "ヒント");
+    const ansBtn = el("button", { type: "button" }, "解答を見る");
+    const state = { task: t, mark, hintBox, answerBox, hintBtn, ansBtn, achieved: false, seenBeforeAnswer: false, seenBeforeAchieved: false };
+    hintBtn.addEventListener("click", () => {
+      hintBox.hidden = !hintBox.hidden;
+      hintBtn.textContent = hintBox.hidden ? "ヒント" : "ヒントを隠す";
+    });
+    ansBtn.addEventListener("click", () => {
+      const opening = answerBox.hidden;
+      answerBox.hidden = !opening;
+      if (opening && !state.achieved) state.seenBeforeAnswer = true;
+      ansBtn.textContent = opening ? "解答を隠す" : "解答を見る";
+    });
+    const li = el("li", { "data-task": t.id },
+      mark,
+      el("div", { className: "prompt" }, (i + 1) + ". " + t.prompt),
+      el("div", { className: "btns" }, hintBtn, ansBtn),
+      hintBox, answerBox);
+    state.li = li;
+    $("tasks").append(li);
+    return state;
+  });
+
+  function setStatus(text, ok){
+    statusEl.textContent = text || "";
+    statusEl.className = ok ? "ok" : "";
+  }
+  function updateTasks(){
+    let done = 0, seenDone = 0;
+    for (const s of taskStates) {
+      s.li.classList.toggle("done", s.achieved);
+      s.li.classList.toggle("done-after", s.achieved && s.seenBeforeAchieved);
+      s.mark.textContent = s.achieved ? (s.seenBeforeAchieved ? "○ 達成（解答を見て達成）" : "○ 達成") : "";
+      if (s.achieved) { done++; if (s.seenBeforeAchieved) seenDone++; }
+    }
+    countEl.textContent = "達成 " + done + " / " + TASKS.length + (seenDone ? "（うち解答を見て達成 " + seenDone + "）" : "");
+  }
+
+  function applyCommands(raw){
+    const q = String(raw || "").normalize("NFKC").trim();
+    if (!q) {
+      errEl.textContent = "";
+      cmdInput.classList.remove("bad");
+      setStatus("コマンドを入力して「実行」を押してください。");
+      return;
+    }
+    try {
+      const res = runProgram(q);
+      errEl.textContent = "";
+      cmdInput.classList.remove("bad");
+      renderResult(res);
+      const newly = [];
+      for (const s of taskStates) {
+        if (!s.achieved && taskSatisfied(s.task, res)) newly.push(s);
+      }
+      for (const s of newly) {
+        s.achieved = true;
+        s.seenBeforeAchieved = s.seenBeforeAnswer;
+        s.answerBox.hidden = false;
+        s.ansBtn.textContent = "解答を隠す";
+      }
+      updateTasks();
+      if (newly.length) setStatus("○ 達成: " + newly.map(s => s.task.prompt).join(" / "), true);
+      else setStatus("新しい達成はありませんでした。記録の result・upstream・stored と、タスクの条件（鍵・順序・本体へ行くかどうか）を比べてください。");
+    } catch (e) {
+      errEl.textContent = "コマンドエラー: " + (e && e.message ? e.message : String(e));
+      cmdInput.classList.add("bad");
+      setStatus("実行できませんでした。エラーのメッセージを見て、書き直して再実行してください。");
+    }
+  }
+
+  $("run").addEventListener("click", () => applyCommands(cmdInput.value));
+  $("clear").addEventListener("click", () => { cmdInput.value = ""; cmdInput.focus(); });
+  cmdInput.addEventListener("keydown", e => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); applyCommands(cmdInput.value); }
+  });
+  $("reset").addEventListener("click", () => {
+    cmdInput.value = "";
+    cmdInput.classList.remove("bad");
+    errEl.textContent = "";
+    setStatus("");
+    renderResult(null);
+    document.querySelector("details.guide").open = true;
+    for (const s of taskStates) {
+      s.achieved = false; s.seenBeforeAnswer = false; s.seenBeforeAchieved = false;
+      s.hintBox.hidden = true; s.hintBtn.textContent = "ヒント";
+      s.answerBox.hidden = true; s.ansBtn.textContent = "解答を見る";
+    }
+    updateTasks();
+    cmdInput.focus();
+  });
+
+  renderResult(null);
+  updateTasks();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>認可コードフローの入り口: 画面推移とredirect_uri検証とトークンのaud/expを読む</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>認可コードフローの入り口: 画面推移とredirect_uri検証とトークンのaud/expを読む <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 認可コードフローの画面推移を追い、redirect_uri の一致の見方と、id_token の aud・exp の読み方を選べるようになります。</p>
+      <p><strong>進め方:</strong> 各問で架空の場面を読み、選択肢から 1 つ選んで「回答」ボタンを押してください。その問題の下に「○ 正解」か「✕ 不正解」が出ます。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+      <p><strong>前提知識:</strong> HTTP の 401 と 403、トークンの期限の考え方（前提教材「HTTP の 401 と 403、鍵の扱い」）。この教材のドメイン・クライアント ID・コード・トークンはすべて架空です。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも、選択・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。場面を読み、選択肢を1つ選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>用語の早見表</summary>
+      <p><strong>認可エンドポイント:</strong> 利用者を送ってログインと同意を取る入口です。</p>
+      <p><strong>redirect_uri:</strong> 認可後にブラウザを戻す先として指定する URI です。</p>
+      <p><strong>認可コード（code）:</strong> 認可の結果を表す一時的な値です。トークン交換に使います。</p>
+      <p><strong>トークンエンドポイント:</strong> 認可コードを交換してトークンを受け取る入口です。</p>
+      <p><strong>id_token の項目:</strong> iss（発行者）、aud（想定される受け手）、exp（有効期限の時刻）、sub（利用者の識別子）などがあります。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"auth-request-code", multiple:false, accept:["b"], reject:["a","c","d"],
+    prompt:"認可コードフローの開始時に、認可サーバーへ送るリクエストへ入れる組み合わせを選ぶ",
+    material:["場面: OIDC のログインが必要な予約アプリ（client_id=yoyaku-app-7x2）が、利用者を認可サーバーへ送ろうとしています。登録済みの戻り先の1つは https://yoyaku.hikari-example.example/app/callback です。"],
+    hint:"認可リクエストの項目を1つずつ、選択肢同士で比べます。",
+    explanation:"正解は b です。認可コードフローでは response_type=code とし、client_id と redirect_uri を入れます。OIDC のリクエストでは scope に openid が必要です。response_type=token は別の流れで、redirect_uri や client_id の省略は、OIDC の必須項目を欠くため誤りです。",
+    choices:[
+      { key:"a", text:"response_type=token、client_id=yoyaku-app-7x2、redirect_uri=https://yoyaku.hikari-example.example/app/callback、scope=openid、state=st-731", why:"response_type の値が認可コードフローと異なるため、code を受け取る流れになりません。" },
+      { key:"b", text:"response_type=code、client_id=yoyaku-app-7x2、redirect_uri=https://yoyaku.hikari-example.example/app/callback、scope=openid、state=st-731", why:"認可コードフローに必要な response_type、client_id、redirect_uri と、OIDC の scope がそろっています。" },
+      { key:"c", text:"response_type=code、client_id=yoyaku-app-7x2、redirect_uri なし、scope=openid、state=st-731", why:"OIDC の認可リクエストでは redirect_uri が必須で、登録済みの URI と正確に一致させる必要があります。" },
+      { key:"d", text:"response_type=code、redirect_uri=https://yoyaku.hikari-example.example/app/callback、scope=openid、state=st-731", why:"どのクライアントからのリクエストかを示す client_id が必須で、省略すると特定できません。" } ] },
+  { id:"auth-response-code-return", multiple:false, accept:["a"], reject:["b","c","d"],
+    prompt:"利用者が認可サーバーで同意した後、ブラウザの戻り先へ渡される内容を選ぶ",
+    material:["場面: 認可サーバーは、登録済みの戻り先 https://yoyaku.hikari-example.example/app/callback へ利用者を戻そうとしています。リクエストには state=st-731 が含まれていました。"],
+    hint:"認可の結果として戻る値が、戻り先の URI のどこに付くかを見ます。",
+    explanation:"正解は a です。認可コードフローでは、認可サーバーは code を登録済み redirect_uri のクエリに付けて戻します。リクエストに state があれば同じ値も戻ります。id_token や access_token は、この戻りでは渡されず、code の交換後にトークンエンドポイントから受け取ります。",
+    choices:[
+      { key:"a", text:"クエリに code と state=st-731 を付け、登録済みの戻り先へリダイレクトする", why:"認可コードは登録済み redirect_uri のクエリに付けて戻され、state は元の値のまま戻ります。" },
+      { key:"b", text:"フラグメントに id_token を付け、登録済みの戻り先へリダイレクトする", why:"id_token は認可の戻りではなく、code をトークンエンドポイントで交換した後に受け取ります。" },
+      { key:"c", text:"クエリに access_token を付け、登録済みの戻り先へリダイレクトする", why:"access_token をこの戻りで渡すのは認可コードフローではなく、別の流れの受け渡し方です。" },
+      { key:"d", text:"クエリに code と state=st-731 を付け、リクエストで指定された任意の戻り先へ送る", why:"戻り先は指定された任意の URI ではなく、登録済みの redirect_uri と正確に一致する必要があります。" } ] },
+  { id:"redirect-uri-not-registered", multiple:false, accept:["c"], reject:["a","b","d"],
+    prompt:"登録済みでない戻り先が指定された認可リクエストへの対応を選ぶ",
+    material:["登録済みの redirect_uri: https://yoyaku.hikari-example.example/app/callback","今回のリクエストの redirect_uri: https://yoyaku.hikari-example.example/app/callback/extra","ホスト名は同じで、パスが /extra だけ異なります。"],
+    hint:"ホスト名だけでなく、URI 全体を登録済みの値と比べてみます。",
+    explanation:"正解は c です。OIDC では redirect_uri は登録済みの値の1つと正確に一致しなければならず、一致しない場合は認可サーバーはその URI へリダイレクトしません。ホスト名が同じことや、利用者が同意したことは、正確な一致の代わりになりません。/extra を落として推測で戻すことも、登録済みの値とは一致しません。",
+    choices:[
+      { key:"a", text:"ホスト名が同じなので、今回は /extra 付きの URI へ code を付けて送る", why:"ホスト名が同じでも URI 全体は登録済みの値と一致しないため、そのまま送ることはできません。" },
+      { key:"b", text:"利用者が同意したので、今回は /extra 付きの URI へ code を付けて送る", why:"利用者の同意は認可の可否であり、戻り先の URI が登録済みかどうかとは別の条件です。" },
+      { key:"c", text:"登録済みの値と一致しないので、その URI へはリダイレクトせずに止める", why:"redirect_uri は登録済みの値と正確に一致しなければならず、一致しない先へ code を送れません。" },
+      { key:"d", text:"末尾の /extra を落とし、登録済みの URI へ code を付けて送る", why:"登録済みの URI でも、リクエストで指定された値と異なる先へ推測で送ることは一致の確認になりません。" } ] },
+  { id:"token-request-redirect-uri-same", multiple:false, accept:["d"], reject:["a","b","c"],
+    prompt:"トークン交換リクエストで redirect_uri を渡すときの値を選ぶ",
+    material:["場面: 認可リクエストでは redirect_uri=https://yoyaku.hikari-example.example/app/callback を指定しました。次に、クライアントが認可コードをトークンに交換するリクエストを作ります。"],
+    hint:"認可リクエストで指定した値と、トークンリクエストで送る値を見比べます。末尾の記号の違いも含めて考えます。",
+    explanation:"正解は d です。認可リクエストで redirect_uri を指定した場合は、トークンリクエストでも同じ値が必要です。省略したり、末尾のスラッシュや文字の大小を変えたりすると、指定した値と同一にはなりません。",
+    choices:[
+      { key:"a", text:"grant_type=authorization_code と code だけを送り、redirect_uri は省略する", why:"認可リクエストで指定した redirect_uri は、トークン交換でも送る必要があります。" },
+      { key:"b", text:"末尾にスラッシュを付けた https://yoyaku.hikari-example.example/app/callback/ を送る", why:"末尾のスラッシュが付くと、認可リクエストで指定した値と同一の文字列にはなりません。" },
+      { key:"c", text:"パスを /App/Callback と大文字を混ぜた https://yoyaku.hikari-example.example/App/Callback を送る", why:"文字の大小を変えると、指定した値と同一にはなりません。" },
+      { key:"d", text:"認可リクエストで指定した https://yoyaku.hikari-example.example/app/callback と同じ値を送る", why:"認可リクエストで指定した redirect_uri と同じ値を、トークン交換でも送ります。" } ] },
+  { id:"token-exchange-post-direct", multiple:false, accept:["b"], reject:["a","c","d"],
+    prompt:"受け取った認可コードをトークンに交換する手順を選ぶ",
+    material:["場面: サーバー側で動く予約アプリが、ブラウザから戻ってきた認可コードを受け取りました。アプリは自分の client_secret を持っています。","トークンエンドポイントへのリクエストは POST で行います。"],
+    hint:"認可コードを送る先と、送る主体をそれぞれ見ます。",
+    explanation:"正解は b です。認可コードフローでは、クライアントがトークンエンドポイントへ grant_type=authorization_code、code、redirect_uri とクライアント認証を送り、トークンを受け取ります。認可エンドポイントは戻りの入口であり、交換の入口ではありません。client_secret を URL に付けて送ると、履歴や記録に残るおそれがあります。",
+    choices:[
+      { key:"a", text:"認可コードをブラウザに渡して、ブラウザでトークンエンドポイントへ code を送り、トークンを取りに行く", why:"トークン交換はブラウザではなくサーバー側で行うため、ブラウザにトークンを取りに行かせる手順ではありません。" },
+      { key:"b", text:"サーバー側から POST でトークンエンドポイントへ grant_type、code、redirect_uri と認証情報を送る", why:"トークンはトークンエンドポイントとの交換で受け取り、秘密情報はブラウザの URL に載せません。" },
+      { key:"c", text:"認可エンドポイントへ POST し、grant_type=authorization_code と code だけを送る", why:"認可エンドポイントは利用者を送る入口で、認可コードをトークンに交換する入口ではありません。" },
+      { key:"d", text:"ブラウザで認可エンドポイントをもう一度呼び、code を付けて id_token を受け取る", why:"id_token は認可エンドポイントへの再呼び出しではなく、トークンエンドポイントでの交換後に受け取ります。" } ] },
+  { id:"id-token-aud-other-client", multiple:false, accept:["a"], reject:["b","c","d"],
+    prompt:"aud が別のクライアントを示す id_token を受けたときの対応を選ぶ",
+    material:["id_token の claims（架空）: iss=https://idp.hikari-example.example、aud=kaimono-app-42、sub=user-731、exp=1780003600","現在時刻は 1780000000 で、署名は発行元の鍵で検証できています。","このアプリの client_id は yoyaku-app-7x2 です。"],
+    hint:"署名と期限は置いておき、aud の値とこのアプリの client_id を見比べます。",
+    explanation:"正解は a です。id_token は、想定される受け手である aud に自分の client_id が含まれている場合に、その受け手向けのトークンとして扱えます。署名が検証でき期限内でも、aud が別のクライアント向けなら、このアプリでログインに使えません。aud を書き換えると発行元の署名とも一致しなくなります。",
+    choices:[
+      { key:"a", text:"aud に自分の client_id がないので、この id_token は受け取らない", why:"id_token の想定される受け手に自分の client_id が含まれていないため、このアプリ向けではありません。" },
+      { key:"b", text:"署名が検証でき期限内なので、この id_token でログインさせる", why:"署名と期限は確認できても、想定される受け手が別のクライアントではこのアプリで使えません。" },
+      { key:"c", text:"sub が入っているので、この id_token でログインさせる", why:"sub は利用者の識別子であり、想定される受け手である aud の代わりにはなりません。" },
+      { key:"d", text:"aud を自分の client_id に書き換えて、この id_token でログインさせる", why:"発行された内容を書き換えると、発行元の署名と一致しなくなります。" } ] },
+  { id:"id-token-expired", multiple:false, accept:["d"], reject:["a","b","c"],
+    prompt:"有効期限を過ぎた id_token を受けたとき、その id_token 自体の扱いを選ぶ",
+    material:["id_token の claims（架空）: iss=https://idp.hikari-example.example、aud=yoyaku-app-7x2、sub=user-731、exp=1779996400","現在時刻は 1780000000 で、署名は発行元の鍵で検証できています。","このアプリの client_id は yoyaku-app-7x2 です。"],
+    hint:"aud と署名は置いておき、現在時刻と exp の時刻を比べます。",
+    explanation:"正解は d です。exp は、その時刻以降は id_token を受け付けない期限を表します。現在時刻が exp より後なので、aud が自分の client_id で署名が検証できても、この id_token でログインはできません。期限の値を書き換えることもできません。",
+    choices:[
+      { key:"a", text:"aud が自分の client_id なので、期限を過ぎていてもログインさせる", why:"想定される受け手が合っていても、現在時刻が exp より後では受け付けられません。" },
+      { key:"b", text:"署名が検証できているので、期限を過ぎていてもログインさせる", why:"署名の検証は発行元を確認するもので、有効期限を過ぎたことの代わりにはなりません。" },
+      { key:"c", text:"exp の値を現在時刻より後ろに書き換えてからログインさせる", why:"期限などの内容を書き換えると、発行元の署名と一致しなくなります。" },
+      { key:"d", text:"現在時刻が exp より後なので、この id_token は受け取らない", why:"exp は受け付けない期限であり、現在時刻がそれを過ぎている場合は使えません。" } ] },
+  { id:"id-token-aud-array-contains", multiple:false, accept:["c"], reject:["a","b","d"],
+    prompt:"aud が配列形式の id_token を受けたときの扱いを選ぶ",
+    material:["id_token の claims（架空）: iss=https://idp.hikari-example.example、aud=[yoyaku-app-7x2]、sub=user-731、exp=1780003600","現在時刻は 1780000000 で、署名は発行元の鍵で検証できています。","このアプリの client_id は yoyaku-app-7x2 です。"],
+    hint:"aud の中身と自分の client_id、exp と現在時刻をそれぞれ比べます。",
+    explanation:"正解は c です。aud は配列で表されることがあり、その中に自分の client_id が含まれていれば想定される受け手として確認できます。文字列でなければならないわけではありません。この場合は期限内であり、署名も検証できているため、ログインに使うことができます。",
+    choices:[
+      { key:"a", text:"aud が文字列ではないので、この id_token は受け取らない", why:"aud は配列で表されることがあり、文字列でないことだけでは受け取らない理由にはなりません。" },
+      { key:"b", text:"aud が配列なので、sub の値でログイン先を決め直してから使う", why:"ログイン先の確認は aud の中身で行い、sub は利用者の識別子で aud の代わりにはなりません。" },
+      { key:"c", text:"aud の中に自分の client_id があり期限内なので、ログインに使う", why:"aud の配列の中に自分の client_id が含まれ、現在時刻が exp より前であれば受け手と期限を確認できます。" },
+      { key:"d", text:"aud が配列なので access_token として扱い、この id_token ではログインしない", why:"このトークンは id_token であり、aud の形式でトークンの種類が変わることはありません。" } ] }
+];
+/* TASKS:END */
+
+const UI = { material:"", single:"正しいものを1つ選ぶ", multi:"正しいものを選ぶ" };
+
+/* shared:choice begin */
+// choice 型の共通部品。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。
+// 教材側で TASKS と UI = { material, single, multi } を先に定義する。
+function sameKeys(a, b){
+  return [...a].sort().join(",") === [...b].sort().join(",");
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? UI.multi : UI.single);
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, UI.material), [].concat(task.material).join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+/* shared:end */
+</script>
+</body>
+</html>

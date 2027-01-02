@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API の定義の変更から壊れる変更を見つける</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>API の定義の変更から壊れる変更を見つける <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p><strong>できるようになること:</strong> 架空 API の簡易な定義の変更（要求・返事の項目、型、必須・任意、範囲）と既存アプリの使い方を比べ、壊れる変更と壊れない変更を見分けられます。</p>
+      <p><strong>進め方:</strong> 各問の前の定義・新しい定義・既存アプリの使い方を読み、影響を 1 つ選んで「回答」ボタンを押してください。必須・任意の意味は下の「表記の決まり」で確認します。詰まったらヒントを開き、分からなければ「解答を見る」で解説を確認してから選び直してください。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問題から解いても構いません。</p>
+    </details>
+    <details class="card guide">
+      <summary>前提知識・表記の決まり・記録について</summary>
+      <p><strong>前提知識:</strong> 前提教材「JSON の返事から値と型を読む」（引用符の有無で型を見分けること）と「構造化出力の検証」（必須・型・範囲などの定義を読むこと）を終えていると進めやすいです。</p>
+      <p><strong>表記の決まり:</strong> 「要求」はクライアントが送る項目、「返事」はサーバーが返す項目です。要求の必須は省略できず、返事の必須は常に返ります。要求の任意は送っても送らなくてもよく、返事の任意は返らない場合があります。string は文字列、integer は整数です。この表記は教材用の簡易なもので、特定製品の仕様ではありません。壊れるかどうかは、各問に書いた既存アプリの使い方を前提に判断します。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。API 名・項目名・数値はすべて架空です。</p>
+    </details>
+    <section>
+      <h2>問題（8問。定義の変更と既存アプリの使い方を読み、影響を 1 つ選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>定義の読み方</summary>
+      <p><strong>要求と返事:</strong> 要求はクライアントが送る項目、返事はサーバーが返す項目です。同じ「必須」でも、要求では送る側の条件、返事では常に返ってくるという意味になります。</p>
+      <p><strong>必須と任意:</strong> 要求で必須の項目は省略できません。任意の項目は、出しても出さなくてもよい定義です。返事で任意の項目は、返らない場合があります。</p>
+      <p><strong>型と範囲:</strong> string は文字列、integer は整数です。数値の 3 と文字列の "3" は型が違います。範囲（例: 1から50）が書かれた項目は、型が合っても範囲の外の値は定義に合いません。</p>
+      <p><strong>確かめる順番:</strong> 変わった項目が要求か返事か、型・必須・任意・範囲のどれが変わったか、既存アプリがその項目を送るか読むか、無い場合を扱うか、の順に確かめます。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"req-add-required-field", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"要求への必須項目の追加が既存アプリに与える影響を選ぶ",
+    material:["架空の文具注文APIの定義の変更です（簡易表記）。","前の定義（要求）: POST /orders、box_id（string・必須）、qty（integer・1以上・必須）","新しい定義（要求）: POST /orders、box_id（string・必須）、qty（integer・1以上・必須）、wrap_code（string・必須）","既存アプリ: 注文のたびに box_id と qty だけを送る。wrap_code を送る入力画面はない","問い: 既存アプリへの影響はどれか。"],
+    hint:"wrap_code が「要求」の側にあるか「返事」の側にあるかと、必須の意味を確認します。既存アプリが何を送っているかも見ます。",
+    explanation:"正解は b です。wrap_code は要求側の必須項目になったため、box_id と qty だけを送る従来の注文は受け付けられなくなります。a は返事で読むかどうかで考えていますが、問題は送る側の必須です。c は入力画面が無いことと、必須でも省略できることを取り違えています。",
+    choices:[
+      { key:"a", text:"壊れない。wrap_code は新しい必須項目だが、返事で読む項目ではないため表示には影響しない", why:"wrap_code は返事ではなく要求側の項目です。必須なので、送らないと注文が受け付けられなくなります。" },
+      { key:"b", text:"壊れる。wrap_code は要求側で必須になったため、送らない従来の注文は受け付けられなくなる", why:"要求側で必須になった項目を送らない既存アプリは、新しい定義に合わなくなります。" },
+      { key:"c", text:"壊れない。wrap_code を送る入力画面が無いため、サーバーは必須でも省略を許し、従来の注文はそのまま通る", why:"入力画面が無いことは、必須でも省略できることにはなりません。要求の必須は省略できません。" } ] },
+  { id:"resp-remove-field", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"返事の項目の削除が既存アプリに与える影響を選ぶ",
+    material:["架空のみやげ注文APIの定義の変更です（簡易表記）。","前の定義（返事）: GET /orders の返事、order_id（string・必須）、total_yen（integer・必須）、delivery_date（string・必須）","新しい定義（返事）: GET /orders の返事、order_id（string・必須）、delivery_date（string・必須）","既存アプリ: 返事の total_yen を合計金額として画面に表示する。total_yen が無い場合に代わりに表示する項目はない","問い: 既存アプリへの影響はどれか。"],
+    hint:"返事の項目のうち、既存アプリが表示に使っている項目が新しい定義に残っているかを見ます。",
+    explanation:"正解は a です。total_yen は既存アプリが表示に使う項目で、新しい返事には含まれません。b は残っている項目に注目し、使われていた項目が消えたことを見落としています。c は影響を広げて残った項目の表示も止まるとしていますが、order_id と delivery_date は新しい返事にも残っています。",
+    choices:[
+      { key:"a", text:"壊れる。表示に使う total_yen が返事から無くなるため、合計金額を表示できなくなる", why:"既存アプリが表示に使う total_yen が新しい返事に無いため、金額を表示できません。" },
+      { key:"b", text:"壊れない。order_id と delivery_date は残っているため、返事から受け取れる情報は足りている", why:"残っている項目があっても、表示に使う total_yen が無くなればアプリは影響を受けます。" },
+      { key:"c", text:"壊れる。total_yen だけでなく返事全体が受け取れなくなり、残った項目の表示も止まる", why:"消えるのは total_yen だけであり、order_id と delivery_date は新しい返事にも残っています。" } ] },
+  { id:"resp-add-field", multiple:false, accept:["c"], reject:["a","b"],
+    prompt:"返事への項目の追加が既存アプリに与える影響を選ぶ",
+    material:["架空の宿泊予約APIの定義の変更です（簡易表記）。","前の定義（返事）: GET /rooms の返事、room_id（string・必須）、capacity（integer・必須）","新しい定義（返事）: GET /rooms の返事、room_id（string・必須）、capacity（integer・必須）、breakfast_note（string・必須）","既存アプリ: 返事の room_id と capacity だけを表示する。breakfast_note を読むコードはない","問い: 既存アプリへの影響はどれか。"],
+    hint:"breakfast_note は既存アプリが送る項目か、返事で受け取る項目かを確認します。必須が「要求」と「返事」で何を指すかも見ます。",
+    explanation:"正解は c です。breakfast_note が常に返るようになっても、それを読まない既存アプリが表示する項目は変わりません。a は要求側の必須不足と考えていますが、breakfast_note は受け取る項目です。b は新しい必須項目を処理できないと返事を受け取れないと考えていますが、返事で必須になっても、アプリ側が項目を用意する必要はありません。",
+    choices:[
+      { key:"a", text:"壊れる。breakfast_note が返事の必須項目に増えたため、送らない従来のアプリは必須不足になる", why:"breakfast_note はアプリが送る項目ではなく返事で受け取る項目です。送らないことは必須不足になりません。" },
+      { key:"b", text:"壊れる。返事に新しい必須項目が増えたため、新しい項目を処理できないアプリは返事を受け取れずに止まる", why:"新しい項目を読まないだけでは、返事を受け取れずに止まるわけではありません。room_id と capacity は今までどおり受け取れます。" },
+      { key:"c", text:"壊れないが、breakfast_note は表示されない。返事に増えても、読まないアプリの表示項目は変わらない", why:"新しい返事項目を読まないアプリは、今までどおり room_id と capacity を表示できます。" } ] },
+  { id:"req-add-optional-field", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"要求への任意項目の追加が既存アプリに与える影響を選ぶ",
+    material:["架空の席予約APIの定義の変更です（簡易表記）。","前の定義（要求）: POST /seats、seat_count（integer・1以上・必須）、seat_area（string・必須）","新しい定義（要求）: POST /seats、seat_count（integer・1以上・必須）、seat_area（string・必須）、seat_note（string・任意）","既存アプリ: seat_count と seat_area だけを送る。seat_note を入力する欄はない","問い: 既存アプリへの影響はどれか。"],
+    hint:"seat_note が必須か任意かを確認します。任意の項目を送らないときに注文を送れるか、表記の定義で確かめます。",
+    explanation:"正解は a です。seat_note は任意の要求項目なので、入力欄が無いままでも注文を送れます。b は任意を必須と取り違えています。c は入力欄が無いと空欄を送ることになると考えていますが、任意の項目は送らなくてもよく、空欄を送る必要はありません。",
+    choices:[
+      { key:"a", text:"壊れないが、seat_note を入力する欄は無いままである。任意の要求項目なので、送らなくても注文を送れる", why:"任意の要求項目は送らなくてもよく、従来の画面はそのまま注文を送れます。" },
+      { key:"b", text:"壊れる。seat_note が新しい要求項目に増えたため、入力欄が無い画面は必須項目が不足した扱いになり送れなくなる", why:"seat_note は必須ではなく任意です。送らなくても注文を送れます。" },
+      { key:"c", text:"壊れる。任意でも入力欄が無い画面では空欄を送ることになり、その空欄は定義に合わず注文も送れない", why:"任意の項目は送らなくてもよいので、空欄を送ることにはなりません。seat_note が無くても seat_count を送れば注文できます。" } ] },
+  { id:"req-type-change-integer-string", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"要求の項目の型の変更が既存アプリに与える影響を選ぶ",
+    material:["架空の部品発注APIの定義の変更です（簡易表記）。","前の定義（要求）: POST /parts、part_count（integer・1以上・必須）","新しい定義（要求）: POST /parts、part_count（string・必須）","既存アプリ: 個数を数値（例: 3）の形で送る。文字列に変換する処理はない","問い: 既存アプリへの影響はどれか。"],
+    hint:"part_count の型の書き方が前後でどう変わったかを見ます。数値の 3 と文字列の \"3\" は表記が違うことも確認します。",
+    explanation:"正解は b です。part_count は integer から string に変わり、既存アプリは数値で送るため型が合いません。a は見た目が同じ数字なら型も同じと考えていますが、引用符の有無で型が違います。c は項目名が残れば変換できると考えていますが、既存アプリに変換処理はありません。",
+    choices:[
+      { key:"a", text:"壊れない。3 と \"3\" は見た目が同じ数字なので、数値で送っても新しい定義に合う", why:"引用符で囲まれた \"3\" は文字列で、数値の 3 とは型が違います。" },
+      { key:"b", text:"壊れる。part_count が整数から文字列に変わるため、数値で送る従来の注文は型が合わなくなる", why:"既存アプリは数値で送るため、文字列の定義に型が合いません。" },
+      { key:"c", text:"壊れない。項目名 part_count が残っているので、アプリは何もしなくても新しい型で送れる", why:"項目名が残っても型は変わっています。変換処理が無いアプリはそのままでは送れません。" } ] },
+  { id:"resp-required-to-optional", multiple:false, accept:["c"], reject:["a","b"],
+    prompt:"返事の必須から任意への変更が既存アプリに与える影響を選ぶ",
+    material:["架空の利用者プロフィールAPIの定義の変更です（簡易表記）。","前の定義（返事）: GET /profile の返事、user_id（string・必須）、avatar_url（string・必須）","新しい定義（返事）: GET /profile の返事、user_id（string・必須）、avatar_url（string・任意）","既存アプリ: avatar_url の値をそのまま画像として表示する。avatar_url が無い場合の表示を切り替える処理はない","問い: 既存アプリへの影響はどれか。"],
+    hint:"avatar_url が「常に返る」定義から「返らない場合がある」定義に変わったかを見ます。既存アプリが無い場合を扱うかも確認します。",
+    explanation:"正解は c です。avatar_url は返事で任意になり、返らない場合があります。無い返事では表示する値が無く、既存アプリにその場合の表示を切り替える処理はありません。a は任意でも常に返ると誤読しています。b は影響を広げて user_id の表示まで止まるとしていますが、user_id は必須のままです。",
+    choices:[
+      { key:"a", text:"壊れない。avatar_url は任意になっても定義に残るため、返事には常に値が含まれている", why:"返事で任意の項目は、返らない場合があります。定義に残ることと常に返ることは違います。" },
+      { key:"b", text:"壊れる。avatar_url が返らないだけでなく、user_id の表示まで止まる。返事全体が受け取れなくなるため", why:"返らない場合があるのは avatar_url だけです。user_id は必須のまま返ります。" },
+      { key:"c", text:"壊れる。avatar_url が常に返る項目ではなくなったため、無い返事では表示する値が無くなる", why:"avatar_url が返らない返事では、表示に使う値がありません。無い場合の表示を切り替える処理もありません。" } ] },
+  { id:"req-range-tightening", multiple:false, accept:["a"], reject:["b","c"],
+    prompt:"要求の数値範囲の変更が既存アプリに与える影響を選ぶ",
+    material:["架空の袋詰め注文APIの定義の変更です（簡易表記）。","前の定義（要求）: POST /bags、bag_count（integer・1から500・必須）","新しい定義（要求）: POST /bags、bag_count（integer・1から50・必須）","既存アプリ: まとめて200袋を注文する画面がある。bag_count は利用者が入力する数値である","問い: 既存アプリへの影響はどれか。"],
+    hint:"bag_count の型と必須は変わったか、そのうえで範囲の上限がどう変わったかを見ます。既存画面が使う個数と比べます。",
+    explanation:"正解は a です。bag_count の上限が 500 から 50 に下がったため、まとめて200袋の注文は新しい範囲に入りません。b は型と必須だけを見て、範囲が変わったことを見落としています。c は影響を広げて、範囲内の注文まで止まるとしていますが、50袋以下は送れます。",
+    choices:[
+      { key:"a", text:"壊れる。bag_count の上限が 500 から 50 に下がったため、200袋の注文は新しい範囲に入らない", why:"200袋は新しい上限 50 を超えるため、既存画面の注文は受け付けられなくなります。" },
+      { key:"b", text:"壊れない。bag_count は整数・必須のままなので、型と必須が同じなら 200袋でも送れる", why:"型と必須が同じでも、200袋は新しい範囲 1から50の外にあります。" },
+      { key:"c", text:"壊れるが、すべての注文が止まる。1から50の範囲内の注文も上限変更の影響で送れなくなる", why:"範囲内の注文（50袋以下）は送れます。止まるのは上限を超える注文です。" } ] },
+  { id:"req-required-to-optional", multiple:false, accept:["b"], reject:["a","c"],
+    prompt:"要求の必須から任意への変更が既存アプリに与える影響を選ぶ",
+    material:["架空の切符予約APIの定義の変更です（簡易表記）。","前の定義（要求）: POST /tickets、coupon_code（string・必須）、route_id（string・必須）","新しい定義（要求）: POST /tickets、coupon_code（string・任意）、route_id（string・必須）","既存アプリ: 予約のたびに coupon_code と route_id の両方を必ず送る。coupon_code を送らない画面はない","問い: 既存アプリへの影響はどれか。"],
+    hint:"coupon_code が任意になったときに、従来どおり送ってもよいかを確認します。既存アプリが実際に送っているかどうかも見ます。",
+    explanation:"正解は b です。coupon_code は任意になっただけで、従来どおり送ることもできます。a は任意を送れない定義と誤読しています。c は coupon_code を返事で受け取る項目と考えていますが、coupon_code は要求で送る項目です。",
+    choices:[
+      { key:"a", text:"壊れる。coupon_code が必須でなくなったため、必ず送る従来の画面の予約は新しい定義では受け付けられなくなる", why:"任意の項目は送っても送らなくてもよい定義です。従来どおり送る画面はそのまま使えます。" },
+      { key:"b", text:"壊れない。coupon_code を送る従来の画面はそのまま使え、省略できるようになっても送れる", why:"coupon_code は省略できるようになっただけで、従来どおり送ることもできます。" },
+      { key:"c", text:"壊れる。coupon_code は返事で返らない場合がある項目になったため、必ず送る従来の画面は値を受け取れなくなる", why:"coupon_code は要求で送る項目であり、返事で受け取る項目ではありません。任意になっても従来どおり送ることができます。" } ] }
+];
+/* TASKS:END */
+
+const UI = { material:"", single:"影響を1つ選ぶ", multi:"影響を選ぶ" };
+
+/* shared:choice begin */
+// choice 型の共通部品。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。
+// 教材側で TASKS と UI = { material, single, multi } を先に定義する。
+function sameKeys(a, b){
+  return [...a].sort().join(",") === [...b].sort().join(",");
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? UI.multi : UI.single);
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, UI.material), [].concat(task.material).join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+/* shared:end */
+</script>
+</body>
+</html>

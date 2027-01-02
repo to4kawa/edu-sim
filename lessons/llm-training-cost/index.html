@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPU の数×日数×単価で学習費用を見積もる</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#7ee787;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>GPU の数×日数×単価で学習費用を見積もる <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p><strong>できるようになること:</strong> GPUの台数・日数・単価から学習費用を見積もり、パラメータ数からメモリーと通信量の目安も計算できます。</p>
+      <p><strong>進め方:</strong> 各問の入力欄に数値だけを書いて「回答」かEnterを押してください。ヒントを開くか、解答を見ることもできます。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの問からでも構いません。</p>
+    </details>
+    <details class="card guide">
+      <summary>前提知識・入力の決まり・この教材の数値について</summary>
+      <p><strong>前提知識:</strong> 四則演算と、単価×数量で料金を求める考え方が分かれば進められます（先行教材「llm-token-cost」では、トークン数×単価で料金を求め、予算から回数を逆算する考え方を扱います）。GBへの換算定義は各問題文に明記してあります。</p>
+      <p><strong>数値について:</strong> GPUの単価、台数、パラメータ数、ステップ数はすべて架空です。実在製品の単価や学習規模は使いません。メモリーと通信量の式も、この教材だけの架空の簡易目安であり、実際の学習方式や製品仕様を表すものではありません。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位（円・日・GB・台）は書かないでください（数値だけ、カンマは書かないでください）。同じ値は同じ扱いです（例: 42と42.0は同じ値として判定します）。すべての答えは整数か小数で正確に表せます。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+    </details>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>計算式の早見表</summary>
+      <p class="mono">学習費用（1台1日単価） = 台数 × 日数 × 1台1日あたり単価</p>
+      <p class="mono">種類が複数あるとき = 種類ごとに費用を求めて足す</p>
+      <p class="mono">時間単価のとき = 日数を時間に直してから台数と掛ける（1日の時間数は問題文で確認）</p>
+      <p class="mono">予算から日数 = 予算 ÷（台数 × 1台1日あたり単価）</p>
+      <p class="mono">メモリー目安（バイト） = パラメータ数 × 1パラメータあたりバイト数（問題文の教材目安どおり）</p>
+      <p class="mono">1台あたりのメモリー目安 = 合計 ÷ 台数（均等分担と明記されたとき）</p>
+      <p class="mono">通信量目安（バイト） = パラメータ数 × 1ステップあたりバイト数 × ステップ数（問題文の教材目安どおり）</p>
+      <p class="mono">GBへの換算 = 問題文の定義どおり（1GB=1000000000バイトと明記されたとき）</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"gpu-day-cost-basic", format:"decimal",
+    prompt:"架空のGPU-Aは1台1日あたり600円とする（実在製品の単価ではない）。GPU-Aを4台、5日間使う学習費用は何円か",
+    hint:"問題文の台数・日数・1台1日あたりの単価の3つに注目します。3つとも掛けることを確かめてから答えます。",
+    wrong:"日数を落とした2400円（600×4）か、台数を落とした3000円（600×5）になっていませんか。3つの数をすべて使います。",
+    explanation:"費用は600×4×5=12000円です。1台1日の単価に台数と日数の両方を掛けます。",
+    accept:["12000"], reject:["2400","3000"] },
+  { id:"two-gpu-types-cost", format:"decimal",
+    prompt:"架空のGPU-Fは1台1日あたり500円、架空のGPU-Bは1台1日あたり800円とする（いずれも実在製品の単価ではない）。GPU-Fを2台、GPU-Bを3台、どちらも3日間使うときの合計費用は何円か",
+    hint:"種類ごとに、台数・日数・単価の3つを見ます。Fの費用とBの費用を別々に確かめてから、合計を考えます。",
+    wrong:"Fだけの3000円か、Bだけの7200円で止まっていませんか。種類ごとに求めた費用を足す必要があります。",
+    explanation:"GPU-Fは500×2×3=3000円、GPU-Bは800×3×3=7200円で、合計は10200円です。",
+    accept:["10200"], reject:["3000","7200"] },
+  { id:"hourly-price-days", format:"decimal",
+    prompt:"架空のGPU-Cは1台1時間あたり250円とする（実在製品の単価ではない）。GPU-Cを6台、2日間使う。1日は24時間として、費用は何円か",
+    hint:"単価の時間の単位に注目します。日数を時間に直す換算は問題文にあります。換算してから台数と単価を組み合わせます。",
+    wrong:"2日を2時間のまま掛けた3000円か、1日分で止まった36000円になっていませんか。日数を時間に直してから、2日分にします。",
+    explanation:"2日間は48時間です。費用は250×6×48=72000円です。",
+    accept:["72000"], reject:["3000","36000"] },
+  { id:"budget-days", format:"decimal",
+    prompt:"架空のGPU-Dは1台1日あたり900円とする（実在製品の単価ではない）。GPU-Dを5台使うとき、予算94500円以内で何日間使えるか。予算額が1日分の費用でちょうど割り切れるものとする",
+    hint:"まず5台で1日にかかる費用の考え方を見ます。次に予算とその1日分の関係で、日数を求めます。",
+    wrong:"台数で割れていない105日か、1日分の4500円そのものになっていませんか。台数で割った1日分を使ってから予算で割ります。",
+    explanation:"5台で1日あたり900×5=4500円です。94500÷4500=21日間です。",
+    accept:["21"], reject:["105","4500"] },
+  { id:"memory-total-gb", format:"decimal",
+    prompt:"この教材だけの架空の簡易目安として、パラメータ1つあたりのメモリーは、重み2バイト・勾配2バイト・最適化状態8バイトの合計12バイトとする（実在製品の仕様ではない）。パラメータ数が2000000000個の架空モデルのメモリー目安は何GBか（1GB=1000000000バイトとして計算する）",
+    hint:"重み・勾配・最適化状態の3項目の合計が、1パラメータあたりの目安です。パラメータ数との関係と、問題文にあるGBの換算定義を見ます。",
+    wrong:"重みだけの4GBか、GB換算をしていない24000になっていませんか。3項目の合計を使い、1GB=1000000000バイトで割ってGBに直します。",
+    explanation:"1パラメータあたり12バイトで、合計は2000000000×12=24000000000バイトです。1GB=1000000000バイトに直すと24GBです。重みだけなら4GBになってしまいます。",
+    accept:["24"], reject:["4","24000"] },
+  { id:"memory-per-gpu", format:"decimal",
+    prompt:"次の架空の簡易目安を使う。パラメータ1つあたり12バイト（重み2バイト・勾配2バイト・最適化状態8バイト）で、合計メモリーを台数で均等に分担するものとする（実在の分散方式の仕様ではない）。パラメータ数が3000000000個の架空モデルを4台で分担するとき、1台あたりのメモリー目安は何GBか。1GB=1000000000バイトとする",
+    hint:"合計のメモリー目安と、均等に分担するという問題文の条件に注目します。合計を求めてから台数で分ける順番で考えます。",
+    wrong:"台数で割っていない36GBか、重みだけで計算した6GBになっていませんか。3項目の合計で計算し、最後に台数で割ります。",
+    explanation:"合計は3000000000×12=36000000000バイトで36GBです。4台で均等に分担すると36÷4=9GBで、1台あたり9GBです。",
+    accept:["9"], reject:["36","6"] },
+  { id:"communication-total-gb", format:"decimal",
+    prompt:"この教材だけの架空の簡易目安として、1ステップの勾配同期ではパラメータ1つあたり2バイトを通信するものとする（実際の通信方式によって量は異なる）。パラメータ数が5000000000個の架空モデルで400ステップ学習するとき、通信量の目安は合計何GBか。1GB=1000000000バイトとする",
+    hint:"1ステップあたりの通信量の考え方と、ステップ数の両方に注目します。1ステップ分の量で止めないことを確かめます。",
+    wrong:"ステップ数を掛けていない10GBか、GB換算をしていない4000000になっていませんか。1ステップ分にステップ数を掛けてから、1GB=1000000000バイトで割ってGBに直します。",
+    explanation:"1ステップは5000000000×2=10000000000バイトで10GBです。400ステップでは10×400=4000GBです。",
+    accept:["4000"], reject:["10","4000000"] },
+  { id:"memory-gpus-and-cost", format:"decimal",
+    prompt:"架空の学習計画を考える。パラメータ数が5000000000個の架空モデルについて、この教材の簡易目安では1パラメータあたり12バイト（重み2バイト・勾配2バイト・最適化状態8バイト）とし、合計メモリーを台数で均等に分担する。1台あたりのメモリー目安の上限は15GBで、1GB=1000000000バイトとする。合計メモリーが上限で割り切れる前提で必要な台数を求めてから、架空のGPU-E（1台1日あたり1000円、実在製品の単価ではない）をその台数で8日間使うときの費用は何円か",
+    hint:"まずメモリーの合計目安から必要な台数を求める考え方を見ます。台数が決まってから、費用を構成する3要素を組み合わせます。メモリーの数と費用の数を混ぜないでください。",
+    wrong:"必要な台数を使わずに1台分とした8000円か、台数は合っていても日数を落とした4000円になっていませんか。台数・日数・単価の3つをすべて使います。",
+    explanation:"合計メモリー目安は5000000000×12=60000000000バイトで60GBです。必要な台数は60÷15=4台です。費用は1000×4×8=32000円です。",
+    accept:["32000"], reject:["8000","4000"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 42、15.5）。単位やカンマは書かないでください";
+const PLACEHOLDER = "例: 42";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 105, 105.0, 0105 and 62.50, 62.5 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s)) return s;
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+console.assert(600*4*5 === 12000, "gpu day cost basic");
+console.assert(500*2*3+800*3*3 === 10200, "two gpu types cost");
+console.assert(250*6*(2*24) === 72000, "hourly price days");
+console.assert(94500/(900*5) === 21, "budget days");
+console.assert(2000000000*12/1000000000 === 24, "memory total gb");
+console.assert(3000000000*12/4/1000000000 === 9, "memory per gpu");
+console.assert(5000000000*2*400/1000000000 === 4000, "communication total gb");
+console.assert((5000000000*12/1000000000/15)*8*1000 === 32000, "memory gpus and cost");
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: PLACEHOLDER });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>量子化のサイズ削減と精度・速さの計算</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f0883e;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 2px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 12px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>量子化のサイズ削減と精度・速さの計算 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p><strong>できるようになること:</strong> 量子化後の保存サイズと元のサイズとの比・減った量、正答率の低下幅、速さの倍率を計算できます。</p>
+      <p><strong>進め方:</strong> 下の表を見ながら、各問の入力欄に数値だけを書いて「回答」ボタン（またはEnter）を押してください。</p>
+      <p><strong>解く順番:</strong> 順不同です。</p>
+    </details>
+    <details class="card guide">
+      <summary>前提知識・用語と注意・入力の決まり</summary>
+      <p><strong>前提知識:</strong> 前教材「データ量と単位」（intro-units）で、1バイト＝8ビットとビット・バイトの換算を終えていることを前提にします。正答率（%）の読み方は「混同行列と評価指標」（ml-confusion）で学んだことを前提に、ここでは元の正答率との差と相対低下率に使います。</p>
+      <p><strong>用語:</strong> モデルのパラメータは重みの数です。量子化は、各パラメータを元のビット幅より少ないビット幅で表すことです。FP32は1パラメータ32ビット、FP16は16ビット、INT8は8ビット、INT4は4ビットです。</p>
+      <p><strong>注意:</strong> 下の表のモデル・パラメータ数・正答率・時間はすべて教材用の架空の値です。特定製品の実測値ではなく、方式だけで精度や速さが決まるわけではありません。この教材では重み本体だけを数え、スケールなどの付随情報はサイズに入れません。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位・%・「倍」は書かず数値だけを書いてください。桁区切りのカンマは付けないでください。同じ値は同じ扱いです（例: 3と3.0は同じ値）。「小数第2位まで四捨五入する」と書いた問題では、四捨五入した値で答えてください。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>架空のモデル表</h2>
+      <p class="note">モデルAとモデルBを、基準の表し方と量子化した表し方で並べています。正答率はテストデータでの正解の割合（%）、時間は1件あたりの処理時間（ms）とします。</p>
+      <div class="tablewrap"><table id="modelTable"></table></div>
+    </section>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">保存サイズ（バイト）＝パラメータ数×ビット幅÷8</p>
+      <p class="mono">1パラメータの大きさ: FP32＝4バイト、FP16＝2バイト、INT8＝1バイト、INT4＝0.5バイト</p>
+      <p class="mono">サイズ比＝量子化後のサイズ÷元のサイズ</p>
+      <p class="mono">減った量＝元のサイズ−量子化後のサイズ</p>
+      <p class="mono">正答率の低下幅（ポイント）＝元の正答率−量子化後の正答率</p>
+      <p class="mono">相対低下率（%）＝（元の正答率−量子化後の正答率）÷元の正答率×100</p>
+      <p class="mono">速さの倍率＝元の時間÷量子化後の時間</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"fp16-size-bytes", placeholder:"バイト数を入力",
+    prompt:"モデルB（パラメータ数1200000個）をFP16（1パラメータ16ビット）で保存する。重み本体の保存サイズをバイト数で求める。保存サイズ（バイト）はパラメータ数×ビット幅÷8で求める。",
+    hint:"表のモデルBのFP16の行で、パラメータ数とビット幅を確認します。ビットの総数のままではバイトになりません。8ビットで1バイトにそろえてから数えます。",
+    wrong:"ビット総数（19200000）やパラメータ数そのもの（1200000）になっていませんか。バイトにするには8で割ります。",
+    explanation:"1200000×16÷8=2400000バイトです。19200000はビット総数で、バイトにするには÷8が必要です。FP16は1パラメータ2バイトです。",
+    accept:["2400000"], reject:["19200000","1200000"] },
+  { id:"int4-size-bytes", placeholder:"バイト数を入力",
+    prompt:"モデルB（パラメータ数1200000個）をINT4（1パラメータ4ビット）で保存する。重み本体の保存サイズをバイト数で求める。保存サイズ（バイト）はパラメータ数×ビット幅÷8で求める。",
+    hint:"ビット幅が小さい方の行です。掛けたあと、バイトにそろえる割り算を忘れません。1パラメータあたり1バイト未満で表すビット幅です。",
+    wrong:"ビット総数（4800000）やパラメータ数そのもの（1200000）になっていませんか。バイトにするには8で割ります。",
+    explanation:"1200000×4÷8=600000バイトです。4800000はビット総数です。INT4は1パラメータ0.5バイト（2個で1バイト）です。",
+    accept:["600000"], reject:["4800000","1200000"] },
+  { id:"fp32-size-bytes", placeholder:"バイト数を入力",
+    prompt:"モデルA（パラメータ数2800000個）をFP32（1パラメータ32ビット）で保存する。重み本体の保存サイズをバイト数で求める。保存サイズ（バイト）はパラメータ数×ビット幅÷8で求める。",
+    hint:"モデルAのFP32の行でパラメータ数とビット幅を確認します。基準の表し方で、この表でビット幅が最大の行です。最後にバイトへそろえます。",
+    wrong:"ビット総数（89600000）やパラメータ数そのもの（2800000）になっていませんか。FP32は1パラメータ4バイトです。",
+    explanation:"2800000×32÷8=11200000バイトです。89600000はビット総数です。FP32は1パラメータ4バイトなので、パラメータ数の4倍になります。",
+    accept:["11200000"], reject:["89600000","2800000"] },
+  { id:"int8-size-ratio-to-fp32", placeholder:"比を入力",
+    prompt:"モデルA（パラメータ数2800000個）について、FP32（1パラメータ32ビット）で保存したときのサイズを元のサイズとする。同じパラメータ数でのINT8（1パラメータ8ビット）のサイズは、元のサイズの何倍になるか。量子化後のサイズ÷元のサイズで求め、小数で答える。",
+    hint:"パラメータ数は同じなので、両方のバイト数を出す前にビット幅同士の比でも同じ結果になります。割り算の向き（後÷前）を確かめます。",
+    wrong:"逆比（4）や、減った割合（0.75）になっていませんか。問われているのは量子化後のサイズ÷元のサイズです。",
+    explanation:"パラメータ数が同じなので、比は8÷32=0.25です。元の4分の1の大きさになります。減った割合は（元のサイズ−量子化後のサイズ）÷元のサイズ=0.75で、75%減という言い方はこちらです。",
+    accept:["0.25"], reject:["4","0.75"] },
+  { id:"size-saved-bytes-fp32-to-int8", placeholder:"バイト数を入力",
+    prompt:"モデルA（パラメータ数2800000個）をFP32（1パラメータ32ビット）からINT8（1パラメータ8ビット）に変える。保存サイズは何バイト減るか。元のサイズ−量子化後のサイズで求める。",
+    hint:"元のサイズと量子化後のサイズをそれぞれ求めてから引く方法と、減ったビット幅から求める方法があります。どちらでも同じ差になります。残るサイズそのものではありません。",
+    wrong:"量子化後に残るサイズ（2800000）や元のサイズ（11200000）になっていませんか。問われているのは引いた差です。",
+    explanation:"2800000×(32-8)÷8=8400000バイト減ります。FP32のときに1個4バイトだったものがINT8では1個1バイトになり、1個あたり3バイト減る計算です。",
+    accept:["8400000"], reject:["2800000","11200000"] },
+  { id:"accuracy-drop-points", placeholder:"ポイント数を入力",
+    prompt:"モデルAの正答率は、FP32で92.0%、INT8で90.0%とする（教材用の架空の値）。低下幅をポイントで求める。元の正答率−量子化後の正答率で求め、単位は書かない。",
+    hint:"表の正答率同士の引き算です。元の値で割るかどうかで、ポイントの低下幅と相対低下率が分かれます。",
+    wrong:"相対低下率（約2.17。小数第2位まで四捨五入すると2.17）や量子化後の正答率そのもの（90）になっていませんか。この問いは引き算で、単位はポイントです。",
+    explanation:"92.0-90.0=2.0ポイントです。2と2.0は同じ値として判定します。約2.17（小数第2位まで四捨五入すると2.17）は、元の正答率で割って%にした相対低下率です。",
+    accept:["2"], reject:["2.17","90"] },
+  { id:"accuracy-relative-drop-percent", placeholder:"低下率を入力",
+    prompt:"モデルBの正答率は、FP16で88.0%、INT4で84.0%とする（教材用の架空の値）。低下幅を元の正答率に対する相対低下率（%）で求める。答えは小数第2位まで四捨五入し、%記号は書かない。",
+    hint:"まずポイントの低下幅を出してから、元の正答率で割ると相対低下率になります。量子化後の値で割ったり、残った割合を答えたりしないようにします。",
+    wrong:"ポイントの低下幅（4）や、残った割合（95.45）になっていませんか。相対低下率は低下幅÷元の正答率×100です。",
+    explanation:"(88.0-84.0)÷88.0×100=4.545…%で、小数第2位まで四捨五入すると4.55です。4はポイントの低下幅、95.45は84.0÷88.0×100で残った割合です。",
+    accept:["4.55"], reject:["4","95.45"] },
+  { id:"latency-speedup-factor", placeholder:"倍率を入力",
+    prompt:"モデルAの1件あたりの処理時間は、FP32で40ms、INT8で10msとする（教材用の架空の値）。速さの倍率を、元の時間÷量子化後の時間で求める。単位は書かない。",
+    hint:"速さの倍率は時間の比の逆向きです。量子化後の時間を元の時間で割った値とは向きが逆になります。減った時間そのものではありません。",
+    wrong:"時間の比（0.25）や減った時間（30）になっていませんか。速さの倍率は元の時間÷量子化後の時間です。",
+    explanation:"40÷10=4です。処理時間が元の0.25倍（75%減）になることと、速さが4倍になることは同じ変化の別の言い方です。表の10msは教材用の架空の値で、INT8なら常に4倍速いという意味ではありません。",
+    accept:["4"], reject:["0.25","30"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください。単位・%・「倍」は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Fictional models for this lesson only. Accuracy / time rows are practice
+// values paired per row, not claims about the bit widths in general.
+const MODELS = [
+  { model:"A", manner:"FP32", params:2800000, bits:32, acc:"92.0", time:40 },
+  { model:"A", manner:"INT8", params:2800000, bits:8, acc:"90.0", time:10 },
+  { model:"B", manner:"FP16", params:1200000, bits:16, acc:"88.0", time:25 },
+  { model:"B", manner:"INT4", params:1200000, bits:4, acc:"84.0", time:8 }
+];
+const sizeBytes = m => m.params * m.bits / 8;
+const round2 = x => Number(x.toFixed(2));
+
+// Independent arithmetic self-checks for the answers above.
+{
+  const byKey = {};
+  for (const m of MODELS) byKey[m.model + "-" + m.manner] = m;
+  console.assert(sizeBytes(byKey["B-FP16"]) === 2400000 && byKey["B-FP16"].params * byKey["B-FP16"].bits === 19200000, "B FP16 size / bits");
+  console.assert(sizeBytes(byKey["B-INT4"]) === 600000 && byKey["B-INT4"].params * byKey["B-INT4"].bits === 4800000, "B INT4 size / bits");
+  console.assert(sizeBytes(byKey["A-FP32"]) === 11200000 && byKey["A-FP32"].params * byKey["A-FP32"].bits === 89600000, "A FP32 size / bits");
+  console.assert(sizeBytes(byKey["A-INT8"]) / sizeBytes(byKey["A-FP32"]) === 0.25, "INT8/FP32 size ratio");
+  console.assert(sizeBytes(byKey["A-FP32"]) - sizeBytes(byKey["A-INT8"]) === 8400000, "A saved bytes");
+  console.assert(92.0 - 90.0 === 2 && round2((92.0 - 90.0) / 92.0 * 100) === 2.17, "A accuracy points / relative");
+  console.assert(round2((88.0 - 84.0) / 88.0 * 100) === 4.55 && round2(84.0 / 88.0 * 100) === 95.45, "B accuracy relative / remaining");
+  console.assert(40 / 10 === 4 && 10 / 40 === 0.25 && 40 - 10 === 30, "A latency speedup / ratio / saved");
+}
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 2, 2.0, 02 and 1.5, 1.50 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s)) return s;
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+(function renderModels(){
+  const head = el("tr", {},
+    el("th", {}, "モデル"), el("th", {}, "表し方"), el("th", { className: "num" }, "パラメータ数"),
+    el("th", { className: "num" }, "ビット幅"), el("th", { className: "num" }, "正答率（%）"),
+    el("th", { className: "num" }, "1件の時間（ms）"));
+  const rows = MODELS.map(m => el("tr", {},
+    el("td", {}, m.model), el("td", {}, m.manner),
+    el("td", { className: "num" }, String(m.params)), el("td", { className: "num" }, String(m.bits)),
+    el("td", { className: "num" }, m.acc), el("td", { className: "num" }, String(m.time))));
+  $("modelTable").append(el("caption", {}, "架空のモデル（重み本体だけのサイズ。正答率と時間も教材用の値）"), el("thead", {}, head), el("tbody", {}, ...rows));
+})();
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

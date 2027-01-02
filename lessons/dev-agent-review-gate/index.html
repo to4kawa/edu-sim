@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>機械の検査と AI レビューに任せることを分ける</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--text);font-family:Consolas,Meiryo,monospace;overflow-wrap:anywhere;white-space:pre-wrap}
+  .material .mono{color:var(--text)}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:#8fa3bf;background:#26324a;box-shadow:inset 0 0 0 1px #8fa3bf}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:#c7d2e3;font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:#8fa3bf;width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>機械の検査と AI レビューに任せることを分ける <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p><strong>できるようになること:</strong> 架空のプルリクエストの場面で、各指摘を決められた規則どおりに自動で判定する機械の検査に残すか、依頼や意図を読み比べるレビューで拾うかを選べます。</p>
+      <p><strong>進め方:</strong> 場面と指摘を読み、確かめ方を1つ選んで「回答」を押します。詰まったら「ヒント」を開き、それでも分からなければ「解答を見る」で解説を確認してから選び直してください。</p>
+      <p><strong>解く順番:</strong> 順不同です。</p>
+      <details class="sub">
+        <summary>前提知識・記録について</summary>
+        <p><strong>前提知識:</strong> AI が書いたコードを境目の値などで確かめる試し方（ai-code-check）と、コードレビューの観点（sw-code-review-principles）を確認しておくと読み進めやすくなります。型検査は、返す型の約束と実際の型が合うかを確かめる検査、書式の規則は、リポジトリの規則書に書かれた書き方の決まりです。</p>
+        <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。プルリクエスト・コード・数値はすべて架空で、特定の製品の機能を扱う教材ではありません。</p>
+      </details>
+    </details>
+    <section>
+      <h2>問題（8問。各場面を読み、確かめ方を1つ選んで「回答」ボタンで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>任せ方の見分け方</summary>
+      <p><strong>機械の検査に残せるもの:</strong> 約束・規則・期待値が文書やテストで固定され、同じ対象に毎回同じ結果（成功・失敗）が出るものです。</p>
+      <p><strong>レビューで読み取るもの:</strong> 固定された期待値がまだ無く、依頼文やコメントが述べる意図とコードの流れを読み比べないと分からないものです。気づいた食い違いを指摘として拾う段階がここになります。</p>
+      <p><strong>門の作り方:</strong> レビューで拾った食い違いが決められる形になったら、テストなど機械の検査に落とし、次からは自動で判定できるようにします。AI が書いた文面を1回読んだことだけで門として扱いません。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  { id:"type-error-gate", multiple:false, accept:["c"], reject:["a","b","d"],
+    prompt:"型の合わないコードが混ざったプルリクエストで、自動の門に残す確かめ方を選ぶ",
+    material:["場面: 架空の予約サービスへのプルリクエストです。","約束: 合計金額を返す関数の戻り値は数値（int）と宣言されています。型検査は変更前から有効になっています。","","追加されたコード:","function totalPrice(count){","  return \"合計は\" + count;","}","","指摘: 文字列と数をそのまま足す形になっています。この指摘を、マージ前に繰り返し自動で判定する門として確かめる方法を1つ選んでください。"],
+    hint:"返す約束（int）と、実際に返しているものの型を見比べます。同じ入力で同じ結果になる確かめ方が門に残せるかも考えます。",
+    explanation:"正解は c です。型の約束が決まっているので、型検査がそのまま門になります。a の AI の確認や b の今回の実行は、次に同じ誤りが入り直しても自動では止められません。dの対象は変数名で、型の不一致は確かめません。",
+    choices:[
+      { key:"a", text:"AIレビューに型の不一致がないか確認させ、指摘がないことを記録して承認する", why:"AI の確認は回ごとに変わり得て、型検査のように同じ行で毎回同じ失敗を出せません。" },
+      { key:"b", text:"実行して文字列が返ることを確かめ、その結果を記録して進める", why:"今回の実行を記録しても検査の流れには残らないため、次に同じ誤りが入り直しても自動では止められません。" },
+      { key:"c", text:"型検査を検査の流れに残し、文字列を返す行で失敗にする", why:"返す約束と型が固定されているため、毎回同じ行で同じ失敗を出せます。" },
+      { key:"d", text:"AIレビューで変数名の読みやすさを確認し、結果を記録して承認する", why:"名前の見直しはできますが、型の合わなさという対象が欠けます。" } ] },
+  { id:"boundary-test-gate", multiple:false, accept:["a"], reject:["b","c","d"],
+    prompt:"割引の境目の値がずれた場面で、自動の門に残す確かめ方を選ぶ",
+    material:["場面: 架空の通販サービスのプルリクエストです。","約束: 合計が10000円以上なら10%割引し、9999円以下は割引しません。","","追加されたコード:","function discounted(total){","  if (total > 10000) return total * 0.9;","  return total;","}","","指摘: 10000円のときの扱いが約束とずれている可能性があります。繰り返し自動で判定する門として確かめる方法を1つ選んでください。"],
+    hint:"約束の「以上」とコードの「より大きい」を見比べます。10000円ちょうどで、どちらの結果になるかも考えます。",
+    explanation:"正解は a です。10000円は「以上」で割引対象ですが、コードは「より大きい」ため割引されません。期待値を固定したテストなら、式が変わっても同じ境目で自動で止められます。b と c はその場の確認で門として残らず、d は10001円の計算で、10000円ちょうどは確かめません。",
+    choices:[
+      { key:"a", text:"10000円と9999円のテストを残し、期待値で失敗にする", why:"境目10000円と外側9999円の期待値が固定されるため、次も自動で止められます。" },
+      { key:"b", text:"AIレビューに10000円の扱いを確認させ、その説明を記録して承認する", why:"AI が気づくことはありますが、説明だけでは次に同じ誤りが入り直しても自動で止められません。" },
+      { key:"c", text:"10000円を入れて表示を確かめ、結果を記録して進める", why:"今回の確認を記録してもテストとして残らないため、式を次に変えたときに自動で止められません。" },
+      { key:"d", text:"書式と型の検査を通し、10001円での割引額を確かめて記録する", why:"10001円では割引されますが、10000円ちょうどが対象かという境目は確かめません。" } ] },
+  { id:"lint-rule-gate", multiple:false, accept:["b"], reject:["a","c","d"],
+    prompt:"決まった書き方の規則に合わない行がある場面で、自動の門に残す確かめ方を選ぶ",
+    material:["場面: 架空の図書貸出サービスのプルリクエストです。","決まり: 使われていない変数を残さないこと、行末に空白を付けないこと、取り込む行は `./discount.js` を先に `./format.js` を次に書くことが、リポジトリの規則書に書かれています。","","追加されたコード:","import { formatTitle } from \"./format.js\";","import { applyDiscount } from \"./discount.js\";","let unusedFee = 0;   // 使われていない変数","let title = formatTitle(book.title);␣","return applyDiscount(title);","","指摘: 上の決まりに合わない行があります。繰り返し自動で判定する門として確かめる方法を1つ選んでください。（␣ は半角スペース1つを表します）"],
+    hint:"規則書に書かれた3つを1つずつ確かめます。どれが人の目や AI の感想に頼らず、毎回同じ結果で判定できるかを見ます。",
+    explanation:"正解は b です。使わない変数・行末の空白・取り込み順は規則書で固定されているため、検査道具が門になります。a は書式だけで残りが欠け、c は毎回の判定が文面に左右され、d は取り込み順だけでは残り2つの規則が欠けます。",
+    choices:[
+      { key:"a", text:"書式を整える道具を通して結果を記録し、使われていない変数と取り込み順は検査せず通過させる", why:"書式は整いますが、規則書の残り2つは自動では判定されません。" },
+      { key:"b", text:"規則書の3つを検査する道具を門に残し、合わない行で失敗にする", why:"3つの規則が文書で固定されているため、行ごとに毎回同じ判定ができます。" },
+      { key:"c", text:"AIレビューに、規則に合わない行を指摘させて、その結果を記録して承認する", why:"AI が指摘することはありますが、同じ規則で毎回同じ判定を出す門にはなりません。" },
+      { key:"d", text:"取り込み順を検査する道具を通し、順が合うことを記録して進める", why:"順は確かめられますが、使われていない変数と行末の空白は次から自動で判定されません。" } ] },
+  { id:"failure-notice-intent", multiple:false, accept:["d"], reject:["a","b","c"],
+    prompt:"通知の失敗の扱いが依頼文と違う場面で、まず読み取る確かめ方を選ぶ",
+    material:["場面: 架空の予約サービスのプルリクエストです。","依頼文: 通知の送信に失敗したら、利用者に失敗したと返し、記録にも残してください。","","追加されたコード:","try {","  sendNotice(user);","} catch (e) {","  // 何もしない","}","return \"ok\";","","失敗したときのテストはまだありません。依頼文とコードの食い違いに気づく、主な確かめ方を1つ選んでください。"],
+    hint:"見る場所: 依頼文の「失敗したら返す・残す」の文、catch の中身、その後の return \"ok\" の行です。",
+    explanation:"正解は d です。依頼文は失敗を利用者に返し記録に残すことですが、コードは例外を何もせず成功と同じ ok を返します。a は書式と型と成功時の返答で、b は失敗のケースが無いテストではこの食い違いは出て来ず、c は止まらないことだけでは、失敗が利用者と記録のどちらにも伝わらない点は分かりません。なお、拾ったあとは失敗のケースをテストに落とせば、以後は自動で判定できます。",
+    choices:[
+      { key:"a", text:"書式と型の検査を通し、成功時の返答が ok になることを確認して記録する", why:"書式と型と成功時の返答は確かめられますが、失敗を返す・残すという依頼の内容は確かめません。" },
+      { key:"b", text:"既存のテスト一式を通し、成功時の通知テストを1件足して残す", why:"失敗のケースが無いテスト一式では、握りつぶして ok を返す食い違いに気づけません。" },
+      { key:"c", text:"例外が catch されて止まらないことを確かめ、その結果を記録して進める", why:"止まらないことは分かりますが、失敗が利用者と記録のどちらにも伝わらない点は分かりません。" },
+      { key:"d", text:"依頼文の「返す・残す」と、例外後に何もせず ok を返す流れを読み比べる", why:"依頼の意味と例外の行き先を読み比べることで、食い違いを指摘として拾えます。" } ] },
+  { id:"unrequested-change-scope", multiple:false, accept:["a"], reject:["b","c","d"],
+    prompt:"「変えない」と頼んだ関数が変わった場面で、気づく確かめ方を選ぶ",
+    material:["場面: 架空の会員登録サービスのプルリクエストです。","依頼文: 検索語の前後の空白を取る関数 trimQuery(q) を追加してください。既存の showTitle(q) は変えないでください。","","変更前のコード:","function showTitle(q){","  return \"検索: \" + q;","}","","追加されたコード:","function trimQuery(q){","  return q.trim();","}","function showTitle(q){","  return \"検索: \" + trimQuery(q);","}","","既存の確認には、前後に空白のある検索語のケースはありません。食い違いに気づく主な確かめ方を1つ選んでください。"],
+    hint:"見る場所: 依頼文の「既存の showTitle(q) は変えないでください」の文と、差分で showTitle の呼び出しが変わった行です。",
+    explanation:"正解は a です。showTitle が trimQuery を通すよう変わっており、前後に空白のある検索語では表示が変わります。b は概要と追加関数の結果で差分そのものを見ておらず、c は空白のない入力では変化が出て来ず、d は追加した関数の動きだけで「変えない」範囲は確かめません。",
+    choices:[
+      { key:"a", text:"依頼文の「変えない」範囲と、差分で showTitle の呼び出しが変わった行を読み比べる", why:"「変えない」という依頼の範囲と、変わった呼び出しを読み比べることで食い違いが分かります。" },
+      { key:"b", text:"作者の変更概要を読み、追加した関数のテスト結果を確認し、showTitle の差分は概要の記載で済ませる", why:"概要と追加関数の結果では、showTitle の呼び出しが変わった行そのものは確かめられません。" },
+      { key:"c", text:"既存の確認一式を通し、空白のない検索語での表示が変わらないことを記録する", why:"空白のない検索語では表示が同じになるため、前後の空白が消える変化に気づけません。" },
+      { key:"d", text:"書式と型の検査を通し、追加した trimQuery が前後の空白を取ることを確かめて記録する", why:"追加した関数の動きは確かめられますが、既存の関数を変えていないかという範囲は確かめません。" } ] },
+  { id:"comment-mismatch-intent", multiple:false, accept:["c"], reject:["a","b","d"],
+    prompt:"コメントが述べる条件とコードが違う場面で、気づく確かめ方を選ぶ",
+    material:["場面: 架空の図書貸出サービスのプルリクエストです。","コード:","// 貸出を止める: 在庫が0以下","if (stock < 0) {","  stopLoan();","}","","まだ在庫0の場合を確かめるテストはありません。コメントとコードの食い違いに気づく主な確かめ方を1つ選んでください。"],
+    hint:"見る場所: コメントの「貸出を止める: 在庫が0以下」の行と、if の行の比較演算子とその右辺の数です。",
+    explanation:"正解は c です。コメントは0以下で止めると述べますが、コードは stock < 0 で0を含みません。a と b は在庫0でない入力のためこの食い違いは出て来ず、d は文章と呼び出しの有無で数字の境目は確かめません。指摘の後は、在庫0のテストに落とせば自動で判定できます。",
+    choices:[
+      { key:"a", text:"書式と型の検査を通し、在庫が1以上のとき貸出が止まらないことを確かめて記録する", why:"在庫1以上では条件の違いは出て来ず、コメントの条件とコードの境目が合うかは確かめません。" },
+      { key:"b", text:"既存のテスト一式を通し、在庫が2のケースを1件足して残す", why:"境目のケースが無いテスト一式では、在庫0を含まない食い違いに気づけません。" },
+      { key:"c", text:"コメントの「0以下」と、比較が0を含むかを読み比べ、食い違いを指摘する", why:"コメントの条件とコードの比較を読み比べることで、0を含むかの違いを指摘として拾えます。" },
+      { key:"d", text:"コメントの文章の読みやすさと、stopLoan の呼び出しがあることを確かめて記録する", why:"文章の分かりやすさと呼び出しの有無では、0を含むかという数字の境目の食い違いは分かりません。" } ] },
+  { id:"required-config-key-gate", multiple:false, accept:["b"], reject:["a","c","d"],
+    prompt:"設定ファイルの必須キーが欠けた場面で、自動の門に残す確かめ方を選ぶ",
+    material:["場面: 架空の予約サービスのプルリクエストです。","決まり: 設定ファイル staging.json には name、timeout、retries の3キーが必須で、timeout は1以上5000以下の数です。","","追加された staging.json:","{","  \"name\": \"staging\",","  \"retries\": 2","}","","指摘: staging.json の中身と、上の決まりを突き合わせてください。繰り返し自動で判定する門として確かめる方法を1つ選んでください。"],
+    hint:"決まりの3キーと、ファイルにあるキーを1つずつ突き合わせます。数えられる不一致が門に残せるかも考えます。",
+    explanation:"正解は b です。必須キーの3つと timeout の範囲が決まりで固定されているため、検査が毎回同じ欠けで失敗を出せます。a と c は今回の確認を記録しても門として残らず、d は今あるキーの値だけで必須キーの揃いを確かめません。",
+    choices:[
+      { key:"a", text:"AIレビューに必須キーを数えさせ、その結果を記録して承認する", why:"数えることはできますが、AI の数え方に頼る形では次から自動で判定できません。" },
+      { key:"b", text:"必須キー検査を門に残し、欠けたキーと範囲外の timeout で失敗にする", why:"必須キーと timeout の範囲が決まりで固定されているため、毎回同じ欠けで失敗を出せます。" },
+      { key:"c", text:"ファイルを表示してキーの有無を確かめ、その結果を記録して進める", why:"今回の確認を記録しても門には残らないため、次にキーを変えたときに自動で止められません。" },
+      { key:"d", text:"書式の検査を通し、name が \"staging\" であることと retries が2であることを確かめて記録する", why:"今あるキーの値は確かめられますが、必須キーがすべて揃っているかは確かめません。" } ] },
+  { id:"gate-design-mix", multiple:false, accept:["d"], reject:["a","b","c"],
+    prompt:"AIエージェントが作るプルリクエストの門の作り方を選ぶ",
+    material:["場面: 架空のチームでは、AIエージェントがプルリクエストを作り、AIレビューも指摘を出します。","最近、AIレビューの承認後に、空の入力で落ちる問題と、依頼文と違う失敗の扱いが残っていました。","","マージ前の門の作り方として、最も適切なものを1つ選んでください。"],
+    hint:"見る場所: 材料にある2つの残り方（空の入力、依頼文と違う失敗の扱い）と、各選択肢で「門に固定」と書かれた項目・「レビューで確認」と書かれた項目です。",
+    explanation:"正解は d です。型や境目の期待値は固定できるため門に残し、依頼との食い違いは意図を読み比べないと分かりません。a は変更概要の説明だけでは依頼との食い違いは確かめられず、b は自動の門が欠け、c はAIレビューの確認に頼るため自動では止められません。",
+    choices:[
+      { key:"a", text:"型と境目のテストは自動の門に固定し、依頼との食い違いは作者の変更概要を読んで確認する", why:"決められる検査は固定されますが、変更概要の説明だけでは依頼とコードの流れの食い違いは確かめられません。" },
+      { key:"b", text:"依頼との食い違いはレビューで拾い、型と境目のテストはAIレビューで毎回再確認して記録する", why:"意味は拾えますが、決められる検査を毎回同じ結果で失敗にする形が欠けます。" },
+      { key:"c", text:"型も境目も依頼との食い違いもAIレビューで確認し、指摘を記録して承認する", why:"指摘を記録してもAIレビューの確認に頼る形では、次に同じ誤りが入り直しても自動では止められず、テスト化も残りません。" },
+      { key:"d", text:"型と境目のテストは門に固定し、依頼との食い違いはレビューで確認し、テスト化できるものは残す", why:"決められる検査は自動の門に固定され、意味の食い違いは読み取りで拾ってテスト化まで残せます。" } ] }
+];
+/* TASKS:END */
+
+const UI = { material:"場面: ", single:"確かめ方を1つ選ぶ", multi:"確かめ方を選ぶ" };
+
+/* shared:choice begin */
+// choice 型の共通部品。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。
+// 教材側で TASKS と UI = { material, single, multi } を先に定義する。
+function sameKeys(a, b){
+  return [...a].sort().join(",") === [...b].sort().join(",");
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? UI.multi : UI.single);
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, UI.material), [].concat(task.material).join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+/* shared:end */
+</script>
+</body>
+</html>

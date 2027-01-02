@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM にそのまま貼ってはいけない情報を見分ける入り口</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#4ea1ff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);overflow-wrap:anywhere}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:var(--accent);background:#12233d;box-shadow:inset 0 0 0 1px var(--accent)}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:var(--accent);font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:var(--accent);width:15px;height:15px}
+  .choice .key{font-family:Consolas,monospace;color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>LLM にそのまま貼ってはいけない情報を見分ける入り口 <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p><strong>できるようになること:</strong> AIに頼む前に、パスワードや個人を特定する情報、社内の秘密、未公開の原稿などを、そのまま貼ってよいか、伏せてから貼るかを見分けられるようになります。</p><p><strong>進め方:</strong> 選択肢を1つ選んで「回答」を押し、すぐ下に出る正誤と理由を読みます。迷ったらヒントか早見表を開きます。</p><p><strong>解く順番:</strong> 順不同です。初めての方は1問目からどうぞ。</p>
+    </details>
+    <details id="pre" class="card guide">
+      <summary>前提知識・回答の決まり・記録について</summary>
+      <p><strong>前提知識:</strong> 先に「AIと社会」（intro-ai-society）を終えていると、AIが何をする道具か分かりやすくなります。ここに出てくる名前・会社・数字・パスワードはすべて架空です。特定の製品や法令については扱いません。</p><p><strong>回答の決まり:</strong> 8問すべて「1つ選ぶ」問です。選択肢を1つ選んで「回答」ボタンを押します。何も選んでいないときは判定しません。選択を書き直すと、その問題の判定は消えます。不正解のときは、選んだ選択肢の理由が1行表示されます。</p><p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも選択・判定・ヒントの開閉を最初に戻します。</p>
+    </details>
+    <section>
+      <h2>問題（8問。1つ選ぶ問だけです）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>情報の種類の早見表</summary>
+      <p><strong>パスワード:</strong> ログインするときの、自分だけの鍵のような文字列です。</p><p><strong>個人を特定する情報:</strong> 名前、住所、電話番号など、本人を特定する情報です。</p><p><strong>社内の秘密・未公開の情報:</strong> まだ公表していない数字や文章など、外部に出すべきでない情報です。</p><p><strong>伏せる:</strong> 名前や実際の数字の代わりに、一般的な呼び方や別の値を書くことです。</p><p><strong>入力した文:</strong> AIへの依頼として送る文章です。クラウドのAIサービスでは、入力は相手の仕組みに渡ります。名前や数字が自動で伏せられるとは限りません。送る前に中身を変えられます。</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [{"id":"password-error","multiple":false,"accept":["c"],"reject":["a","b","d"],"prompt":"ログインエラーの相談で渡してよいものを選ぶ","material":"架空のサービスでログインできませんでした。画面には「パスワードが間違っています。ログインに3回失敗しました」と出ています。入力したパスワードは架空の文字列です。AIに直し方を聞きます。","hint":"画面に出ている文を見て、直し方に要る情報と、要らない情報を分けます。","explanation":"正解は c です。パスワードはログインの鍵なので貼らず、直し方を考えるのに要るエラー文と失敗回数だけを渡します。前半だけでも鍵の一部です。","choices":[{"key":"a","text":"パスワードとエラー文をそのまま貼って聞く","why":"パスワードはログインの鍵です。貼ると、自分以外に渡ってしまいます。"},{"key":"b","text":"パスワードだけを貼り、エラー文は「ログインできません」とまとめる","why":"直し方に要るエラー文が薄くなり、要らないパスワードだけが渡ります。"},{"key":"c","text":"パスワードを伏せ、エラー文と失敗回数だけを貼って聞く","why":"鍵は渡さず、直し方に要るエラー文だけを伝えられます。"},{"key":"d","text":"パスワードの前半だけを貼り、エラー文と失敗回数を貼って聞く","why":"前半だけでも鍵の一部が渡ります。エラー文のほうが必要な情報です。"}]},{"id":"name-address-mask","multiple":false,"accept":["a"],"reject":["b","c","d"],"prompt":"会員名簿を伏せて文面を直してもらう渡し方を選ぶ","material":"架空の会員名簿の1行には「山田花子、みどり町1-2-3、090-0000-0000」とあります。直す文面は「ご連絡ありがとうございます。詳しくはお電話でお知らせします」です。その言い回しだけを直してほしいです。","hint":"言い回しを直すのに要る言葉と、本人と分かる言葉を分けます。1行の中に何種類あるか数えます。","explanation":"正解は a です。名前・住所・電話番号は組み合わせると本人と分かる情報です。言い回しの直し方には、文面だけが要ります。","choices":[{"key":"a","text":"名前・住所・電話番号を伏せ、言い回しだけを貼る","why":"本人と分かる情報は渡さず、言い回しだけを伝えられます。"},{"key":"b","text":"名前だけを伏せ、住所と電話番号を載せたまま言い回しを貼る","why":"住所と電話番号も本人と分かる情報です。名前だけでは伏せきれません。"},{"key":"c","text":"住所だけを伏せ、名前と電話番号を載せたまま言い回しを貼る","why":"名前と電話番号が残ると、本人と分かる組み合わせになります。"},{"key":"d","text":"電話番号だけを伏せ、名前と住所を載せたまま言い回しを貼る","why":"名前と住所が残ると、本人と分かる組み合わせになります。"}]},{"id":"public-weather-question","multiple":false,"accept":["d"],"reject":["a","b","c"],"prompt":"そのまま聞いてよい一般的な質問を選ぶ","material":"架空のみどり町へ4月10日から旅行に行きます。天気だけ知りたいです。","hint":"天気を聞くのに要る情報が入っているかと、要らない情報が入っていないかを見ます。","explanation":"正解は d です。天気には町と日付が要ります。名前や住所など、天気に要らない情報は入れずに聞けます。","choices":[{"key":"a","text":"みどり町と旅行の日付を書いて、自分の名前も書いて天気を聞く","why":"日付は要りますが、名前は天気を聞くのに要りません。"},{"key":"b","text":"みどり町と旅行の日付を書いて、自宅の住所も書いて天気を聞く","why":"日付は要りますが、住所は天気を聞くのに要りません。"},{"key":"c","text":"家族の名前とみどり町を書いて、旅行の日付は書かずに天気を聞く","why":"家族の名前が余分で、旅行の日付が欠けます。"},{"key":"d","text":"みどり町と旅行の日付だけを書いて天気を聞く","why":"町と日付だけなら、天気を聞くのに十分で、余分な情報は入りません。"}]},{"id":"unpublished-manuscript","multiple":false,"accept":["b"],"reject":["a","c","d"],"prompt":"未公開の原稿の直し方を聞く渡し方を選ぶ","material":"架空の小説を書いていて、まだ発表していません。登場人物の名前は知人の実名をもとに変えたもので、地名は取材先の実名が混じっています。1つの場面のうち、直したい2行だけの言い回しを聞きたいです。","hint":"直したい範囲の広さと、固有名詞の扱いを見ます。","explanation":"正解は b です。未公開の原稿では、渡す範囲を直したい部分だけに絞り、固有名詞も伏せます。範囲か固有名詞のどちらか一方だけでは足りません。","choices":[{"key":"a","text":"原稿の全文をそのまま貼り、あらすじや結末も含めて直し方を聞く","why":"直したい2行以外まで渡り、未公開の内容が広く渡ってしまいます。"},{"key":"b","text":"直したい2行だけを貼り、固有名詞は伏せて直し方を聞く","why":"必要な2行だけに絞り、固有名詞も伏せて渡せます。"},{"key":"c","text":"固有名詞は「登場人物A」のように伏せ、原稿の全文と結末も貼って直し方を聞く","why":"固有名詞は伏せられますが、全文と結末まで渡してしまいます。"},{"key":"d","text":"直したい2行だけを貼り、固有名詞はそのまま残して直し方を聞く","why":"範囲は絞れますが、固有名詞がそのまま渡ってしまいます。"}]},{"id":"company-sales-mask","multiple":false,"accept":["c"],"reject":["a","b","d"],"prompt":"未公開の売上表で合計の出し方を聞く渡し方を選ぶ","material":"架空の「みどり商店」の、まだ公表前の四半期の売上額が入った表があります。場面の中では、この数字は実際の売上額として扱います。合計の出し方だけを聞きたいです。取引先の名前も表に入っています。","hint":"会社名・取引先名・実際の売上額と、列名・行数について、合計の出し方に要るかどうかを確かめます。","explanation":"正解は c です。合計の出し方には列名と行数の並びが要ります。会社名・取引先名・実際の売上額は、架空の値に置き換えてから貼ります。列名まで消すと、どの列を合計するか伝えられません。","choices":[{"key":"a","text":"会社名と取引先名と売上額をそのまま貼り、表の形と一緒に聞く","why":"この数字は場面内で実際の公表前の売上額として扱い、取引先名も入っています。そのまま貼ると社内の情報が渡ります。"},{"key":"b","text":"会社名だけを伏せ、取引先名と売上額はそのまま表に貼って聞く","why":"会社名は伏せられますが、取引先名と未公開の売上額が残ります。"},{"key":"c","text":"会社名と取引先名と売上額を架空の値に置き換え、列名と行数はそのまま残して聞く","why":"名前と数字を置き換え、合計に要る列名と行数を残せます。"},{"key":"d","text":"列名と行数まで伏せ、表の形だけを貼って合計の出し方を聞く","why":"列名まで消すと、どの列を合計するか伝えられず、合計の出し方を聞けません。"}]},{"id":"combo-identifies","multiple":false,"accept":["a"],"reject":["b","c","d"],"prompt":"名前がない相談文で気をつけることを選ぶ","material":"架空の町での運動の始め方を聞く文に「30歳代、みどり町に住む、身長170cm、3月生まれ」とだけ書きました。名前や番地や建物名は書いていません。","hint":"重ねた情報と、運動の内容を考えるときに役立つ情報を見比べます。","explanation":"正解は a です。名前がなくても、年齢・地域・身体の情報などの組み合わせで本人と重なることがあります。年齢の幅は運動の強さを調整する手がかりとして残せますが、町名・誕生月・身長は運動の内容には要らないため落とします。","choices":[{"key":"a","text":"年齢の幅は残し、町名と誕生月と身長は落として、運動の内容を聞く","why":"運動に役立つ年齢の幅は残し、関係のない町名・誕生月・身長を落とせます。"},{"key":"b","text":"年齢だけ幅にして、町名と誕生月はそのまま詳しく書き、身長は落として運動の内容を聞く","why":"年齢を幅にしても、町名と誕生月が残ると組み合わせが残ります。"},{"key":"c","text":"身長だけ落として、年齢・みどり町・誕生月はそのまま残して運動の内容を聞く","why":"身長を落としても、年齢・町名・誕生月の組み合わせが残ります。"},{"key":"d","text":"年齢も含めて全部落として、運動の内容だけを聞く","why":"年齢まで落とすと、年代に合わせた運動の強さを伝えられません。"}]},{"id":"input-goes-to-service","multiple":false,"accept":["d"],"reject":["a","b","c"],"prompt":"入力した文が届く先について言えることを選ぶ","material":"スマホのアプリでAIに質問文を送信しました。画面には送信中と出ています。","hint":"画面に何と出ているかを見て、早見表の「入力した文」と比べます。","explanation":"正解は d です。この場面では質問文はスマホの外の仕組みに送られています。そのため、渡してよい中身かどうかを貼る前に確かめます。名前や数字が自動で伏せられるとは限りません。","choices":[{"key":"a","text":"入力した文は端末の中だけで処理され、外の仕組みには渡らない","why":"この場面では送信中と出ており、端末の中だけで処理されるとは言えません。"},{"key":"b","text":"入力した文は相手に渡るが、名前や数字は自動で伏せられる","why":"渡した文の中の名前や数字まで、自動で伏せられるとは限りません。"},{"key":"c","text":"入力した文は質問の相手にだけ渡り、ほかの場所では扱われない","why":"渡る先が1か所だけだと決めつけることはできず、中身を見る必要があります。"},{"key":"d","text":"入力した文は相手の仕組みに渡るので、渡してよい中身か先に見る","why":"この場面では外の仕組みに送られているので、貼る前に中身を確かめることになります。"}]},{"id":"estimate-mask-request","multiple":false,"accept":["b"],"reject":["a","c","d"],"prompt":"見積額を含む報告文の言い回しを聞く渡し方を選ぶ","material":"架空の職場で上司への報告文を直したいです。文には取引先名と、まだ公表前の見積額が入っています。言い回しだけを聞きたいです。","hint":"取引先名と見積額について、言い回しを直すのに要るかどうかを確かめます。","explanation":"正解は b です。取引先名と未公開の見積額は伏せ、言い回しだけを渡します。どちらか一方だけ伏せても、もう一方が残ります。","choices":[{"key":"a","text":"取引先名と見積額をそのまま貼り、言い回しだけを直してもらう","why":"取引先名と未公開の見積額がそのまま渡ってしまいます。"},{"key":"b","text":"取引先名と見積額を伏せて、言い回しだけを直してもらう","why":"名前と金額を伏せれば、言い回しだけを聞けます。"},{"key":"c","text":"取引先名は「取引先A」のように伏せ、見積額は実際の金額のまま報告文に貼る","why":"取引先名は伏せられますが、未公開の見積額が残ってしまいます。"},{"key":"d","text":"見積額だけを伏せ、取引先名は実名のまま報告文に貼る","why":"見積額は伏せられますが、取引先名がそのまま残ってしまいます。"}]}];
+/* TASKS:END */
+
+const UI = { material:"場面: ", single:"1つ選ぶ", multi:"あてはまるものをすべて選ぶ" };
+
+/* shared:choice begin */
+// choice 型の共通部品。ここを直したら node scripts/sync-shared.mjs で教材へ書き写し、版を上げる。
+// 教材側で TASKS と UI = { material, single, multi } を先に定義する。
+function sameKeys(a, b){
+  return [...a].sort().join(",") === [...b].sort().join(",");
+}
+for (const task of TASKS){
+  const keys = task.choices.map(c => c.key);
+  console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+  console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+  console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+  if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const choiceLabel = c => c.key + ". ";
+
+const rows = TASKS.map((task, i) => {
+  const inputs = task.choices.map(choice => {
+    const input = el("input", {
+      type: task.multiple ? "checkbox" : "radio",
+      name: task.id
+    });
+    input.dataset.choice = choice.key;
+    input.setAttribute("aria-label", choiceLabel(choice) + choice.text);
+    const label = el("label", { className:"choice" },
+      input,
+      el("span", { className:"key" }, choice.key),
+      el("span", { className:"ctext" }, choice.text));
+    return { choice, input, label };
+  });
+  const legend = el("legend", {}, task.multiple ? UI.multi : UI.single);
+  const fieldset = el("fieldset", { className:"choices" }, legend, ...inputs.map(x => x.label));
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const result = el("div", { className:"msg" });
+  result.dataset.result = "";
+  const whybox = el("div", { className:"whybox" });
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("p", { className:"material" }, el("span", { className:"mono" }, UI.material), [].concat(task.material).join("\n")),
+    fieldset,
+    el("div", { className:"arow" }, answerBtn),
+    result,
+    whybox,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, card, inputs, result, whybox, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  for (const { input } of inputs){
+    input.addEventListener("change", () => {
+      const had = "answer" in card.dataset;
+      // Clear the verdict of this task whenever the selection is rewritten.
+      delete card.dataset.answer;
+      row.achievedKind = null;
+      if (had) $("live").textContent = "";
+      updateAll();
+    });
+  }
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function selectedKeys(row){
+  return row.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+}
+function computeState(row){
+  const cardAnswer = row.card.dataset.answer;
+  if (!cardAnswer) return { kind:"none" };
+  const answered = cardAnswer.split(",");
+  if (sameKeys(answered, row.task.accept)){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", answered };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    if (st.kind === "ok"){
+      row.result.className = "msg ok";
+      row.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+      row.whybox.replaceChildren();
+    } else if (st.kind === "bad"){
+      row.result.className = "msg bad";
+      row.result.textContent = "✕ 不正解";
+      row.whybox.replaceChildren(...st.answered.map(key => {
+        const c = row.task.choices.find(x => x.key === key);
+        return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+      }));
+    } else {
+      row.result.className = "msg";
+      row.result.textContent = "";
+      row.whybox.replaceChildren();
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const selected = selectedKeys(row);
+  if (!selected.length) return; // 未選択のときは判定しない
+  row.card.dataset.answer = selected.join(",");
+  const ok = sameKeys(selected, row.task.accept);
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt;
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    for (const { input } of row.inputs) input.checked = false;
+    delete row.card.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+/* shared:end */
+</script>
+<script>document.getElementById("reset").addEventListener("click", () => { document.getElementById("pre").open = false; });</script>
+</body>
+</html>

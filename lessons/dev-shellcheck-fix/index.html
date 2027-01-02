@@ -1,0 +1,826 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>危ないシェルスクリプトを静的検査の指摘で直す</title>
+<style>
+  :root{--bg:#0c1016;--panel:#151b24;--panel2:#1d2633;--line:#2c394a;--text:#dce6f2;--dim:#91a0b4;--accent:#3fb950;--warn:#e3b341;--bad:#ff6b6b;--mono:Consolas,"Courier New",monospace;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.55}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:8px 12px;margin:8px 14px 0;min-width:0}
+  summary.g{font-size:12px;color:var(--dim);margin:0 0 4px;font-weight:600;cursor:pointer}
+  .guide ul{margin:4px 0 8px;padding-left:18px}
+  .guide li{margin:2px 0;overflow-wrap:anywhere}
+  .guide pre{margin:6px 0;background:#0b1710;border:1px solid #2f6b3f;border-radius:5px;color:#d7ffe4;padding:8px 10px;font-family:var(--mono);font-size:12px;line-height:1.6;overflow-x:auto;white-space:pre}
+  .mono{font-family:var(--mono);overflow-wrap:anywhere}
+  .btn{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px}
+  .btn:hover{border-color:var(--accent);color:#fff}
+  .termbar{padding:8px 10px 10px;border-top:1px solid var(--line);background:var(--panel2)}
+  .trow{display:flex;gap:6px;align-items:flex-start;flex-wrap:wrap;margin-top:6px}
+  #cmd{flex:1 1 320px;min-width:200px;min-height:3.4em;background:#0b1710;border:1px solid #2f6b3f;border-radius:5px;color:#d7ffe4;padding:6px 9px;font-family:var(--mono);font-size:13px;outline:none;resize:vertical}
+  #cmd:focus{border-color:var(--accent)}
+  #cmd.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  #err{color:var(--bad);font-size:12px;min-height:1.2em;word-break:break-word}
+  #err:empty{display:none}
+  #status{font-size:12.5px;margin:4px 0 0;min-height:1.2em;color:var(--dim);word-break:break-word}
+  #status.ok{color:var(--accent)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:10px;padding:10px 14px 14px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:900px){main{grid-template-columns:1fr}#term{height:140px}#cmd{flex:1 1 150px;min-width:0}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:7px;display:flex;flex-direction:column;min-height:0;overflow:hidden;min-width:0}
+  .card h2{font-size:11px;color:var(--dim);margin:0;padding:7px 10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border-bottom:1px solid var(--line);background:var(--panel2);display:flex;justify-content:space-between;gap:8px}
+  #term{overflow:auto;padding:10px 12px;height:clamp(170px,34vh,320px);background:#0b0f14;color:#d7e6f8;font-family:var(--mono);font-size:12.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word;margin:0}
+  #term .promptline{color:#8aff9a}
+  ul.tasks{list-style:none;margin:0;padding:8px;display:flex;flex-direction:column;gap:7px}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:var(--panel2);min-width:0}
+  ul.tasks li.done{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+  ul.tasks li.done-after{border-color:var(--warn);border-style:dashed;box-shadow:inset 3px 0 0 var(--warn)}
+  .mark{font-weight:700;color:var(--accent);min-height:1em}
+  li.done-after .mark{color:var(--warn)}
+  .mark:empty{display:none}
+  .prompt{font-size:12.5px;line-height:1.45;margin-top:2px;overflow-wrap:anywhere}
+  .btns{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+  .hint,.answerbox{margin-top:6px;color:var(--dim);font-size:12px;word-break:break-word}
+  .hint[hidden],.answerbox[hidden]{display:none}
+  .answerbox{color:var(--text);background:#121a26;border:1px solid var(--line);border-radius:5px;padding:7px 9px}
+  .answerbox code{display:block;font-family:var(--mono);font-size:12px;color:#9fd0ff;white-space:pre-wrap;word-break:break-word;margin-bottom:5px}
+  .answerbox p{margin:0}
+</style>
+</head>
+<body>
+<header>
+  <h1>危ないシェルスクリプトを静的検査の指摘で直す <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="shown" class="dim" aria-hidden="true"></span>
+  <button class="btn" id="reset" type="button">リセット</button>
+</header>
+<details class="card guide" open><summary class="g">はじめに</summary><ul><li>できるようになること: 静的検査で指摘された行を、値が空・空白・記号を含んでも崩れない書き方に直せます。</li><li>進め方: 指摘と求める表示を確認し、スクリプトファイルを指定の実行形で直して実行します。満たすと「○ 達成」が付きます。</li><li>解く順番: 1〜8の順がおすすめです。進捗は保存されず、再読み込みで最初に戻ります。</li></ul></details>
+<details class="card" id="detailsMore">
+  <summary class="g">使えるコマンドと細かい決まり</summary>
+  <ul>
+    <li>前提知識: 前提の <span class="mono">shell-script-basics</span> で変数・条件・繰り返しをスクリプトファイルに書いて実行したこと。この教材で本物の静的検査ツールは実行しません。</li>
+    <li>架空の検査表示: 各タスクの「検査の指摘（架空）」は教材用の表示で、本物の ShellCheck の出力ではありません。ファイル名・名前・値はすべて架空です。</li>
+    <li>仮想端末の状態: 利用者は <span class="mono">mika</span>、作業場所は <span class="mono">/home/mika</span> です。初期ファイルには指摘されたままのスクリプトと練習用ファイルが入っています。リセットで戻ります。</li>
+    <li>スクリプトの直し方: 端末に直接スクリプトの行を打つとその場で実行されてしまいます。ファイルに書くときは <span class="mono">echo '行' &gt; ファイル.sh</span> で1行目を作り、続きは <span class="mono">&gt;&gt;</span> で足します。外側を <span class="mono">' '</span> で囲むと、中の <span class="mono">$</span> や二重引用符はそのまま書き込まれます。書いた内容は <span class="mono">cat ファイル.sh</span> で確認できます。</li>
+    <li>何行かをまとめて書くときは、<span class="mono">cat &gt; ファイル.sh &lt;&lt;'EOF'</span> の次の行から中身を書き、最後に <span class="mono">EOF</span> だけの行を置く形も使えます。</li>
+    <li>最初の見本: <pre>$ echo 'echo "おはよう"' &gt; morning.sh
+$ cat morning.sh
+echo "おはよう"
+$ sh morning.sh
+おはよう</pre> これは書き方の例で、どのタスクの答えでもありません。</li>
+    <li>使えるコマンド: <span class="mono">echo</span>、<span class="mono">cat</span>、<span class="mono">ls [-l] [-a]</span>、<span class="mono">chmod</span>、<span class="mono">./ファイル.sh</span>、<span class="mono">sh ファイル.sh</span>、<span class="mono">bash ファイル.sh</span>、<span class="mono">pwd</span>・<span class="mono">whoami</span>・<span class="mono">id</span>・<span class="mono">help</span>、変数への代入です。</li>
+    <li>使える形: 変数への代入（<span class="mono">=</span> の前後に空白は入れません）、<span class="mono">&gt;</span> と <span class="mono">&gt;&gt;</span>、<span class="mono">;</span> と <span class="mono">&amp;&amp;</span> と <span class="mono">||</span>、<span class="mono">if [ 条件 ]; then ... else ... fi</span>、<span class="mono">for 変数 in 値...; do ... done</span>、<span class="mono">exit</span>、ファイル名の <span class="mono">*</span> です。条件は <span class="mono">=</span>、<span class="mono">!=</span>、<span class="mono">-f</span>、<span class="mono">-e</span>、<span class="mono">-z</span>、<span class="mono">-n</span>、数値の比較（<span class="mono">-eq</span> など）で、<span class="mono">[</span> と <span class="mono">]</span> の内側には空白が要ります。引数は <span class="mono">$1</span>・<span class="mono">$2</span>…、全部は <span class="mono">"$@"</span>、個数は <span class="mono">$#</span> です。</li>
+    <li>扱わない操作（その旨を画面に出し、状態を変えずに止まります）: <span class="mono">rm</span>・<span class="mono">mv</span>・<span class="mono">cp</span>・<span class="mono">touch</span>・<span class="mono">mkdir</span>・<span class="mono">cd</span> などのファイル操作、<span class="mono">nano</span>・<span class="mono">vi</span> などのエディタ、<span class="mono">source</span>、パイプ（<span class="mono">|</span>）、<span class="mono">$( )</span>、関数、<span class="mono">while</span>、<span class="mono">case</span>、<span class="mono">[[ ]]</span>、<span class="mono">printf</span> などです。cat のオプションは扱いません。削除のタスクは削除を実行せず、対象を表示するだけに直します。作り直すときは <span class="mono">&gt;</span> で上書きします。</li>
+    <li>達成の判定: 作ったスクリプトを、引数・ファイル・変数の値を変えて裏でもう一度動かして確かめます。求める表示を直接 echo するだけや、ファイル名・値を固定した書き方では達成になりません。一度付いた達成はリセットまで消えません。</li>
+    <li>実行権限: 作った直後のスクリプトは 644 で、<span class="mono">./ファイル.sh</span> は Permission denied になります。<span class="mono">sh ファイル.sh</span> は実行権限が無くても動きます。この教材のタスクは <span class="mono">sh</span> で実行します。</li>
+    <li>sh と bash: この端末は bash で、<span class="mono">sh</span> は Debian・Ubuntu と同じ dash です。bash だけの書き方は sh では動かないことがあり、エラーの文も少し違います。</li>
+    <li>進め方（詳しい決まり）: 入力欄に複数行を書いて「実行」（Ctrl+Enter）を押すと上から順に実行されます。達成の判定では、作ったスクリプトを、引数やファイルを変えて裏でもう一度動かして確かめます。一度付いた達成はリセットまで消えません。空欄は判定しません。全角の英数字と記号は半角にそろえます（NFKC）。</li>
+  </ul>
+</details>
+<main>
+  <section class="card">
+    <h2><span>仮想端末（/home/mika）</span><span id="resMeta"></span></h2>
+    <pre id="term" aria-label="端末の出力"></pre>
+    <div class="termbar">
+      <label for="cmd" style="font-size:12px;color:var(--dim)">端末コマンド（複数行可。Ctrl+Enter で実行）</label>
+      <div class="trow">
+        <textarea id="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ls -l でファイルを確認してからスクリプトを書く"></textarea>
+        <button class="btn" id="run" type="button">実行</button>
+        <button class="btn" id="clear" type="button">クリア</button>
+      </div>
+      <div id="err"></div>
+      <p id="status" role="status"></p>
+    </div>
+  </section>
+  <aside class="card">
+    <h2><span>タスク</span><span id="taskCount"></span></h2>
+    <ul class="tasks" id="tasks"></ul>
+  </aside>
+</main>
+<script>
+(function(){
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  // ==CORE-BEGIN==
+  const CURRENT_USER = "mika";
+  const HOME_DIR = "/home/mika";
+  const PROMPT = "mika@edu-sim:~$";
+  const UMASK = 0o022;
+  const TRY = "\nTry 'chmod --help' for more information.";
+  // content は改行まで含めた中身。大きさ(バイト)は中身から計算する
+  function newFile(name, content, date){ return { name:name, mode:0o644, date:date || "Jan  5 09:10", content:content }; }
+  function initialFiles(){
+    return [
+      newFile("welcome.sh", "#!/bin/sh\nNAME=\"$1\"\necho 'ようこそ $NAME さん'\n", "Jan  5 09:00"),
+      newFile("gate.sh", "#!/bin/sh\nif [ $1 != open ]; then echo \"閉店です\"; else echo \"開店です\"; fi\n", "Jan  5 09:01"),
+      newFile("show-file.sh", "#!/bin/sh\ntarget=\"$1\"\ncat $target\n", "Jan  5 09:02"),
+      newFile("words.sh", "#!/bin/sh\nWORDS=\"umi sora ren\"\nfor w in \"$WORDS\"; do echo \"単語: $w\"; done\n", "Jan  5 09:03"),
+      newFile("collect-files.sh", "#!/bin/sh\nfor f in \"*.txt\"; do echo \"$f\" >> files.log; done\n", "Jan  5 09:04"),
+      newFile("list-args.sh", "#!/bin/sh\nfor a in $*; do echo \"引数: $a\"; done\n", "Jan  5 09:05"),
+      newFile("perm.sh", "#!/bin/sh\nchmod 777 $1\n", "Jan  5 09:06"),
+      newFile("clean.sh", "#!/bin/sh\ntarget=\"$1\"\nrm $target\n", "Jan  5 09:07"),
+      newFile("memo.txt", "架空のメモ\n買い物リストを書く\n", "Jan  5 09:03"),
+      newFile("my memo.txt", "空白を含む名前のファイルの中身\n", "Jan  5 09:04"),
+      newFile("my script.sh", "#!/bin/sh\necho \"対象ファイルです\"\n", "Jan  5 09:05"),
+      newFile("note.txt", "架空のノート\n", "Jan  5 09:06")
+    ];
+  }
+  function initialSeen(){ return { runs:[], env:{ HOME:HOME_DIR, USER:CURRENT_USER }, exported:{ HOME:1, USER:1 }, status:0 }; }
+  function findFile(files, name){ return files.find(f => f.name === name) || null; }
+  function permString(mode){ return "-" + [6, 3, 0].map(s => "rwx".split("").map((c, k) => (mode >> s) & (4 >> k) ? c : "-").join("")).join(""); }
+  function lsLine(f, shown){ return permString(f.mode) + " 1 " + CURRENT_USER + " " + CURRENT_USER + " " + String(new TextEncoder().encode(f.content).length).padStart(3) + " " + f.date + " " + shown; }
+  function parseChmodMode(spec, cur){
+    if (/^0*[0-7]{1,3}$/.test(spec)) return parseInt(spec, 8);
+    let mode = cur;
+    for (const part of spec.split(",")){
+      const m = /^([ugoa]*)((?:[+=-][rwx]*)+)$/.exec(part);
+      if (!m) return null;
+      const who = !m[1] || m[1].indexOf("a") >= 0 ? "ugo" : m[1];
+      const scope = (who.indexOf("u") >= 0 ? 0o700 : 0) | (who.indexOf("g") >= 0 ? 0o070 : 0) | (who.indexOf("o") >= 0 ? 0o007 : 0);
+      for (const op of m[2].match(/[+=-][rwx]*/g)){
+        let bits = 0;
+        for (const ch of op.slice(1)) bits |= { r:0o444, w:0o222, x:0o111 }[ch];
+        bits &= scope & (m[1] ? 0o777 : ~UMASK);
+        mode = op[0] === "+" ? mode | bits : op[0] === "-" ? mode & ~bits : (mode & ~scope) | bits;
+      }
+    }
+    return mode;
+  }
+
+  // ---- シェル: 1 つずつ読んで(read)、すぐ実行する(exec)。端末は bash、スクリプトは起動のしかたで sh(dash) か bash
+  function no(what){ return { kind:"no", msg:"この教材の決まり: " + what.trim() + " はこの仮想端末では扱いません（ここで止めました。続きは実行していません）" }; }
+  function syn(line, tok, expect){ return { kind:"syn", line:line, tok:tok, expect:expect }; }
+  const RESERVED = /^(then|elif|else|fi|do|done)$/;
+  function Reader(src, terminal){
+    let i = 0, line = 1, ahead = null, docs = [];
+    function variable(q){
+      // src[i] は "$"
+      const rest = src.slice(i + 1);
+      if (rest[0] === "(") throw no("$( ) によるコマンドの置き換え・計算");
+      let m = /^\{([A-Za-z_]\w*|[0-9]+|[@*#?])\}/.exec(rest) || /^([A-Za-z_]\w*|[0-9@*#?])/.exec(rest);
+      if (!m){ if (rest[0] === "{") throw no("${ } の中の加工"); if (rest[0] === "'" || rest[0] === "$") throw no("$" + rest[0]); i++; return { s:"$", q:q }; }
+      i += 1 + m[0].length; return { v:m[1], q:q };
+    }
+    function word(){
+      const parts = [], from = i, at = line; let lit = null;
+      const put = (s, q) => { if (!lit || lit.q !== q){ lit = { s:"", q:q }; parts.push(lit); } lit.s += s; };
+      while (i < src.length && !/[\s;&|<>()]/.test(src[i])){
+        const c = src[i];
+        if (c === "'"){
+          const j = src.indexOf("'", i + 1);
+          if (j < 0) throw syn(at, "quote '");
+          const s = src.slice(i + 1, j); put(s, true); line += s.split("\n").length - 1; i = j + 1;
+        } else if (c === '"'){
+          i++; put("", true);
+          while (src[i] !== '"'){
+            if (i >= src.length) throw syn(at, 'quote "');
+            if (src[i] === "\\" && /[$`"\\\n]/.test(src[i + 1] || "")){ if (src[i + 1] !== "\n") put(src[i + 1], true); else line++; i += 2; }
+            else if (terminal && src[i] === "\\" && src[i + 1] === "!"){ put("\\!", true); i += 2; }
+            else if (src[i] === "$"){ parts.push(variable(true)); lit = null; }
+            else if (src[i] === "`") throw no("` ` によるコマンドの置き換え");
+            else { bang(); if (src[i] === "\n") line++; put(src[i++], true); }
+          }
+          i++;
+        } else if (c === "\\"){
+          if (src[i + 1] === "\n") line++; else put(src[i + 1] === undefined ? "\\" : src[i + 1], true);
+          i += 2;
+        } else if (c === "$"){ parts.push(variable(false)); lit = null; }
+        else if (c === "`") throw no("` ` によるコマンドの置き換え");
+        else { bang(); put(c, false); i++; }
+      }
+      const raw = src.slice(from, i);
+      if (/^\d+$/.test(raw) && /[<>]/.test(src[i] || "")) throw no("2> のような番号付きの書き出し");
+      return { t:"word", parts:parts, raw:raw, line:at };
+    }
+    // 対話の bash では、単一引用符の外の ! は履歴の呼び出しになる
+    function bang(){
+      if (!terminal || src[i] !== "!" || !/[^\s="(]/.test(src[i + 1] || " ")) return;
+      throw { kind:"bang", msg:"bash: " + /^![^\s";]*/.exec(src.slice(i))[0] + ": event not found" };
+    }
+    function read(){
+      for (;;){
+        if (src[i] === "\\" && src[i + 1] === "\n"){ i += 2; line++; }
+        else if (src[i] === " " || src[i] === "\t") i++;
+        else if (src[i] === "#") while (i < src.length && src[i] !== "\n") i++;
+        else break;
+      }
+      if (i >= src.length) return { t:"eof", raw:"end of file", line:line };
+      if (src[i] === "\n"){
+        i++; line++;
+        for (const d of docs){
+          const body = [];
+          for (;;){
+            if (i >= src.length) throw { kind:"syn", line:line, tok:"heredoc " + d.end };
+            let j = src.indexOf("\n", i); if (j < 0) j = src.length;
+            const l = src.slice(i, j); i = Math.min(j + 1, src.length); line++;
+            if (l === d.end) break;
+            body.push(l + "\n");
+          }
+          d.text = body.join("");
+        }
+        const live = docs.find(d => d.plain && /[$`\\]/.test(d.text));
+        docs = [];
+        if (live) throw no("<<" + live.end + " の中の $（<<'" + live.end + "' と書けば、そのまま書き込めます）");
+        return { t:"op", raw:"\n", line:line - 1 };
+      }
+      for (const op of ["&&", "||", ">>", "<<", ";;", ";", "<", ">", "|", "&", "(", ")"]){
+        if (src.startsWith(op, i)){ i += op.length; return { t:"op", raw:op, line:line }; }
+      }
+      return word();
+    }
+    const peek = () => ahead || (ahead = read());
+    const next = () => { const t = peek(); ahead = null; return t; };
+    const isOp = (v) => peek().t === "op" && peek().raw === v;
+    const isWord = (v) => peek().t === "word" && peek().raw === v;
+    const skipNl = () => { while (isOp("\n")) next(); };
+    function expect(w){ if (!isWord(w)) throw syn(peek().line, peek().raw, w); next(); }
+    function redirs(list){
+      while (peek().t === "op" && /^(>|>>|<|<<)$/.test(peek().raw)){
+        const op = next().raw;
+        if (op === "<") throw no("< による読み込み");
+        if (peek().t !== "word") throw syn(peek().line, peek().raw);
+        const w = next();
+        if (op === "<<"){
+          if (w.raw[0] === "-") throw no("<<-");
+          const d = { op:op, end:w.parts.map(p => p.s).join(""), plain:w.parts.every(p => !p.q) }; docs.push(d); list.push(d);
+        } else list.push({ op:op, word:w, line:w.line });
+      }
+      return list;
+    }
+    function list(stop){
+      const out = [];
+      skipNl();
+      while (!(peek().t === "word" && RESERVED.test(peek().raw))){
+        if (peek().t === "eof") throw syn(peek().line, "end of file", stop);
+        out.push(andOr());
+        if (isOp(";") || isOp("\n")) next();
+        else if (!(peek().t === "word" && RESERVED.test(peek().raw)) && peek().t !== "eof") after();
+        else if (peek().t !== "eof") throw syn(peek().line, peek().raw);
+        skipNl();
+      }
+      if (!out.length) throw syn(peek().line, peek().raw);
+      return out;
+    }
+    function after(){
+      const r = peek().raw;
+      if (r === "|") throw no("パイプ（|）");
+      if (r === "&") throw no("& による裏での実行");
+      if (r === "(" ) throw no("関数の定義と ( )");
+      throw syn(peek().line, r);
+    }
+    function andOr(){
+      const items = [{ cmd:command() }];
+      while (isOp("&&") || isOp("||")){ const op = next().raw; skipNl(); items.push({ op:op, cmd:command() }); }
+      return { k:"andor", items:items };
+    }
+    function command(){
+      if (isWord("!")){ next(); return { k:"not", cmd:command() }; }
+      const t = peek();
+      if (t.t !== "word"){
+        if (!/^(>|>>|<|<<)$/.test(t.raw)){ if (t.raw === "(") after(); throw syn(t.line, t.raw); }
+      } else {
+        if (RESERVED.test(t.raw)) throw syn(t.line, t.raw);
+        if (/^(while|until|case|function|select|time|\{|\}|\[\[)$/.test(t.raw)) throw no(t.raw);
+        if (t.raw === "if"){
+          next(); const clauses = []; let other = null;
+          const cond = list("then"); expect("then");
+          clauses.push({ cond:cond, body:list("fi") });
+          while (isWord("elif")){ next(); const c = list("then"); expect("then"); clauses.push({ cond:c, body:list("fi") }); }
+          if (isWord("else")){ next(); other = list("fi"); }
+          expect("fi");
+          return { k:"if", clauses:clauses, other:other, redirs:redirs([]) };
+        }
+        if (t.raw === "for"){
+          next(); const n = next();
+          if (n.t !== "word") throw syn(n.line, n.raw);
+          if (!/^[A-Za-z_]\w*$/.test(n.raw)) throw { kind:"syn", line:n.line, tok:"for " + n.raw };
+          let words = null; skipNl();
+          if (isWord("in")){ next(); words = []; while (peek().t === "word") words.push(next()); if (!isOp(";") && !isOp("\n")) after(); next(); }
+          else if (isOp(";")) next();
+          skipNl(); expect("do"); const body = list("done"); expect("done");
+          return { k:"for", name:n.raw, words:words, body:body, redirs:redirs([]) };
+        }
+      }
+      const c = { k:"simple", assigns:[], words:[], redirs:[], line:t.line };
+      for (;;){
+        redirs(c.redirs);
+        if (peek().t !== "word") break;
+        const w = next(), m = !c.words.length && /^([A-Za-z_]\w*)=/.exec(w.raw);
+        if (m){ const p = w.parts.slice(); p[0] = { s:p[0].s.slice(m[0].length), q:p[0].q }; c.assigns.push({ name:m[1], word:{ parts:p } }); }
+        else c.words.push(w);
+      }
+      return c;
+    }
+    return {
+      // 次のひとまとまり(行の終わりまで)。終わりなら null
+      next(){
+        skipNl();
+        if (peek().t === "eof") return null;
+        const c = [andOr()];
+        while (isOp(";")){ next(); if (isOp("\n") || peek().t === "eof") break; c.push(andOr()); }
+        if (peek().t !== "eof" && !isOp("\n")) after();
+        if (peek().t !== "eof") next();
+        return c;
+      },
+      at(){ return i; },
+      skipLine(){ ahead = null; docs = []; if (src[i - 1] === "\n") return; const j = src.indexOf("\n", i); i = j < 0 ? src.length : j + 1; line = src.slice(0, i).split("\n").length; }
+    };
+  }
+
+  const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const unescape = (s) => s.replace(/\\([nt\\])/g, (m, c) => c === "n" ? "\n" : c === "t" ? "\t" : "\\");
+  function pathName(p){ // ホーム直下のファイル名。それ以外の場所なら null
+    const s = p.replace(/^(\.\/+|\/home\/mika\/+)+/, "");
+    return s && s.indexOf("/") < 0 ? s : null;
+  }
+  // world: { files, seen, io:{write(text), error(text)}, force }
+  // sh: { dash, name(エラーの前に付ける名前。端末は null), args, env, exported, status, depth, trace }
+  function expandWord(w, sh, plain){
+    const fields = []; let cur = null;
+    const add = (s, q) => { if (!cur) cur = { s:"", re:"", glob:false }; cur.s += s; cur.re += q ? escRe(s) : escRe(s).replace(/\\([*?])/g, (m, c) => { cur.glob = true; return c === "*" ? ".*" : "."; }); };
+    const flush = () => { if (cur) fields.push(cur); cur = null; };
+    w.parts.forEach((p, k) => {
+      if (p.s !== undefined){ add(k === 0 && !p.q && /^~(\/|$)/.test(p.s) ? HOME_DIR + p.s.slice(1) : p.s, p.q); return; }
+      if (p.v === "@" && p.q && !plain){ sh.args.forEach((a, n) => { if (n) flush(); add(a, true); }); return; }
+      const val = p.v === "@" || p.v === "*" ? sh.args.join(" ") : p.v === "#" ? String(sh.args.length) : p.v === "?" ? String(sh.status) : p.v === "0" ? (sh.name || "bash") :
+        /^\d+$/.test(p.v) ? (sh.args[p.v - 1] || "") : Object.prototype.hasOwnProperty.call(sh.env, p.v) ? sh.env[p.v] : "";
+      if (p.q || plain){ add(val, true); return; }
+      val.split(/([ \t\n]+)/).forEach((s, n) => { if (n % 2) flush(); else if (s) add(s, false); });
+    });
+    flush();
+    return fields;
+  }
+  function expandAll(words, sh, files){
+    const out = [];
+    for (const w of words) for (const f of expandWord(w, sh, false)){
+      const pre = /^(\.\/|\/home\/mika\/)/.exec(f.s), re = pre ? f.re.slice(escRe(pre[0]).length) : f.re;
+      const hit = f.glob && f.s.slice(pre ? pre[0].length : 0).indexOf("/") < 0 ? files.map(x => x.name).filter(n => (n[0] !== "." || re.startsWith("\\.")) && new RegExp("^(?:" + re + ")$").test(n)).sort() : [];
+      if (hit.length) out.push(...hit.map(n => (pre ? pre[0] : "") + n)); else out.push(f.s);
+    }
+    return out;
+  }
+  const one = (w, sh) => expandWord(w, sh, true).map(f => f.s).join("");
+
+  function testExpr(a, sh, files){
+    // 戻り値: true / false / {err}
+    if (a.some(x => x === "-a" || x === "-o")) throw no("[ ] の中の -a と -o");
+    const un = (op, v) => {
+      if (op === "-n") return v !== ""; if (op === "-z") return v === "";
+      const home = v === "." || v === HOME_DIR, f = findFile(files, pathName(v));
+      return { "-e":!!f || home, "-f":!!f, "-d":home, "-s":!!f && f.content !== "" || home, "-r":!!f && !!(f.mode & 0o400) || home, "-w":!!f && !!(f.mode & 0o200) || home, "-x":!!f && !!(f.mode & 0o100) || home }[op];
+    };
+    const isUn = (op) => /^-[nzefdsrwx]$/.test(op);
+    const bin = /^(=|==|!=|-eq|-ne|-gt|-ge|-lt|-le)$/;
+    if (a.length === 0) return false;
+    if (a.length === 1) return a[0] !== "";
+    if (a.length === 3 && bin.test(a[1]) && !(sh.dash && a[1] === "==")){
+      const [x, op, y] = a;
+      if (op === "=" || op === "==") return x === y;
+      if (op === "!=") return x !== y;
+      for (const v of [x, y]) if (!/^\s*[+-]?\d+\s*$/.test(v)) return { err: sh.dash ? "Illegal number: " + v : v + ": integer expression expected" };
+      const d = Number(x) - Number(y);
+      return { "-eq":d === 0, "-ne":d !== 0, "-gt":d > 0, "-ge":d >= 0, "-lt":d < 0, "-le":d <= 0 }[op];
+    }
+    if (a[0] === "!"){ const r = testExpr(a.slice(1), sh, files); return typeof r === "boolean" ? !r : r; }
+    if (a.length === 2 && isUn(a[0])) return un(a[0], a[1]);
+    if (sh.dash){ const at = a[isUn(a[0]) ? 1 : a.length > 3 && bin.test(a[1]) && a[1] !== "==" ? 2 : 0]; return { err:(at ? at + ": " : "") + "unexpected operator" }; }
+    return { err:a.length === 2 ? a[0] + ": unary operator expected" : a.length === 3 ? a[1] + ": binary operator expected" : "too many arguments" };
+  }
+
+  function execList(list, sh, w, io){ for (const c of list) exec(c, sh, w, io); }
+  function complain(sh, w, line, msg, kind){ // kind "syn" は dash だけ書式が違う
+    w.io.error(sh.name === null ? "bash: " + msg : sh.dash ? sh.name + ": " + line + ": " + msg : sh.name + ": line " + line + ": " + msg);
+  }
+  function exec(c, sh, w, io){
+    if (c.k === "andor"){
+      c.items.forEach((x) => { if (!x.op || (x.op === "&&") === (sh.status === 0)) exec(x.cmd, sh, w, io); });
+      return;
+    }
+    if (c.k === "not"){ exec(c.cmd, sh, w, io); sh.status = sh.status === 0 ? 1 : 0; return; }
+    // 書き出し先を先に開く(> は空にする)。開けなければ実行しない
+    let stdin = null;
+    const undo = [];
+    for (const r of c.redirs){
+      if (r.op === "<<"){ stdin = r.text; continue; }
+      const target = expandAll([r.word], sh, w.files).join(" "), name = pathName(target);
+      if (/^\/dev\//.test(target)) throw no(target);
+      let f = name && findFile(w.files, name), why = null;
+      if (!target) why = sh.dash ? "Directory nonexistent" : "No such file or directory";
+      else if (target === "." || target === HOME_DIR || target === HOME_DIR + "/") why = "Is a directory";
+      else if (!name) why = sh.dash ? "Directory nonexistent" : "No such file or directory";
+      else if (f && !(f.mode & 0o200)) why = "Permission denied";
+      if (why){ complain(sh, w, r.line, sh.dash ? "cannot create " + target + ": " + why : target + ": " + why); sh.status = sh.dash ? 2 : 1; return; }
+      if (!f){ f = newFile(name, ""); w.files.push(f); undo.push(() => w.files.splice(w.files.indexOf(g), 1)); }
+      const g = f, before = f.content; undo.push(() => { g.content = before; });
+      if (r.op === ">") f.content = "";
+      io = { write:(s) => { g.content += s; }, file:true };
+    }
+    try { run(c, sh, w, io, stdin); } catch (e){ if (e.kind === "no") undo.reverse().forEach(u => u()); throw e; }
+  }
+  function run(c, sh, w, io, stdin){
+    if (c.k === "if"){
+      for (const cl of c.clauses){ execList(cl.cond, sh, w, io); if (sh.status === 0){ execList(cl.body, sh, w, io); return; } }
+      sh.status = 0; if (c.other) execList(c.other, sh, w, io);
+      return;
+    }
+    if (c.k === "for"){
+      const vals = c.words ? expandAll(c.words, sh, w.files) : sh.args.slice();
+      if (sh.trace) sh.trace.loops.push(vals);
+      sh.status = 0;
+      for (const v of vals){ sh.env[c.name] = w.mapLoop ? w.mapLoop(v) : v; execList(c.body, sh, w, io); }
+      return;
+    }
+    const args = expandAll(c.words, sh, w.files);
+    if (!args.length){
+      sh.status = 0;
+      for (const a of c.assigns){
+        const v = one(a.word, sh);
+        if (sh.trace) sh.trace.assigns.push([a.name, v]);
+        sh.env[a.name] = w.force && a.name in w.force ? w.force[a.name] : v;
+      }
+      return;
+    }
+    if (c.assigns.length) throw no("NAME=値 コマンド の形");
+    runCommand(args, sh, w, io, stdin, c.line);
+  }
+  function runCommand(argv, sh, w, io, stdin, line){
+    const cmd = argv[0], args = argv.slice(1), files = w.files;
+    const err = (m, st) => { w.io.error(m); sh.status = st || 1; };
+    sh.status = 0;
+    if (cmd === "echo"){
+      let nl = "\n", esc = sh.dash;
+      if (sh.dash){ if (args[0] === "-n"){ nl = ""; args.shift(); } }
+      else while (/^-[neE]+$/.test(args[0] || "")){ const o = args.shift(); if (/n/.test(o)) nl = ""; if (/e/.test(o)) esc = true; if (/E/.test(o)) esc = false; }
+      const s = args.join(" "); io.write((esc ? unescape(s) : s) + nl);
+    } else if (cmd === ":" || cmd === "true"){ /* 何もしない */ }
+    else if (cmd === "false") sh.status = 1;
+    else if (cmd === "exit"){ if (sh.name === null) throw no("端末での exit "); throw { kind:"exit", status:Number(args[0] || 0) }; }
+    else if (cmd === "[" || cmd === "test"){
+      if (cmd === "["){ if (args[args.length - 1] !== "]"){ complain(sh, w, line, sh.dash ? "[: missing ]" : "[: missing `]'"); sh.status = 2; return; } args.pop(); }
+      const r = testExpr(args, sh, files);
+      if (typeof r === "object"){ complain(sh, w, line, cmd + ": " + r.err); sh.status = 2; } else sh.status = r ? 0 : 1;
+    } else if (cmd === "export"){
+      for (const a of args){ const m = /^([A-Za-z_]\w*)(?:=([\s\S]*))?$/.exec(a); if (!m) throw no("export " + a + " "); if (m[2] !== undefined) sh.env[m[1]] = m[2]; sh.exported[m[1]] = 1; }
+    } else if (cmd === "pwd") io.write(HOME_DIR + "\n");
+    else if (cmd === "whoami") io.write(CURRENT_USER + "\n");
+    else if (cmd === "id") io.write("uid=1000(mika) gid=1000(mika) groups=1000(mika)\n");
+    else if (cmd === "help" && sh.name === null) io.write(HELP_LINES.join("\n") + "\n");
+    else if (cmd === "cat"){
+      if (args.some(a => a[0] === "-")) throw no("cat のオプション");
+      if (!args.length){ if (stdin === null) throw no("ファイル名のない cat "); io.write(stdin); }
+      for (const a of args){
+        const f = findFile(files, pathName(a));
+        if (!f) err("cat: " + a + (a === "." ? ": Is a directory" : ": No such file or directory"));
+        else if (!(f.mode & 0o400)) err("cat: " + a + ": Permission denied");
+        else io.write(f.content);
+      }
+    } else if (cmd === "ls"){
+      let long = false, all = false; const t = [];
+      for (const a of args){ if (/^-[la1]+$/.test(a)){ if (/l/.test(a)) long = true; if (/a/.test(a)) all = true; } else if (a[0] === "-") throw no("ls の " + a + " "); else t.push(a); }
+      const rows = []; let listed = false;
+      for (const a of t.sort()){
+        if (a === "." || a === HOME_DIR || a === "./" || a === HOME_DIR + "/"){ listed = true; continue; }
+        const f = findFile(files, pathName(a));
+        if (!f) err("ls: cannot access '" + a + "': No such file or directory", 2); else rows.push([f, a]);
+      }
+      if (!t.length || listed) for (const f of files.slice().sort((x, y) => x.name < y.name ? -1 : 1)) if (all || f.name[0] !== ".") rows.push([f, f.name]);
+      if (long){ if (!t.length || listed) io.write("total " + rows.reduce((n, r) => n + (r[0].content ? 4 : 0), 0) + "\n"); for (const r of rows) io.write(lsLine(r[0], r[1]) + "\n"); }
+      else if (rows.length) io.write(rows.map(r => r[1]).join(io.file ? "\n" : "  ") + "\n");
+    } else if (cmd === "chmod"){
+      if (args.length < 2) return err("chmod: missing operand" + (args.length ? " after '" + args[0] + "'" : "") + TRY);
+      if (/^(-R|--.*|-[vcf]+)$/.test(args[0])) throw no("chmod の " + args[0] + " ");
+      if (parseChmodMode(args[0], 0) === null) return err("chmod: invalid mode: '" + args[0] + "'" + TRY);
+      for (const a of args.slice(1)){ const f = findFile(files, pathName(a)); if (!f) err("chmod: cannot access '" + a + "': No such file or directory"); else f.mode = parseChmodMode(args[0], f.mode); }
+    } else if (cmd === "sh" || cmd === "bash"){
+      if (!args.length || args[0][0] === "-") throw no(cmd + " のオプションや、ファイル名のない " + cmd + " ");
+      const f = findFile(files, pathName(args[0]));
+      if (!f || !(f.mode & 0o400)) return err(cmd === "sh" ? "sh: 0: cannot open " + args[0] + ": " + (f ? "Permission denied" : "No such file") : "bash: " + args[0] + ": " + (f ? "Permission denied" : "No such file or directory"), f ? 126 : cmd === "sh" ? 2 : 127);
+      runScript(f, args[0], args.slice(1), cmd === "sh", "shell", sh, w, io);
+    } else if (cmd.indexOf("/") >= 0){
+      const f = findFile(files, pathName(cmd));
+      const bad = (m, st) => { complain(sh, w, line, cmd + ": " + m); sh.status = st; };
+      if (!f) return bad(sh.dash ? "not found" : "No such file or directory", 127);
+      if (!(f.mode & 0o100)) return bad("Permission denied", 126);
+      const m = /^#!\s*(\S+)(?:\s+(\S+))?/.exec(f.content), prog = m && (/\/env$/.test(m[1]) ? "/bin/" + m[2] : m[1]);
+      if (m && !/^(\/usr)?\/bin\/(sh|bash|dash)$/.test(prog)) throw no("1行目が " + m[0] + " のスクリプト");
+      if (!(f.mode & 0o400)) return prog && !/bash$/.test(prog) ? err(prog + ": 0: cannot open " + cmd + ": Permission denied", 2) : err((prog || "bash") + ": " + cmd + ": Permission denied", 126);
+      runScript(f, cmd, args, m ? !/bash$/.test(prog) : sh.dash, "direct", sh, w, io);
+    } else if (/^(nano|vi|vim|emacs|code|less|more|source|\.|grep|sed|awk|head|tail|wc|sort|printf|read|set|shift|unset|touch|rm|mv|cp|mkdir|cd|find|which|type|file|stat|tee|date|seq|sleep|sudo|man|history|alias|basename|break|continue|return|eval|exec|test)$/.test(cmd)){
+      throw no(cmd + " ");
+    } else { complain(sh, w, line, cmd + (sh.dash ? ": not found" : ": command not found")); sh.status = 127; }
+  }
+  function runScript(f, name, args, dash, via, parent, w, io){
+    if (parent.depth >= 10) throw no("スクリプトが自分自身を呼び続ける形");
+    const env = {}; for (const k of Object.keys(parent.exported)) if (k in parent.env) env[k] = parent.env[k];
+    const rec = { file:f.name, text:f.content, args:args, via:via, dash:dash, out:"" };
+    const sh = { dash:dash, name:name, args:args, env:env, exported:Object.assign({}, parent.exported), status:0, depth:parent.depth + 1, trace:parent.trace };
+    const tee = { file:io.file, write:(s) => { rec.out += s; io.write(s); } };
+    const r = Reader(f.content, false);
+    try {
+      for (let c; (c = r.next());) execList(c, sh, w, tee);
+    } catch (e){
+      if (e.kind === "exit") sh.status = e.status;
+      else if (e.kind === "syn"){ sh.status = 2; for (const m of synText(e, sh, f.content)) w.io.error(m); }
+      else throw e;
+    }
+    parent.status = sh.status;
+    if (w.seen) w.seen.runs.push(rec);
+  }
+  function synText(e, sh, src){
+    const show = e.tok === "\n" ? "newline" : e.tok, q = /^(quote|heredoc|for) (.*)$/.exec(e.tok);
+    if (sh.name === null){
+      if (q && q[1] === "quote") return ["bash: unexpected EOF while looking for matching `" + q[2] + "'（引用符が閉じていません）"];
+      if (q && q[1] === "heredoc") return ["bash: here-document の終わりの行「" + q[2] + "」がありません"];
+      if (q) return ["bash: `" + q[2] + "': not a valid identifier"];
+      return [e.tok === "end of file" ? "bash: syntax error: unexpected end of file（" + (e.expect || "続き") + " がありません）" : "bash: syntax error near unexpected token `" + show + "'"];
+    }
+    if (sh.dash){
+      const p = sh.name + ": " + (q && q[1] === "quote" ? src.split("\n").length : e.line) + ": Syntax error: ";
+      if (q) return [p + (q[1] === "quote" ? "Unterminated quoted string" : q[1] === "for" ? "Bad for loop variable" : "here-document の終わりの行「" + q[2] + "」がありません")];
+      return [p + (e.tok === "end of file" || e.tok === "\n" ? show : /^[\w"'$.\/-]/.test(e.tok) && !/^(if|then|elif|else|fi|for|do|done)$/.test(e.tok) ? "word" : '"' + show + '"') + " unexpected" + (e.expect ? ' (expecting "' + e.expect + '")' : "")];
+    }
+    const p = sh.name + ": line " + e.line + ": ";
+    if (q) return [p + (q[1] === "quote" ? "unexpected EOF while looking for matching `" + q[2] + "'" : q[1] === "for" ? "`" + q[2] + "': not a valid identifier" : "here-document の終わりの行「" + q[2] + "」がありません")];
+    if (e.tok === "end of file") return [p + "syntax error: unexpected end of file"];
+    return [p + "syntax error near unexpected token `" + show + "'", p + "`" + src.split("\n")[e.line - 1] + "'"];
+  }
+  const HELP_LINES = [
+    "使えるコマンド:",
+    "  echo 文面 > ファイル / echo 文面 >> ファイル   ファイルを作る・続きに足す",
+    "  cat > ファイル <<'EOF' (続きの行) EOF           何行かをまとめて書く",
+    "  cat ファイル / ls [-l] [-a]                    中身・一覧を表示する",
+    "  chmod 権限 ファイル                            実行権限などを変える",
+    "  ./ファイル.sh [引数] / sh ファイル.sh [引数]   スクリプトを実行する",
+    "  pwd / whoami / id / help / NAME=値"
+  ];
+  // 端末に入れた文字列を上から実行する。show(種類, 文字列) に画面へ出す行を渡す
+  function runTerminal(files, seen, text, show){
+    const src = text.replace(/\r\n?/g, "\n"), r = Reader(src, true), errors = [];
+    const io = { write:(s) => show("out", s), error:(s) => { errors.push(s); show("err", s + "\n"); } };
+    const w = { files:files, seen:seen, io:io };
+    const sh = { dash:false, name:null, args:[], env:seen.env, exported:seen.exported, status:seen.status, depth:0 };
+    let from = 0, stop = false;
+    for (;;){
+      let c, bad = null;
+      try { c = r.next(); } catch (e){ if (!e.kind) throw e; bad = e; r.skipLine(); }
+      if (c === null) break;
+      const upto = r.at();
+      show("in", src.slice(from, upto).replace(/^\n+|\n+$/g, "")); from = upto;
+      try { if (bad) throw bad; execList(c, sh, w, io); }
+      catch (e){ if (!e.kind) throw e; stop = e.kind === "no"; sh.status = 2; for (const m of e.msg ? [e.msg] : synText(e, sh)) io.error(m); }
+      if (stop || bad && bad.kind === "syn" && (bad.tok === "end of file" || /^(quote|heredoc)/.test(bad.tok))) break;
+    }
+    seen.status = sh.status;
+    return errors;
+  }
+  const TASKS = [
+    { id:"fix-single-quote", prompt:"検査の指摘（架空）: welcome.sh の echo の引数が単一引用符で囲まれ、$NAME が展開されません。スクリプト welcome.sh を書き直して、第1引数の名前で「ようこそ <名前> さん」と1行で表示するようにし、sh welcome.sh umi で実行する（名前が空白を2つ含む場合や * を含む場合も、そのまま表示されること）",
+      hint:"指摘された行が、変数を文字として出すだけになっているかを見ます。単一引用符と二重引用符では、中の $ の扱いが違います。書き直したら cat welcome.sh で中身を確認します。",
+      ref:"echo 'NAME=\"$1\"' > welcome.sh\necho 'echo \"ようこそ $NAME さん\"' >> welcome.sh\nsh welcome.sh umi",
+      answer:"welcome.sh の echo が二重引用符で囲まれ、$NAME が名前の値に置き換わります。引数を変えると表示も変わり、空白や * を含む名前もそのまま1行で出ます。単一引用符のままでは $NAME という文字がそのまま出てしまいます。変数を引用符の外に出すと、名前の二重空白が潰れてしまいます。" },
+    { id:"fix-test-quote", prompt:"検査の指摘（架空）: gate.sh の [ ] の中で $1 が引用符なしに展開されています。スクリプト gate.sh を書き直して、第1引数が open のときだけ「開店です」、それ以外（引数なし・空・空白を含む場合も）「閉店です」と表示するようにし、sh gate.sh open で実行する",
+      hint:"指摘された条件で、引数が空のときと空白を含むときに値が何つの単語に分かれるかを見ます。!= の形では、条件がエラーになったときにどちらの表示につながるかも含めて比べます。",
+      ref:"echo 'if [ \"$1\" != \"open\" ]; then echo \"閉店です\"; else echo \"開店です\"; fi' > gate.sh\nsh gate.sh open",
+      answer:"条件の中の $1 を二重引用符で囲うと、空でも空白を含んでも1つの値として比べられます。open のときだけ「開店です」になり、空や末尾に空白を含む値では「閉店です」になります。引用符なしでは値の個数が変わって条件がエラーになり、!= の形では間違った側の表示が出ます。" },
+    { id:"fix-cat-quote", prompt:"検査の指摘（架空）: show-file.sh の cat $target で、変数が引用符なしに展開されています。スクリプト show-file.sh を書き直して、第1引数のファイルの中身をそのまま表示するようにし、sh show-file.sh \"my memo.txt\" で実行する（ファイル名が空白や * を含む場合も、その名前のファイル1つを対象にすること）",
+      hint:"cat に渡る値が、空白で複数のファイル名に分かれていないかを見ます。対象のファイル名は、my memo.txt のように空白を含む名前で確認できます。",
+      ref:"echo 'target=\"$1\"' > show-file.sh\necho 'cat \"$target\"' >> show-file.sh\nsh show-file.sh \"my memo.txt\"",
+      answer:"cat の引数を二重引用符で囲うと、空白を含むファイル名も1つのファイルとして開けます。* を含む名前も、ファイル名の一覧に広がらずその名前のファイルだけが対象になります。引用符なしでは my と memo.txt の2つに分かれてしまいます。" },
+    { id:"fix-words-split", prompt:"検査の指摘（架空）: words.sh の変数展開の方法が、意図した分割に合っているか確認されています。スクリプト words.sh を書き直して、変数 WORDS の空白区切りの単語を順に1つずつ「単語: <単語>」と表示するようにし、sh words.sh で実行する（WORDS の値を変えたら表示も変わること）",
+      hint:"このタスクで求める表示は、1つの値の中で空白で分かれた単語を1つずつ出す形です。WORDSは1つの値か単語の列か、求める表示の行数から判断します。",
+      ref:"echo 'WORDS=\"umi sora ren\"' > words.sh\necho 'for w in $WORDS; do echo \"単語: $w\"; done' >> words.sh\nsh words.sh",
+      answer:"WORDS は空白区切りの単語列として読みたいときは、for の値のところで引用符なしに展開して分割させます。二重引用符で囲むと「umi sora ren」が1つの値になり、1行だけになってしまいます。単語を固定で書いたスクリプトは、WORDS を変えても表示が変わりません。" },
+    { id:"fix-glob-pattern", prompt:"検査の指摘（架空）: collect-files.sh の \"*.txt\" は引用符で囲まれ、ファイル名の一覧に展開されません。スクリプト collect-files.sh を書き直して、*.txt に当たるファイル名を1つずつ files.log に追記し、sh collect-files.sh で実行する",
+      hint:"for の値のところにあるパターンが、求める表示の行数に合っているかを見ます。新しいファイルが増えたときにも一覧に追随するかを見ます。",
+      ref:"echo 'for f in *.txt; do echo \"$f\" >> files.log; done' > collect-files.sh\nsh collect-files.sh",
+      answer:"*.txt は引用符なしで書くと実行時にファイル名の一覧に広がり、*.txt に当たるファイルを1つずつ files.log に入れます。パターンを二重引用符で囲むと、*.txt という文字が1行書かれるだけです。ファイル名を直接書いた形は、新しいファイルが増えても一覧に追随しません。" },
+    { id:"fix-args-at", prompt:"検査の指摘（架空）: list-args.sh の $* が引用符なしに展開されています。スクリプト list-args.sh を書き直して、引数を順に1つずつ「引数: <引数>」と表示するようにし、sh list-args.sh \"a b\" c で実行する（空白を含む引数も1行のままにすること）",
+      hint:"引数を全部扱う書き方で、空白を含む1つが何行になるかを見ます。1つずつ扱う形と、1つにつなげる形とを比べます。",
+      ref:"echo 'for a in \"$@\"; do echo \"引数: $a\"; done' > list-args.sh\nsh list-args.sh \"a b\" c",
+      answer:"for の値に \"$@\" を置くと、引数が空白を含んでも1引数ずつ1行になります。$* を引用符なしで使うと空白で分かれて行数が増え、\"$*\" では全部が1行につながってしまいます。第1引数だけでは、2つ目以降が表示されません。" },
+    { id:"fix-chmod-target", prompt:"検査の指摘（架空）: perm.sh の chmod 777 $1 は権限が広すぎ、変数も引用符なしに展開されています。スクリプト perm.sh を書き直して、第1引数のファイルに実行権限だけを足し（読み書き権限は変えず、他のファイルは変えない）、sh perm.sh \"my script.sh\" で実行する",
+      hint:"直す権限の種類と、対象がそのファイル1つだけかを見ます。空白を含むファイル名で対象が分かれないかも確認します。",
+      ref:"echo 'chmod +x \"$1\"' > perm.sh\nsh perm.sh \"my script.sh\"",
+      answer:"対象ファイルの実行権限だけを足し、読み書き権限はそのままにします。なお、`+x` は所有者だけでなくグループ・他の実行権限も付けます。今回は読み書きを広げないことが主旨です。777では読み書き権限が他者にも広がり、実行権限も全員に付きます。引用符なしでは空白を含む名前が2つに分かれて対象にならず、他のファイルまで変える形にもなります。" },
+    { id:"fix-rm-preview", prompt:"検査の指摘（架空）: clean.sh の rm $target は確認なしの削除で、変数が引用符なしに展開されています。この教材の仮想端末では rm を実行しません。スクリプト clean.sh を、削除はせず対象を「削除予定: <対象>」と1行で表示するだけの形に書き直し、sh clean.sh \"a b.txt\" で実行する（対象が空白や * を含む場合も、そのまま1行で表示すること）",
+      hint:"指摘された行で削除まで実行してしまう形を、対象を表示するだけの行に置き換えます。表示する値が空白や * を含んでも1行になるかを見ます。",
+      ref:"echo 'target=\"$1\"' > clean.sh\necho 'echo \"削除予定: $target\"' >> clean.sh\nsh clean.sh \"a b.txt\"",
+      answer:"削除の行を、対象を表示するだけの行に置き換え、値を二重引用符で囲みます。空白や * を含む対象も1行でそのまま表示されます。本物のスクリプトで削除を行う場合は、対象を表示して確認してから引用符付きで指定することが前提ですが、この仮想端末では rm を扱わないため表示だけにしています。" },
+  ];
+  // 判定: 実行した中身を、引数・ファイル・変数の値を変えた一時の場所でもう一度動かして、手順になっているかを見る
+  function probe(run, args, opt){
+    const files = opt && opt.files || initialFiles(), me = newFile(run.file, run.text), trace = { loops:[], assigns:[] };
+    me.mode = 0o755; files.push(me);
+    let out = "";
+    const io = { file:true, write:(s) => { out += s; }, error:() => {} };
+    const w = { files:files, seen:null, io:io, force:opt && opt.force, mapLoop:opt && opt.mapLoop };
+    try { runScript(me, "./" + run.file, args, run.dash, "direct", { dash:false, env:{}, exported:{}, depth:0, trace:trace }, w, io); }
+    catch (e){ if (!e.kind) throw e; }
+    return { lines:linesOf(out), files:files, trace:trace };
+  }
+  const linesOf = (s) => s === "" ? [] : s.replace(/\n$/, "").split("\n");
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const mark = (v) => v + "＊";
+  const fileLines = (files, name) => { const f = findFile(files, name); return f ? linesOf(f.content) : []; };
+  const CHECKS = {
+    "fix-single-quote": ["welcome.sh", (r) => {
+      return same(r.args, ["umi"]) && same(linesOf(r.out), ["ようこそ umi さん"]) &&
+        same(probe(r, ["sora"]).lines, ["ようこそ sora さん"]) &&
+        same(probe(r, ["a  b"]).lines, ["ようこそ a  b さん"]) &&
+        same(probe(r, ["*.txt"]).lines, ["ようこそ *.txt さん"]);
+    }],
+    "fix-test-quote": ["gate.sh", (r) => {
+      return same(r.args, ["open"]) && same(linesOf(r.out), ["開店です"]) &&
+        ["close", "", "a b", "open "].every(a => same(probe(r, [a]).lines, ["閉店です"])) &&
+        same(probe(r, []).lines, ["閉店です"]);
+    }],
+    "fix-cat-quote": ["show-file.sh", (r) => {
+      const more = initialFiles().concat([newFile("a b.txt", "ABの中身\n"), newFile("*.txt", "星印ファイルの中身\n")]);
+      return same(r.args, ["my memo.txt"]) && same(linesOf(r.out), ["空白を含む名前のファイルの中身"]) &&
+        same(probe(r, ["a b.txt"], { files:more }).lines, ["ABの中身"]) &&
+        same(probe(r, ["*.txt"], { files:more }).lines, ["星印ファイルの中身"]);
+    }],
+    "fix-words-split": ["words.sh", (r) => {
+      const p = probe(r, r.args, { force:{ WORDS:"aa bb" }, mapLoop:mark });
+      return same(linesOf(r.out), ["単語: umi", "単語: sora", "単語: ren"]) &&
+        p.trace.assigns.some(a => same(a, ["WORDS", "umi sora ren"])) &&
+        p.trace.loops.some(l => same(l, ["aa", "bb"])) &&
+        same(p.lines, ["単語: " + mark("aa"), "単語: " + mark("bb")]);
+    }],
+    "fix-glob-pattern": ["collect-files.sh", (r, files) => {
+      const more = initialFiles().concat([newFile("zeta.txt", "")]);
+      const want = more.map(f => f.name).filter(n => /\.txt$/.test(n)).sort();
+      const p = probe(r, r.args, { files:more, mapLoop:mark });
+      const got = fileLines(p.files, "files.log").map(n => n.replace(/^\.\//, ""));
+      return fileLines(files, "files.log").length > 0 && same(got, want.map(mark));
+    }],
+    "fix-args-at": ["list-args.sh", (r) => {
+      const p = probe(r, ["x", "y z", "w"], { mapLoop:mark });
+      return same(r.args, ["a b", "c"]) && same(linesOf(r.out), ["引数: a b", "引数: c"]) &&
+        p.trace.loops.some(l => same(l, ["x", "y z", "w"])) &&
+        same(p.lines, ["x", "y z", "w"].map(x => "引数: " + mark(x)));
+    }],
+    "fix-chmod-target": ["perm.sh", (r, files) => {
+      const init = initialFiles();
+      const targetOk = (fs, name, base) => { const f = findFile(fs, name), b = findFile(base, name); return !!f && !!b && (f.mode & 0o100) !== 0 && (f.mode & 0o666) === (b.mode & 0o666); };
+      const othersOk = (fs, base, skip) => base.every(b => b.name === skip ? true : (() => { const f = findFile(fs, b.name); return !!f && f.mode === b.mode; })());
+      const more = init.concat([newFile("other file.sh", "#!/bin/sh\necho \"別の対象です\"\n")]);
+      const base = more.map(f => Object.assign({}, f));
+      const pFiles = probe(r, ["other file.sh"], { files:more }).files;
+      return same(r.args, ["my script.sh"]) && targetOk(files, "my script.sh", init) && othersOk(files, init, "my script.sh") &&
+        targetOk(pFiles, "other file.sh", base) && othersOk(pFiles, base, "other file.sh");
+    }],
+    "fix-rm-preview": ["clean.sh", (r) => {
+      return same(r.args, ["a b.txt"]) && same(linesOf(r.out), ["削除予定: a b.txt"]) &&
+        same(probe(r, ["*.txt"]).lines, ["削除予定: *.txt"]) &&
+        same(probe(r, ["x  y.txt"]).lines, ["削除予定: x  y.txt"]);
+    }],
+  };
+  function taskDone(id, files, seen){
+    const c = CHECKS[id];
+    return seen.runs.some(r => r.file === c[0] && c[1](r, files));
+  }
+  for (const t of TASKS){
+    const files = initialFiles(), seen = initialSeen(); runTerminal(files, seen, t.ref, () => {});
+    for (const u of TASKS) console.assert(taskDone(u.id, files, seen) === (u === t), "dev-shellcheck-fix: " + t.id + " / " + u.id);
+  }
+  // ==CORE-END==
+  // ---- UI -----------------------------------------------------------------
+  let files = initialFiles();
+  let seen = initialSeen();
+  let transcript = "";
+  const termEl = $("term"), cmdEl = $("cmd"), errEl = $("err"), statusEl = $("status"), countEl = $("taskCount");
+  function setStatus(text, ok){
+    statusEl.textContent = text || "";
+    statusEl.className = ok ? "ok" : "";
+  }
+  function renderTerm(){
+    termEl.textContent = transcript;
+    termEl.scrollTop = termEl.scrollHeight;
+  }
+  function initTranscript(){
+    transcript = [
+      "仮想端末に接続しました: mika@edu-sim:~$",
+      "ホームは " + HOME_DIR + " です。`help` で使えるコマンドを確認できます。",
+      PROMPT
+    ].join("\n");
+    renderTerm();
+  }
+  const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); for (const k of kids) { if (k === null || k === undefined) continue; e.append(k.nodeType ? k : document.createTextNode(String(k))); } return e; };
+  const taskStates = TASKS.map(t => {
+    const mark = el("div", { className:"mark" });
+    mark.setAttribute("data-result", "");
+    const hintBox = el("div", { className:"hint", hidden:true }, t.hint);
+    const answerBox = el("div", { className:"answerbox", hidden:true }, el("code", {}, t.ref), el("p", {}, t.answer));
+    const hintBtn = el("button", { type:"button", className:"btn" }, "ヒント");
+    const ansBtn = el("button", { type:"button", className:"btn" }, "解答を見る");
+    const state = { task:t, mark, hintBox, answerBox, hintBtn, ansBtn, achieved:false, seenBeforeAnswer:false, seenBeforeAchieved:false };
+    hintBtn.addEventListener("click", () => {
+      hintBox.hidden = !hintBox.hidden;
+      hintBtn.textContent = hintBox.hidden ? "ヒント" : "ヒントを隠す";
+    });
+    ansBtn.addEventListener("click", () => {
+      const opening = answerBox.hidden;
+      answerBox.hidden = !opening;
+      if (opening && !state.achieved) state.seenBeforeAnswer = true;
+      ansBtn.textContent = opening ? "解答を隠す" : "解答を見る";
+    });
+    const li = el("li", {}, mark, el("div", { className:"prompt" }, t.prompt), el("div", { className:"btns" }, hintBtn, ansBtn), hintBox, answerBox);
+    li.setAttribute("data-task", t.id);
+    state.li = li;
+    $("tasks").append(li);
+    return state;
+  });
+  function updateTasks(){
+    let done = 0, seenDone = 0;
+    for (const s of taskStates){
+      s.li.classList.toggle("done", s.achieved);
+      s.li.classList.toggle("done-after", s.achieved && s.seenBeforeAchieved);
+      s.mark.textContent = s.achieved ? (s.seenBeforeAchieved ? "○ 達成（解答を見て達成）" : "○ 達成") : "";
+      if (s.achieved){ done++; if (s.seenBeforeAchieved) seenDone++; }
+    }
+    countEl.textContent = "達成 " + done + " / " + TASKS.length + (seenDone ? "（うち解答を見て達成 " + seenDone + "）" : "");
+    $("shown").textContent = done + " / " + TASKS.length + " 達成";
+    $("resMeta").textContent = HOME_DIR;
+  }
+  function evaluateTasks(){
+    const newly = [];
+    for (const s of taskStates){
+      if (!s.achieved && taskDone(s.task.id, files, seen)) newly.push(s);
+    }
+    for (const s of newly){
+      s.achieved = true;
+      s.seenBeforeAchieved = s.seenBeforeAnswer;
+      s.answerBox.hidden = false;
+      s.ansBtn.textContent = "解答を隠す";
+    }
+    if (newly.length) updateTasks();
+    return newly;
+  }
+  function applyBatch(raw){
+    const q = String(raw || "").normalize("NFKC").replace(/^\s*\n|\s+$/g, "");
+    if (!q){
+      errEl.textContent = "";
+      cmdEl.classList.remove("bad");
+      setStatus("コマンドを入力して「実行」を押してください。");
+      return;
+    }
+    let text = transcript.slice(0, -PROMPT.length);
+    const errors = runTerminal(files, seen, q, (kind, s) => {
+      if (kind === "in"){ if (s) text += (/(^|\n)$/.test(text) ? "" : "\n") + PROMPT + " " + s.split("\n").join("\n> ") + "\n"; } else text += s;
+    });
+    transcript = text + (/(^|\n)$/.test(text) ? "" : "\n") + PROMPT;
+    renderTerm();
+    if (errors.length){
+      errEl.textContent = errors.join(" / ");
+      cmdEl.classList.add("bad");
+    } else {
+      errEl.textContent = "";
+      cmdEl.classList.remove("bad");
+    }
+    const newly = evaluateTasks();
+    updateTasks();
+    if (newly.length) setStatus("○ 達成: " + newly.map(s => s.task.prompt).join(" / "), true);
+    else if (errors.length) setStatus("実行できませんでした。端末のエラー行を見て書き直してください。スクリプトの行は echo でファイルに書き、cat で確認してから実行します。");
+    else setStatus("新しい達成はありませんでした。端末に表示された内容と、スクリプトファイルの中身（cat で確認）をタスク文と比べてください。");
+  }
+  $("run").addEventListener("click", () => applyBatch(cmdEl.value));
+  $("clear").addEventListener("click", () => {
+    cmdEl.value = "";
+    errEl.textContent = "";
+    cmdEl.classList.remove("bad");
+    setStatus("入力を消しました。ファイルの状態は変わりません。");
+    cmdEl.focus();
+  });
+  cmdEl.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.isComposing && e.keyCode !== 229){
+      e.preventDefault();
+      applyBatch(cmdEl.value);
+    }
+  });
+  $("reset").addEventListener("click", () => {
+    files = initialFiles();
+    seen = initialSeen();
+    cmdEl.value = "";
+    cmdEl.classList.remove("bad");
+    errEl.textContent = "";
+    setStatus("");
+    initTranscript();
+    document.querySelector("details.guide").open = true;
+    const moreEl = $("detailsMore"); if (moreEl) moreEl.open = false;
+    for (const s of taskStates){
+      s.achieved = false; s.seenBeforeAnswer = false; s.seenBeforeAchieved = false;
+      s.hintBox.hidden = true; s.hintBtn.textContent = "ヒント";
+      s.answerBox.hidden = true; s.ansBtn.textContent = "解答を見る";
+    }
+    updateTasks();
+    cmdEl.focus();
+  });
+  initTranscript();
+  updateTasks();
+  cmdEl.focus();
+})();
+</script>
+</body>
+</html>

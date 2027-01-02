@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>検索の評価の計算: recall@kと引用一致率を計算する</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  details.closed{margin-top:8px}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 2px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 12px;text-align:left;white-space:nowrap}
+  td.wrap{white-space:normal;min-width:180px}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>検索の評価の計算: recall@kと引用一致率を計算する <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方・前提知識）</summary>
+      <p><strong>できるようになること:</strong> 検索結果の上位k件に正解文書が何件入るか（recall@k）と、回答の引用が元の文書と一致した割合を、架空の表から計算できます。</p>
+      <p><strong>進め方:</strong> 表を見て各問の入力欄に数値だけを書き、「回答」ボタンかEnterを押してください。詰まったら「ヒント」を開き、解答を見て解説を確認してから解き直してください。</p>
+      <p><strong>解く順番:</strong> 順不同です。問1〜3を先に解くと、問4と問8を数え直しやすくなります。</p>
+      <details class="closed">
+        <summary>前提知識・定義・入力の決まり</summary>
+        <p><strong>前提知識:</strong> 前教材「検索結果と回答の裏付け確認」（llm-rag-check）で、検索断片と回答の文を見比べることを終えている前提です。この教材では、文書IDの一覧を見比べて同じIDを探し、除算と小数第2位までの四捨五入を使います。</p>
+        <p><strong>扱う計算と扱わないこと:</strong> llm-rag-check は断片と回答の文の裏付け判定、agent-rag-operations は RAG 索引の更新判断を扱います。本教材は、検索結果の件数と引用チェックの件数を数えて割合を計算する点が異なります。特定の製品の評価画面や実在の検索結果は扱わず、文書・数値はすべて架空です。引用についても、内容そのものの判定ではなく、付けられたチェック結果の件数から割合を計算することに絞ります。</p>
+        <p><strong>定義:</strong> recall@k は「上位k件に入った正解文書の件数 ÷ その質問の正解文書の総数」です。同じ文書IDが複数回出てきたら1件として数えます。平均 recall@k は、質問ごとの recall@k を足して質問数で割ります。引用一致率は「一致した引用の件数 ÷ 確認可能な引用の総数」です。チェック結果が「確認不可」の引用は、分子にも分母にも入れません。2つの回答を合わせた引用一致率は、件数を合計してから割ります。</p>
+        <p><strong>入力の決まり:</strong> 割合は0から1の数値だけ、件数は整数だけを書いてください。単位や % は不要です。空白は無視します。全角の英数字と記号は半角にそろえます。同じ値は同じ扱いです（例: 0.30と0.3）。「小数第2位まで四捨五入する」と書いた問題では、四捨五入した値で答えてください。</p>
+        <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。</p>
+      </details>
+    </details>
+    <section>
+      <h2>質問Aの検索結果</h2>
+      <p class="note" id="qaRel"></p>
+      <p class="note">下の表は、検索で上位に返った文書を順位順に並べた記録です。同じ文書IDが2回出てくる記録もそのまま残っています。</p>
+      <div class="tablewrap"><table id="qaTable"></table></div>
+      <p class="note">ここでは順位の数え方に決まりがあります。文書の数を数えるとき、その決まりに従ってください。上位5件の外にある正解文書は、まだ数えていません。この8問の範囲では、recall@5の計算には使いません。</p>
+    </section>
+    <section>
+      <h2>質問B1〜B4の検索結果</h2>
+      <p class="note">各質問の正解文書と、上位3件に返った文書（順位順）です。問4では質問ごとに割合を求めてから平均します。</p>
+      <div class="tablewrap"><table id="qbTable"></table></div>
+    </section>
+    <section>
+      <h2>回答Xと回答Yの引用チェック</h2>
+      <p class="note">チェック結果は架空の確認者が付けたものです。「一致」は引用が元の文書と合っていること、「不一致」は合っていないこと、「確認不可」は出典が示されておらず元の文書で確かめられないことを表します。</p>
+      <div class="tablewrap"><table id="citXTable"></table></div>
+      <div class="tablewrap"><table id="citYTable"></table></div>
+    </section>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>定義の早見表</summary>
+      <p class="mono">recall@k =（上位k件に入った正解文書の件数）÷（正解文書の総数）</p>
+      <p class="mono">同じ文書IDの重複は1件として数える</p>
+      <p class="mono">平均 recall@k =（各質問の recall@k の合計）÷（質問数）</p>
+      <p class="mono">引用一致率 =（一致した引用の件数）÷（確認可能な引用の総数）</p>
+      <p class="mono">確認不可の引用は分子にも分母にも入れない</p>
+      <p class="mono">合わせた引用一致率 =（一致した引用の総数）÷（確認可能な引用の総数）</p>
+      <p class="mono">上位k件に入らなかった正解文書の件数 =（正解文書の総数）−（上位k件に入った正解文書の件数）</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"recall-at3-query-a", placeholder:"割合を入力",
+    prompt:"質問Aについて recall@3 を求める。recall@k は「上位k件に入った正解文書の件数 ÷ その質問の正解文書の総数」で求める。同じ文書IDが複数回出てきたら1件として数える。答えは小数第2位まで四捨五入して、0から1の割合で入力する",
+    hint:"質問Aの表で、正解文書の一覧と上位3件の文書IDを見比べます。まず、上位3件の中に正解文書が何件あるか数えます。割合の分母は上位の件数ではありません。",
+    wrong:"上位3件で割る割合（0.33）や、入った正解文書の件数そのもの（1）になっていませんか。recall@3 の分母は正解文書の総数です。",
+    explanation:"上位3件は A3、A2、A1 で、正解文書は A2 だけなので1件です。正解文書の総数は4件のため、1÷4=0.25 です。0.33 は 1÷3 で、分母を取り違えています。",
+    accept:["0.25"], reject:["0.33","1"] },
+  { id:"recall-at5-distinct-query-a", placeholder:"割合を入力",
+    prompt:"質問Aについて recall@5 を求める。recall@k は「上位k件に入った正解文書の件数 ÷ その質問の正解文書の総数」で求める。同じ文書IDが複数回出てきたら1件として数える。答えは小数第2位まで四捨五入して、0から1の割合で入力する",
+    hint:"上位5件を数えるとき、順位の中に同じ文書が繰り返し出てくる場合、その扱いを決めるのはどこか確認します。その後、正解文書の総数で割ります。",
+    wrong:"重複を2件と数えた割合（0.75）や、上位5件で割った割合（0.4）になっていませんか。重複は1件にまとめ、分母は正解文書の総数です。",
+    explanation:"上位5件は A3、A2、A1、A5、A2 で、A2 の重複をまとめると正解文書は A2 と A5 の2件です。2÷4=0.5 です。0.75 は A2 を2件と数えた場合、0.4 は 2÷5 で分母を取り違えた場合です。",
+    accept:["0.5"], reject:["0.75","0.4"] },
+  { id:"recall-at6-query-a", placeholder:"割合を入力",
+    prompt:"質問Aについて recall@6 を求める。recall@k は「上位k件に入った正解文書の件数 ÷ その質問の正解文書の総数」で求める。同じ文書IDが複数回出てきたら1件として数える。答えは小数第2位まで四捨五入して、0から1の割合で入力する",
+    hint:"上位6件まで広げます。5件目までの数え方に加えて、順位6までで何件見つかるかを確認します。分母は変わりません。",
+    wrong:"上位5件までの割合（0.5）や、入った正解文書の件数そのもの（3）になっていませんか。6件目も含めて数え直し、分母は正解文書の総数です。",
+    explanation:"上位6件は A3、A2、A1、A5、A2、A7 で、重複をまとめると正解文書は A2、A5、A7 の3件です。3÷4=0.75 です。k を大きくすると入る正解文書は増えるか同じで、recall は下がりません。",
+    accept:["0.75"], reject:["0.5","3"] },
+  { id:"mean-recall-at3-queries-b", placeholder:"割合を入力",
+    prompt:"質問B1〜B4について、各質問の recall@3 を求め、4質問の平均 recall@3 を求める。平均は「各質問の recall@3 を足して質問数で割る」とする。すべての質問を合わせて1つの割合にはしない。答えは小数第2位まで四捨五入して、0から1の割合で入力する",
+    hint:"質問ごとに、上位3件の中の正解文書の件数と正解文書の総数を見比べます。4つの問題のrecall@3の平均を求めます。全部を1つにまとめて数える割合とは決め方が違います。",
+    wrong:"合計を質問数で割らずに足した値（2.6）や、全部をまとめて数えた割合（0.67）になっていませんか。この問題の平均は質問ごとの割合を足して質問数で割ります。",
+    explanation:"質問ごとの recall@3 は、B1 が 1÷2=0.5、B2 が 3÷4=0.75、B3 が 3÷5=0.6、B4 が 3÷4=0.75 です。合計は2.6で、2.6÷4=0.65 です。全部をまとめた 10÷15=0.67（四捨五入）では、正解文書の多い質問の影響が大きくなります。",
+    accept:["0.65"], reject:["2.6","0.67"] },
+  { id:"citation-rate-answer-x", placeholder:"割合を入力",
+    prompt:"回答Xについて引用一致率を求める。引用一致率は「一致した引用の件数 ÷ 確認可能な引用の総数」で求める。答えは小数第2位まで四捨五入して、0から1の割合で入力する",
+    hint:"回答Xの引用チェック表で、一致した引用と、確認できる引用の数を数えます。分母は確認可能な引用の総数です。回答の文の総数ではありません。",
+    wrong:"一致しなかった引用の割合（0.2）や、一致した件数そのもの（8）になっていませんか。分母は確認可能な引用の総数です。",
+    explanation:"回答Xは一致8件、不一致2件で、確認可能な引用は10件です。8÷10=0.8 です。0.2 は不一致の割合です。",
+    accept:["0.8"], reject:["0.2","8"] },
+  { id:"citation-rate-answer-y-excluding-unverifiable", placeholder:"割合を入力",
+    prompt:"回答Yについて引用一致率を求める。引用一致率は「一致した引用の件数 ÷ 確認可能な引用の総数」で求める。チェック結果が「確認不可」の引用は、分子にも分母にも入れない。答えは小数第2位まで四捨五入して、0から1の割合で入力する",
+    hint:"回答Yの引用チェック表で、チェック結果の内訳を見分けます。確認できない引用も、割合の分母に入れてよいか、定義で確認します。残りの中で一致の割合を求めます。",
+    wrong:"確認不可も分母に入れた割合（0.33）や、一致しなかった引用の割合（0.6）になっていませんか。確認不可は数えません。",
+    explanation:"回答Yの確認可能な引用は一致2件と不一致3件の5件です。確認不可1件を除いて 2÷5=0.4 です。2÷6=0.33… は確認不可も分母に入れた場合です。",
+    accept:["0.4"], reject:["0.33","0.6"] },
+  { id:"pooled-citation-rate-x-y", placeholder:"割合を入力",
+    prompt:"回答Xと回答Yを合わせて1つの引用一致率を求める。合わせた割合は「2つの回答で一致した引用の総数 ÷ 確認可能な引用の総数」で求める。割合同士の平均ではない。答えは小数第2位まで四捨五入して、0から1の割合で入力する",
+    hint:"2つの回答の引用チェック表を見比べ、確認可能な引用の件数と一致した引用の件数をそれぞれ合計します。割合同士を平均するのではありません。",
+    wrong:"割合同士を平均した割合（0.6）や、一致した件数そのもの（10）になっていませんか。件数同士を合計してから割ります。",
+    explanation:"一致した引用は8+2=10件、確認可能な引用は10+5=15件で、10÷15=0.666… となり、四捨五入すると0.67です。割合同士の平均では引用の件数の多い回答の影響が小さくなります。",
+    accept:["0.67"], reject:["0.6","10"] },
+  { id:"missed-relevant-at5-query-a", placeholder:"件数を入力",
+    prompt:"質問Aで、上位5件に入らなかった正解文書は何件か。同じ文書IDが複数回出てきたら1件として数える。割合ではなく件数を入力する",
+    hint:"正解文書の一覧と上位5件の文書IDを見比べ、上位5件に入らなかった正解文書を数えます。重複した文書IDの扱いは、問題文の決まりで確認します。",
+    wrong:"正解文書の総数そのもの（4）や、recall@5 の割合（0.5）になっていませんか。この問題で答えるのは、上位5件に入らなかった正解文書の件数です。",
+    explanation:"正解文書は4件で、上位5件に入った正解文書は A2 と A5 の2件です。4−2=2件が上位5件に入りませんでした。recall@5 は 2÷4=0.5 ですが、この問題で答えるのは件数の2です。",
+    accept:["2"], reject:["4","0.5"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください（例: 0）";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Fictional evaluation data: query A ranking, queries B1-B4 top-3 lists,
+// and citation checks for answers X and Y.
+const QA_RELEVANT = ["A2", "A5", "A7", "A9"];
+const QA_RANKED = ["A3", "A2", "A1", "A5", "A2", "A7"];
+const QB = [
+  { id:"B1", relevant:["B1-1", "B1-4"], top3:["B1-2", "B1-1", "B1-3"] },
+  { id:"B2", relevant:["B2-2", "B2-3", "B2-5", "B2-6"], top3:["B2-2", "B2-3", "B2-5"] },
+  { id:"B3", relevant:["B3-1", "B3-2", "B3-4", "B3-5", "B3-7"], top3:["B3-2", "B3-4", "B3-1"] },
+  { id:"B4", relevant:["B4-1", "B4-3", "B4-4", "B4-6"], top3:["B4-1", "B4-3", "B4-4"] }
+];
+const CIT_X = [
+  { id:"X1", src:"文書C1", result:"一致" }, { id:"X2", src:"文書C2", result:"一致" },
+  { id:"X3", src:"文書C3", result:"不一致" }, { id:"X4", src:"文書C4", result:"一致" },
+  { id:"X5", src:"文書C5", result:"一致" }, { id:"X6", src:"文書C6", result:"一致" },
+  { id:"X7", src:"文書C7", result:"不一致" }, { id:"X8", src:"文書C8", result:"一致" },
+  { id:"X9", src:"文書C9", result:"一致" }, { id:"X10", src:"文書C10", result:"一致" }
+];
+const CIT_Y = [
+  { id:"Y1", src:"文書D1", result:"一致" }, { id:"Y2", src:"文書D2", result:"不一致" },
+  { id:"Y3", src:"出典なし", result:"確認不可" }, { id:"Y4", src:"文書D3", result:"一致" },
+  { id:"Y5", src:"文書D4", result:"不一致" }, { id:"Y6", src:"文書D5", result:"不一致" }
+];
+const hitsAt = (relevant, ranked, k) => {
+  const rel = new Set(relevant);
+  const seen = new Set();
+  for (const doc of ranked.slice(0, k)) if (rel.has(doc)) seen.add(doc);
+  return seen.size;
+};
+const recallAt = (relevant, ranked, k) => hitsAt(relevant, ranked, k) / relevant.length;
+const round2 = x => Number(x.toFixed(2));
+const citationStats = list => ({
+  match: list.filter(c => c.result === "一致").length,
+  mismatch: list.filter(c => c.result === "不一致").length,
+  unverifiable: list.filter(c => c.result === "確認不可").length
+});
+const verifiable = s => s.match + s.mismatch;
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 0.5, 0.50 and 02 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s)) return s;
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+// Independent arithmetic self-checks for the answers above.
+{
+  const eqNum = (a, b) => normalizeAnswer(String(a)) === normalizeAnswer(String(b));
+  console.assert(eqNum(round2(recallAt(QA_RELEVANT, QA_RANKED, 3)), TASKS[0].accept[0]) && hitsAt(QA_RELEVANT, QA_RANKED, 3) === 1, "query A recall@3");
+  console.assert(eqNum(round2(recallAt(QA_RELEVANT, QA_RANKED, 5)), TASKS[1].accept[0]) && hitsAt(QA_RELEVANT, QA_RANKED, 5) === 2, "query A recall@5 with duplicate");
+  console.assert(eqNum(round2(recallAt(QA_RELEVANT, QA_RANKED, 6)), TASKS[2].accept[0]) && hitsAt(QA_RELEVANT, QA_RANKED, 6) === 3, "query A recall@6");
+  const meanB = QB.reduce((sum, q) => sum + recallAt(q.relevant, q.top3, 3), 0) / QB.length;
+  const pooledB = QB.reduce((sum, q) => sum + hitsAt(q.relevant, q.top3, 3), 0) / QB.reduce((sum, q) => sum + q.relevant.length, 0);
+  console.assert(eqNum(round2(meanB), TASKS[3].accept[0]) && round2(pooledB) === 0.67, "mean recall@3 differs from pooled rate");
+  const sx = citationStats(CIT_X), sy = citationStats(CIT_Y);
+  console.assert(sx.match === 8 && verifiable(sx) === 10 && eqNum(round2(sx.match / verifiable(sx)), TASKS[4].accept[0]), "answer X citation rate");
+  console.assert(sy.match === 2 && sy.mismatch === 3 && sy.unverifiable === 1 && verifiable(sy) === 5 && eqNum(round2(sy.match / verifiable(sy)), TASKS[5].accept[0]), "answer Y citation rate excluding unverifiable");
+  const pooledCit = (sx.match + sy.match) / (verifiable(sx) + verifiable(sy));
+  console.assert(eqNum(round2(pooledCit), TASKS[6].accept[0]) && sx.match + sy.match === 10 && verifiable(sx) + verifiable(sy) === 15, "pooled citation rate");
+  console.assert(eqNum(QA_RELEVANT.length - hitsAt(QA_RELEVANT, QA_RANKED, 5), TASKS[7].accept[0]), "missed relevant documents at 5");
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+(function renderQa(){
+  $("qaRel").textContent = "正解文書: " + QA_RELEVANT.join("、") + "（" + QA_RELEVANT.length + "件）";
+  const head = el("tr", {}, el("th", { className: "num" }, "順位"), el("th", {}, "文書ID"));
+  const rows = QA_RANKED.map((doc, i) => el("tr", {},
+    el("td", { className: "num" }, String(i + 1)), el("td", {}, doc)));
+  $("qaTable").append(el("caption", {}, "質問Aの検索順位"), el("thead", {}, head), el("tbody", {}, ...rows));
+})();
+(function renderQb(){
+  const head = el("tr", {},
+    el("th", {}, "質問"), el("th", {}, "正解文書"), el("th", {}, "上位3件（順位順）"));
+  const rows = QB.map(q => el("tr", {},
+    el("td", {}, q.id),
+    el("td", { className: "wrap" }, q.relevant.join("、")),
+    el("td", { className: "wrap" }, q.top3.join("、"))));
+  $("qbTable").append(el("caption", {}, "質問B1〜B4の正解文書と上位3件"), el("thead", {}, head), el("tbody", {}, ...rows));
+})();
+function renderCitations(tableId, captionText, list){
+  const head = el("tr", {},
+    el("th", {}, "引用"), el("th", {}, "出典文書"), el("th", {}, "チェック結果"));
+  const rows = list.map(c => el("tr", {},
+    el("td", {}, c.id), el("td", {}, c.src), el("td", {}, c.result)));
+  $(tableId).append(el("caption", {}, captionText), el("thead", {}, head), el("tbody", {}, ...rows));
+}
+renderCitations("citXTable", "回答Xの引用チェック（10件）", CIT_X);
+renderCitations("citYTable", "回答Yの引用チェック（6件）", CIT_Y);
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

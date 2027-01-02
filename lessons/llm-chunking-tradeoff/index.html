@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>分割の大きさの選び方: チャンクの大きさとヒット率・件数・費用のトレードオフを読む</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#f0883e;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  .note{color:var(--dim);font-size:12px;margin:2px 0 6px}
+  .tablewrap{overflow-x:auto;margin:0 0 2px}
+  table{border-collapse:collapse;font-family:Consolas,monospace;font-size:12.5px}
+  caption{caption-side:top;text-align:left;font-family:inherit;font-weight:600;padding:4px 0;color:var(--text)}
+  th,td{border:1px solid var(--line);padding:3px 12px;text-align:left;white-space:nowrap}
+  th{background:var(--panel2);color:#b9cce2;font-weight:600}
+  td.num,th.num{text-align:right}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{background:#0b1a12;border:1px solid #2f6b4a;border-radius:5px;color:#c9f7dc;padding:6px 8px;font-family:Consolas,monospace;font-size:14px;flex:1 1 160px;min-width:0;width:100%}
+  input.ok{border-color:var(--ok);border-width:2px}
+  input.bad{border-color:var(--bad);background:#2a1216;color:#ffc9c9}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  li.done{border-color:var(--ok)}
+  li.done-after{border-color:var(--warn);border-style:dashed}
+  li .mark{font-family:Consolas,monospace;margin-right:4px}
+  li.done .mark{color:var(--ok)}
+  li.done-after .mark{color:var(--warn)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref .mono{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>分割の大きさの選び方: チャンクの大きさとヒット率・件数・費用のトレードオフを読む <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p><strong>できるようになること:</strong> 架空の評価表から、チャンクの大きさごとの件数・ヒット率・検索で渡すトークン数と費用を読み、条件に合う大きさを選べます。</p>
+      <p><strong>進め方:</strong> 下の資料の表を見ながら、各問の入力欄に数値だけを書いて「回答」ボタン（またはEnter）を押してください。</p>
+      <p><strong>解く順番:</strong> 順不同です。1〜3問目を先に解くと、後の費用の計算で数え直しを省けます。</p>
+    </details>
+    <details id="guide2" class="card guide">
+      <summary>前提知識・埋め込みの考え方・入力の決まり</summary>
+      <p><strong>前提知識:</strong> 前教材「検索結果と回答の裏付け確認」（llm-rag-check）で、検索で得た断片が回答の根拠になることを終え、「コンテキスト予算に収める断片の選択」（llm-context-budget）で、渡す断片の量が文脈の枠を取ることを終えていることを前提にします。トークン数の数え方と単価を掛ける計算は、この教材の資料でもう一度確認します。</p>
+      <p><strong>埋め込みの考え方:</strong> 文書を小さな塊（チャンク）に分け、各チャンクを意味の近さを表す数値の列に変換して索引に置きます。質問も同じ形に変換し、近いものから上位件数を検索して、その断片をLLMに渡します。この教材では変換の中身は扱わず、検索で得た断片を渡すところまでを、すべて架空の小さな表で比べます。チャンクが小さいと、必要な文が別のチャンクに分かれることがあります。チャンクが大きいと、関係のない文まで一緒に渡すことがあります。</p>
+      <p><strong>架空の単価（この教材だけの決まり）:</strong> 索引作りは1チャンク当たり2ポイントです。検索で渡したトークンは、100トークンごとに1ポイントかかります。月の質問数は1000回として計算します。特定製品の料金や仕様ではありません。</p>
+      <p><strong>入力の決まり:</strong> 空白は無視します。全角の英数字と記号は半角にそろえます。単位（ポイント、個、トークン）と%記号は書かないでください。数値だけを書きます。同じ値は同じ扱いです（例として、2.0と2は同じ値として判定します）。ヒット率を尋ねる問いは、%記号なしの数値で答えます。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。「リセット」でも入力・判定・ヒントの開閉を最初に戻します。解答表示後に達成した問題は、達成数の「解答後」に分けて数えます。</p>
+    </details>
+    <section>
+      <h2>資料の表（すべて架空）</h2>
+      <p class="note">文書全体は9600トークンです。評価質問は50問で、必要な断片が上位3件に入った質問の件数を数えます。検索では上位3件のチャンクをLLMに渡します。</p>
+      <div class="tablewrap"><table id="evalTable"></table></div>
+      <div class="tablewrap"><table id="priceTable"></table></div>
+      <p class="note">表のヒット件数と大きさだけが資料にあります。件数、ヒット率、渡すトークン数、費用は各問で計算します。</p>
+    </section>
+    <section>
+      <h2>問題（8問。「回答」かEnterで判定）</h2>
+      <div id="quiz"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>公式の早見表</summary>
+      <p class="mono">チャンク数 = 文書全体のトークン数 ÷ 1チャンクの大きさ</p>
+      <p class="mono">ヒット率（%）= 必要な断片が上位3件に入った質問 ÷ 評価質問の総数 × 100</p>
+      <p class="mono">1回で渡すトークン数 = 1チャンクの大きさ × 渡す件数（上位3件）</p>
+      <p class="mono">索引作りの費用 = チャンク数 × 1チャンク当たりの架空の単価</p>
+      <p class="mono">1か月の検索側の費用 = 1回で渡すトークン数 ÷ 100 × 1か月の質問数（架空の単価どおり）</p>
+      <p class="mono">百分率ポイントの差 = 大きい方のヒット率（%）− 小さい方のヒット率（%）</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+const TASKS = [
+  { id:"chunks-at-1600", placeholder:"数値を入力",
+    prompt:"資料の文書全体は9600トークンある。1チャンク1600トークンに分割すると、チャンクは何個になるか。チャンク数だけを入力する",
+    hint:"表の行ではなく、文書全体のトークン数と1チャンクの大きさを見ます。一番大きい塊では何個になるか考えます。",
+    wrong:"100トークンの行の件数（96）や800トークンの件数（12）になっていませんか。9600トークンを1600トークンで割る組み合わせで考えます。",
+    explanation:"9600÷1600=6で、6個です。大きさが大きいほど件数は減りますが、検索で1回に渡す量は増えます（3問目）。",
+    accept:["6"], reject:["96","12"] },
+  { id:"hit-rate-at-200", placeholder:"数値を入力",
+    prompt:"評価質問50問のうち、200トークンのチャンクでは38問で必要な断片が上位3件に入った。ヒット率を%で求める。%記号は書かない",
+    hint:"必要な断片が入った質問の件数を、評価質問の総数で比べます。割合を%で表します。",
+    wrong:"ヒット件数そのもの（38）や、ヒット率88%の大きさ（400トークン）の場合になっていませんか。200トークンの行のヒット件数で割合を求めます。",
+    explanation:"38÷50=0.76で、76%です。ヒット率は件数そのものではなく、総数に対する割合です。",
+    accept:["76"], reject:["38","88"] },
+  { id:"retrieved-tokens-400-top3", placeholder:"数値を入力",
+    prompt:"400トークンのチャンクを上位3件まで検索してLLMに渡す。1回の質問で渡すトークンの合計を求める",
+    hint:"1チャンクの大きさの行を見ます。渡すチャンクは上位3件で、合計はその3件分です。",
+    wrong:"1チャンク分（400）や、800トークンで上位3件を渡す場合（2400）になっていませんか。400トークンの3件分を求めます。",
+    explanation:"400×3=1200で、1200トークンです。チャンクを大きくすると、1回の質問で渡す量も増えます。",
+    accept:["1200"], reject:["400","2400"] },
+  { id:"monthly-retrieval-cost-200", placeholder:"数値を入力",
+    prompt:"架空の単価で、検索で渡した100トークンごとに1ポイントかかる。月に1000回の質問があり、200トークンのチャンクを上位3件渡す場合、1か月の検索側の費用（ポイント）を求める",
+    hint:"まず1回の質問で渡すトークン数を考えます。次に単価の刻みで何ポイントになるか、月に換算します。",
+    wrong:"1回で渡すトークン数（600）や、400トークンの場合の月額（12000ポイント）になっていませんか。200トークンの行で月額を求めます。",
+    explanation:"1回は200×3=600トークンで6ポイントです。月1000回なら6000ポイントです。小さいチャンクは1回に渡す量が少なく、検索側の費用を抑えられます。",
+    accept:["6000"], reject:["600","12000"] },
+  { id:"indexing-cost-100", placeholder:"数値を入力",
+    prompt:"架空の単価で、1チャンクを埋め込みにする費用は2ポイントである。文書全体9600トークンを100トークンのチャンクに分割して全件を埋め込みにするとき、索引作りの費用（ポイント）を求める",
+    hint:"まず100トークンのチャンクの数を考えます。次に1個当たりの架空の単価を掛けます。検索側の月額費用とは別です。",
+    wrong:"チャンク数そのもの（96）や、800トークンで作る場合の索引費用（24ポイント）になっていませんか。100トークンの件数で求めます。",
+    explanation:"9600÷100=96個で、チャンク数に2ポイントを掛けると192ポイントです。チャンクを小さくすると件数が増え、索引作りの費用は上がります。",
+    accept:["192"], reject:["96","24"] },
+  { id:"cheapest-monthly-cost-hit90", placeholder:"数値を入力",
+    prompt:"ヒット率が90%以上であることを必須条件として満たす分割の中で、1か月の検索側の費用が最も小さいものを選ぶ。そのときの1か月の検索側の費用（ポイント）を求める。検索側の単価と月の質問数は資料のとおりとし、上位3件を渡す",
+    hint:"まず各行のヒット率を総数50問で比べて、90%以上の行だけに絞ります。その中から、その大きさの費用が小さい行を選びます。",
+    wrong:"400トークンの月額（12000ポイント）や1600トークンの月額（48000ポイント）になっていませんか。90%未満の行と、条件を満たすが月額が大きい行を除きます。",
+    explanation:"ヒット率は100が60%、200が76%、400が88%、800が94%、1600が80%で、90%以上は800トークンだけです。月額は800×3=2400トークン×1000回÷100=24000ポイントです。条件を満たさない行の安さは採用できません。",
+    accept:["24000"], reject:["12000","48000"] },
+  { id:"first-month-cost-at-400", placeholder:"数値を入力",
+    prompt:"400トークンのチャンクで分割し、上位3件を渡す。索引作りの費用（1チャンク2ポイント）と、1か月の検索側の費用（100トークンごとに1ポイント、月1000回）の合計を求める。答えは初月分の合計ポイント",
+    hint:"索引側はチャンク数から、検索側は1回で渡す量と月の回数から、それぞれ求めて足します。2つの費用を混ぜません。",
+    wrong:"検索側の月額だけ（12000ポイント）や、索引費用だけ（48ポイント）になっていませんか。初月は両方の合計です。",
+    explanation:"チャンクは9600÷400=24個で索引費用は48ポイントです。検索側は1回1200トークンで12ポイント、月1000回で12000ポイントです。合計は12048ポイントです。",
+    accept:["12048"], reject:["12000","48"] },
+  { id:"hit-rate-drop-800-to-1600", placeholder:"数値を入力",
+    prompt:"800トークンのヒット率から1600トークンのヒット率への低下を、百分率ポイントで求める。ヒット率は評価質問50問に対する割合とし、答えは数値だけを入力する",
+    hint:"2つの行のヒット率をそれぞれ総数で比べてから、差を取ります。質問件数の差そのものではありません。",
+    wrong:"800トークンのヒット率そのもの（94%）や、質問件数の差（7）になっていませんか。件数の差を、総数50問に対する百分率の差に直します。",
+    explanation:"800は47÷50=94%、1600は40÷50=80%で、差は14百分率ポイントです。チャンクを大きくしすぎると、関係のない話題まで混ざり、必要な断片のヒット率が下がることがあります。件数の差7をそのまま答えにしないでください。",
+    accept:["14"], reject:["7","94"] }
+];
+
+const FORMAT_EXAMPLE = "数値だけを書いてください。単位・%記号は不要です";
+const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+// Fictional evaluation rows (chunk size in tokens, questions whose needed
+// fragment was in the top 3, out of 50). Prices are fictional too.
+const TOTAL_TOKENS = 9600;
+const EVAL_QUESTIONS = 50;
+const RETRIEVE_TOP = 3;
+const INDEX_POINTS_PER_CHUNK = 2;
+const POINTS_PER_100_TOKENS = 1;
+const MONTHLY_QUESTIONS = 1000;
+const ROWS = [
+  { size:100, hits:30 }, { size:200, hits:38 }, { size:400, hits:44 },
+  { size:800, hits:47 }, { size:1600, hits:40 }
+];
+const chunksOf = size => TOTAL_TOKENS / size;
+const rateOf = hits => hits / EVAL_QUESTIONS * 100;
+const retrievedOf = size => size * RETRIEVE_TOP;
+const monthlyOf = size => retrievedOf(size) / 100 * POINTS_PER_100_TOKENS * MONTHLY_QUESTIONS;
+const indexingOf = size => chunksOf(size) * INDEX_POINTS_PER_CHUNK;
+
+// Independent arithmetic self-checks for the answers above.
+{
+  const bySize = s => ROWS.find(r => r.size === s);
+  console.assert(chunksOf(1600) === 6 && chunksOf(100) === 96 && chunksOf(800) === 12, "chunk counts");
+  console.assert(rateOf(bySize(200).hits) === 76 && rateOf(bySize(400).hits) === 88, "hit rates 200 / 400");
+  console.assert(retrievedOf(400) === 1200 && retrievedOf(800) === 2400, "retrieved tokens top3");
+  console.assert(monthlyOf(200) === 6000 && monthlyOf(400) === 12000, "monthly retrieval cost");
+  console.assert(indexingOf(100) === 192 && indexingOf(800) === 24 && indexingOf(400) === 48, "indexing cost");
+  const qualifying = ROWS.filter(r => rateOf(r.hits) >= 90);
+  console.assert(qualifying.length === 1 && qualifying[0].size === 800 && monthlyOf(qualifying[0].size) === 24000 && monthlyOf(1600) === 48000, "hit>=90 cheapest monthly");
+  console.assert(indexingOf(400) + monthlyOf(400) === 12048, "first month total at 400");
+  console.assert(rateOf(bySize(800).hits) === 94 && rateOf(bySize(1600).hits) === 80 && rateOf(bySize(800).hits) - rateOf(bySize(1600).hits) === 14 && bySize(800).hits - bySize(1600).hits === 7, "hit rate drop 800 to 1600");
+}
+
+// Common cleaning: NFKC (fullwidth -> halfwidth), minus variants, drop all whitespace.
+function stripCommon(raw){
+  return String(raw).normalize("NFKC").replace(/‐|-|–|—|―|−/g, "-").replace(/\s+/g, "");
+}
+// Numeric equality: 2, 2.0, 02 and 1.5, 1.50 are the same value.
+function normalizeAnswer(raw){
+  let s = stripCommon(raw);
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s)) return s;
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  else if (s.startsWith("+")) { s = s.slice(1); }
+  const pt = s.split(".");
+  const ip = (pt[0] || "").replace(/^0+(?=\d)/, "") || "0";
+  const fp = (pt[1] || "").replace(/0+$/, "");
+  if (ip === "0" && !fp) sign = "";
+  return sign + ip + (fp ? "." + fp : "");
+}
+function formatOk(raw){
+  return DECIMAL_RE.test(stripCommon(raw));
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+
+(function renderTables(){
+  const head = el("tr", {},
+    el("th", { className: "num" }, "1チャンクの大きさ（トークン）"),
+    el("th", { className: "num" }, "必要な断片が上位3件に入った質問（50問中）"));
+  const rows = ROWS.map(r => el("tr", {},
+    el("td", { className: "num" }, String(r.size)), el("td", { className: "num" }, String(r.hits))));
+  $("evalTable").append(el("caption", {}, "評価の表（架空）"), el("thead", {}, head), el("tbody", {}, ...rows));
+  const phead = el("tr", {}, el("th", {}, "項目"), el("th", {}, "値（架空）"));
+  const prows = [
+    ["文書全体", "9600トークン"],
+    ["評価質問", "50問"],
+    ["検索で渡す件数", "上位3件"],
+    ["索引作りの単価", "1チャンク当たり2ポイント"],
+    ["検索側の単価", "100トークンごとに1ポイント"],
+    ["1か月の質問数", "1000回"]
+  ].map(([k, v]) => el("tr", {}, el("td", {}, k), el("td", {}, v)));
+  $("priceTable").append(el("caption", {}, "架空の単価と条件"), el("thead", {}, phead), el("tbody", {}, ...prows));
+})();
+
+const rows = TASKS.map((task, i) => {
+  const input = el("input", { type:"text", spellcheck:false, autocomplete:"off", autocapitalize:"off", ariaLabel: task.prompt, placeholder: task.placeholder });
+  const answerBtn = el("button", { type:"button" }, "回答");
+  const msg = el("div", { className:"msg" });
+  msg.setAttribute("data-result", "");
+  const hintBody = el("p", {}, task.hint);
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), hintBody);
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.prompt),
+    el("div", { className:"arow" }, input, answerBtn),
+    msg,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.dataset.task = task.id;
+  $("quiz").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+  $("tasks").append(li);
+
+  const row = {
+    task, input, msg, expl, peekBtn, hint, li, mark,
+    peeked:false, achievedKind:null,
+    acceptSet:new Set(task.accept.map(a => normalizeAnswer(a)))
+  };
+  answerBtn.addEventListener("click", () => submit(row));
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(row); }
+  });
+  input.addEventListener("input", () => {
+    const had = "answer" in input.dataset;
+    delete input.dataset.answer;
+    row.achievedKind = null;
+    if (had) $("live").textContent = "";
+    updateAll();
+  });
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function computeState(row){
+  if (!("answer" in row.input.dataset)) return { kind:"none" };
+  const raw = row.input.dataset.answer;
+  if (row.acceptSet.has(normalizeAnswer(raw))){
+    return { kind:"ok", afterPeek: row.achievedKind === "afterPeek" };
+  }
+  return { kind:"bad", formatOk: formatOk(raw) };
+}
+
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const st = computeState(row);
+    row.input.className = st.kind === "ok" ? "ok" : st.kind === "bad" ? "bad" : "";
+    if (st.kind === "ok"){
+      row.msg.className = "msg ok";
+      row.msg.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+      if (st.afterPeek) after++; else self++;
+    } else if (st.kind === "bad"){
+      row.msg.className = "msg bad";
+      row.msg.textContent = "✕ 不正解: " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+    } else {
+      row.msg.className = "msg";
+      row.msg.textContent = "";
+    }
+    const showExpl = row.peeked || st.kind === "ok";
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? row.task.explanation : "";
+    row.peekBtn.disabled = row.peeked;
+    row.peekBtn.textContent = row.peeked ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+    row.li.classList.toggle("done", st.kind === "ok");
+    row.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+function submit(row){
+  const cleaned = stripCommon(row.input.value);
+  if (!cleaned) return; // empty: do not judge
+  row.input.dataset.answer = cleaned;
+  const ok = row.acceptSet.has(normalizeAnswer(cleaned));
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  updateAll();
+  const st = computeState(row);
+  if (st.kind === "ok"){
+    $("live").textContent = "○ 正解: " + row.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+  } else if (st.kind === "bad"){
+    $("live").textContent = "✕ 不正解: " + row.task.prompt + " — " + (st.formatOk ? row.task.wrong : FORMAT_EXAMPLE);
+  }
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.input.value = "";
+    delete row.input.dataset.answer;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+  }
+  $("guide").open = true;
+  $("guide2").open = false;
+  $("live").textContent = "";
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>

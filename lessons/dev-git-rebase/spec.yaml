@@ -1,0 +1,187 @@
+schema: sim-spec/v1
+id: dev-git-rebase
+version: "1.0.0"
+case_sensitive: true
+title: "履歴の整え直し: rebaseとreflogで履歴を整える／戻す"
+tool: git（教材内の簡易実行環境、rebase・reflog・reset --hard の部分集合）
+audience: git-branch（branch・switch・merge・log --oneline）を終えた人
+language: ja
+summary: >
+  画面の中だけの仮想端末で、feature の2コミットを main の先端の上に git rebase で
+  付け替えて履歴を一直線にし、誤った git reset --hard HEAD~1 で先端を戻したあと、
+  git reflog の記録から元の先端を取り戻すまでの流れを、出力とグラフで確認する
+  1 枚 HTML の教材。全8問。
+
+deliverable:
+  type: single-html
+  file: index.html
+  offline: true
+  external_dependencies: []
+  responsive: true
+
+learning_goals:
+  - feature の上でコミットを2つ作り、main が進んだあと、両枝の履歴を git log --oneline --all で眺められる
+  - git rebase <枝名> で自分のコミットを相手の先端の上に作り直し、履歴が一直線になることと、ハッシュが変わることを出力と log で確認できる
+  - git merge では合流コミットができて一直線にならないことと区別して、付け替えの向き（今いる枝に、付け替え先の枝名）を選べる
+  - git reflog で HEAD の移動の記録を新しい順（HEAD@{番号}）に読み、付け替え前のコミットが reflog に残っていることを確認できる
+  - git reset --hard HEAD~1 が作業フォルダとステージも含めて先端を1つ戻すこと（notes.txt が消える）を出力で確認できる
+  - reflog の reset の1つ前の行（HEAD@{1}）や行頭の短いハッシュを指して git reset --hard し、誤って戻した先端を取り戻せる
+
+prerequisites:
+  - "git-commit: add・commit -m・log の基本（作業中・ステージ・コミットの3つの場所）"
+  - "git-branch: branch・switch -c・switch・merge・log --oneline --all の基本（枝の先端と分岐・合流の読み方）"
+  - コマンド・オプション・ブランチ名の大文字小文字は区別されること（case_sensitive: true）
+
+dataset:
+  repo: memo-app（架空の小さいプロジェクト。README.md だけを持つリポジトリ）
+  initial_commits:
+    - { message: "initial commit", file: "README.md", content: "# memo-app\n" }
+    - { message: "add readme", file: "README.md", content: "# memo-app\n\n使い方をここに書く\n" }
+  initial_branch: main
+  notes:
+    - "コミットの短いハッシュは教材内の連番から決定的に作る7桁の16進数で、実 git のハッシュ値とは異なる。桁数と形（先頭7桁＋メッセージ）を実 git の log --oneline と合わせている"
+    - "rebase で作り直されたコミットは新しい連番とハッシュを持ち、付け替え前のコミットは枝の先端からたどれなくなる。グラフは枝の先端からたどれるコミットだけを表示し、reflog にだけ残るコミットは出さない。現在のグラフの下に、作り直し前のハッシュから作り直し後のハッシュへの対応を表示する"
+    - "reflog の行は、新しい順に <短いハッシュ> HEAD@{番号} の形と移動の種類を並べて出す。rebase は rebase (start) / (pick) / (finish) の行を作り、reset は reset: moving to <指定> の行を作る"
+    - "操作は端末の入力欄に複数行で書いて実行する（1行に1コマンド、上から順に実行。途中の行でエラーでも残りの行は実行される）。進捗は保存されず、リセットで初期状態（main の2コミットだけ）に戻る"
+
+command_subset:
+  - "git rebase <枝名>（今いる枝のコミットを、指定した枝の先端の上に作り直す。出力は Successfully rebased and updated refs/heads/<枝名>.。すでに取り込み済みなら Current branch <枝名> is up to date.）。付け替え先が今いる枝より先にあるときは枝の先端を進めるだけにする。競合する付け替えはエラーで出し、状態は変えない"
+  - "git reflog（HEAD の移動の記録を新しい順に、<短いハッシュ> HEAD@{番号}: <移動の種類> の形で出す。git reflog show も同じ）"
+  - "git reset --hard [<コミット>]（今いる枝の先端・ステージ・作業フォルダを指定したコミットに戻す。出力は HEAD is now at <短いハッシュ> <メッセージ>。コミットは HEAD・HEAD~<数>・HEAD^・HEAD@{番号}・枝名・短いハッシュで指せる。省略すると HEAD）"
+  - "git switch -c <名前>（枝を作って切り替え、Switched to a new branch '...' と出る）／ git switch <名前>（Switched to branch '...' ／ Already on '...'）。存在しない名前は fatal: invalid reference: <名前> で現在の枝は変わらない"
+  - "git log --oneline [--all] [<枝名>]（1行に1コミット、新しい順。--all は全枝の先端からたどる）"
+  - "git add <ファイル> ／ git add . ／ git commit -m \"<メッセージ>\"（ステージした分だけ[枝 短いハッシュ] メッセージと変更のまとめを出す）"
+  - "git branch（一覧。* が現在の枝）／ git status ／ git status --short ／ echo \"<文字>\" > <ファイル> ／ echo \"<文字>\" >> <ファイル> ／ cat <ファイル>"
+  - "git merge <名前> など前の教材のコマンドも使えるが、この教材の問では使わない"
+  - "対応しない書き方（この教材ではエラーで出し、クラッシュしない。画面の最初にも一覧する）: git rebase -i（対話的。エディタは開かない）、git rebase --abort/--continue/--onto（競合した rebase の続きは扱わない）、git reset --soft/--mixed（--hard だけ対応）、git push（--force を含む。共有履歴の書き換えは扱わない）、git pull、git checkout、git stash、git revert、git commit（-m なし）、パイプ（|）、git log（--oneline なし）、不明な git のサブコマンド（git: '...' is not a git command. と出す）"
+
+judging:
+  type: command
+  semantics: >
+    端末で実行した各行の結果（出力と状態の変化）を全タスクと照らす。feature の上での
+    コミット・main の上でのコミット・log の出来事（イベント）と、rebase で今いる枝が
+    feature、付け替え先がそのときの main の先端（update guide のコミット）で、2コミットが
+    順に作り直された出来事、reflog の行に付け替え前の commit: add work notes と
+    rebase (finish) の両方があること、付け替え後の feature での --hard reset の移動と、
+    その移動の直前にいたコミットへの --hard reset の取り戻しで判定する。期待する表示を
+    echo で出すだけでは達成にならない。一度達成したタスクの ○ はリセットまで消えない。
+    解答を見てから達成した場合はその旨を表示する。
+  ordering_note: >
+    物語の順番（1から8）で進める教材。タスクの accept / reject は教材の開始状態から
+    そのタスクまでを通しで実行したときの列で書く（reference_command は直前の状態を
+    前提にしたそのタスクだけの行）。途中で枝を間違えても、やり直して正しい行を
+    実行すれば達成できる。最初からやり直すときはリセットを使う。
+
+input_rules:
+  - "コマンドは端末の入力欄（textarea）に書く（1行に1コマンド。複数行は上から順に実行し、上の履歴が端末に残る）"
+  - "コマンド・オプション・ブランチ名・ファイル名・メッセージの大文字小文字は区別する（case_sensitive: true）"
+  - "全角の英数字と記号は半角にそろえる（NFKC）。各行の前後の空白は無視し、語句の区切りの空白は残す"
+  - "空欄は判定しない。入力欄のため Enter は改行で、Ctrl+Enter（Cmd+Enter）で実行する。日本語入力の変換確定の Enter では実行しない"
+
+ui:
+  layout:
+    header: title + version + 達成数 + reset button
+    left: guidance（折りたたみ可、初回は開いた状態。対応するコマンドと対応しない書き方、rebase と reflog の図）/ 仮想端末（履歴・入力欄・実行ボタン・エラー行・role=status の判定文）/ 現在のグラフ（SVG）と枝の先端の一覧
+    right: task checklist（#tasks > li。ヒントと解答は最初は閉じた状態）
+  style: dark palette, monospace terminal, no external assets
+  feedback: >
+    「実行」ボタンまたは Ctrl+Enter（Cmd+Enter、変換確定の Enter は除く）で判定する。空欄は判定しない。
+    進捗は保存しない。リセットで端末の履歴・入力・判定・ヒントと解答の開閉・リポジトリと
+    reflog の状態をすべて初期状態に戻す。
+
+tasks:
+  - id: feature-two-commits
+    type: command
+    prompt: "feature という枝を作って切り替え、その上で login.txt に「ログイン画面を追加」と1行書いてステージし「add login screen」でコミットし、続けて notes.txt に「作業メモを追加」と1行書いてステージし「add work notes」でコミットする"
+    hint: "枝の名前と2つのファイル名は問題文にあります。今いる枝がグラフのどこか見てから、作る順番を考えます。"
+    accept:
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\""
+      - "git switch -c feature\necho 'ログイン画面を追加' > login.txt\ngit add .\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add .\ngit commit -m \"add work notes\""
+    reject:
+      - "echo \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\""
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\""
+    reference_command: "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\""
+    explanation: "feature の先端に add login screen と add work notes の2コミットができ、main の先端は2コミットのままです。main の上で同じコミットをすると main が進んでしまいます。git add . のようにまとめてステージしても、コミットの中身が同じなら達成します。"
+  - id: advance-main-guide
+    type: command
+    prompt: "featureでの作業を終えてmainに戻ったあと、guide.txt に「使い方ガイド」と1行書いてステージし、「update guide」というメッセージでコミットする（main が分岐の位置から進む）"
+    hint: "今いる枝をグラフで確かめ、コミットを進めたい枝の先端がどこか見ます。履歴が分かれる位置もグラフで確かめます。"
+    accept:
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\""
+    reject:
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide draft\""
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\""
+    reference_command: "git switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\""
+    explanation: "main の先端に update guide ができ、feature の先端（add work notes）とは別の方向に進みました。履歴が分岐した状態です。main に戻らずに guide をコミットすると feature が進み、main は進みません。"
+  - id: look-at-divergence
+    type: command
+    prompt: "feature へ戻り、全枝の履歴を1行ずつ見る git log で、update guide と add work notes の両方の履歴を眺める"
+    hint: "featureに戻ってからlogを使います。一覧の行を新しい順に見て、画面のグラフと比べます。"
+    accept:
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\"\ngit switch feature\ngit log --oneline --all"
+    reject:
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\"\ngit switch feature\ngit log --oneline"
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\"\ngit log --oneline --all"
+    reference_command: "git switch feature\ngit log --oneline --all"
+    explanation: "一覧に update guide と add work notes の両方が出ます（分岐の形そのものは画面のグラフで見ます）。--all なしだと今いる枝からたどれる履歴だけなので、相手の枝の先端は見えません。main の上で --all を見ても一覧は出ますが、今いる枝が feature でないためこの問では達成になりません。"
+  - id: rebase-feature-onto-main
+    type: command
+    prompt: "feature の上で、main を付け替え先にして feature の履歴を付け替える（コミットは作り直され、ハッシュが変わるはず）"
+    hint: "今いる枝と付け替え先の候補をグラフで確かめます。合流させるやり方と付け替えるやり方では履歴の形がどう違うか、案内の図と比べます。"
+    accept:
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\"\ngit switch feature\ngit log --oneline --all\ngit switch feature\ngit rebase main"
+    reject:
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\"\ngit switch feature\ngit log --oneline --all\ngit switch feature\ngit rebase feature"
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\"\ngit switch feature\ngit log --oneline --all\ngit switch feature\ngit merge main"
+    reference_command: "git switch feature\ngit rebase main"
+    explanation: "Successfully rebased and updated refs/heads/feature. と出て、add login screen と add work notes が update guide の上に作り直されます（新しいハッシュになります。元のコミットは reflog にだけ残ります）。git merge main では親が2つの合流コミットができ、履歴は一直線になりません。git rebase feature は自分自身が付け替え先なので up to date と出るだけです。"
+  - id: straight-log-after-rebase
+    type: command
+    prompt: "git log --oneline で現在の履歴を見て、上から add work notes・add login screen・update guide の順の一直線になっていることを確認する"
+    hint: "log の先頭から3行のメッセージの順を見ます。付け替え前のグラフと比べて、並びが変わったところを確かめます。"
+    accept:
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\"\ngit switch feature\ngit log --oneline --all\ngit switch feature\ngit rebase main\ngit log --oneline"
+    reject:
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\"\ngit switch feature\ngit log --oneline --all\ngit switch feature\ngit rebase main\ngit log --oneline --all"
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\"\ngit switch feature\ngit log --oneline --all\ngit switch feature\ngit log --oneline"
+    reference_command: "git log --oneline"
+    explanation: "先頭から add work notes、add login screen、update guide、add readme、initial commit の順で、main のコミットが feature の祖先になっています。--all だと全枝の先端からたどる一覧になり、今いる枝の履歴だけを見るのとは行の意味が違います。付け替え前の log には update guide が下に来ません。"
+  - id: inspect-reflog
+    type: command
+    prompt: "git reflog で HEAD の移動の記録を見て、付け替え前の add work notes のコミットと rebase (finish) の行が残っていることを確認する"
+    hint: "reflog は HEAD が移動した記録で、新しい順に HEAD@{番号} が付きます。移動の種類が並ぶ行を上から順に見ます。"
+    accept:
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\"\ngit switch feature\ngit log --oneline --all\ngit switch feature\ngit rebase main\ngit log --oneline\ngit reflog"
+    reject:
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\"\ngit switch feature\ngit log --oneline --all\ngit switch feature\ngit rebase main\ngit log --oneline\ngit log --oneline"
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\"\ngit switch feature\ngit log --oneline --all\ngit switch feature\ngit rebase main\ngit log --oneline\ngit branch"
+    reference_command: "git reflog"
+    explanation: "reflog の新しい順に、付け替え直後の rebase (finish) や rebase (pick) の行の下に、付け替え前の commit: add work notes の行が残っています。枝から外れたコミットも、ここから短いハッシュや HEAD@{番号} で指せます。git log は枝からたどれるコミットだけなので、外れたコミットは出ません。"
+  - id: mistaken-hard-reset
+    type: command
+    prompt: "誤って先端を1つ戻してしまった状態を再現する: git reset --hard で現在の先端を1つ前に戻す（add work notes が先端でなくなるはず）"
+    hint: "現在の先端がグラフのどこかを見ます。--hard が戻す範囲は案内で確かめます。前の問で見た記録も思い出します。"
+    accept:
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\"\ngit switch feature\ngit log --oneline --all\ngit switch feature\ngit rebase main\ngit log --oneline\ngit reflog\ngit reset --hard HEAD~1"
+    reject:
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\"\ngit switch feature\ngit log --oneline --all\ngit switch feature\ngit rebase main\ngit log --oneline\ngit reflog\ngit reset --hard HEAD~2"
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\"\ngit switch feature\ngit log --oneline --all\ngit switch feature\ngit rebase main\ngit log --oneline\ngit reflog\ngit reset --soft HEAD~1"
+    reference_command: "git reset --hard HEAD~1"
+    explanation: "HEAD is now at <hash> add login screen と出て、feature の先端が1つ戻り、notes.txt も作業フォルダから消えます。--hard は取り消しにくい戻し方なので、実行前に reflog で戻り先があるか確認します。HEAD~2 では2つ戻って update guide まで戻ってしまいます。"
+  - id: recover-from-reflog
+    type: command
+    prompt: "reflog の記録から、誤って戻す前にいた feature の先端を取り戻す（--hard で戻し、add work notes が先端に戻るはず）。reflogの行は HEAD@{番号} でも行頭の短いハッシュでも指せます（どちらも同じコミットを指します）"
+    hint: "reflogを新しい順に上から見ます。直前の移動の1つ前の行が何を指すか、行とグラフを比べて考えます。指し方は案内で確かめます。"
+    accept:
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\"\ngit switch feature\ngit log --oneline --all\ngit switch feature\ngit rebase main\ngit log --oneline\ngit reflog\ngit reset --hard HEAD~1\ngit reset --hard HEAD@{1}"
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\"\ngit switch feature\ngit log --oneline --all\ngit switch feature\ngit rebase main\ngit log --oneline\ngit reflog\ngit reset --hard HEAD~1\ngit reset --hard 5b1233e"
+    reject:
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\"\ngit switch feature\ngit log --oneline --all\ngit switch feature\ngit rebase main\ngit log --oneline\ngit reflog\ngit reset --hard HEAD~1\ngit reset --hard HEAD@{0}"
+      - "git switch -c feature\necho \"ログイン画面を追加\" > login.txt\ngit add login.txt\ngit commit -m \"add login screen\"\necho \"作業メモを追加\" > notes.txt\ngit add notes.txt\ngit commit -m \"add work notes\"\ngit switch main\necho \"使い方ガイド\" > guide.txt\ngit add guide.txt\ngit commit -m \"update guide\"\ngit switch feature\ngit log --oneline --all\ngit switch feature\ngit rebase main\ngit log --oneline\ngit reflog\ngit reset --hard HEAD~1\ngit reset --hard HEAD~1"
+    reference_command: "git reset --hard HEAD@{1}"
+    explanation: "reset の1つ前の reflog の行（rebase (finish) の先端）を指して戻すと、HEAD is now at <hash> add work notes と出て、feature の先端と notes.txt が戻ります。HEAD@{0} は直前の reset 先（add login screen）自身を指すので、それでは戻りません。行頭の短いハッシュで戻しても同じです。"
+
+review:
+  compared_with: "作成時点では本物の git での実行照合はしていない（静的確認のみ）。コマンドの書式と出力の形は一般的な git の形に合わせた（rebase の Successfully rebased and updated refs/heads/<枝>.、reset --hard の HEAD is now at <短いハッシュ> <メッセージ>、reflog の <短いハッシュ> HEAD@{番号}: <移動の種類>）。統合側で一時リポジトリの実 git と比べること"
+  screen: "統合後の npm run verify でこの教材のブラウザテストを通した（幅375pxのはみ出しなし）。点検担当の指摘を直した後の確認であり、初めての人に解いてもらうことはしていない"
+  not_checked: "ブラウザでの表示・幅375px・accept/reject の実行・実 git との出力照合はしていない（統合側で確認する）。対話的 rebase（-i）、競合する rebase、force push は扱わない"

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// shared/<name>.js を、教材の「shared:<name> begin」と「shared:end」の目印の間へ書き写す。
+// shared/<name>.js（または .css）を、教材の「shared:<name> begin」と「shared:end」の目印の間へ書き写す。
 //   node scripts/sync-shared.mjs          書き写す
 //   node scripts/sync-shared.mjs --check  食い違いがあればエラー（書き換えない）
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -17,9 +17,11 @@ for (const id of readdirSync(new URL('lessons/', root))) {
   if (!html.includes('/* shared:')) continue;
   const eol = html.includes('\r\n') ? '\r\n' : '\n';
   let blocks = 0;
-  const next = lf(html).replace(/(\/\* shared:([a-z]+) begin \*\/\n)[\s\S]*?(\/\* shared:end \*\/)/g, (_, begin, name, end) => {
+  const next = lf(html).replace(/(\/\* shared:([a-z]+(?:-[a-z]+)*) begin \*\/\n)[\s\S]*?(\/\* shared:end \*\/)/g, (_, begin, name, end) => {
     blocks++;
-    return begin + lf(readFileSync(new URL(`shared/${name}.js`, root), 'utf8')) + end;
+    const file = [`shared/${name}.js`, `shared/${name}.css`].map(p => new URL(p, root)).find(existsSync);
+    if (!file) throw new Error(`shared/${name}.js も shared/${name}.css もありません (${fileURLToPath(file ?? new URL(`shared/${name}.js`, root))})`);
+    return begin + lf(readFileSync(file, 'utf8')) + end;
   });
   if (!blocks) {
     console.error(`ERROR ${id}: shared の目印が壊れています (${fileURLToPath(file)})`);

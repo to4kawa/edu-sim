@@ -1,7 +1,7 @@
 # プロになるまでの道のり
 
 edu-sim の教材を上から下にたどるための道のりです。
-今ある教材（`catalog.jsonl` の <!-- counts:start -->607本<!-- counts:end -->）、分野（`tracks.json`）、コース（`courses.json`）、基本情報のカリキュラム（[`fe-curriculum.md`](./fe-curriculum.md)）、提案ファイル（`docs/proposals/*.yaml`）を正にして、ステージと系統で整理します。
+今ある教材（`catalog.jsonl` の <!-- counts:start -->655本<!-- counts:end -->）、分野（`tracks.json`）、コース（`courses.json`）、基本情報のカリキュラム（[`fe-curriculum.md`](./fe-curriculum.md)）、提案ファイル（`docs/proposals/*.yaml`）を正にして、ステージと系統で整理します。
 
 進み具合の日付：2026-12-31。
 

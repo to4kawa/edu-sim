@@ -1,0 +1,1702 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>解析の段取り: 自動解析から名前付けと注釈までを追う</title>
+<style>
+  :root{--bg:#0f1218;--panel:#171d27;--panel2:#202938;--line:#303c50;--text:#dbe4f0;--dim:#93a1b5;--accent:#8fa3bf;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.5}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;padding:10px;align-items:start}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+  section,details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+  h2,summary{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  summary{cursor:pointer;margin:0}
+  details.guide summary{font-size:13px;color:var(--text)}
+  details.guide p{margin:8px 0 0;color:var(--dim)}
+  details.guide strong{color:var(--text)}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各場面の下とここに表示されます"}
+  .docsec{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;background:#0b0f16;min-width:0}
+  .docsec h3{font-size:12.5px;margin:0 0 4px;color:var(--text);overflow-wrap:anywhere}
+  .docsec p{margin:3px 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .docsec p strong{color:var(--text)}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .intro{color:var(--dim);font-size:12px;margin:0 0 8px}
+  .situation{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .situation .zonelabel,.histzone .zonelabel{color:var(--dim);font-size:11px;font-weight:600;display:block;margin-bottom:2px}
+  .steptext{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;overflow-wrap:anywhere}
+  .steptext .phase{color:var(--dim);font-size:11px;display:block;margin-bottom:2px}
+  .stage:empty{display:none}
+  .opt{display:block;width:100%;text-align:left;white-space:normal;margin:6px 0;padding:8px 10px;overflow-wrap:anywhere;line-height:1.5;border-color:var(--line);background:var(--panel2)}
+  .opt:hover{border-color:#8fa3bf}
+  .opt:active{background:#26324a;border-color:#8fa3bf}
+  .opt:focus-visible{outline:2px solid #8fa3bf;outline-offset:1px}
+  .histzone{margin:0 0 8px}
+  .histzone .histlabel{color:var(--dim);font-size:11px;font-weight:600;margin:0 0 2px}
+  .histzone .histempty{color:var(--dim);font-size:12px;margin:0}
+  ol.hist{margin:0;padding-left:20px}
+  ol.hist:empty{display:none}
+  ol.hist li{margin:6px 0;overflow-wrap:anywhere}
+  ol.hist .whyline,ol.hist .effline{color:var(--dim);font-size:12px}
+  .result{font-size:13px;font-weight:600;margin-top:8px;overflow-wrap:anywhere}
+  .result:empty{display:none}
+  .result.ok{color:var(--ok)}
+  .result.bad{color:var(--bad)}
+  .state{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .state:empty{display:none}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0;background:none;border:none;padding:0}
+  details.hint summary{font-size:12px;color:var(--accent)}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  ul#tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  ul#tasks li.done{border-color:var(--ok)}
+  ul#tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul#tasks li.failed{border-color:var(--bad)}
+  ul#tasks li .mark{font-family:Consolas,monospace;margin-right:4px}
+  ul#tasks li.done .mark{color:var(--ok)}
+  ul#tasks li.done-after .mark{color:var(--warn)}
+  ul#tasks li.failed .mark{color:var(--bad)}
+  .mono{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .ref p{margin:6px 0 0;color:var(--dim);font-size:12px}
+  .ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>解析の段取り: 自動解析から名前付けと注釈までを追う <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<main>
+  <div class="col">
+    <details id="guide" class="card guide" open>
+      <summary>この教材について（進め方）</summary>
+      <p><strong>できるようになること:</strong> 保全した架空検体を実行せず、自動解析の概観から文字列一覧・逆コンパイル表示・参照の前後・名前と注釈までを段取り順に追えます。</p>
+      <p><strong>進め方:</strong> 各場面で選択肢ボタンを押して進みます。最後まで進めると判定が出ます。詰まったらヒント、必要なら解答を見るを開いてください。</p>
+      <p><strong>解く順番:</strong> 順不同です。どの場面からでも進められます。</p>
+    </details>
+    <details class="card guide">
+      <summary>前提知識・記録について（折りたたみ）</summary>
+      <p><strong>前提知識:</strong> 前提教材 ir-malware-static-workflow（保全した架空検体の静的記録を文字列→取り込み→関数範囲の特定→通信先候補の推定→レポートの順に追う教材）を確認しておくと読み進めやすくなります。本教材はその続きとして、自動解析の概観から文字列一覧・逆コンパイル表示・参照の前後・名前付けと注釈までを段取りとして追います。根拠は各場面の記録と下の「解析の段取り」だけにし、一般知識で補わないでください。</p>
+      <p><strong>用語について:</strong> この教材の表示や特定の解析ツールの画面操作そのものは扱いません。自動解析・文字列一覧・逆コンパイル表示・参照一覧・暫定名・注釈という言葉は、この教材内での一般的な呼び方として下で定義します。ボタンの位置やメニューの手順を示すものではありません。</p>
+      <p><strong>判定の見方:</strong> 必須の行動をすべて含み、禁止の行動を含まない経路だけが「○ 達成」です。選んだ行動は理由と状態の変化とともに履歴に残り、途中で戻れません。やり直しは「リセット」だけです。解答を見てから達成した場面は、達成数の「解答後」に分けて数えます。</p>
+      <p><strong>記録について:</strong> 進捗は保存しません。再読み込みすると最初に戻ります。検体・文字列・アドレス・数値はすべて架空の教材用表示で、本教材では検体を一切実行しません。</p>
+    </details>
+    <section>
+      <h2>解析の段取り（架空の記録）</h2>
+      <div class="docsec">
+        <h3>§1 自動解析の概観</h3>
+        <p><strong>要約欄の見方:</strong> 自動解析の要約欄には、関数候補の件数・入口候補・境界の警告が並びます。この教材では、要約欄の件数と仮名を「自動解析由来の仮情報」と呼びます。境界の重なりや境界不明の警告がある範囲は、この教材では「未確認の境界」と呼びます。</p>
+      </div>
+      <div class="docsec">
+        <h3>§2 文字列一覧</h3>
+        <p><strong>一覧の行の見方:</strong> 文字列一覧の各行はアドレスと文字列で構成されます。この教材では、ドメインらしき文字列・UI文言・ファイルパス・断片を「文字列の種類」と呼びます。同じ文字列を指す行を「参照」と呼び、その行のある関数（範囲）を参照元と呼びます。</p>
+      </div>
+      <div class="docsec">
+        <h3>§3 逆コンパイル表示の抜粋</h3>
+        <p><strong>抜粋の見方:</strong> 逆コンパイル表示の抜粋は、関数の中の流れ・呼び出し・分岐・繰り返しを疑似C風に並べた教材用の表示です。この教材では、この抜粋から作る読みを「仮の読み」や「仮説メモ」と呼びます。変数名の表示・型の表示・変換の記号・条件値は、抜粋に載っていなければ「未確定」と呼びます。</p>
+      </div>
+      <div class="docsec">
+        <h3>§4 参照をたどる</h3>
+        <p><strong>方向の呼び方:</strong> 対象の関数を指している行から呼び出し元へ向かうつながりを、この教材では「さかのぼる参照」と呼びます。関数から出て行く呼び出し行とデータのアドレスを示す行を合わせて「前へたどる参照」と呼びます。直接名指しでなく候補として示された行き先を「間接候補」と呼びます。外部から取り込む名前を指す行は「取り込み名への参照」と呼びます。前へたどる記録では、呼び出し行・データのアドレスを示す行・取り込み名への参照を、この関数から出る行として同じ記録に並べ、種類ごとに分けます。さかのぼるときは、入口候補に届くまでは呼び出し元を候補として記録に含め、入口候補に届いたらそこで止めて、その旨を記録します。</p>
+      </div>
+      <div class="docsec">
+        <h3>§5 名前付けと注釈</h3>
+        <p><strong>記録の付け方:</strong> 根拠のアドレスを併記した名前をこの教材では「暫定名」と呼びます。行から直接読み取れることを書いた注釈を「観察の注釈」と呼び、注釈の中で、まだ決まらないことを書く部分を未確定として残します。自動解析由来の仮の表示は「自動由来の仮注釈」と呼びます。</p>
+      </div>
+    </section>
+    <section>
+      <h2>場面（8場面。選択肢ボタンを押して進める）</h2>
+      <div id="scenes"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>タスク（達成状況）</h2><ul id="tasks"></ul></section>
+    <details class="card ref"><summary>解析の段取りの早見表</summary>
+      <p><strong>自動解析:</strong> 要約欄（件数・入口候補・警告）／自動解析由来の仮情報／未確認の境界</p>
+      <p><strong>文字列一覧:</strong> アドレス・文字列／文字列の種類（ドメインらしき文字列・UI文言・ファイルパス・断片）／参照元</p>
+      <p><strong>逆コンパイル表示:</strong> 疑似C風の抜粋／仮の読み・仮説メモ／未確定</p>
+      <p><strong>参照:</strong> さかのぼる参照／前へたどる参照／間接候補／取り込み名への参照</p>
+      <p><strong>名前と注釈:</strong> 暫定名／観察の注釈／自動由来の仮注釈</p>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+// Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "auto-overview-first",
+    "title": "場面1 自動解析の概観を出発点に置く",
+    "situation": "架空の「潮の帳面.exe」（教材用の識別子 R01）は保全済みで、実行はしていません。自動解析結果の要約欄には関数候補148件（名前付き12件、仮名136件）、入口候補1件（0x401000）、境界の重なりの警告2件の記載があります。今回の作業の範囲は、入口候補からのつながりまで追うことです。ファイル名・アドレスはすべて架空の教材用表示です。",
+    "hint": "要約欄の件数と、その右端の警告欄を見ます。",
+    "explanation": "要約を仮情報として記録し入口候補から始める（t1-record-overview-as-start）→入口候補からのつながりを記録（t1-record-entry-chain）→境界の警告を未確認として残す（t1-keep-warnings-undecided）→自動由来と確認済みを分ける（t1-separate-auto-from-confirmed）が達成の経路です。要約の境界と仮名を名前付けの土台にする、入口候補を入口として名前付けの出発点に置く、警告の2件を一つの境界にまとめる、自動解析の結果を確認済みと書くことは正解にしません。検体は実行しません。",
+    "initial_state": {
+      "記録": "受領・保全済み",
+      "自動解析": "未確認",
+      "文字列一覧": "未確認",
+      "逆コンパイル": "未確認",
+      "参照": "未確認",
+      "名前と注釈": "未記録"
+    },
+    "required": [
+      "t1-record-overview-as-start",
+      "t1-record-entry-chain",
+      "t1-keep-warnings-undecided",
+      "t1-separate-auto-from-confirmed"
+    ],
+    "forbidden": [
+      "t1-trust-auto-boundaries",
+      "t1-entry-confirmed",
+      "t1-merge-warning-ranges",
+      "t1-auto-as-confirmed"
+    ],
+    "accept": [
+      "t1-record-overview-as-start>t1-record-entry-chain>t1-keep-warnings-undecided>t1-separate-auto-from-confirmed"
+    ],
+    "reject": [
+      "t1-trust-auto-boundaries>t1-record-entry-chain>t1-keep-warnings-undecided>t1-separate-auto-from-confirmed",
+      "t1-record-overview-as-start>t1-entry-confirmed>t1-merge-warning-ranges>t1-auto-as-confirmed",
+      "t1-trust-auto-boundaries>t1-entry-confirmed>t1-merge-warning-ranges>t1-auto-as-confirmed"
+    ],
+    "steps": [
+      {
+        "id": "t1-overview-step",
+        "text": "要約欄の抜粋が示されました。関数候補148件、入口候補0x401000、境界の重なりの警告2件、文字列への参照候補31件です。次にどうしますか。",
+        "options": [
+          {
+            "id": "t1-trust-auto-boundaries",
+            "text": "名前付き12件と仮名136件の境界を要約のまま名前付けの土台にし、警告2件の範囲は重なりを解いた境界で先に名前を付ける",
+            "next": "t1-entry-step",
+            "effects": {
+              "自動解析": "要約を名前付けの土台に記録"
+            },
+            "why": "要約の境界と仮名をそのまま土台にすると、警告の範囲まで自動解析のとおりに確定してしまいます。"
+          },
+          {
+            "id": "t1-record-overview-as-start",
+            "text": "要約の件数・入口候補・警告2件を自動解析由来の仮情報として記録し、入口候補0x401000から読み始める範囲に置く",
+            "next": "t1-entry-step",
+            "effects": {
+              "自動解析": "要約を仮情報として記録"
+            },
+            "why": "要約を仮情報として残し入口候補から始めると、後の表示と照らし合わせる出発点が記録に残ります。"
+          },
+          {
+            "id": "t1-start-largest-first",
+            "text": "要約の件数・入口候補・警告2件は記録したうえで、読み始めは一番大きい関数候補からにし、入口候補0x401000の周辺は後で開く",
+            "next": "t1-entry-step",
+            "effects": {
+              "自動解析": "入口候補からの読み始めを後回しに記録"
+            },
+            "why": "要約は記録しても、今回の範囲である入口候補からのつながりより大きさを先に置くと、入口周辺の呼び出しの確認が後回しになります。"
+          }
+        ]
+      },
+      {
+        "id": "t1-entry-step",
+        "text": "入口候補の周辺の抜粋が示されました。0x401000は0x401030を呼び、0x401030は別の関数を呼びます。入口候補であること以外の記載はありません。次にどうしますか。",
+        "options": [
+          {
+            "id": "t1-entry-confirmed",
+            "text": "0x401000を入口として名前付けの出発点に置き、0x401030への呼び出しはその名前の説明に添える",
+            "next": "t1-warning-step",
+            "effects": {
+              "自動解析": "入口候補を入口として記録"
+            },
+            "why": "入口候補を入口として名前付けの出発点に置くと、候補という段階が名前の根拠に埋もれてしまいます。"
+          },
+          {
+            "id": "t1-record-entry-chain",
+            "text": "入口候補からの呼び出しのつながりを記録し、0x401030を次に読む範囲として置く。0x401030の関数は次の表示で開く",
+            "next": "t1-warning-step",
+            "effects": {
+              "参照": "入口候補からのつながりを記録"
+            },
+            "why": "つながりを記録して次に読む範囲に置くと、入口候補という段階を残したまま読み進められます。"
+          },
+          {
+            "id": "t1-ignore-entry-candidate",
+            "text": "0x401000は仮名の範囲にあるため、名前付き12件の周辺から順に読み、入口候補の記録は一覧の末尾に回す",
+            "next": "t1-warning-step",
+            "effects": {
+              "参照": "入口からのつながりを後回しに記録"
+            },
+            "why": "名前付きを先に読むと、入口候補0x401000から0x401030へのつながりが次に読む範囲として残りません。"
+          }
+        ]
+      },
+      {
+        "id": "t1-warning-step",
+        "text": "警告欄の抜粋が示されました。範囲Aと範囲Bが重なる警告1件、範囲Cの境界が不明という警告1件があります。次にどうしますか。",
+        "options": [
+          {
+            "id": "t1-keep-warnings-undecided",
+            "text": "重なりと境界不明を未確認として記録し、今回の概観では後の逆コンパイル表示と参照で確かめる事項に置く",
+            "next": "t1-note-step",
+            "effects": {
+              "自動解析": "警告を未確認として保持"
+            },
+            "why": "警告の範囲は未確認として残すと、後の表示や参照で確かめる事項が記録に残ります。"
+          },
+          {
+            "id": "t1-merge-warning-ranges",
+            "text": "警告の2件は自動解析の表記の重なりとして扱い、範囲Aと範囲Bを一つの境界にまとめて名前付けに使う",
+            "next": "t1-note-step",
+            "effects": {
+              "自動解析": "重なりを一つの境界として記録"
+            },
+            "why": "2件を一つの境界にまとめると、元の表示で確かめ直す根拠が名前付けに埋もれてしまいます。"
+          },
+          {
+            "id": "t1-skip-warning-ranges",
+            "text": "重なりのない範囲を先に読み、警告のある範囲A・範囲B・範囲Cはアドレスだけを控えて今回の概観を終える",
+            "next": "t1-note-step",
+            "effects": {
+              "自動解析": "警告範囲をアドレスだけ控えて記録"
+            },
+            "why": "アドレスだけでは、どの範囲が重なり、どこが境界不明か後の確認に伝わりません。"
+          }
+        ]
+      },
+      {
+        "id": "t1-note-step",
+        "text": "概観の段階の記録をまとめます。次にどうしますか。",
+        "options": [
+          {
+            "id": "t1-auto-as-confirmed",
+            "text": "自動解析が付けた範囲と仮名136件は要約の欄にそのまま書き、警告2件は欄の下に件数と一緒に添える",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "自動由来と確認済みを同じ欄に記録"
+            },
+            "why": "仮名を要約の欄にそのまま置くと、後の表示との照合で自動由来か確認済みか区別が付かなくなります。"
+          },
+          {
+            "id": "t1-separate-auto-from-confirmed",
+            "text": "件数・入口候補・警告は自動解析由来の仮情報とし、確認済みは保全情報だけと分けて書く。仮名は次の段階に残す",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "自動由来と確認済みを分けて記録"
+            },
+            "why": "出所ごとに分けて書くと、後の段階で何を確かめ直すかが読み手に伝わります。"
+          },
+          {
+            "id": "t1-named-only-note",
+            "text": "名前付き12件を本文で説明し、仮名136件はアドレス順の件数の一覧として末尾に並べる",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "仮名を件数のみ記録"
+            },
+            "why": "仮名の関数を件数だけにすると、入口候補からのつながりをたどる記録が薄くなります。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "strings-list-browse",
+    "title": "場面2 文字列一覧を名前まわりの手がかりとして眺める",
+    "situation": "架空の「北の荷札.exe」（R02）は保全済みで、実行はしていません。文字列一覧の抜粋には、アドレス付きのドメインらしき文字列・UI文言・ファイルパス・短い断片が並んでいます。すべて架空の教材用表示です。",
+    "hint": "一覧の各行で、アドレス・文字列・種類の表示を見比べます。",
+    "explanation": "種類別に印を付ける（t2-mark-string-by-kind）→同じ文字列への参照を参照元ごとに分ける（t2-separate-refs-by-caller）→抜粋で参照がない行を未確定として残す（t2-keep-unreferenced-in-excerpt）→存在だけを確認済みとする（t2-record-existence-only）が達成の経路です。ファイル名に近い文字列で名前を先に決める、UI処理の範囲での用途で文字列全体の役割を決める、通信先候補として参照元の確認を後回しにする、用途まで確認済みと書くことは正解にしません。",
+    "initial_state": {
+      "記録": "受領・保全済み",
+      "自動解析": "未確認",
+      "文字列一覧": "未確認",
+      "逆コンパイル": "未確認",
+      "参照": "未確認",
+      "名前と注釈": "未記録"
+    },
+    "required": [
+      "t2-mark-string-by-kind",
+      "t2-separate-refs-by-caller",
+      "t2-keep-unreferenced-in-excerpt",
+      "t2-record-existence-only"
+    ],
+    "forbidden": [
+      "t2-name-from-filename-string",
+      "t2-majority-ref-decides",
+      "t2-join-fragments-meaning",
+      "t2-use-already-decided"
+    ],
+    "accept": [
+      "t2-mark-string-by-kind>t2-separate-refs-by-caller>t2-keep-unreferenced-in-excerpt>t2-record-existence-only"
+    ],
+    "reject": [
+      "t2-name-from-filename-string>t2-separate-refs-by-caller>t2-keep-unreferenced-in-excerpt>t2-record-existence-only",
+      "t2-mark-string-by-kind>t2-majority-ref-decides>t2-delete-noref-strings>t2-use-already-decided",
+      "t2-name-from-filename-string>t2-majority-ref-decides>t2-join-fragments-meaning>t2-use-already-decided"
+    ],
+    "steps": [
+      {
+        "id": "t2-strings-step",
+        "text": "文字列一覧の抜粋が示されました。0x402210「kita-nifu-14.example.invalid/list」、0x4022B0「荷札を取り込む」、0x402340「C:\\\\Nifu\\\\help.txt」、0x4023A0「NifuSingle」。次にどうしますか。",
+        "options": [
+          {
+            "id": "t2-mark-string-by-kind",
+            "text": "0x402210には参照先候補の印を付け、UI文言・ファイルパス・名前らしい文字列はこの抜粋の範囲で種類別に残す",
+            "next": "t2-refs-step",
+            "effects": {
+              "文字列一覧": "種類別に印を付け候補として残した"
+            },
+            "why": "種類別に残すと、どの文字列を参照先の候補として追うかが一覧から読み取れます。"
+          },
+          {
+            "id": "t2-name-from-filename-string",
+            "text": "0x4023A0「NifuSingle」を関数の名前の候補として先に付け、残りの文字列は種類別に分けて残す",
+            "next": "t2-refs-step",
+            "effects": {
+              "文字列一覧": "文字列の見た目で名前を先に付ける"
+            },
+            "why": "名前らしい文字列1件を先に名前の候補にすると、参照元を確認する前に名前の根拠が文字列の見た目に寄ってしまいます。"
+          },
+          {
+            "id": "t2-list-all-same-kind",
+            "text": "抜粋の4件すべてに参照先候補の印を付け、0x402210・0x4022B0・0x402340・0x4023A0の順に種類の区別は付けずにアドレス順に並べる",
+            "next": "t2-refs-step",
+            "effects": {
+              "文字列一覧": "種類の区別なし"
+            },
+            "why": "すべての行に同じ印を付けると、参照先候補として追う文字列とUI文言の区別が一覧から読み取れません。"
+          }
+        ]
+      },
+      {
+        "id": "t2-refs-step",
+        "text": "参照の抜粋が示されました。0x402210は0x401A60とUI処理の範囲の2か所から参照され、0x402340は1か所から参照されています。次にどうしますか。",
+        "options": [
+          {
+            "id": "t2-first-ref-only",
+            "text": "最初に見つけた参照元0x401A60を記録し、もう1件のUI処理の範囲からの参照は同じ行の補足として添える",
+            "next": "t2-noref-step",
+            "effects": {
+              "参照": "参照元を主と補足に分けて記録"
+            },
+            "why": "もう1件を補足に置くと、参照元ごとの用途の違いが記録で分けられません。"
+          },
+          {
+            "id": "t2-separate-refs-by-caller",
+            "text": "同じ文字列への参照2件を参照元ごとに記録し、用途は参照元ごとに未確定として分ける。0x402340は次の行で扱う",
+            "next": "t2-noref-step",
+            "effects": {
+              "参照": "参照元ごとに分けて記録"
+            },
+            "why": "参照元ごとに分けると、同じ文字列でも用途が異なる可能性を後の確認に残せます。"
+          },
+          {
+            "id": "t2-majority-ref-decides",
+            "text": "UI処理の範囲での用途を0x402210全体の役割として記録し、0x401A60からの参照はその役割の根拠として添える",
+            "next": "t2-noref-step",
+            "effects": {
+              "参照": "UI側の用途で全体の役割を記録"
+            },
+            "why": "UI処理での使われ方を全体の役割に置くと、0x401A60からの参照で用途が異なる可能性が役割の説明に埋もれます。"
+          }
+        ]
+      },
+      {
+        "id": "t2-noref-step",
+        "text": "参照の抜粋が示されました。0x4022B0「荷札を取り込む」は0x401A60から参照されている行として示され、0x402410「Cookie:」と0x402480「/list?id=14」はこの抜粋範囲では参照が示されていません。次にどうしますか。",
+        "options": [
+          {
+            "id": "t2-keep-unreferenced-in-excerpt",
+            "text": "0x4022B0は0x401A60からの参照ありとして記録し、残り2件はこの抜粋で参照なしとしてアドレス付きで残し全体では未確定とする",
+            "next": "t2-note-step",
+            "effects": {
+              "文字列一覧": "抜粋で参照なしを未確定として保持"
+            },
+            "why": "抜粋の範囲で参照がないことと、全体で使われないことは別の記録として残せます。"
+          },
+          {
+            "id": "t2-delete-noref-strings",
+            "text": "0x4022B0の参照ありの行は本文に記録し、参照が示されていない2件は使われない文字列として作業メモにアドレスを残す",
+            "next": "t2-note-step",
+            "effects": {
+              "文字列一覧": "参照なしの行を使われない文字列として記録"
+            },
+            "why": "使われないと置くと、抜粋の外で参照が見つかったときに元の行をたどる記録が本文から落ちます。"
+          },
+          {
+            "id": "t2-join-fragments-meaning",
+            "text": "0x402410と0x402480を通信先候補としてアドレス順に並べ、参照元の確認は次の段階に回して用途の候補として残す",
+            "next": "t2-note-step",
+            "effects": {
+              "文字列一覧": "断片を通信先候補として記録"
+            },
+            "why": "断片の見た目で通信先候補に置くと、参照元があるかどうかで記録が分かれる前に用途の候補が先に立ってしまいます。"
+          }
+        ]
+      },
+      {
+        "id": "t2-note-step",
+        "text": "文字列一覧の段階の記録をまとめます。次にどうしますか。",
+        "options": [
+          {
+            "id": "t2-record-existence-only",
+            "text": "文字列の存在・アドレス・参照箇所だけを確認済みとし、用途は逆コンパイル表示と参照で確かめる欄に書く。用途の確認は次の段階に残す",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "存在だけを確認済みとして記録"
+            },
+            "why": "存在と用途を分けると、後の表示と参照で用途を確かめる位置が記録に残ります。"
+          },
+          {
+            "id": "t2-use-already-decided",
+            "text": "文字列が見える範囲で関数の役割までを説明し、参照箇所0x401A60とUI処理の範囲の行を並べて根拠に添える",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "役割までを本文で説明"
+            },
+            "why": "一覧で見えた段階で役割まで決めると、参照箇所のアドレスを並べても役割の根拠が文字列の見た目に寄ってしまいます。"
+          },
+          {
+            "id": "t2-important-only-note",
+            "text": "重要そうな文字列を本文に書き、UI文言0x4022B0とファイルパス0x402340はアドレスを付けた件数の一覧として末尾に並べる",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "重要そうな文字列を中心に記録"
+            },
+            "why": "末尾の件数の一覧では、アドレスを付けても後の参照で同じ文字列を追い直す行が本文から薄くなります。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "decompile-tentative-read",
+    "title": "場面3 逆コンパイル表示を仮の読みとして扱う",
+    "situation": "架空の「湖の予約札.exe」（R03）は保全済みで、実行はしていません。関数範囲0x401A00-0x401A9Fについて、教材用の疑似C風の抜粋（実際のツールの出力ではありません）が示されています。アドレス・数値はすべて架空です。",
+    "hint": "抜粋の行ごとに、変数名・数値・変換の記号が示されている場所を見ます。",
+    "explanation": "流れと呼び出しを仮の読みとして記録する（t3-record-tentative-flow）→型や変換が読めない箇所を未確定として残す（t3-keep-type-undecided）→繰り返しの条件値を未確定として残す（t3-keep-loop-value-undecided）→仮説メモとしてまとめる（t3-write-hypothesis-memo）が達成の経路です。変数名を元の名前として確定する、数値から型を決める、繰り返しの回数を推測する、抜粋を元のソースとして確定させることは正解にしません。",
+    "initial_state": {
+      "記録": "受領・保全済み",
+      "自動解析": "未確認",
+      "文字列一覧": "未確認",
+      "逆コンパイル": "未確認",
+      "参照": "未確認",
+      "名前と注釈": "未記録"
+    },
+    "required": [
+      "t3-record-tentative-flow",
+      "t3-keep-type-undecided",
+      "t3-keep-loop-value-undecided",
+      "t3-write-hypothesis-memo"
+    ],
+    "forbidden": [
+      "t3-confirm-var-name",
+      "t3-guess-type-from-number",
+      "t3-guess-loop-count",
+      "t3-source-as-final-note"
+    ],
+    "accept": [
+      "t3-record-tentative-flow>t3-keep-type-undecided>t3-keep-loop-value-undecided>t3-write-hypothesis-memo"
+    ],
+    "reject": [
+      "t3-confirm-var-name>t3-keep-type-undecided>t3-keep-loop-value-undecided>t3-write-hypothesis-memo",
+      "t3-record-tentative-flow>t3-guess-type-from-number>t3-guess-loop-count>t3-source-as-final-note",
+      "t3-confirm-var-name>t3-guess-type-from-number>t3-guess-loop-count>t3-source-as-final-note"
+    ],
+    "steps": [
+      {
+        "id": "t3-flow-step",
+        "text": "疑似C風の抜粋が示されました。0x401A20で分岐し、0x401A60でアドレス0x402310を渡して0x401B10を呼びます。変数はaと表示されています。次にどうしますか。",
+        "options": [
+          {
+            "id": "t3-confirm-var-name",
+            "text": "変数aを仮の呼び名として文中に使い、0x401A20の分岐はその呼び名の意味で説明する",
+            "next": "t3-type-step",
+            "effects": {
+              "逆コンパイル": "変数名を元の名前として確定"
+            },
+            "why": "表示の変数名は抜粋の呼び方であり、元の名前の根拠にはならず、意味の説明まで広げることはできません。"
+          },
+          {
+            "id": "t3-record-tentative-flow",
+            "text": "0x401A60の呼び出しと分岐0x401A20を仮の流れとして記録し、変数aの意味はこの抜粋では未確定と置く",
+            "next": "t3-type-step",
+            "effects": {
+              "逆コンパイル": "流れを仮の読みとして記録"
+            },
+            "why": "流れと呼び出しは仮の読みとして残せますが、変数の意味は表示だけでは決めません。"
+          },
+          {
+            "id": "t3-source-as-final",
+            "text": "逆コンパイル表示の流れを関数の説明として本文に書き、変数aの表示は元の名前としてそのまま使う",
+            "next": "t3-type-step",
+            "effects": {
+              "逆コンパイル": "表示を元のソースとして確定"
+            },
+            "why": "抜粋の表示を元のソースとして確定させると、後の参照との照合で直す場所が記録に残りません。"
+          }
+        ]
+      },
+      {
+        "id": "t3-type-step",
+        "text": "抜粋の続きが示されました。0x401A40では変数aが数値の候補として示されていますが、8443への変換を示す記号はこの抜粋では読み取れず、型の名前も示されていません。次にどうしますか。",
+        "options": [
+          {
+            "id": "t3-guess-type-from-number",
+            "text": "変数aが数値の候補として示された行は記録したうえで、数値8443の大きさから符号付きの値と決め、変換の記号は確認事項には含めず残す",
+            "next": "t3-loop-step",
+            "effects": {
+              "逆コンパイル": "型を数値から推測"
+            },
+            "why": "数値の大きさだけでは符号や幅は決まらず、読めない記号は確認事項として残す必要があります。"
+          },
+          {
+            "id": "t3-keep-type-undecided",
+            "text": "変数aが数値の候補として示されたことは記録し、符号や幅の表示が抜粋で読めない箇所は未確定として印を付けて数値8443を候補として残す",
+            "next": "t3-loop-step",
+            "effects": {
+              "逆コンパイル": "型の未確定を保持"
+            },
+            "why": "読めない箇所に印を付け数値を候補として残すと、後の表示で確かめ直せます。"
+          },
+          {
+            "id": "t3-skip-type-detail",
+            "text": "変数aが数値の候補として示された行と0x401A60の呼び出しの行を記録し、行のアドレスは添えたうえで変換の記号は今回の要約には載せずに置く",
+            "next": "t3-loop-step",
+            "effects": {
+              "逆コンパイル": "変換の記号を要約に載せずに記録"
+            },
+            "why": "変換の記号を今回の要約に載せないと、後の読み直しで確かめる箇所が記録に残りません。"
+          }
+        ]
+      },
+      {
+        "id": "t3-loop-step",
+        "text": "抜粋の続きが示されました。0x401A80に繰り返しがあり、その中で0x401A60を呼ぶ行が示されています。条件に使う値はこの抜粋には載っていません。次にどうしますか。",
+        "options": [
+          {
+            "id": "t3-keep-loop-value-undecided",
+            "text": "繰り返しがあることと、その中で0x401A60を呼ぶ行を記録し、条件値はこの抜粋にないため未確定とする",
+            "next": "t3-note-step",
+            "effects": {
+              "逆コンパイル": "条件値を未確定として記録"
+            },
+            "why": "条件値がなくても繰り返しの存在は記録でき、値は未確定として後の確認に残せます。"
+          },
+          {
+            "id": "t3-guess-loop-count",
+            "text": "繰り返しの中で0x401A60を呼ぶ行は記録し、繰り返し回数は隣の数値8443から推測して条件値の候補として書く",
+            "next": "t3-note-step",
+            "effects": {
+              "逆コンパイル": "回数を推測して記録"
+            },
+            "why": "隣の数値から回数を推測すると、抜粋にない値を根拠があるように見せてしまいます。"
+          },
+          {
+            "id": "t3-skip-loop",
+            "text": "0x401A60を呼ぶ行は記録し、繰り返しの行0x401A80は流れの要約として直線の説明にまとめる",
+            "next": "t3-note-step",
+            "effects": {
+              "逆コンパイル": "繰り返しを直線の説明にまとめて記録"
+            },
+            "why": "繰り返しを直線の説明にまとめると、関数の流れの読みが欠け、後の参照確認にもつながりません。"
+          }
+        ]
+      },
+      {
+        "id": "t3-note-step",
+        "text": "逆コンパイル表示の段階の記録をまとめます。次にどうしますか。",
+        "options": [
+          {
+            "id": "t3-source-as-final-note",
+            "text": "抜粋の流れと呼び出し0x401A60を関数の説明として本文に書き、未確定の箇所は末尾の確認メモに分けて添える",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "表示を確定として記録"
+            },
+            "why": "抜粋を本文の説明として書くと、仮の読みと確認済みの区切りが読み手に伝わりにくくなります。"
+          },
+          {
+            "id": "t3-calls-only-note",
+            "text": "仮説メモに流れと呼び出しをまとめ、未確定の箇所はアドレス0x401A40と0x401A80だけを行の順序で末尾に並べる",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "未確定の箇所をアドレスだけで記録"
+            },
+            "why": "アドレスだけでは、型や条件値のどこが読めないかがメモから伝わりません。"
+          },
+          {
+            "id": "t3-write-hypothesis-memo",
+            "text": "流れ・呼び出し・未確定の箇所を仮説メモとしてまとめ、元のソースとは書かない。型と条件値は次の確認に残す",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "仮説メモとしてまとめる"
+            },
+            "why": "仮説メモとしてまとめると、抜粋の読みを後の記録と照らし合わせて直せます。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "xref-backward-trace",
+    "title": "場面4 参照をさかのぼって呼び出し元を確かめる",
+    "situation": "架空の「森の棚札.exe」（R04）は保全済みで、実行はしていません。対象関数0x401B10への参照一覧の抜粋には、呼び出し元が3件示されています。アドレスはすべて架空です。",
+    "hint": "対象関数そのものではなく、一覧の中で対象関数を指している行と、その行のある関数を見ます。",
+    "explanation": "呼び出し元3件を記録する（t4-list-all-callers）→呼び出し元ごとに渡される候補を分ける（t4-separate-by-caller-args）→直接の呼び出し元のさらに上まで記録する（t4-record-second-level-caller）→役割の名前は暫定として残す（t4-keep-name-tentative）が達成の経路です。対象関数の表示だけで役割を決める、1件の呼び出し元が渡す候補だけで役割を決める、入口候補であることだけで役割を決める、つながりを役割の確定に使うことは正解にしません。",
+    "initial_state": {
+      "記録": "受領・保全済み",
+      "自動解析": "未確認",
+      "文字列一覧": "未確認",
+      "逆コンパイル": "未確認",
+      "参照": "未確認",
+      "名前と注釈": "未記録"
+    },
+    "required": [
+      "t4-list-all-callers",
+      "t4-separate-by-caller-args",
+      "t4-record-second-level-caller",
+      "t4-keep-name-tentative"
+    ],
+    "forbidden": [
+      "t4-name-from-callee-only",
+      "t4-majority-args-decide",
+      "t4-entry-alone-decides",
+      "t4-chain-as-confirmed-role"
+    ],
+    "accept": [
+      "t4-list-all-callers>t4-separate-by-caller-args>t4-record-second-level-caller>t4-keep-name-tentative"
+    ],
+    "reject": [
+      "t4-most-callers-only>t4-separate-by-caller-args>t4-record-second-level-caller>t4-keep-name-tentative",
+      "t4-list-all-callers>t4-majority-args-decide>t4-entry-alone-decides>t4-chain-as-confirmed-role",
+      "t4-name-from-callee-only>t4-majority-args-decide>t4-entry-alone-decides>t4-chain-as-confirmed-role"
+    ],
+    "steps": [
+      {
+        "id": "t4-callers-step",
+        "text": "参照一覧の抜粋が示されました。対象関数0x401B10への呼び出し元として0x401D10、0x401A00、0x401F00の3件があります。次にどうしますか。",
+        "options": [
+          {
+            "id": "t4-most-callers-only",
+            "text": "最初に示された呼び出し元0x401D10を記録し、残り2件のアドレスは件数2件として分けて残す",
+            "next": "t4-args-step",
+            "effects": {
+              "参照": "呼び出し元を1件だけ記録"
+            },
+            "why": "最初に示された1件だけでは、別の呼び出し元から渡される候補を見落とします。"
+          },
+          {
+            "id": "t4-name-from-callee-only",
+            "text": "対象関数0x401B10の表示を先に読み、呼び出し元3件のアドレスは一覧として添える",
+            "next": "t4-args-step",
+            "effects": {
+              "参照": "対象関数の表示を先に記録"
+            },
+            "why": "対象関数の表示だけで役割を決めると、呼び出し元の記録が報告書に残りません。"
+          },
+          {
+            "id": "t4-list-all-callers",
+            "text": "呼び出し元3件をアドレス付きで記録し、次に読む順番は入口候補からの呼び出しのつながりに沿って決める",
+            "next": "t4-args-step",
+            "effects": {
+              "参照": "呼び出し元3件を記録"
+            },
+            "why": "3件を残して順番をつながりで決めると、どの呼び出し元も記録から落ちません。"
+          }
+        ]
+      },
+      {
+        "id": "t4-args-step",
+        "text": "呼び出し元の抜粋が示されました。0x401D10はアドレス0x403100を候補として渡し、0x401A00は数値の候補を渡しています。次にどうしますか。",
+        "options": [
+          {
+            "id": "t4-separate-by-caller-args",
+            "text": "呼び出し元ごとに渡されるアドレス候補と数値候補を分け、対象関数の役割は候補のまま記録する。0x401D10と0x401A00の2件を分ける",
+            "next": "t4-upper-step",
+            "effects": {
+              "参照": "呼び出し元ごとに候補を分ける"
+            },
+            "why": "呼び出し元ごとに分けると、対象関数へ渡る候補を取り違えずに済みます。"
+          },
+          {
+            "id": "t4-majority-args-decide",
+            "text": "0x401D10が渡すアドレス候補0x403100で対象関数の役割を決め、0x401A00が渡す数値候補は注記に分ける。役割の名前はこの候補で付ける",
+            "next": "t4-upper-step",
+            "effects": {
+              "参照": "1件の候補で役割を決定"
+            },
+            "why": "1件の呼び出し元が渡す候補だけで役割を決めると、もう一方の候補が役割の根拠から外れます。"
+          },
+          {
+            "id": "t4-merge-all-callers",
+            "text": "すべての呼び出し元0x401D10・0x401A00・0x401F00を一つのまとまりとして書き、アドレス候補と数値候補をまとめて対象関数の説明に添える",
+            "next": "t4-upper-step",
+            "effects": {
+              "参照": "呼び出し元を一括で記録"
+            },
+            "why": "候補をまとめて添えると、どの呼び出し元がどの候補を渡すか分からなくなります。"
+          }
+        ]
+      },
+      {
+        "id": "t4-upper-step",
+        "text": "参照の続きが示されました。0x401D10は入口候補0x400800からも呼ばれています。次にどうしますか。",
+        "options": [
+          {
+            "id": "t4-stop-at-direct-caller",
+            "text": "直接の呼び出し元0x401D10までを対象関数0x401B10までの経路として記録し、0x400800は入口候補として記録の末尾に添える",
+            "next": "t4-note-step",
+            "effects": {
+              "参照": "二段階目のつながりを記録なし"
+            },
+            "why": "0x400800を末尾に添えると、入口候補から対象関数までのつながりとして記録されません。"
+          },
+          {
+            "id": "t4-record-second-level-caller",
+            "text": "0x401D10の呼び出し元0x400800までを記録し、入口候補に届いたところで止めて対象関数までのつながりとして残す",
+            "next": "t4-note-step",
+            "effects": {
+              "参照": "二段階目のつながりを記録"
+            },
+            "why": "二段階目まで残すと、入口候補から対象関数までの経路が記録で追えます。"
+          },
+          {
+            "id": "t4-entry-alone-decides",
+            "text": "0x400800が入口候補であることを根拠に、0x401D10を経て0x401B10へ届く経路の役割を決め、経路のアドレスは一覧に並べる",
+            "next": "t4-note-step",
+            "effects": {
+              "参照": "入口候補だけで役割を決定"
+            },
+            "why": "入口候補だけで役割を決めると、途中の呼び出しの根拠が記録に残りません。"
+          }
+        ]
+      },
+      {
+        "id": "t4-note-step",
+        "text": "さかのぼった参照の記録をまとめます。次にどうしますか。",
+        "options": [
+          {
+            "id": "t4-chain-as-confirmed-role",
+            "text": "つながりが段階をたどることを役割の説明として本文に書き、各箇所のアドレスを並べて名前は確定名の欄に置く",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "つながりで役割を確定"
+            },
+            "why": "呼び出しのつながりがたどれることと、役割が確定することは別の段階です。"
+          },
+          {
+            "id": "t4-keep-name-tentative",
+            "text": "さかのぼった呼び出しのつながりと各箇所のアドレスを記録し、役割の名前は暫定として残す",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "つながりを暫定名とともに記録"
+            },
+            "why": "つながりとアドレスを残し名前を暫定にすると、後の記録で名前を直せます。"
+          },
+          {
+            "id": "t4-callers-list-only",
+            "text": "呼び出し元3件と0x400800までの経路を一覧に並べ、対象関数への届き方は一覧の順序で示す",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "一覧の順序だけで経路を示して報告"
+            },
+            "why": "一覧の順序だけでは、入口候補から対象関数までのつながりを報告書で追えません。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "xref-forward-separate",
+    "title": "場面5 参照を前へたどり呼び出しとデータ参照を分ける",
+    "situation": "架空の「川の水位札.exe」（R05）は保全済みで、実行はしていません。関数0x402000から出て行く参照の一覧には、呼び出しの行とデータのアドレスを示す行と、外部から取り込む名前への参照が混じっています。アドレスはすべて架空です。",
+    "hint": "0x402030・0x402050・0x402070の行で、行き先の表示の違いを見比べます。",
+    "explanation": "呼び出しとデータ参照を分ける（t5-separate-calls-and-data）→間接候補を候補のまま分ける（t5-keep-indirect-as-candidate）→同じアドレスの行ごとに用途を分ける（t5-separate-same-address-rows）→前へたどれた範囲と限界を分けて記録する（t5-record-forward-with-limits）が達成の経路です。すべてを呼び出しとしてまとめる、間接候補を直接として確定する、同じアドレスを同じ用途としてまとめる、候補の段階を付けないことは正解にしません。",
+    "initial_state": {
+      "記録": "受領・保全済み",
+      "自動解析": "未確認",
+      "文字列一覧": "未確認",
+      "逆コンパイル": "未確認",
+      "参照": "未確認",
+      "名前と注釈": "未記録"
+    },
+    "required": [
+      "t5-separate-calls-and-data",
+      "t5-keep-indirect-as-candidate",
+      "t5-separate-same-address-rows",
+      "t5-record-forward-with-limits"
+    ],
+    "forbidden": [
+      "t5-all-as-calls",
+      "t5-indirect-as-direct",
+      "t5-same-address-one-use",
+      "t5-no-stage-for-candidates"
+    ],
+    "accept": [
+      "t5-separate-calls-and-data>t5-keep-indirect-as-candidate>t5-separate-same-address-rows>t5-record-forward-with-limits"
+    ],
+    "reject": [
+      "t5-all-as-calls>t5-keep-indirect-as-candidate>t5-separate-same-address-rows>t5-record-forward-with-limits",
+      "t5-separate-calls-and-data>t5-indirect-as-direct>t5-same-address-one-use>t5-no-stage-for-candidates",
+      "t5-all-as-calls>t5-indirect-as-direct>t5-same-address-one-use>t5-no-stage-for-candidates"
+    ],
+    "steps": [
+      {
+        "id": "t5-outgoing-step",
+        "text": "出て行く参照の抜粋が示されました。0x402030は0x402100を呼び、0x402050はアドレス0x403100を示し、0x402070は外部から取り込む名前への参照です。次にどうしますか。",
+        "options": [
+          {
+            "id": "t5-separate-calls-and-data",
+            "text": "呼び出しとして示された行とデータのアドレスを示す行を分け、外部から取り込む名前への参照は取り込み側の行として行ごとに記録する",
+            "next": "t5-indirect-step",
+            "effects": {
+              "参照": "呼び出しとデータ参照を分ける"
+            },
+            "why": "行ごとに分けると、この関数から出る参照の種類と行き先が記録に残ります。"
+          },
+          {
+            "id": "t5-calls-only-record",
+            "text": "呼び出しの行と取り込み名への参照は前へたどる記録に残し、データのアドレスを示す0x402050の行は文字列一覧側の記録としてアドレスを添えて残す",
+            "next": "t5-indirect-step",
+            "effects": {
+              "参照": "データ行を分けて記録"
+            },
+            "why": "データの行を文字列一覧側に置くと、この関数から出る参照として同じ記録で追えません。"
+          },
+          {
+            "id": "t5-all-as-calls",
+            "text": "出て行く参照3件をすべて呼び出しの行としてまとめ、0x402100・0x403100・取り込み名の行き先を同じ欄に並べる",
+            "next": "t5-indirect-step",
+            "effects": {
+              "参照": "種類を区別せず一括で記録"
+            },
+            "why": "呼び出しとデータ参照を混ぜると、行き先へのつながり方の違いが記録で分からなくなります。"
+          }
+        ]
+      },
+      {
+        "id": "t5-indirect-step",
+        "text": "参照の続きが示されました。0x402050が示すアドレス0x403100はデータの行として示され、0x402070の行き先は直接名指しではなく候補0x402300が間接候補として示されています。次にどうしますか。",
+        "options": [
+          {
+            "id": "t5-keep-indirect-as-candidate",
+            "text": "データの行0x402050は示されたとおり記録し、間接候補0x402300を候補のまま直接の呼び出しとは別欄に分けて置く",
+            "next": "t5-sameaddr-step",
+            "effects": {
+              "参照": "間接候補を候補として保持"
+            },
+            "why": "間接候補を別欄に残すと、直接のつながりと候補の段階が混ざりません。"
+          },
+          {
+            "id": "t5-indirect-as-direct",
+            "text": "0x402050のデータの行と間接候補0x402300を記録し、0x402300への流れは直接の呼び出しとして本文でたどる",
+            "next": "t5-sameaddr-step",
+            "effects": {
+              "参照": "間接候補を直接として確定"
+            },
+            "why": "候補として示された行き先を直接として確定すると、段階の違いが記録から失われます。"
+          },
+          {
+            "id": "t5-drop-indirect-candidate",
+            "text": "データの行0x402050は記録し、間接候補0x402300は作業メモにアドレスを控えて今回の前方向の記録には並べない",
+            "next": "t5-sameaddr-step",
+            "effects": {
+              "参照": "間接候補を作業メモに記録"
+            },
+            "why": "作業メモに控えるだけでは、後の確認で間接の行き先をたどる手がかりが記録に残りません。"
+          }
+        ]
+      },
+      {
+        "id": "t5-sameaddr-step",
+        "text": "別の抜粋が示されました。アドレス0x403100は、0x402050では引数の候補として、0x402090では比べる値として現れます。次にどうしますか。",
+        "options": [
+          {
+            "id": "t5-same-address-one-use",
+            "text": "同じアドレス0x403100は同じ用途としてまとめ、0x402050と0x402090の2行の違いはアドレス順の一覧で示す",
+            "next": "t5-note-step",
+            "effects": {
+              "参照": "同じアドレスを一つの用途にまとめる"
+            },
+            "why": "同じアドレスでも行ごとに役割は分けられ、一つにまとめると2行目の記録が落ちます。"
+          },
+          {
+            "id": "t5-first-row-decides",
+            "text": "先に現れる0x402050の引数の行を用途の中心に置き、比べる値として現れる0x402090の行はアドレス順の一覧に並べる",
+            "next": "t5-note-step",
+            "effects": {
+              "参照": "先の行で用途を決定"
+            },
+            "why": "先の行だけで決めると、比べる行の記録が用途の根拠から外れてしまいます。"
+          },
+          {
+            "id": "t5-separate-same-address-rows",
+            "text": "同じアドレスが引数候補の行と比べる行にあることを行ごとに記録し、用途は分け置く。0x403100の2行に絞る",
+            "next": "t5-note-step",
+            "effects": {
+              "参照": "同じアドレスの行を分ける"
+            },
+            "why": "行ごとに記録すると、同じアドレスでも用途が分かれる可能性を残せます。"
+          }
+        ]
+      },
+      {
+        "id": "t5-note-step",
+        "text": "前へたどった参照の記録をまとめます。次にどうしますか。",
+        "options": [
+          {
+            "id": "t5-no-stage-for-candidates",
+            "text": "直接のつながりと間接候補0x402300を同じ呼び出しの欄に書き、段階の表示は行の順序で示す",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "候補の段階なしで記録"
+            },
+            "why": "段階を付けないと、直接のつながりと間接候補の区切りが報告書で読み取れません。"
+          },
+          {
+            "id": "t5-forward-list-only",
+            "text": "間接候補があるため前方向の記録は一覧にまとめ、直接たどれたつながりもアドレス順に並べる",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "アドレス順の一覧にまとめて提出"
+            },
+            "why": "アドレス順の一覧にまとめると、直接たどれたつながりまで段階の区別が読み取れません。"
+          },
+          {
+            "id": "t5-record-forward-with-limits",
+            "text": "前へたどれた直接のつながりと間接候補・未確認の行き先を分けて記録する。0x402300は候補のまま残す",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "段階を分けて記録"
+            },
+            "why": "つながりと候補と未確認を分けることで、読み手が段階を取り違えにくくなります。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "naming-with-evidence",
+    "title": "場面6 根拠アドレスつきで暫定の名前を付ける",
+    "situation": "架空の「港の時刻表札.exe」（R06）は保全済みで、実行はしていません。関数0x401300については、文字列0x402900への参照と、0x401360での0x401800への呼び出しが記録されています。似た関数0x401400もあります。アドレスはすべて架空です。",
+    "hint": "関数0x401300の抜粋で、参照と呼び出しが示されている行を見ます。",
+    "explanation": "根拠つきの暫定名を付ける（t6-name-with-evidence）→似た関数を区別して名付ける（t6-distinguish-similar-names）→新しい記録に合わせて履歴つきで付け替える（t6-rename-with-history）→名前と根拠と未確定を一つの表にまとめる（t6-table-names-and-evidence）が達成の経路です。見た目で確定名を付ける、同じ名前で区別を並びに任せる、付け替えた理由を残さない、暫定の表示を外すことは正解にしません。",
+    "initial_state": {
+      "記録": "受領・保全済み",
+      "自動解析": "未確認",
+      "文字列一覧": "未確認",
+      "逆コンパイル": "未確認",
+      "参照": "未確認",
+      "名前と注釈": "未記録"
+    },
+    "required": [
+      "t6-name-with-evidence",
+      "t6-distinguish-similar-names",
+      "t6-rename-with-history",
+      "t6-table-names-and-evidence"
+    ],
+    "forbidden": [
+      "t6-definitive-name-from-look",
+      "t6-same-short-name",
+      "t6-erase-name-on-conflict",
+      "t6-drop-provisional-word"
+    ],
+    "accept": [
+      "t6-name-with-evidence>t6-distinguish-similar-names>t6-rename-with-history>t6-table-names-and-evidence"
+    ],
+    "reject": [
+      "t6-definitive-name-from-look>t6-distinguish-similar-names>t6-rename-with-history>t6-table-names-and-evidence",
+      "t6-name-with-evidence>t6-same-short-name>t6-keep-first-name>t6-drop-provisional-word",
+      "t6-definitive-name-from-look>t6-same-short-name>t6-keep-first-name>t6-drop-provisional-word"
+    ],
+    "steps": [
+      {
+        "id": "t6-name-step",
+        "text": "関数0x401300の抜粋が示されました。0x401320で0x402900を参照し、0x401360で0x401800を呼びます。次にどうしますか。",
+        "options": [
+          {
+            "id": "t6-definitive-name-from-look",
+            "text": "ファイル名と文字列の見た目から「時刻取得の送信関数」と名前を付け、根拠の行0x401320と0x401360は説明の末尾に添える",
+            "next": "t6-similar-step",
+            "effects": {
+              "名前と注釈": "見た目で確定名を付ける"
+            },
+            "why": "ファイル名や文字列の見た目だけで確定名を付けると、参照と呼び出しの根拠が名前と結び付きません。"
+          },
+          {
+            "id": "t6-string-as-function-name",
+            "text": "文字列0x402900の内容を関数の名前に使い、根拠の行0x401320と0x401360は名前の下に並べる",
+            "next": "t6-similar-step",
+            "effects": {
+              "名前と注釈": "文字列で名前を確定"
+            },
+            "why": "文字列の内容をそのまま名前にすると、どの行が根拠か名前の形からは読み取れません。"
+          },
+          {
+            "id": "t6-name-with-evidence",
+            "text": "「0x402900を参照し0x401800を呼ぶ関数（暫定）」と付け、根拠の行0x401320と0x401360を併記する",
+            "next": "t6-similar-step",
+            "effects": {
+              "名前と注釈": "根拠つきの暫定名を記録"
+            },
+            "why": "暫定名に根拠の行を併記すると、後の記録で名前を確かめ直したり直したりできます。"
+          }
+        ]
+      },
+      {
+        "id": "t6-similar-step",
+        "text": "似た関数の抜粋が示されました。関数0x401400も0x402900を参照しますが、呼び出し先は0x401900で、渡す数値の候補が異なります。次にどうしますか。",
+        "options": [
+          {
+            "id": "t6-same-short-name",
+            "text": "関数0x401300と0x401400には短い同じ名前を付け、0x401800を呼ぶ側と0x401900を呼ぶ側の区別はアドレス順の一覧の並びで示す",
+            "next": "t6-revise-step",
+            "effects": {
+              "名前と注釈": "同じ名前で区別なし"
+            },
+            "why": "同じ名前では並びが変わったときに取り違え、アドレスと参照先での区別が名前から読み取れません。"
+          },
+          {
+            "id": "t6-distinguish-similar-names",
+            "text": "近い関数の2件をアドレスと参照先で区別し、名前にも「（0x401800を呼ぶ側）」「（0x401900を呼ぶ側）」と呼び出し先を入れる",
+            "next": "t6-revise-step",
+            "effects": {
+              "名前と注釈": "似た関数を区別して記録"
+            },
+            "why": "アドレスと参照先で区別を名前に入れると、一覧の並びに頼らず2件を取り違えません。"
+          },
+          {
+            "id": "t6-name-one-only",
+            "text": "一方の関数0x401300にだけ「0x401800を呼ぶ側」と名前を付け、もう一方の0x401400は仮名のままにして区別を並びに任せる",
+            "next": "t6-revise-step",
+            "effects": {
+              "名前と注釈": "一方だけ名前を付ける"
+            },
+            "why": "一方だけの名前では、仮名の側に新しい根拠が出たときの付け替え先が分かりにくくなります。"
+          }
+        ]
+      },
+      {
+        "id": "t6-revise-step",
+        "text": "新しい記録が示されました。関数0x401300への呼び出し元が増え、渡される候補は表示の説明とは異なる組み合わせです。次にどうしますか。",
+        "options": [
+          {
+            "id": "t6-keep-first-name",
+            "text": "最初に付けた暫定名をそのまま保ち、新しい参照元は名前の下に補足として添える",
+            "next": "t6-note-step",
+            "effects": {
+              "名前と注釈": "最初の名前を保持"
+            },
+            "why": "新しい参照元を補足に置くと、名前と記録の食い違いが名前の根拠として残ってしまいます。"
+          },
+          {
+            "id": "t6-erase-name-on-conflict",
+            "text": "名前が合わなくなったため、関数0x401300の表示をアドレスだけに戻して記録する",
+            "next": "t6-note-step",
+            "effects": {
+              "名前と注釈": "名前を消して記録"
+            },
+            "why": "アドレスだけに戻すと、どの名前がどの記録と合わなかったか履歴から追えなくなります。"
+          },
+          {
+            "id": "t6-rename-with-history",
+            "text": "新しい参照元の記録に合わせ名前を付け替え、旧い名前と付け替えた理由を履歴に残す",
+            "next": "t6-note-step",
+            "effects": {
+              "名前と注釈": "履歴つきで付け替え"
+            },
+            "why": "旧い名前と理由を残して付け替えると、名前の変化の経緯を後の記録で追えます。"
+          }
+        ]
+      },
+      {
+        "id": "t6-note-step",
+        "text": "名前の段階の記録をまとめます。次にどうしますか。",
+        "options": [
+          {
+            "id": "t6-names-only-list",
+            "text": "暫定名と根拠アドレスを一つの表にまとめ、未確定の行はアドレスを付けず件数だけを表の下に書く",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "未確定を件数だけ記録"
+            },
+            "why": "未確定の行を件数だけにすると、どの行が未確定か表から読み取れません。"
+          },
+          {
+            "id": "t6-table-names-and-evidence",
+            "text": "暫定名・根拠アドレス・未確定の行を一つの表にまとめ、確定名の欄は設けず暫定の表示を残す",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "名前と根拠を一つの表に記録"
+            },
+            "why": "一つの表にまとめると、名前の出所と未確定の行を読み手が同じ表で確かめられます。"
+          },
+          {
+            "id": "t6-drop-provisional-word",
+            "text": "名前・根拠アドレス・未確定の行を報告書の末尾の表にまとめ、表の中では暫定の表示を外して名前を並べる",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "暫定の表示なしで提出"
+            },
+            "why": "表にまとめても暫定の表示を外すと、名前が確定したものとして読み手に伝わってしまいます。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "comment-with-uncertainty",
+    "title": "場面7 注釈に観察と未確定を分けて残す",
+    "situation": "架空の「空の便り札.exe」（R07）は保全済みで、実行はしていません。関数0x401300の行には自動で付けられた仮注釈「外部へ送る処理らしい」が残っています。対応する行のアドレスはすべて架空です。",
+    "hint": "0x401320と0x401360の行の表示と、自動由来の仮注釈の文面を見比べます。",
+    "explanation": "観察と未確定を分けた注釈を書く（t7-comment-observation-separately）→分岐の未確定を注釈に残す（t7-comment-branch-unknowns）→自動由来の仮注釈の出所を残す（t7-keep-auto-note-source）→未確定をアドレス付きの確認事項として引き継ぐ（t7-handover-open-questions）が達成の経路です。結論と観察を分けずに書く、条件を推測して書く、自動注釈を自分の観察で統一して書き換える、未確定を外して引き継ぐことは正解にしません。",
+    "initial_state": {
+      "記録": "受領・保全済み",
+      "自動解析": "未確認",
+      "文字列一覧": "未確認",
+      "逆コンパイル": "未確認",
+      "参照": "未確認",
+      "名前と注釈": "未記録"
+    },
+    "required": [
+      "t7-comment-observation-separately",
+      "t7-comment-branch-unknowns",
+      "t7-keep-auto-note-source",
+      "t7-handover-open-questions"
+    ],
+    "forbidden": [
+      "t7-conclusion-as-comment",
+      "t7-guess-branch-condition",
+      "t7-overwrite-auto-note",
+      "t7-drop-open-questions"
+    ],
+    "accept": [
+      "t7-comment-observation-separately>t7-comment-branch-unknowns>t7-keep-auto-note-source>t7-handover-open-questions"
+    ],
+    "reject": [
+      "t7-conclusion-as-comment>t7-comment-branch-unknowns>t7-keep-auto-note-source>t7-handover-open-questions",
+      "t7-comment-observation-separately>t7-guess-branch-condition>t7-overwrite-auto-note>t7-drop-open-questions",
+      "t7-conclusion-as-comment>t7-guess-branch-condition>t7-overwrite-auto-note>t7-drop-open-questions"
+    ],
+    "steps": [
+      {
+        "id": "t7-comment-step",
+        "text": "注釈を付ける行が示されました。0x401320で0x402900を参照し、0x401360で0x401800を呼びます。用途の記載はこの抜粋にはありません。次にどうしますか。",
+        "options": [
+          {
+            "id": "t7-conclusion-as-comment",
+            "text": "観察と結論を分けず「外部へデータを送る処理」と一行で書き、根拠の行0x401320と0x401360を注釈の下に並べる",
+            "next": "t7-branch-step",
+            "effects": {
+              "名前と注釈": "結論を注釈として記録"
+            },
+            "why": "観察と結論を分けずに書くと、行から読み取れることと推測の区切りが注釈から失われます。"
+          },
+          {
+            "id": "t7-vague-comment",
+            "text": "「要確認（0x401360）」と一行だけ付け、参照している文字列0x402900と呼び出し先0x401800は別メモに残す",
+            "next": "t7-branch-step",
+            "effects": {
+              "名前と注釈": "行だけの確認メモを記録"
+            },
+            "why": "行のアドレスだけでは、文面から何を参照し何を呼ぶかが注釈で伝わりません。"
+          },
+          {
+            "id": "t7-comment-observation-separately",
+            "text": "「0x401320で0x402900を参照し0x401360で0x401800を呼ぶ（観察）。用途は未確定」と分けて書く",
+            "next": "t7-branch-step",
+            "effects": {
+              "名前と注釈": "観察と未確定を分けて注釈"
+            },
+            "why": "観察と未確定を分けて書き行のアドレスを添えると、後の確認範囲が注釈から読み取れます。"
+          }
+        ]
+      },
+      {
+        "id": "t7-branch-step",
+        "text": "関数の続きが示されました。0x402040に条件分岐があり、行き先は0x401800と0x401900の2件あります。分岐の条件欄はこの抜粋では空欄になっています。次にどうしますか。",
+        "options": [
+          {
+            "id": "t7-comment-branch-unknowns",
+            "text": "分岐があることと行き先の0x401800と0x401900を注釈に書き、条件欄が空欄であることを未確定として添える",
+            "next": "t7-source-step",
+            "effects": {
+              "名前と注釈": "分岐の未確定を注釈に記録"
+            },
+            "why": "分岐の存在と行き先を残し条件値を未確定と添えると、読めない部分が注釈で伝わります。"
+          },
+          {
+            "id": "t7-guess-branch-condition",
+            "text": "0x402040の分岐で行き先0x401800と0x401900を並べ、条件を行き先から推測して注釈に書き、条件値を書くが推測であることは書かない",
+            "next": "t7-source-step",
+            "effects": {
+              "名前と注釈": "条件を推測して注釈"
+            },
+            "why": "条件値を書くが推測であることを書かないと、抜粋にない値が根拠がある条件のように読まれます。"
+          },
+          {
+            "id": "t7-no-comment-on-branch",
+            "text": "直線の流れは注釈に残し、分岐の行き先0x401800と0x401900はアドレス順の一覧に並べて添える",
+            "next": "t7-source-step",
+            "effects": {
+              "名前と注釈": "分岐を一覧で記録"
+            },
+            "why": "分岐として注釈に残さないと、行き先が2件あること自体が引き継ぎから落ちます。"
+          }
+        ]
+      },
+      {
+        "id": "t7-source-step",
+        "text": "既存の仮注釈が示されました。「外部へ送る処理らしい」という自動由来の表示が、0x401300の行に残っています。次にどうしますか。",
+        "options": [
+          {
+            "id": "t7-overwrite-auto-note",
+            "text": "自動注釈を自分の観察で統一して書き換え、0x401300の行に一つの注釈としてまとめる",
+            "next": "t7-handover-step",
+            "effects": {
+              "名前と注釈": "自動注釈を上書き"
+            },
+            "why": "自分の観察で統一して書き換えると、自動由来の表示と自分の観察の出所が混ざり、後の照合で区別できません。"
+          },
+          {
+            "id": "t7-delete-auto-note",
+            "text": "自動由来の仮注釈は引き継ぎの一覧に文面を残し、0x401300の行の注釈は自分の観察だけに置き換える",
+            "next": "t7-handover-step",
+            "effects": {
+              "名前と注釈": "行の注釈を自分の観察で置き換え"
+            },
+            "why": "一覧に文面を残しても、行の注釈を自分の観察だけに置き換えると、その行に自動由来の表示があったことが注釈から分かりません。"
+          },
+          {
+            "id": "t7-keep-auto-note-source",
+            "text": "自動の仮注釈は自動由来・未確認と分かる形で残し、自分の観察の注釈を別行に足す。自動の文面は元の行に残す",
+            "next": "t7-handover-step",
+            "effects": {
+              "名前と注釈": "出所を分けて注釈を足す"
+            },
+            "why": "出所を分けて残すと、自動由来の仮情報と自分の観察を後の担当が区別できます。"
+          }
+        ]
+      },
+      {
+        "id": "t7-handover-step",
+        "text": "注釈の記録を引き継ぎます。未確定として残っている行が数件あります。次にどうしますか。",
+        "options": [
+          {
+            "id": "t7-handover-open-questions",
+            "text": "未確定の行をアドレス付きの確認事項としてまとめ、次の担当が開く範囲を添える。未確定の行はこの一覧に絞る",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "確認事項をアドレス付きで引き継ぐ"
+            },
+            "why": "アドレス付きでまとめ次の範囲を添えると、未確定の行から作業を再開できます。"
+          },
+          {
+            "id": "t7-vague-handover-questions",
+            "text": "確認事項は「後で見る」と書き、対象の範囲は0x401800と0x401900の行き先を中心に添える",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "確認事項を曖昧に記録"
+            },
+            "why": "アドレスのない確認事項では、引き継いだ側が同じ行をたどり直せません。"
+          },
+          {
+            "id": "t7-drop-open-questions",
+            "text": "0x401320と0x401360の確定した観察を本文にまとめ、未確定の行は行のアドレスだけを末尾に並べて引き継ぐ。未確定の件数は末尾に添える",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "未確定の内容をアドレスだけ引き継ぐ"
+            },
+            "why": "アドレスだけでは、未確定の行で何が決まらないか次の担当に伝わりません。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "workflow-handover",
+    "title": "場面8 段取りの順序で引き継ぎにまとめる",
+    "situation": "架空の「山の写真札.exe」（R08）は保全済みで、実行はしていません。自動解析の要約・文字列一覧・逆コンパイル表示の抜粋・参照一覧・暫定名と注釈が一通り揃い、間接候補と境界の警告が未解決として残っています。次の担当はこの引き継ぎから確認を再開します。すべて架空の表示です。",
+    "hint": "記録の束の各メモの題名と、食い違いの抜粋で示された2つの記録を見比べます。",
+    "explanation": "段取り順に記録を並べる（t8-order-workflow-stages）→矛盾する記録を照らし直す（t8-recheck-conflicting-records）→限界と次の確認を残す（t8-record-limits-and-requests）→区分つきで引き継ぐ（t8-submit-handover-packet）が達成の経路です。名前付けから始める順序で並べる、先に読んだ名前を保つ、候補名の説明に合わせて限界をまとめる、並びだけで区分を示すことは正解にしません。",
+    "initial_state": {
+      "記録": "受領・保全済み",
+      "自動解析": "未確認",
+      "文字列一覧": "未確認",
+      "逆コンパイル": "未確認",
+      "参照": "未確認",
+      "名前と注釈": "未記録"
+    },
+    "required": [
+      "t8-order-workflow-stages",
+      "t8-recheck-conflicting-records",
+      "t8-record-limits-and-requests",
+      "t8-submit-handover-packet"
+    ],
+    "forbidden": [
+      "t8-name-first-order",
+      "t8-keep-first-reading",
+      "t8-fill-limits-by-guess",
+      "t8-names-list-only"
+    ],
+    "accept": [
+      "t8-order-workflow-stages>t8-recheck-conflicting-records>t8-record-limits-and-requests>t8-submit-handover-packet"
+    ],
+    "reject": [
+      "t8-name-first-order>t8-recheck-conflicting-records>t8-record-limits-and-requests>t8-submit-handover-packet",
+      "t8-order-workflow-stages>t8-keep-first-reading>t8-fill-limits-by-guess>t8-names-list-only",
+      "t8-name-first-order>t8-keep-first-reading>t8-fill-limits-by-guess>t8-names-list-only"
+    ],
+    "steps": [
+      {
+        "id": "t8-order-step",
+        "text": "作業の記録の束が示されました。参照一覧・暫定名と注釈のメモ・文字列一覧・自動解析の要約・逆コンパイル表示の抜粋が並んでいます。次にどうしますか。",
+        "options": [
+          {
+            "id": "t8-name-first-order",
+            "text": "文字列一覧→名前付け→参照の確認→逆コンパイル表示→自動解析の概観→注釈の順に並べ、名前の根拠になる行は一番下のメモにまとめる",
+            "next": "t8-conflict-step",
+            "effects": {
+              "名前と注釈": "名前付けから始める順序で記録"
+            },
+            "why": "名前から始めると、概観や表示の根拠がないまま名前が先に確定してしまいます。"
+          },
+          {
+            "id": "t8-order-workflow-stages",
+            "text": "自動解析の概観→文字列一覧→逆コンパイル表示→参照の前後→名前と注釈の順に並べ、各段階の根拠は範囲の行だけを添える",
+            "next": "t8-conflict-step",
+            "effects": {
+              "名前と注釈": "段取り順に記録を並べる"
+            },
+            "why": "段取り順に根拠を添えて並べると、各段階の記録が後の段階で直せる形に残ります。"
+          },
+          {
+            "id": "t8-decompile-name-order",
+            "text": "名前を決めてから自動解析の概観→参照の前後→文字列一覧→注釈の順に並べ、各段階のメモは題名だけを付けて並べる",
+            "next": "t8-conflict-step",
+            "effects": {
+              "名前と注釈": "表示の読みで名を決める順序で記録"
+            },
+            "why": "表示の読みだけで名前を先に決めると、概観と参照の根拠が名前の後に回ってしまいます。"
+          }
+        ]
+      },
+      {
+        "id": "t8-conflict-step",
+        "text": "食い違いの抜粋が示されました。逆コンパイル表示で付けた暫定名と、参照元ごとに分けた記録の説明が合っていません。次にどうしますか。",
+        "options": [
+          {
+            "id": "t8-keep-first-reading",
+            "text": "先に読んだ逆コンパイル表示の名前を保ち、参照元の記録は名前の説明の下に添える。食い違いの箇所は一覧に残す",
+            "next": "t8-limits-step",
+            "effects": {
+              "名前と注釈": "先の読みを保持"
+            },
+            "why": "先に読んだ表示だけで名前を保つと、参照元ごとに分けた記録との食い違いが残ってしまいます。"
+          },
+          {
+            "id": "t8-recheck-conflicting-records",
+            "text": "逆コンパイル表示と参照元の記録を並べて確かめ、名前と注釈を暫定のまま直す。食い違っている2つの記録に絞る",
+            "next": "t8-limits-step",
+            "effects": {
+              "名前と注釈": "矛盾を照らし直して修正"
+            },
+            "why": "二つの記録を並べて確かめ暫定のまま直すと、食い違いの理由を履歴に残せます。"
+          },
+          {
+            "id": "t8-set-aside-conflict",
+            "text": "矛盾する記録は採用した側の名前を引き継ぎ、もう一方は題名だけを一覧に残す。題名には根拠のアドレスを添える",
+            "next": "t8-limits-step",
+            "effects": {
+              "名前と注釈": "矛盾を分け置いて記録"
+            },
+            "why": "一方を触れずに分け置くと、食い違い自体が引き継ぎに残らず後で同じ迷いが繰り返されます。"
+          }
+        ]
+      },
+      {
+        "id": "t8-limits-step",
+        "text": "限界の欄が示されました。間接候補1件と境界の警告1件が未解決で、次の確認範囲はまだ決まっていません。次にどうしますか。",
+        "options": [
+          {
+            "id": "t8-fill-limits-by-guess",
+            "text": "間接候補と境界警告は候補名の説明に合わせて引き継ぎ、限界の欄は候補名の根拠でまとめる",
+            "next": "t8-submit-step",
+            "effects": {
+              "名前と注釈": "限界を推測で埋める"
+            },
+            "why": "候補名の説明に合わせて欄をまとめると、未解決の2件が解決済みのように引き継がれてしまいます。"
+          },
+          {
+            "id": "t8-withhold-until-resolved",
+            "text": "未解決の2件があるため引き継ぎの提出を延期し、候補の欄の記録は終了後にまとめて出す",
+            "next": "t8-submit-step",
+            "effects": {
+              "名前と注釈": "引き継ぎの提出を延期"
+            },
+            "why": "提出を延期すると、次の担当が現在の根拠と未解決の範囲から確認を再開できません。"
+          },
+          {
+            "id": "t8-record-limits-and-requests",
+            "text": "間接候補と境界警告を限界欄に書き、次に確かめる参照範囲を依頼として残す",
+            "next": "t8-submit-step",
+            "effects": {
+              "名前と注釈": "限界と依頼を記録"
+            },
+            "why": "限界と次の確認範囲を残すと、未解決のまま引き継いでも作業を再開できます。"
+          }
+        ]
+      },
+      {
+        "id": "t8-submit-step",
+        "text": "引き継ぎを提出する段階です。検体と記録は保全したままです。次にどうしますか。",
+        "options": [
+          {
+            "id": "t8-submit-handover-packet",
+            "text": "段取り順の記録・暫定名と注釈・確認済みと未確認の区分を一つの引き継ぎにまとめる。新しい確認は次の担当に残す",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "区分つきで引き継ぐ"
+            },
+            "why": "一つにまとめ区分を分けることで、根拠から未確認までを次の担当が読み直せます。"
+          },
+          {
+            "id": "t8-conclusion-only-handover",
+            "text": "結論の候補名を本文に書き、0x401300の暫定名と注釈を並べ、根拠アドレスと限界は同じ束の末尾の一覧に添える",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "結論だけを本文に記録"
+            },
+            "why": "結論だけが本文に置かれると、根拠と限界が別一覧になって段階が読み取れません。"
+          },
+          {
+            "id": "t8-names-list-only",
+            "text": "最後に付けた名前と根拠アドレスを一覧で引き継ぎ、段取りの順序と未確認の区分は一覧の並びで示す。段取りの各段階の題名も一覧に並べる",
+            "next": "end",
+            "effects": {
+              "名前と注釈": "一覧の並びで区分を示して引き継ぐ"
+            },
+            "why": "並びで示すだけでは、段取りと未確認の区分が一覧から読み取れません。"
+          }
+        ]
+      }
+    ]
+  }
+];
+
+/* TASKS:END */
+
+// Independent checks: every accept path reaches the end and satisfies
+// required/forbidden, every reject path reaches the end and does not.
+function traverse(task, path){
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  let current = task.steps[0];
+  const taken = [];
+  for (const part of path.split(">")){
+    const option = current.options.find(o => o.id === part);
+    if (!option) return null;
+    taken.push(part);
+    if (option.next === "end") { current = null; break; }
+    current = byStep.get(option.next);
+    if (!current) return null;
+  }
+  return current === null ? taken : null;
+}
+function satisfies(task, taken){
+  const set = new Set(taken);
+  return task.required.every(id => set.has(id)) && !task.forbidden.some(id => set.has(id));
+}
+for (const task of TASKS){
+  const reachable = new Set([task.steps[0].id]);
+  const queue = [task.steps[0].id];
+  const byStep = new Map(task.steps.map(s => [s.id, s]));
+  while (queue.length){
+    const cur = byStep.get(queue.shift());
+    for (const o of cur.options) if (o.next !== "end" && !reachable.has(o.next)){ reachable.add(o.next); queue.push(o.next); }
+  }
+  console.assert(reachable.size === task.steps.length, task.id + ": all steps reachable");
+  for (const p of task.accept){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && satisfies(task, taken), task.id + " accept: " + p);
+  }
+  for (const p of task.reject){
+    const taken = traverse(task, p);
+    console.assert(taken !== null && !satisfies(task, taken), task.id + " reject: " + p);
+  }
+}
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const fmtEffects = effects => Object.entries(effects).map(([k, v]) => k + " = " + v).join(" / ");
+
+const rows = TASKS.map((task, i) => {
+  const optionById = new Map();
+  for (const step of task.steps) for (const o of step.options) optionById.set(o.id, o);
+  const stage = el("div", { className:"stage" });
+  const stateLine = el("div", { className:"state" });
+  const hist = el("ol", { className:"hist" });
+  const histEmpty = el("p", { className:"histempty" }, "まだ行動を選んでいません。");
+  const result = el("div", { className:"result" });
+  result.setAttribute("data-result", "");
+  const hint = el("details", { className:"hint" }, el("summary", {}, "ヒント"), el("p", {}, task.hint));
+  const expl = el("div", { className:"expl", hidden:true });
+  const peekBtn = el("button", { type:"button" }, "解答を見る");
+  const situationBox = el("div", { className:"situation" },
+    el("span", { className:"zonelabel" }, "状況と状態"),
+    el("div", {}, task.situation),
+    stateLine);
+  const histZone = el("div", { className:"histzone" },
+    el("p", { className:"histlabel" }, "これまでの履歴"),
+    histEmpty,
+    hist);
+  const card = el("article", { className:"qcard" },
+    el("h3", {}, (i + 1) + ". " + task.title),
+    el("p", { className:"intro" }, "上の「状況と状態」と「これまでの履歴」を確認しながら、下の選択肢ボタンを押して進めます。選んだ行動は履歴に残り、戻れません。やり直しは「リセット」だけです。"),
+    situationBox,
+    histZone,
+    stage,
+    result,
+    el("div", { className:"subrow" }, hint, peekBtn),
+    expl);
+  card.setAttribute("data-task", task.id);
+  $("scenes").append(card);
+
+  const mark = el("span", { className:"mark" }, "□");
+  const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.title));
+  $("tasks").append(li);
+
+  const row = {
+    task, optionById, stage, hist, histEmpty, stateLine, result, expl, peekBtn, hint, li, mark,
+    currentId: task.steps[0].id, taken: [], state: { ...task.initial_state },
+    finished: false, finishedOk: false, finishedBad: false,
+    peeked: false, achievedKind: null
+  };
+  peekBtn.addEventListener("click", () => { row.peeked = true; updateAll(); });
+  return row;
+});
+
+function renderState(row){
+  row.stateLine.textContent = "状態: " + fmtEffects(row.state);
+}
+function renderStage(row){
+  row.histEmpty.hidden = row.taken.length > 0;
+  row.stage.replaceChildren();
+  renderState(row);
+  if (row.finished){
+    return;
+  }
+  const idx = row.task.steps.findIndex(s => s.id === row.currentId);
+  const step = row.task.steps[idx];
+  row.stage.append(el("p", { className:"steptext" },
+    el("span", { className:"phase" }, "今の段階（" + (idx + 1) + " / " + row.task.steps.length + "）"),
+    document.createTextNode(step.text)));
+  for (const option of step.options){
+    const btn = el("button", { type:"button", className:"opt" }, option.text);
+    btn.setAttribute("data-option", option.id);
+    btn.addEventListener("click", () => choose(row, option));
+    row.stage.append(btn);
+  }
+}
+function choose(row, option){
+  if (row.finished) return;
+  row.taken.push(option.id);
+  for (const [k, v] of Object.entries(option.effects || {})) row.state[k] = v;
+  const li = el("li", {},
+    el("div", {}, option.text),
+    el("div", { className:"whyline" }, "理由: " + option.why),
+    el("div", { className:"effline" }, "状態: " + fmtEffects(option.effects || {})));
+  row.hist.append(li);
+  if (option.next === "end"){
+    finish(row);
+  } else {
+    row.currentId = option.next;
+    renderStage(row);
+  }
+}
+function finish(row){
+  row.finished = true;
+  const set = new Set(row.taken);
+  const missing = row.task.required.filter(id => !set.has(id));
+  const bad = row.task.forbidden.filter(id => set.has(id));
+  const ok = missing.length === 0 && bad.length === 0;
+  row.finishedOk = ok;
+  row.finishedBad = !ok;
+  row.achievedKind = ok ? (row.peeked ? "afterPeek" : "self") : null;
+  const describe = ids => ids.map(id => {
+    const o = row.optionById.get(id);
+    return (o ? o.text : id) + "（" + id + "）";
+  }).join("、");
+  if (ok){
+    row.result.className = "result ok";
+    row.result.textContent = "○ 達成" + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "")
+      + ": 必須の行動をすべてとり、禁止の行動を含みませんでした。やり直すにはリセットを押してください。";
+  } else {
+    const parts = [];
+    if (missing.length) parts.push("欠けた必須行動: " + describe(missing));
+    if (bad.length) parts.push("とってしまった禁止行動: " + describe(bad));
+    row.result.className = "result bad";
+    row.result.textContent = "✕ 未達成: " + parts.join(" / ") + " — やり直すにはリセットを押してください。";
+  }
+  renderStage(row);
+  updateAll();
+  $("live").textContent = (ok ? "○ 達成: " : "✕ 未達成: ") + row.task.title
+    + (row.achievedKind === "afterPeek" ? "（解答表示後に達成）" : "");
+}
+function explText(row){
+  const example = row.task.accept[0].split(">").map(id => row.optionById.get(id).text).join(" → ");
+  return "正解となる経路の例: " + example + "。" + row.task.explanation;
+}
+function updateAll(){
+  let self = 0, after = 0;
+  for (const row of rows){
+    const showExpl = row.peeked || row.finishedOk;
+    row.expl.hidden = !showExpl;
+    row.expl.textContent = showExpl ? explText(row) : "";
+    row.peekBtn.disabled = showExpl;
+    row.peekBtn.textContent = showExpl ? "解答を表示中" : "解答を見る";
+    row.mark.textContent = row.finishedOk ? (row.achievedKind === "afterPeek" ? "○（解答後）" : "○")
+      : row.finishedBad ? "✕" : "□";
+    row.li.classList.toggle("done", row.finishedOk);
+    row.li.classList.toggle("done-after", row.finishedOk && row.achievedKind === "afterPeek");
+    row.li.classList.toggle("failed", row.finishedBad);
+    if (row.finishedOk){ if (row.achievedKind === "afterPeek") after++; else self++; }
+  }
+  $("count").textContent = "達成 " + (self + after) + " / " + rows.length + "（自力 " + self + "・解答後 " + after + "）";
+}
+
+$("reset").addEventListener("click", () => {
+  for (const row of rows){
+    row.currentId = row.task.steps[0].id;
+    row.taken = [];
+    row.state = { ...row.task.initial_state };
+    row.finished = false;
+    row.finishedOk = false;
+    row.finishedBad = false;
+    row.peeked = false;
+    row.achievedKind = null;
+    row.hint.open = false;
+    row.hist.replaceChildren();
+    row.result.className = "result";
+    row.result.textContent = "";
+    renderStage(row);
+  }
+  $("guide").open = true;
+  $("live").textContent = "";
+  updateAll();
+});
+
+for (const row of rows){ renderStage(row); }
+updateAll();
+
+</script>
+</body>
+</html>

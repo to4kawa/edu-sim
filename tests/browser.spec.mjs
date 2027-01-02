@@ -494,7 +494,7 @@ for (const entry of catalog) {
 }
 
 // The top page fetches catalog.jsonl, which browsers refuse on file://
-// (see README: serve the top page over HTTP). Its lessons are the
+// (see CONTRIBUTING.md: serve the top page over HTTP). Its lessons are the
 // file://-openable part, tested above; here only the layout at 375px and
 // freedom from uncaught exceptions are checked on file://.
 test.describe('(top)', () => {

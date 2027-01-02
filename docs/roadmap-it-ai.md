@@ -1277,7 +1277,7 @@ flowchart TD
 
 ## 参考：前提資料と公式ページ
 
-- 前提資料：`../README.md`、`../common-spec.yaml`、`../catalog.jsonl`、`../site/tracks.json`、`../site/courses.json`、[`fe-curriculum.md`](./fe-curriculum.md)、`./proposals/*.yaml`
+- 前提資料：`../README.md`、`../CONTRIBUTING.md`、`../common-spec.yaml`、`../catalog.jsonl`、`../site/tracks.json`、`../site/courses.json`、[`fe-curriculum.md`](./fe-curriculum.md)、`./proposals/*.yaml`
 - 公式ページ（前回確認済みの URL のみ。再確認の日付は 2026-12-31）：
   - IPA デジタルスキル標準（DSS）：https://www.ipa.go.jp/jinzai/skill-standard/dss/index.html
   - DXリテラシー標準（DSS-L）概要：https://www.ipa.go.jp/jinzai/skill-standard/dss/about_dss-l.html

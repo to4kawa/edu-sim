@@ -531,6 +531,63 @@ function checkLesson(item, html, where) {
     }
   }
 
+  function checkOrderTask(task, label) {
+    const ids = new Set();
+    if (!Array.isArray(task.items) || task.items.length < 2) {
+      error(where, label + " の items は 2 つ以上の項目の配列にしてください: " + show(task.items));
+    } else {
+      task.items.forEach((item, itemIndex) => {
+        const itemLabel = label + " items[" + itemIndex + "]";
+        if (!isMap(item)) {
+          error(where, itemLabel + " はマップにしてください");
+          return;
+        }
+        if (!isText(item.id)) {
+          error(where, itemLabel + " の id は空でない文字列にしてください: " + show(item.id));
+        } else if (ids.has(item.id)) {
+          error(where, itemLabel + " の id が重複しています: " + item.id);
+        } else {
+          ids.add(item.id);
+        }
+        if (!isText(item.text)) {
+          error(where, itemLabel + " の text は空でない文字列にしてください: " + show(item.text));
+        }
+      });
+    }
+    const isPermutation = parts => Array.isArray(parts) && ids.size > 0 && parts.length === ids.size
+      && parts.every(id => ids.has(id)) && new Set(parts).size === parts.length;
+    if (!isPermutation(task.initial)) {
+      error(where, label + " の initial は items の id の並び替えにしてください: " + show(task.initial));
+    }
+    const acceptFirst = Array.isArray(task.accept) && task.accept.length === 1 ? task.accept[0] : null;
+    if (acceptFirst === null) {
+      error(where, label + " の accept は正解順を 1 つにしてください: " + show(task.accept));
+    } else {
+      const acceptOrder = acceptFirst.split(">");
+      if (!isPermutation(acceptOrder)) {
+        error(where, label + " の accept は items の id の並び替えにしてください: " + show(acceptFirst));
+      } else {
+        if (Array.isArray(task.items) && acceptOrder.join(">") !== task.items.map(item => item && item.id).join(">")) {
+          error(where, label + " の accept は items の順序と一致させてください: " + show(acceptFirst));
+        }
+        if (isPermutation(task.initial) && task.initial.join(">") === acceptFirst) {
+          error(where, label + " の initial は正解順と異なる順序にしてください: " + show(task.initial));
+        }
+      }
+    }
+    if (Array.isArray(task.reject)) {
+      task.reject.forEach((answer, answerIndex) => {
+        const answerLabel = label + " の reject[" + answerIndex + "]";
+        const parts = typeof answer === "string" ? answer.split(">") : [];
+        if (!isPermutation(parts)) {
+          error(where, answerLabel + " は items の id の並び替えにしてください: " + show(answer));
+        } else if (acceptFirst !== null && answer === acceptFirst) {
+          error(where, answerLabel + " は正解順と異なる誤順にしてください: " + show(answer));
+        }
+      });
+    }
+  }
+
   function checkScenarioTask(task, label) {
     const stepById = new Map();
     const optionById = new Map(); // 選択肢 id -> {stepId, option}
@@ -732,8 +789,8 @@ function checkLesson(item, html, where) {
     } else {
       taskIds.add(task.id);
     }
-    if (task.type !== "value" && task.type !== "command" && task.type !== "choice" && task.type !== "scenario") {
-      error(where, label + " の type は value か command か choice か scenario にしてください: " + show(task.type));
+    if (task.type !== "value" && task.type !== "command" && task.type !== "choice" && task.type !== "scenario" && task.type !== "order") {
+      error(where, label + " の type は value か command か choice か scenario か order にしてください: " + show(task.type));
     }
     for (const key of ["accept", "reject"]) {
       const answers = task[key];
@@ -743,6 +800,7 @@ function checkLesson(item, html, where) {
     }
     if (task.type === "choice") checkChoiceTask(task, label);
     else if (task.type === "scenario") checkScenarioTask(task, label);
+    else if (task.type === "order") checkOrderTask(task, label);
   });
 }
 

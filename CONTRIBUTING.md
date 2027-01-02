@@ -8,7 +8,7 @@
 .
 ├── lessons/<id>/        教材のソース（index.html と spec.yaml）。1 教材 = 1 フォルダ
 ├── functions/           問い合わせフォームの受け口（Cloudflare Pages Functions。docs/contact-form.md 参照）
-├── shared/              教材へ書き写す共通部品（choice.js・choice-css.css・scenario.js・minipy.js）。scripts/sync-shared.mjs で同期する
+├── shared/              教材へ書き写す共通部品（choice.js・choice-css.css・scenario.js・order.js・order-css.css・minipy.js）。scripts/sync-shared.mjs で同期する
 ├── site/                トップサイトのソース（index.html / 404.html / tracks.json / courses.json / favicon.ico）
 ├── catalog.jsonl        教材の一覧（1 行 = 1 教材）。公開 URL の <id>/index.html はここで決まる
 ├── common-spec.yaml     教材が従う共通の決まり（作り方の正）
@@ -53,7 +53,7 @@
 
 決まりは `common-spec.yaml` が正です。各教材は `lessons/<id>/index.html`（単一 HTML、外部依存なし、100KB 以下）と `lessons/<id>/spec.yaml`（`schema: sim-spec/v1`）で構成し、`spec.yaml` から HTML を再生成できる形にします。同じ型の既存教材（例：`lessons/subnet/` は value 型、`lessons/splunk/` は command 型）を作り方の手本にしてください。
 
-問題の型は 4 つあります（`spec.yaml` の各タスクの `type`。決まりは `common-spec.yaml` の `spec_fields`・`answering`・`dom` が正）。HTML では各タスクの容器に `data-task="<id>"`、判定結果の要素に `data-result` を付け、ブラウザテストはその形で操作します。
+問題の型は 5 つあります（`spec.yaml` の各タスクの `type`。決まりは `common-spec.yaml` の `spec_fields`・`answering`・`dom` が正）。HTML では各タスクの容器に `data-task="<id>"`、判定結果の要素に `data-result` を付け、ブラウザテストはその形で操作します。
 
 | 型 | 答え方 | `accept` / `reject` |
 | --- | --- | --- |
@@ -61,14 +61,16 @@
 | `command` | コマンドや式を実行 | 実行する文字列 |
 | `choice` | 選択肢を選んで「回答」ボタンで判定 | 正解・不正解の選び方。複数選択は `"a,c"` のように key をカンマ区切りで 1 要素にし、順不同で判定します |
 | `scenario` | 場面を順に進めます（途中で戻れず、進めた経路は履歴として画面に残ります） | 正解・不正解の経路（選択肢 id を `>` でつないだ文字列）。`required` をすべて含み `forbidden` を含まない経路が「○ 達成」、そうでなければ「✕ 未達成」です |
+| `order` | 項目を上下ボタンで並べ替えて「回答」ボタンで判定 | 正解・不正解の順（項目 id を `>` でつないだ文字列）。`accept` は 1 つだけです |
 
 - `choice` の欄: `choices`（各要素は `key`（a〜の英字）・`text`・理由の `why`）、`multiple`（true/false）。不正解のときは、選んだ選択肢ごとに `why` を 1 行出します。`multiple` が false のとき `accept` は 1 要素・key 1 つだけです。
 - `scenario` の欄: `steps`（各段階の `id`・状況文の `text`・`options`。選択肢ごとに `next`（次の段階の id か `end`）・状態変化の `effects`（影響範囲・復旧・証拠保全などの数値や真偽）・`why`）、`required`（最後までに必ずとる行動の選択肢 id）、`forbidden`（とってはいけない行動の id）。選べる要素は `data-choice="<key>"`（choice）と `data-option="<id>"`（scenario）で示します。未達成のときは、欠けた必須行動ととってしまった禁止行動を文字で出します。
-- どちらの型も、未選択・未回答では判定せず、ヒントは最初閉じて答えを書かず、正解と解説は正解したあとか「解答を見る」を押したときに出します。`role="status"` はページに 1 か所だけです。
+- `order` の欄: `items`（各要素は `id`・`text`、正解の順に書く）、`initial`（最初に表示する順）。移動ボタンは `data-move`、項目は `data-item` で示します。不正解のときは正しい順序と違う位置を文字で出します。
+- どの型も、未選択・未回答では判定せず、ヒントは最初閉じて答えを書かず、正解と解説は正解したあとか「解答を見る」を押したときに出します。`role="status"` はページに 1 か所だけです。
 
 共通部品: `choice` 型の判定と表示は `shared/choice.js` が正です。教材の `<script>` に `TASKS` と `UI`（資料の見出し `material`、選択欄の説明 `single` / `multi`）を定義し、その後ろに `/* shared:choice begin */` と `/* shared:end */` の 2 行を置いて `node scripts/sync-shared.mjs` を実行すると中身が書き込まれます。HTML は 1 ファイルのまま単独で動きます。目印の間は手で直さず、共通部品を直して同期し、使っている教材の版を上げてください（`npm run check` が食い違いを検出します）。今使っているのは <!-- counts:choice:start -->198本<!-- counts:choice:end -->です。
 共通部品: `choice` 型の判定と表示は `shared/choice.js` が正です。教材の `<script>` に `TASKS` と `UI`（資料の見出し `material`、選択欄の説明 `single` / `multi`）を定義し、その後ろに `/* shared:choice begin */` と `/* shared:end */` の 2 行を置いて `node scripts/sync-shared.mjs` を実行すると中身が書き込まれます。`choice` 型の共通スタイルは `shared/choice-css.css` が正です（教材の `<style>` に `/* shared:choice-css begin */` と `/* shared:end */` の目印を置き、同じ手順で同期します。今使っているのは <!-- counts:choice-css:start -->140本<!-- counts:choice-css:end -->です）。HTML は 1 ファイルのまま単独で動きます。目印の間は手で直さず、共通部品を直して同期し、使っている教材の版を上げてください（`npm run check` が食い違いを検出します）。今使っているのは <!-- counts:choice:start -->85本<!-- counts:choice:end -->です。
-共通部品: `choice` 型の判定と表示は `shared/choice.js` が正です。教材の `<script>` に `TASKS` と `UI`（資料の見出し `material`、選択欄の説明 `single` / `multi`）を定義し、その後ろに `/* shared:choice begin */` と `/* shared:end */` の 2 行を置いて `node scripts/sync-shared.mjs` を実行すると中身が書き込まれます。`scenario` 型の判定と表示も同じ手順で `shared/scenario.js` が正です（教材側で `TASKS`（steps・initial_state・required・forbidden・accept・reject）を定義し、`/* shared:scenario begin */` と `/* shared:end */` の目印を置きます。今使っているのは <!-- counts:scenario:start -->21本<!-- counts:scenario:end -->です）。HTML は 1 ファイルのまま単独で動きます。目印の間は手で直さず、共通部品を直して同期し、使っている教材の版を上げてください（`npm run check` が食い違いを検出します）。今使っているのは <!-- counts:choice:start -->78本<!-- counts:choice:end -->です。
+共通部品: `choice` 型の判定と表示は `shared/choice.js` が正です。教材の `<script>` に `TASKS` と `UI`（資料の見出し `material`、選択欄の説明 `single` / `multi`）を定義し、その後ろに `/* shared:choice begin */` と `/* shared:end */` の 2 行を置いて `node scripts/sync-shared.mjs` を実行すると中身が書き込まれます。`scenario` 型の判定と表示も同じ手順で `shared/scenario.js` が正です（教材側で `TASKS`（steps・initial_state・required・forbidden・accept・reject）を定義し、`/* shared:scenario begin */` と `/* shared:end */` の目印を置きます。今使っているのは <!-- counts:scenario:start -->21本<!-- counts:scenario:end -->です）。`order` 型の判定と表示も同じ手順で `shared/order.js` が正です（教材側で `TASKS`（items・initial・accept・reject）と `UI`（material）を定義し、`/* shared:order begin */` と `/* shared:end */` の目印を置きます。スタイルは `shared/order-css.css` です。今使っているのは <!-- counts:order:start -->1本<!-- counts:order:end -->です）。HTML は 1 ファイルのまま単独で動きます。目印の間は手で直さず、共通部品を直して同期し、使っている教材の版を上げてください（`npm run check` が食い違いを検出します）。今使っているのは <!-- counts:choice:start -->78本<!-- counts:choice:end -->です。
 
 学習記録サイトとの約束: 別サイトの学習記録が、問題一覧（`#tasks > li`）と達成の印（`done`、解答を見た後は `done-after` も）を読みます。ブラウザテストが教材ごとに確かめます。計算問題を別の数字で解き直せる教材には「別の数字でもう一度」（`#reroll`）があり、手本は `lessons/fe-radix/` です。
 

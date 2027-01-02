@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ELFとPEの読み方: ヘッダとセクションから中身を当てる</title>
+<style>
+  :root{--bg:#0c1016;--panel:#151b24;--panel2:#1d2633;--line:#2c394a;--text:#dce6f2;--dim:#91a0b4;--accent:#65c466;--ok:#4cc38a;--bad:#ff6b6b;--warn:#e3b341;--mono:Consolas,"Courier New",monospace;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Meiryo,sans-serif;font-size:13px;line-height:1.55}
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:15px;margin:0;flex:1 1 auto;min-width:0}
+  button{padding:4px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:5px;cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.55;cursor:default}
+  details.card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:8px 12px;margin:8px 14px 0;min-width:0}
+  summary.g{font-size:12px;color:var(--dim);margin:0 0 6px;font-weight:600;cursor:pointer}
+  .guide ul,.guide2 ul{margin:2px 0 4px;padding-left:18px}
+  .guide li,.guide2 li{margin:2px 0;overflow-wrap:anywhere}
+  .mono{font-family:var(--mono);overflow-wrap:anywhere}
+  #live{background:var(--panel2);border-bottom:1px solid var(--line);color:var(--dim);font-size:12px;min-height:1.6em;padding:4px 14px;margin:0}
+  #live:empty::before{content:"判定結果は各問題の下とここに表示されます"}
+  main{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:10px;padding:10px;align-items:start;max-width:1200px;margin:0 auto}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;min-width:0}
+  .card h2{font-size:12px;color:var(--dim);margin:0 0 8px;font-weight:600}
+  .qcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:10px;min-width:0}
+  .qcard h3{font-size:13px;margin:0 0 8px;font-weight:600;overflow-wrap:anywhere}
+  .material{background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 8px;color:var(--dim);font-family:var(--mono);font-size:12px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+  .choices{border:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .choices legend{font-size:12px;color:var(--dim);padding:0;margin-bottom:2px}
+  .choice{display:flex;gap:8px;align-items:flex-start;background:#0b0f16;border:1px solid var(--line);border-radius:6px;padding:7px 9px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+  .choice:hover{border-color:var(--accent)}
+  .choice:has(input:checked){border-color:var(--accent);background:#16281a;box-shadow:inset 0 0 0 1px var(--accent)}
+  .choice:has(input:checked) .ctext::after{content:"（選択中）";color:var(--accent);font-size:11px;margin-left:6px;white-space:nowrap}
+  .choice:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .choice input{flex:0 0 auto;margin-top:2px;accent-color:var(--accent);width:15px;height:15px}
+  .choice .key{font-family:var(--mono);color:var(--accent);flex:0 0 auto}
+  .choice .ctext{min-width:0}
+  .arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .msg{font-size:12px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+  .whybox{font-size:12px;color:var(--bad);margin-top:6px}
+  .whybox:empty{display:none}
+  .whybox p{margin:2px 0;overflow-wrap:anywhere}
+  .subrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:8px}
+  details.hint{flex:1 1 200px;min-width:0}
+  details.hint summary{font-size:12px;color:var(--accent);cursor:pointer}
+  details.hint p{margin:4px 0 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .expl{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+  .expl:empty{display:none}
+  .expl[hidden]{display:none}
+  ul.tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  ul.tasks li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2);overflow-wrap:anywhere}
+  ul.tasks li.done{border-color:var(--ok)}
+  ul.tasks li.done-after{border-color:var(--warn);border-style:dashed}
+  ul.tasks li .mark{font-family:var(--mono);margin-right:4px}
+  ul.tasks li.done .mark{color:var(--ok)}
+  ul.tasks li.done-after .mark{color:var(--warn)}
+  details.ref{margin-top:10px}
+  details.ref summary{cursor:pointer}
+  details.ref p{margin:6px 0 0;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  details.ref strong{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>ELFとPEの読み方: ヘッダとセクションから中身を当てる <span data-version="1.0.0" style="font-size:11px;font-weight:400;opacity:.7">v1.0.0</span></h1>
+  <span id="count"></span>
+  <button id="reset" type="button">リセット</button>
+</header>
+<p id="live" role="status" aria-live="polite"></p>
+<details id="guide" class="card guide" open>
+  <summary class="g">はじめに（できるようになること・進め方・解く順番）</summary>
+  <ul>
+    <li>できるようになること: 架空のELFとPEのヘッダ・セクション表の抜粋から、エントリポイントの場所と配置アドレスを読み分けられます。</li>
+    <li>進め方: 各問の資料を読み、選択肢を1つ選んで「回答」を押します。すぐに正誤と理由が出ます。</li>
+    <li>解く順番: 順不同です。ELFの問1〜4のあとPEの問5〜8へ進むのがおすすめです。進捗は保存されず、再読み込みで最初に戻ります。</li>
+  </ul>
+</details>
+<details id="pre" class="card guide2">
+  <summary class="g">前提知識と列の意味・回答の決まり</summary>
+  <ul>
+    <li>前提知識: <span class="mono">intro-file-path</span>（ファイル名と拡張子の読み方）と <span class="mono">fe-radix</span>（16進数の読み方）です。この教材だけでも、各問の資料の数値だけで解けます。</li>
+    <li>資料の値: ファイル名 <span class="mono">sample.alpha</span> / <span class="mono">sample.beta</span>、アドレス、サイズはすべて架空です。実際のバイナリの表示は使っていません。</li>
+    <li>列の意味: ELFでは <span class="mono">sh_addr</span>=メモリ上の仮想アドレス、<span class="mono">sh_offset</span>=ファイル内の位置、<span class="mono">sh_size</span>=セクションの大きさです。PEでは <span class="mono">VirtualAddress</span>=ImageBaseからの相対位置、<span class="mono">VirtualSize</span>=メモリ上での大きさ、<span class="mono">SizeOfRawData</span>=ファイル上の初期化データの大きさ、<span class="mono">PointerToRawData</span>=ファイル内の位置です。</li>
+    <li>回答の決まり: すべて1つ選ぶ問です。選択肢を1つ選んで「回答」ボタンを押します。何も選んでいないときは判定しません。選択を書き直すと、その問題の判定は消えます。不正解のときは、選んだ選択肢の理由が1行表示されます。解答を見てから達成した問は、達成数の中で区別して表示します。進捗は保存されません。再読み込みすると最初に戻ります。</li>
+    <li>出典: 項目名と意味は System V ABI の ELF 仕様と Microsoft の PE 仕様に基づきます。詳しい出典は教材の仕様に記録しています。</li>
+  </ul>
+</details>
+<main>
+  <section class="card">
+    <h2>問題（8問。すべて1つ選ぶ問です）</h2>
+    <div id="quiz"></div>
+  </section>
+  <aside class="card">
+    <h2>タスク</h2>
+    <ul class="tasks" id="tasks"></ul>
+    <details class="ref">
+      <summary>列と属性値の早見表</summary>
+      <p><strong>ELF ヘッダ:</strong> <span class="mono">e_entry</span> は最初に制御が移る仮想アドレスです。<span class="mono">e_type</span> の区分は ET_REL=1（再配置可能なオブジェクトファイル）、ET_EXEC=2（実行ファイル）、ET_DYN=3（共有オブジェクトファイル）です。</p>
+      <p><strong>ELF セクション:</strong> SHF_ALLOC の付くセクションでは、範囲は <span class="mono">sh_addr</span> から <span class="mono">sh_size</span> バイトです。型 SHT_NOBITS はファイルに実体を持たない型を表します。属性は SHF_WRITE=0x1、SHF_ALLOC=0x2、SHF_EXECINSTR=0x4 です。資料で使う sh_flags の A は SHF_ALLOC（メモリ上に置かれる）、W は SHF_WRITE（書き込み可）、X は SHF_EXECINSTR（実行可）です。</p>
+      <p><strong>PE ヘッダ:</strong> <span class="mono">AddressOfEntryPoint</span> は ImageBase 相対の位置（RVA）です。<span class="mono">ImageBase</span> は優先配置アドレスです。</p>
+      <p><strong>PE セクション:</strong> 実行イメージでは、範囲は <span class="mono">VirtualAddress</span> から <span class="mono">VirtualSize</span> バイトです。VirtualSize が SizeOfRawData より大きいとき、残りは0で埋められます。Characteristics の属性は 0x20000000=実行可、0x40000000=読み取り可、0x80000000=書き込み可です。</p>
+    </details>
+  </aside>
+</main>
+<script>
+(function(){
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  // Task definitions mirror spec.yaml tasks[] (accept / reject must stay in sync).
+/* TASKS:BEGIN */
+const TASKS = [
+  {
+    "id": "elf-entry-section",
+    "multiple": false,
+    "accept": ["b"],
+    "reject": ["a", "c", "d"],
+    "prompt": "sample.alpha の e_entry が入っているセクションを選ぶ",
+    "material": "架空の ELF ファイル sample.alpha の抜粋です。実際のバイナリの表示ではありません。\ne_entry: 0x401140\n.text   sh_addr=0x401000 sh_size=0x24c sh_flags=AX\n.rodata sh_addr=0x402000 sh_size=0x80 sh_flags=A\n.data   sh_addr=0x403000 sh_size=0x40 sh_flags=WA\n.bss    sh_addr=0x403040 sh_size=0xe0 sh_flags=WA",
+    "hint": "e_entry の値と各セクションの sh_addr・sh_size を比べ、e_entry が入る範囲を探します。sh_offset はファイル内の位置で、アドレスの範囲とは別であることに気を付けます。",
+    "explanation": "正解は b です。e_entry 0x401140 は .text の sh_addr 0x401000 から sh_size 0x24c バイトの範囲（0x401000〜0x40124b）に入っています。.rodata は 0x402000 から、.data は 0x403000 から、.bss は 0x403040 から始まるため、e_entry はどれにも入っていません。",
+    "choices": [
+      { "key": "a", "text": "e_entry は .rodata にあり、開始アドレスはそのデータセクションの範囲内にある", "why": ".rodata のアドレス範囲は 0x402000 からで、e_entry の 0x401140 はその範囲に入りません。" },
+      { "key": "b", "text": "e_entry は .text にあり、開始アドレスはそのコードセクションの範囲内にある", "why": "e_entry は .text のアドレス範囲に入り、.text には実行属性が付いています。" },
+      { "key": "c", "text": "e_entry は .data にあり、開始アドレスはそのデータセクションの範囲内にある", "why": "e_entry は .data のアドレス範囲よりも前で、.data の範囲には入っていません。" },
+      { "key": "d", "text": "e_entry は .bss にあり、開始アドレスはそのデータセクションの範囲内にある", "why": "e_entry は .bss のアドレス範囲よりも前で、.bss の範囲には入っていません。" }
+    ]
+  },
+  {
+    "id": "elf-type-entry",
+    "multiple": false,
+    "accept": ["c"],
+    "reject": ["a", "b", "d"],
+    "prompt": "sample.alpha の表示から言えることとして正しいものを選ぶ",
+    "material": "架空の ELF ファイル sample.alpha のヘッダ抜粋です。実際のバイナリの表示ではありません。\ne_type: 3\ne_entry: .text の sh_addr に 0x140 を足した仮想アドレス\ne_phnum: 9\n.text sh_addr=0x401000 sh_size=0x24c",
+    "hint": "e_type の数値を早見表の区分と合わせ、e_entry が仮想アドレスとして示されているかを見ます。",
+    "explanation": "正解は c です。e_type の数値 3 は ET_DYN の区分で、e_entry は .text の範囲内の仮想アドレス 0x401140 を示しています。a は区分の取り違いで、b は ET_REL と読み違え、e_entry の値も見落としています。d は区分は合っていますが、e_entry をファイル内の位置として読んでいます。",
+    "choices": [
+      { "key": "a", "text": "このファイルは ET_EXEC の実行ファイルで、制御は e_entry が示す仮想アドレスから移る", "why": "e_type は ET_EXEC ではなく ET_DYN（3）で、区分の取り違いです。" },
+      { "key": "b", "text": "このファイルは ET_REL の再配置可能なオブジェクトファイルで、e_entry には開始アドレスを持たない", "why": "e_type は ET_REL ではなく ET_DYN（3）で、e_entry は .text の範囲内の仮想アドレスを示しています。" },
+      { "key": "c", "text": "このファイルは ET_DYN の共有オブジェクトファイルで、制御は e_entry が示す仮想アドレスから移る", "why": "数値 3 は ET_DYN で、e_entry は 0 ではなく仮想アドレスを示しています。" },
+      { "key": "d", "text": "このファイルは ET_DYN の共有オブジェクトファイルで、e_entry はファイル内での開始位置を表す", "why": "区分は合っていますが、e_entry はファイル内の位置ではなく、制御を移す仮想アドレスです。" }
+    ]
+  },
+  {
+    "id": "elf-bss-nobits",
+    "multiple": false,
+    "accept": ["a"],
+    "reject": ["b", "c", "d"],
+    "prompt": "sample.alpha の .bss セクションについて正しいものを選ぶ",
+    "material": "架空の ELF ファイル sample.alpha のセクション抜粋です。実際のバイナリの表示ではありません。\n.data sh_type=SHT_PROGBITS sh_addr=0x403000 sh_offset=0x3000 sh_size=0x40\n.bss  sh_type=SHT_NOBITS sh_addr=0x403040 sh_offset=0x3040 sh_size=0xe0",
+    "hint": "sh_type の欄と、sh_offset・sh_size の関係を見ます。ファイル上にあるかどうかと、メモリ上にあるかどうかを分けます。",
+    "explanation": "正解は a です。.bss の型 SHT_NOBITS はファイルに実体を持たない型を表し、sh_offset はファイル内の概念的な位置を示すだけです。大きさ 0xe0 バイトはメモリ上で 0x403040 から占める範囲です。b は sh_offset と sh_size をファイル上の範囲として読んでいます。c はメモリ上に存在しないものとして扱っています。d はファイルとメモリの大きさが入れ替わっています。",
+    "choices": [
+      { "key": "a", "text": ".bss はファイルに実体を持たず、メモリ上では 0x403040 から 0xe0 バイトを占める", "why": "SHT_NOBITS はファイルに実体を持たない型で、大きさはメモリ上の範囲を表します。" },
+      { "key": "b", "text": ".bss はファイル上で 0x3040 から 0xe0 バイトを占め、メモリにも同じ内容で読み込まれる", "why": "sh_offset と sh_size をファイル上の範囲として読んでいますが、SHT_NOBITS はファイルに実体を持ちません。" },
+      { "key": "c", "text": ".bss はファイルにもメモリにも存在せず、sh_size の 0xe0 はファイル上の長さである", "why": ".bss はメモリ上に存在します。sh_size はファイル上の長さではなく、セクションの大きさです。" },
+      { "key": "d", "text": ".bss はファイル上で 0xe0 バイトを占め、メモリ上では 0 バイトのため読み飛ばされる", "why": "ファイルとメモリの大きさが入れ替わっています。ファイルに実体はなく、メモリ上では 0xe0 バイトを占めます。" }
+    ]
+  },
+  {
+    "id": "elf-addr-vs-offset",
+    "multiple": false,
+    "accept": ["d"],
+    "reject": ["a", "b", "c"],
+    "prompt": "sample.alpha の .rodata の置き場所として正しいものを選ぶ",
+    "material": "架空の ELF ファイル sample.alpha のセクション抜粋です。実際のバイナリの表示ではありません。\n.rodata sh_addr=0x402000 sh_offset=0x2000 sh_size=0x80\n.data   sh_addr=0x403000 sh_offset=0x3000 sh_size=0x40",
+    "hint": "同じ .rodata の行で、どちらの列がファイル上の位置かを確認します。",
+    "explanation": "正解は d です。ファイル内の位置は sh_offset の 0x2000 で、メモリ上の仮想アドレスは sh_addr の 0x402000 です。a は2つの列が入れ替わっています。b はファイル位置は合っていますがメモリ上の置き場所が違います。c はメモリ上の置き場所は合っていますがファイル位置が違います。",
+    "choices": [
+      { "key": "a", "text": ".rodata はファイルの 0x402000 にあり、メモリには 0x2000 に置かれる", "why": "sh_addr と sh_offset の列が入れ替わっています。アドレスは sh_addr、ファイル位置は sh_offset です。" },
+      { "key": "b", "text": ".rodata はファイルの 0x2000 にあり、メモリにも 0x2000 に置かれる", "why": "ファイル位置は合っていますが、メモリ上の置き場所は sh_addr の 0x402000 です。" },
+      { "key": "c", "text": ".rodata はファイルの 0x402000 にあり、メモリにも 0x402000 に置かれる", "why": "メモリ上の置き場所は合っていますが、ファイル位置は sh_offset の 0x2000 です。" },
+      { "key": "d", "text": ".rodata はファイルの 0x2000 にあり、メモリには 0x402000 に置かれる", "why": "ファイル位置は sh_offset、メモリ上の仮想アドレスは sh_addr で、表示どおりです。" }
+    ]
+  },
+  {
+    "id": "pe-entry-va",
+    "multiple": false,
+    "accept": ["b"],
+    "reject": ["a", "c", "d"],
+    "prompt": "sample.beta を優先配置アドレスに読み込んだときのエントリポイントを選ぶ",
+    "material": "架空の PE ファイル sample.beta の抜粋です。実際のバイナリの表示ではありません。\nImageBase: 0x0000000140000000\nAddressOfEntryPoint: 0x1540\n.text の VirtualAddress: 0x1000",
+    "hint": "AddressOfEntryPoint は ImageBase からの相対位置です。優先配置のアドレスは、2つの値の関係で求めます。",
+    "explanation": "正解は b です。AddressOfEntryPoint の 0x1540 は ImageBase 相対の RVA なので、優先配置での開始アドレスは 0x0000000140000000 に 0x1540 を足した 0x0000000140001540 です。a は .text の VirtualAddress を足した値で、エントリポイントの RVA が足されていません。c は RVA をそのまま絶対アドレスとして扱っています。d は ImageBase の桁を取り違えています。",
+    "choices": [
+      { "key": "a", "text": "優先配置での開始アドレスは 0x0000000140001000 で、.text の VirtualAddress を足した値である", "why": "ImageBase に .text の VirtualAddress を足した値で、AddressOfEntryPoint の 0x1540 が足されていません。" },
+      { "key": "b", "text": "優先配置での開始アドレスは 0x0000000140001540 で、ImageBase に AddressOfEntryPoint を足した値である", "why": "AddressOfEntryPoint は ImageBase 相対の RVA なので、優先配置では ImageBase に足します。" },
+      { "key": "c", "text": "優先配置での開始アドレスは 0x1540 で、AddressOfEntryPoint をそのまま使った値である", "why": "AddressOfEntryPoint は相対位置なので、そのままでは絶対アドレスになりません。" },
+      { "key": "d", "text": "優先配置での開始アドレスは 0x0000000100001540 で、ImageBase に AddressOfEntryPoint を足した値である", "why": "ImageBase は 0x0000000140000000 で、桁を取り違えずに足す必要があります。" }
+    ]
+  },
+  {
+    "id": "pe-entry-section",
+    "multiple": false,
+    "accept": ["c"],
+    "reject": ["a", "b", "d"],
+    "prompt": "sample.beta のエントリポイントが入っているセクションと先頭からのずれを選ぶ",
+    "material": "架空の PE ファイル sample.beta の抜粋です。実際のバイナリの表示ではありません。\nAddressOfEntryPoint: 0x1540\n.text  VirtualAddress=0x1000 VirtualSize=0x1a40 PointerToRawData=0x0400\n.rdata VirtualAddress=0x3000 VirtualSize=0x48c PointerToRawData=0x2000\n.data  VirtualAddress=0x4000 VirtualSize=0x2d8 PointerToRawData=0x2600",
+    "hint": "RVA を各セクションの VirtualAddress・VirtualSize の範囲と比べます。PointerToRawData はファイル内の位置で、メモリ上の範囲とは別です。",
+    "explanation": "正解は c です。RVA 0x1540 は .text の VirtualAddress 0x1000 から VirtualSize 0x1a40 バイトの範囲に入っており、先頭からのずれは 0x1540 から 0x1000 を引いた 0x540 です。a は RVA そのものをセクション内でのずれとして読んでいます。b と d の 0x540 は .text の先頭 0x1000 からのずれで、.rdata や .data 基準のずれではありません。RVA 0x1540 は .rdata の範囲にも .data の範囲にも入っていません。",
+    "choices": [
+      { "key": "a", "text": "エントリポイントは .text にあり、.text の先頭から 0x1540 の位置にある", "why": "0x1540 は RVA そのもので、セクション内でのずれは VirtualAddress の 0x1000 を引いた 0x540 です。" },
+      { "key": "b", "text": "エントリポイントは .rdata にあり、.rdata の先頭から 0x540 の位置にある", "why": "0x540 は .text の先頭 0x1000 からのずれで、.rdata 基準のずれではありません。RVA 0x1540 は .rdata の範囲に入りません。" },
+      { "key": "c", "text": "エントリポイントは .text にあり、.text の先頭から 0x540 の位置にある", "why": "RVA 0x1540 は .text の範囲に入り、先頭からのずれは 0x540 です。" },
+      { "key": "d", "text": "エントリポイントは .data にあり、.data の先頭から 0x540 の位置にある", "why": "0x540 は .text の先頭 0x1000 からのずれで、.data 基準のずれではありません。RVA 0x1540 は .data の範囲に入りません。" }
+    ]
+  },
+  {
+    "id": "pe-virtual-vs-raw",
+    "multiple": false,
+    "accept": ["d"],
+    "reject": ["a", "b", "c"],
+    "prompt": "sample.beta の .data セクションの大きさについて正しいものを選ぶ",
+    "material": "架空の PE ファイル sample.beta の抜粋です。実際のバイナリの表示ではありません。\n.data VirtualSize=0x2d8 SizeOfRawData=0x400 PointerToRawData=0x2600\nFileAlignment: 0x200\n.rdata VirtualSize=0x48c SizeOfRawData=0x600",
+    "hint": "VirtualSize と SizeOfRawData のどちらが大きいかで、0埋めの向きが決まります。差の符号を見ます。",
+    "explanation": "正解は d です。VirtualSize の 0x2d8 がメモリ上に読み込まれたときの大きさで、SizeOfRawData の 0x400 がファイル上の初期化データの大きさです。SizeOfRawData は FileAlignment で丸められるため、VirtualSize より大きくなることがあります。a は2つの値が入れ替わっています。b は差分の 0x128 バイトをメモリ上の0埋めとして読んでいますが、0埋めが起きるのは VirtualSize が SizeOfRawData より大きいときです。c は VirtualSize を置き場所として読んでいますが、置き場所は VirtualAddress で表します。",
+    "choices": [
+      { "key": "a", "text": "メモリ上の大きさは 0x400 バイトで、ファイル上の大きさは 0x2d8 バイトである", "why": "VirtualSize と SizeOfRawData の対応が入れ替わっています。" },
+      { "key": "b", "text": "メモリ上の大きさは 0x2d8 バイトで、差分の 0x128 バイトがメモリ上で 0埋めされる", "why": "メモリ上の大きさは合っていますが、0x400 から 0x2d8 を引いた差はファイル側の丸めで、メモリ上の0埋めではありません。" },
+      { "key": "c", "text": "メモリ上の大きさもファイル上の大きさも 0x400 バイトにそろえられ、0x2d8 はメモリ上の置き場所である", "why": "0x2d8 は VirtualSize でメモリ上の大きさです。置き場所は VirtualAddress で表します。" },
+      { "key": "d", "text": "メモリ上の大きさは 0x2d8 バイトで、ファイル上の大きさは 0x400 バイトに丸められている", "why": "VirtualSize がメモリ上の大きさで、SizeOfRawData はファイル上で丸められた大きさです。" }
+    ]
+  },
+  {
+    "id": "pe-write-section",
+    "multiple": false,
+    "accept": ["a"],
+    "reject": ["b", "c", "d"],
+    "prompt": "sample.beta で実行時に書き込み先として属性が合うセクションを選ぶ",
+    "material": "架空の PE ファイル sample.beta のセクション抜粋です。実際のバイナリの表示ではありません。\n.text  Characteristics=0x60000000\n.rdata Characteristics=0x40000000\n.data  Characteristics=0xC0000000\n属性値: 0x20000000=実行可 0x40000000=読み取り可 0x80000000=書き込み可",
+    "hint": "3セクションの Characteristics を比べ、書き込みを示す属性ビットがある行を探します。",
+    "explanation": "正解は a です。.data の Characteristics 0xC0000000 には書き込み可の 0x80000000 と読み取り可の 0x40000000 が含まれています。.text の 0x60000000 は実行可と読み取り可で、.rdata の 0x40000000 は読み取り可だけです。d は実行可と書き込み可を取り違えています。",
+    "choices": [
+      { "key": "a", "text": "書き込み先として属性が合うのは .data で、Characteristics に書き込み可の属性がある", "why": "0xC0000000 には書き込み可の 0x80000000 が含まれています。" },
+      { "key": "b", "text": "書き込み先として属性が合うのは .text で、Characteristics に書き込み可の属性がある", "why": "0x60000000 は実行可と読み取り可で、書き込み可の属性は含まれていません。" },
+      { "key": "c", "text": "書き込み先として属性が合うのは .rdata で、Characteristics に書き込み可の属性がある", "why": "0x40000000 は読み取り可だけで、書き込み可の属性は含まれていません。" },
+      { "key": "d", "text": "書き込み先として属性が合うのは .text で、実行可の属性があるため書き込みもできる", "why": "0x60000000 は実行可と読み取り可で、実行可であることから書き込み可にはなりません。書き込み可は 0x80000000 の属性で決まります。" }
+    ]
+  }
+];
+/* TASKS:END */
+
+  // ---- rendering ----------------------------------------------------------
+  function sameKeys(a, b){
+    return [...a].sort().join(",") === [...b].sort().join(",");
+  }
+  for (const task of TASKS){
+    const keys = task.choices.map(c => c.key);
+    console.assert(new Set(keys).size === keys.length, task.id + ": choice keys are unique");
+    console.assert(task.accept.every(k => keys.includes(k)), task.id + ": accept keys exist");
+    console.assert(task.reject.every(r => !sameKeys(r.split(","), task.accept)), task.id + ": reject differs from accept");
+    if (!task.multiple) console.assert(task.accept.length === 1, task.id + ": single choice has one accept key");
+  }
+  const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); for (const k of kids) { if (k === null || k === undefined) continue; e.append(k.nodeType ? k : document.createTextNode(String(k))); } return e; };
+
+  const taskStates = TASKS.map((task, i) => {
+    const inputs = task.choices.map(choice => {
+      const input = el("input", { type: task.multiple ? "checkbox" : "radio", name: task.id });
+      input.dataset.choice = choice.key;
+      input.setAttribute("aria-label", choice.key + ". " + choice.text);
+      const label = el("label", { className: "choice" },
+        input,
+        el("span", { className: "key" }, choice.key),
+        el("span", { className: "ctext" }, choice.text));
+      return { choice, input, label };
+    });
+    const legend = el("legend", {}, task.multiple ? "あてはまるものをすべて選ぶ" : "1つ選ぶ");
+    const fieldset = el("fieldset", { className: "choices" }, legend, ...inputs.map(x => x.label));
+    const answerBtn = el("button", { type: "button" }, "回答");
+    const result = el("div", { className: "msg" });
+    result.setAttribute("data-result", "");
+    const whybox = el("div", { className: "whybox" });
+    const hintBox = el("details", { className: "hint" },
+      el("summary", {}, "ヒント"),
+      el("p", {}, task.hint));
+    const expl = el("div", { className: "expl", hidden: true });
+    const peekBtn = el("button", { type: "button" }, "解答を見る");
+    const card = el("article", { className: "qcard" },
+      el("h3", {}, (i + 1) + ". " + task.prompt),
+      el("div", { className: "material" }, task.material),
+      fieldset,
+      el("div", { className: "arow" }, answerBtn),
+      result,
+      whybox,
+      el("div", { className: "subrow" }, hintBox, peekBtn),
+      expl);
+    card.setAttribute("data-task", task.id);
+    $("quiz").append(card);
+
+    const mark = el("span", { className: "mark" }, "□");
+    const li = el("li", {}, mark, el("span", {}, (i + 1) + ". " + task.prompt));
+    $("tasks").append(li);
+
+    const state = { task, card, inputs, result, whybox, expl, peekBtn, hintBox, li, mark, peeked: false, achievedKind: null };
+    answerBtn.addEventListener("click", () => submit(state));
+    for (const { input } of inputs){
+      input.addEventListener("change", () => {
+        const had = "answer" in card.dataset;
+        delete card.dataset.answer;
+        state.achievedKind = null;
+        if (had) $("live").textContent = "";
+        updateAll();
+      });
+    }
+    peekBtn.addEventListener("click", () => { state.peeked = true; updateAll(); });
+    return state;
+  });
+
+  function selectedKeys(state){
+    return state.inputs.filter(x => x.input.checked).map(x => x.choice.key);
+  }
+  function computeState(state){
+    const cardAnswer = state.card.dataset.answer;
+    if (!cardAnswer) return { kind: "none" };
+    const answered = cardAnswer.split(",");
+    if (sameKeys(answered, state.task.accept)){
+      return { kind: "ok", afterPeek: state.achievedKind === "afterPeek" };
+    }
+    return { kind: "bad", answered };
+  }
+  function updateAll(){
+    let self = 0, after = 0;
+    for (const state of taskStates){
+      const st = computeState(state);
+      if (st.kind === "ok"){
+        state.result.className = "msg ok";
+        state.result.textContent = "○ 正解" + (st.afterPeek ? "（解答表示後に達成）" : "");
+        if (st.afterPeek) after++; else self++;
+        state.whybox.replaceChildren();
+      } else if (st.kind === "bad"){
+        state.result.className = "msg bad";
+        state.result.textContent = "✕ 不正解";
+        state.whybox.replaceChildren(...st.answered.map(key => {
+          const c = state.task.choices.find(x => x.key === key);
+          return el("p", {}, (c ? c.key : key) + ": " + (c ? c.why : ""));
+        }));
+      } else {
+        state.result.className = "msg";
+        state.result.textContent = "";
+        state.whybox.replaceChildren();
+      }
+      const showExpl = state.peeked || st.kind === "ok";
+      state.expl.hidden = !showExpl;
+      state.expl.textContent = showExpl ? state.task.explanation : "";
+      state.peekBtn.disabled = state.peeked;
+      state.peekBtn.textContent = state.peeked ? "解答を表示中" : "解答を見る";
+      state.mark.textContent = st.kind === "ok" ? (st.afterPeek ? "○（解答後）" : "○") : st.kind === "bad" ? "✕" : "□";
+      state.li.classList.toggle("done", st.kind === "ok");
+      state.li.classList.toggle("done-after", st.kind === "ok" && st.afterPeek);
+    }
+    $("count").textContent = "達成 " + (self + after) + " / " + taskStates.length + "（自力 " + self + "・解答後 " + after + "）";
+  }
+  function submit(state){
+    const selected = selectedKeys(state);
+    if (!selected.length) return;
+    state.card.dataset.answer = selected.join(",");
+    const ok = sameKeys(selected, state.task.accept);
+    state.achievedKind = ok ? (state.peeked ? "afterPeek" : "self") : null;
+    updateAll();
+    const st = computeState(state);
+    if (st.kind === "ok"){
+      $("live").textContent = "○ 正解: " + state.task.prompt + (st.afterPeek ? "（解答表示後に達成）" : "");
+    } else if (st.kind === "bad"){
+      $("live").textContent = "✕ 不正解: " + state.task.prompt;
+    }
+  }
+
+  $("reset").addEventListener("click", () => {
+    for (const state of taskStates){
+      for (const { input } of state.inputs) input.checked = false;
+      delete state.card.dataset.answer;
+      state.peeked = false;
+      state.achievedKind = null;
+      state.hintBox.open = false;
+    }
+    $("guide").open = true;
+    $("pre").open = false;
+    $("live").textContent = "";
+    updateAll();
+  });
+
+  updateAll();
+})();
+</script>
+</body>
+</html>

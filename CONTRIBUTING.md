@@ -114,6 +114,8 @@ node scripts/finish-merge.mjs <教材id>... [--course <コースid>] [--after <�
 node scripts/finish-merge.mjs --resolve-catalog
 ```
 
+手元で master を取り込むと、`.githooks/post-merge` が `--resolve-catalog` を自動で実行し、古い行を消すコミットを足します（`npm install` で有効。競合が残って手で解いたマージでは動かないので、その場合は上のコマンドを実行してください）。
+
 書かずに内容だけ確認するときは `--dry-run`、verify を省くときは `--no-verify` を付けます。
 
 トップページをローカルで確認するには `npm run build` の後に `dist/index.html` を開いてください（`file://` でも埋め込みデータで一覧が出ます）。配信して cross-check する場合は `dist/` を HTTP サーバーで配信してください（例: `python -m http.server 8000 --directory dist`）。

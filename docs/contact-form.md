@@ -62,3 +62,48 @@ npx wrangler kv key get --namespace-id <namespace id> "<key>"
 - フォームは HTTPS（オンライン）接続時だけ使えます。ダウンロードした単一 HTML（教材）からは送信できません。
 - Pages Functions はリポジトリ直下の `functions/` からデプロイされます（GitHub Actions の `wrangler pages deploy dist`）。初回デプロイで curl 確認をして、届かなければ `functions/` の置き場所を見直してください。
 - ローカルで試すときは `npm run build` の後に `npx wrangler pages dev dist --kv CONTACT_KV` を使います（要ログイン。KV の実物ではなくローカル模擬が使われます）。
+
+## 問い合わせ由来の教材（個人用 → 棚卸 → 昇格）
+
+「教材のリクエスト」（`kind=request`）への対応手順です。ルールの正は `AGENTS.md` の「問い合わせ由来の教材（個人用とサイト教材）」節、この節はその実行手順です。
+
+### キューの取り込みと状態管理（`scripts/contact-queue.mjs`）
+
+```sh
+node scripts/contact-queue.mjs list            # 新しい問い合わせを取り込んで一覧（既定は教材リクエストのみ）
+node scripts/contact-queue.mjs list --all-kinds  # 全種別を表示
+node scripts/contact-queue.mjs show <key>      # 1件の記録全文を表示（メールアドレス・本文を含む）
+node scripts/contact-queue.mjs set <key> <status> [--lesson <id>] [--note <text>]
+```
+
+- 状態ファイルはリポジトリ外に置きます（既定は `~/.local/share/edu-sim/contact-queue.json`、Windows では `%LOCALAPPDATA%\edu-sim\contact-queue.json`。`--state <path>` で変更できます）。要望原文とメールアドレスを公開リポジトリに置かないためです。ついでに `.contact-queue.json` は `.gitignore` 済みなので、リポジトリ内に置いた場合も誤ってコミットされません。
+- KV のキーは `contact:<受信日時>:<UUID>` 形式で、全種別が同じ接頭辞です。種別は記録の中身 (`kind`) で絞ります。
+- namespace id は `--namespace-id`、環境変数 `CONTACT_KV_NAMESPACE_ID`、`wrangler.jsonc` の `CONTACT_KV` の順に探します。読み取りには wrangler のログイン（管理者の認証）が必要です。読み取り専用トークンの自動化は未実施で、必要になったら別途検討します。
+- status は `受付 / 重複チェック済 / 作成中 / 返信済 / 昇格 / 破棄` のいずれかです。
+- `list` は重複の可能性を警告します: 件名が正規化後に一致する別の受付中の記録、`--lesson` や記録の `lesson` が公開教材（catalog）や `next.tsv` にある場合。未マージのPRで作成中の教材は検出できないため、最終確認は目視で行ってください。
+- 破棄した記録は、個人情報を含む場合は状態ファイルから本文を取り除いてください（`set <key> 破棄` のあと、状態ファイルの該当エントリの `record` を手で消す）。
+
+### 個人用教材の作成（2コミット方式）
+
+検証パイプライン（`npm run verify` のブラウザテストや `check-tasks`）は catalog 登録を前提に教材を探すため、catalog に入れない個人用教材はそのままでは検証できません。そこで個人用ブランチでは次の順で進めます。
+
+1. `origin/master` から `personal/<id>` ブランチを切る。
+2. 教材を作る（作り方・点検・修正は通常の教材と同じ手順。ただし `next.tsv` には登録しません）。
+3. **コミット1**（昇格時に cherry-pick する本体）: `lessons/<id>/` の2ファイルだけをコミットする。
+4. **コミット2**（検証専用・ローカルだけ）: `catalog.jsonl` と `site/courses.json` への一時登録だけをコミットする。この状態で `node scripts/sync-shared.mjs`（共有部品の同期）と `npm run verify` を通す。catalog の一時登録があるため、ブラウザテストと TASKS 検査が通常どおり動きます。
+5. 個人用ブランチは **push しません**。返信は、コミット1の `lessons/<id>/index.html`（共有部品を同期した単一HTML）を添付してメールで送ります（送信自体の自動化は未実施。送信は管理者のメールソフトから手動で行い、`返信済` に更新します）。
+6. 要望文に含まれる勤務先名などの個別事情は教材に入れず、架空の名前に置き換えてください（既存教材の作り方どおり、データはすべて架空にします）。
+
+重複チェックは着手前に行います: 公開教材（catalog）と一致する要望は新しく作らず既存URLを返し、同じ内容の個人用が既にある場合はそれを返します（状態ファイルで管理）。少しでも違う内容は新しい id で作り、既存教材を書き換えません。
+
+### 棚卸でのサイト昇格
+
+1. `origin/master` から `promote/<id>` ブランチを切り、個人用ブランチのコミット1だけを cherry-pick します（コミット2の一時登録は持ってきません）。
+2. 昇格ブランチで `catalog.jsonl` と `site/courses.json` に登録し直し、`node scripts/sync-shared.mjs` と `npm run verify` を通します。共有部品が作成時から変わっている場合は、同期の差分と数値・経路の再確認をしてください（作成時の独立レビューが済んでいれば、昇格時は検証と差分の目視で足ります。教材の中身を大きく変える場合は通常どおり点検し直します）。
+3. PR を出して人がマージしたら、公開URLを元の要望者にメールで返信し、queue の状態を `昇格`（返信したら `返信済`）に更新します。
+
+### 未実施・後回し
+
+- 読み取り専用トークンによる KV 読み取りの自動化（現状は wrangler ログイン前提）
+- メール送信の自動化（現状は手動。添付ファイルの準備はローカルブランチから行う）
+- KV 記録（90日で失効）の R2 等への定期退避（棚卸用アーカイブ。必要になったら別 Issue で扱う）

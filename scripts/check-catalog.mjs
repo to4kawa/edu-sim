@@ -531,6 +531,87 @@ function checkLesson(item, html, where) {
     }
   }
 
+  function checkLabelTask(task, label) {
+    const categoryIds = new Set();
+    if (!Array.isArray(task.categories) || task.categories.length < 2) {
+      error(where, label + " の categories は 2 つ以上のカテゴリの配列にしてください: " + show(task.categories));
+    } else {
+      task.categories.forEach((category, categoryIndex) => {
+        const categoryLabel = label + " categories[" + categoryIndex + "]";
+        if (!isMap(category)) {
+          error(where, categoryLabel + " はマップにしてください");
+          return;
+        }
+        if (!isText(category.id)) {
+          error(where, categoryLabel + " の id は空でない文字列にしてください: " + show(category.id));
+        } else if (categoryIds.has(category.id)) {
+          error(where, categoryLabel + " の id が重複しています: " + category.id);
+        } else {
+          categoryIds.add(category.id);
+        }
+        if (!isText(category.text)) {
+          error(where, categoryLabel + " の text は空でない文字列にしてください: " + show(category.text));
+        }
+      });
+    }
+    const itemIds = new Set();
+    if (!Array.isArray(task.items) || task.items.length < 2) {
+      error(where, label + " の items は 2 つ以上の項目の配列にしてください: " + show(task.items));
+    } else {
+      task.items.forEach((item, itemIndex) => {
+        const itemLabel = label + " items[" + itemIndex + "]";
+        if (!isMap(item)) {
+          error(where, itemLabel + " はマップにしてください");
+          return;
+        }
+        if (!isText(item.id)) {
+          error(where, itemLabel + " の id は空でない文字列にしてください: " + show(item.id));
+        } else if (itemIds.has(item.id)) {
+          error(where, itemLabel + " の id が重複しています: " + item.id);
+        } else {
+          itemIds.add(item.id);
+        }
+        if (!isText(item.text)) {
+          error(where, itemLabel + " の text は空でない文字列にしてください: " + show(item.text));
+        }
+        if (!isText(item.why)) {
+          error(where, itemLabel + " の why は空でない文字列にしてください: " + show(item.why));
+        }
+      });
+    }
+    const parseMapping = text => {
+      if (typeof text !== "string") return null;
+      const map = new Map();
+      for (const part of text.split(",")) {
+        const eq = part.indexOf("=");
+        if (eq < 1) return null;
+        const key = part.slice(0, eq);
+        const value = part.slice(eq + 1);
+        if (map.has(key) || !itemIds.has(key) || !categoryIds.has(value)) return null;
+        map.set(key, value);
+      }
+      return itemIds.size > 0 && map.size === itemIds.size ? map : null;
+    };
+    if (Array.isArray(task.accept) && task.accept.length !== 1) {
+      error(where, label + " の accept は正解の分類対応を 1 つにしてください: " + show(task.accept));
+    }
+    const acceptMap = Array.isArray(task.accept) && task.accept.length === 1 ? parseMapping(task.accept[0]) : null;
+    if (Array.isArray(task.accept) && task.accept.length === 1 && !acceptMap) {
+      error(where, label + " の accept は全項目を実在するカテゴリへ割り当ててください: " + show(task.accept[0]));
+    }
+    if (Array.isArray(task.reject)) {
+      task.reject.forEach((answer, answerIndex) => {
+        const answerLabel = label + " の reject[" + answerIndex + "]";
+        const map = parseMapping(answer);
+        if (!map) {
+          error(where, answerLabel + " は全項目を実在するカテゴリへ割り当ててください: " + show(answer));
+        } else if (acceptMap && [...map].every(([key, value]) => acceptMap.get(key) === value)) {
+          error(where, answerLabel + " は accept と同じ分類です: " + show(answer));
+        }
+      });
+    }
+  }
+
   function checkScenarioTask(task, label) {
     const stepById = new Map();
     const optionById = new Map(); // 選択肢 id -> {stepId, option}
@@ -732,8 +813,8 @@ function checkLesson(item, html, where) {
     } else {
       taskIds.add(task.id);
     }
-    if (task.type !== "value" && task.type !== "command" && task.type !== "choice" && task.type !== "scenario") {
-      error(where, label + " の type は value か command か choice か scenario にしてください: " + show(task.type));
+    if (task.type !== "value" && task.type !== "command" && task.type !== "choice" && task.type !== "scenario" && task.type !== "label") {
+      error(where, label + " の type は value か command か choice か scenario か label にしてください: " + show(task.type));
     }
     for (const key of ["accept", "reject"]) {
       const answers = task[key];
@@ -743,6 +824,7 @@ function checkLesson(item, html, where) {
     }
     if (task.type === "choice") checkChoiceTask(task, label);
     else if (task.type === "scenario") checkScenarioTask(task, label);
+    else if (task.type === "label") checkLabelTask(task, label);
   });
 }
 

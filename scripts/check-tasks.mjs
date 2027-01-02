@@ -4,6 +4,7 @@
 //   - TASKS の目印(/* TASKS:BEGIN */)がある教材は、HTML の TASKS と spec.yaml の tasks が
 //     同じ内容か見る。choice は accept の「a,c」表記と material の配列を正規化して比べ、
 //     scenario は initial / initial_state の名前の違いを吸収する。
+//     label は categories・items と分類対応の accept/reject を比べる。
 //   - steps を持つ task は、到達できない段階・循環・実在しない id・たどれない accept/reject・
 //     required/forbidden を満たすかどうかを見る(common-spec.yaml の scenario の決まり)。
 //   value/command 型は accept の表し方が世代で違うため、TASKS の一致検査の対象外にする
@@ -131,8 +132,23 @@ function compareScenarioTask(id, a, b) {
   return null;
 }
 
+function compareLabelTask(id, a, b) {
+  const at = `${id}/${a.id}`;
+  if (a.id !== b.id) return `${at}: id が spec と HTML で違います (${b.id})`;
+  for (const k of ['prompt', 'hint', 'explanation']) {
+    if (String(a[k] ?? '') !== String(b[k] ?? '')) return `${at}: ${k} が spec と HTML で違います`;
+  }
+  if (normText(a.material) !== normText(b.material)) return `${at}: material が spec と HTML で違います`;
+  if (!isDeepStrictEqual(a.categories ?? [], b.categories ?? [])) return `${at}: categories が spec と HTML で違います`;
+  if (!isDeepStrictEqual(a.items ?? [], b.items ?? [])) return `${at}: items が spec と HTML で違います`;
+  if (JSON.stringify(a.accept ?? []) !== JSON.stringify(b.accept ?? [])) return `${at}: accept が spec と HTML で違います`;
+  if (JSON.stringify(a.reject ?? []) !== JSON.stringify(b.reject ?? [])) return `${at}: reject が spec と HTML で違います`;
+  return null;
+}
+
 let choiceCount = 0;
 let scenarioCount = 0;
+let labelCount = 0;
 let graphCount = 0;
 for (const entry of targets) {
   const spec = load(read(`lessons/${entry.path}spec.yaml`));
@@ -151,7 +167,7 @@ for (const entry of targets) {
     continue;
   }
   if (!Array.isArray(htmlTasks)) continue;
-  const comparable = specTasks.some(t => t.choices || t.steps) || htmlTasks.some(t => t?.choices || t?.steps);
+  const comparable = specTasks.some(t => t.choices || t.steps || t.categories) || htmlTasks.some(t => t?.choices || t?.steps || t?.categories);
   if (!comparable) continue;
   if (specTasks.length !== htmlTasks.length) {
     errors.push(`${entry.id}: task の数が spec(${specTasks.length}) と HTML(${htmlTasks.length}) で違います`);
@@ -163,9 +179,10 @@ for (const entry of targets) {
     let bad = null;
     if (a.steps || b.steps) { bad = compareScenarioTask(entry.id, a, b); if (!bad) scenarioCount++; }
     else if (a.choices || b.choices) { bad = compareChoiceTask(entry.id, a, b); if (!bad) choiceCount++; }
+    else if (a.categories || b.categories) { bad = compareLabelTask(entry.id, a, b); if (!bad) labelCount++; }
     if (bad) errors.push(bad);
   }
 }
 for (const e of errors) console.log(`ERROR ${e}`);
-console.log(`${errors.length ? 'FAILED' : 'OK'}: tasks ${targets.length} lessons (TASKS choice ${choiceCount} scenario ${scenarioCount}, 経路 ${graphCount}), ${errors.length} errors`);
+console.log(`${errors.length ? 'FAILED' : 'OK'}: tasks ${targets.length} lessons (TASKS choice ${choiceCount} scenario ${scenarioCount} label ${labelCount}, 経路 ${graphCount}), ${errors.length} errors`);
 process.exitCode = errors.length ? 1 : 0;

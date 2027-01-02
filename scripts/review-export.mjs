@@ -27,6 +27,7 @@ for (const id of ids) {
     const q = { id: t.id, type: t.type, prompt: t.prompt };
     if (t.type === 'choice') Object.assign(q, { multiple: t.multiple, choices: t.choices.map(c => ({ key: c.key, text: c.text })) });
     if (t.type === 'scenario') q.steps = t.steps.map(s => ({ id: s.id, text: s.text, options: s.options.map(o => ({ id: o.id, text: o.text, next: o.next })) }));
+    if (t.type === 'label') Object.assign(q, { categories: t.categories.map(c => ({ id: c.id, text: c.text })), items: t.items.map(c => ({ id: c.id, text: c.text })) });
     return q;
   });
   fs.mkdirSync(path.join(out, id), { recursive: true });

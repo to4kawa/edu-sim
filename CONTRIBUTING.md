@@ -65,7 +65,7 @@
 - `scenario` の欄: `steps`（各段階の `id`・状況文の `text`・`options`。選択肢ごとに `next`（次の段階の id か `end`）・状態変化の `effects`（影響範囲・復旧・証拠保全などの数値や真偽）・`why`）、`required`（最後までに必ずとる行動の選択肢 id）、`forbidden`（とってはいけない行動の id）。選べる要素は `data-choice="<key>"`（choice）と `data-option="<id>"`（scenario）で示します。未達成のときは、欠けた必須行動ととってしまった禁止行動を文字で出します。
 - どちらの型も、未選択・未回答では判定せず、ヒントは最初閉じて答えを書かず、正解と解説は正解したあとか「解答を見る」を押したときに出します。`role="status"` はページに 1 か所だけです。
 
-共通部品: `choice` 型の判定と表示は `shared/choice.js` が正です。教材の `<script>` に `TASKS` と `UI`（資料の見出し `material`、選択欄の説明 `single` / `multi`）を定義し、その後ろに `/* shared:choice begin */` と `/* shared:end */` の 2 行を置いて `node scripts/sync-shared.mjs` を実行すると中身が書き込まれます。HTML は 1 ファイルのまま単独で動きます。目印の間は手で直さず、共通部品を直して同期し、使っている教材の版を上げてください（`npm run check` が食い違いを検出します）。今使っているのは 3 本です。
+共通部品: `choice` 型の判定と表示は `shared/choice.js` が正です。教材の `<script>` に `TASKS` と `UI`（資料の見出し `material`、選択欄の説明 `single` / `multi`）を定義し、その後ろに `/* shared:choice begin */` と `/* shared:end */` の 2 行を置いて `node scripts/sync-shared.mjs` を実行すると中身が書き込まれます。HTML は 1 ファイルのまま単独で動きます。目印の間は手で直さず、共通部品を直して同期し、使っている教材の版を上げてください（`npm run check` が食い違いを検出します）。今使っているのは <!-- counts:choice:start -->66本<!-- counts:choice:end -->です。
 
 学習記録サイトとの約束: 別サイトの学習記録が、問題一覧（`#tasks > li`）と達成の印（`done`、解答を見た後は `done-after` も）を読みます。ブラウザテストが教材ごとに確かめます。計算問題を別の数字で解き直せる教材には「別の数字でもう一度」（`#reroll`）があり、手本は `lessons/fe-radix/` です。
 
@@ -105,7 +105,7 @@ npm run verify:all                             # 同じ検査を全教材に行�
 マージ担当の定型作業は `scripts/finish-merge.mjs` で行います。
 
 ```sh
-# マージ済み教材の行を next.tsv から消し、コース未登録なら courses.json へ登録して verify まで実行する
+# マージ済み教材の行を next.tsv から消し、コース未登録なら courses.json へ登録し、README などの件数を書き直して verify まで実行する
 node scripts/finish-merge.mjs <教材id>... [--course <コースid>] [--after <教材id>]
 # master を取り込んで catalog.jsonl に競合が残ったとき、両側の行を id で和集合にする（catalog.jsonl は merge=union のため、同じ id の古い版と新しい版が2行残る形が普通です。その場合は version（次に updated）が新しい行を採用します。両方が同じ版・同じ updated なのに中身が違うときだけエラーにします）
 node scripts/finish-merge.mjs --resolve-catalog

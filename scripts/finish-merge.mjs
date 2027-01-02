@@ -264,6 +264,8 @@ function finishMerge(ids, courseId, afterId, dryRun, noVerify) {
   }
   if (nextText !== nextRaw) writeFileSync(NEXT_TSV, nextText);
   if (coursesText !== coursesRaw) writeFileSync(COURSES, coursesText);
+  // 件数の書き直しはマージ担当だけが行う（作る担当の verify では検査しない）。
+  if (spawnSync(process.execPath, ['scripts/update-counts.mjs'], { stdio: 'inherit' }).status !== 0) fail('件数の更新に失敗しました');
   if (!noVerify) runVerify();
   else console.log('verify は実行していません（--no-verify）。必要なら npm run verify を実行してください。');
 }

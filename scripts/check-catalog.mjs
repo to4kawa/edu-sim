@@ -923,7 +923,7 @@ if (coursesData) {
     // A prerequisite in the same course must come before the lesson.
     const position = new Map(course.lessons.map((id, index) => [id, index]));
     for (const line of fs.readFileSync(path.join(root, "catalog.jsonl"), "utf8").split(/\r?\n/)) {
-      let item = null;
+      let item;
       try { item = JSON.parse(line); } catch { continue; }
       if (!item || !position.has(item.id) || !Array.isArray(item.prereq)) continue;
       for (const pre of item.prereq) {

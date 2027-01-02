@@ -225,7 +225,7 @@ function finishMerge(ids, courseId, afterId, dryRun, noVerify) {
   const removedRows = [];
   for (const line of nextLines) {
     const first = line.split('\t')[0];
-    if (line.trim() && !line.startsWith('#') && first !== 'id' && ids.includes(first)) removedRows.push(first);
+    if (line.trim() && !line.startsWith('#') && first !== 'id' && ids.some((id) => first === id || first === `fix-${id}`)) removedRows.push(first);
     else kept.push(line);
   }
   if (trailingNewline && kept[kept.length - 1] === '') kept.pop();

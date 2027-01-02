@@ -933,11 +933,15 @@ if (coursesData) {
   }
 }
 
-// 次に作る表に、作り終えた教材の行が残っていないこと。
+// 次に作る表に、作り終えた教材の行が残っていないこと。直しの行(fix-<教材id>)は、対応する教材があることだけ確かめる。
 const nextList = path.join(root, "docs/proposals/next.tsv");
 if (fs.existsSync(nextList)) {
   for (const line of fs.readFileSync(nextList, "utf8").split(/\r?\n/)) {
     const id = line.split("\t")[0];
+    if (id.startsWith("fix-")) {
+      if (!ids.has(id.slice(4))) warn("docs/proposals/next.tsv", "直しの行に対応する教材がカタログにありません: " + id);
+      continue;
+    }
     if (ids.has(id)) warn("docs/proposals/next.tsv", "一覧に載った教材の行が残っています。マージ担当がマージするときに消してください: " + id);
   }
 }

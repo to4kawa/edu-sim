@@ -82,11 +82,13 @@ function namespaceIdFromConfig(optId) {
 }
 
 function wrangler(args) {
-  const command = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-  const res = spawnSync(command, ['--yes', 'wrangler@4', ...args], {
+  // CONTACT_WRANGLER_JS は自己テスト用の差し替え（node で実行するスクリプトのパス）。
+  const fake = process.env.CONTACT_WRANGLER_JS;
+  const command = fake ? process.execPath : process.platform === 'win32' ? 'npx.cmd' : 'npx';
+  const res = spawnSync(command, [...(fake ? [fake] : ['--yes', 'wrangler@4']), ...args], {
     cwd: root,
     encoding: 'utf8',
-    shell: process.platform === 'win32',
+    shell: !fake && process.platform === 'win32',
   });
   if (res.error) fail(`wrangler を実行できません (${res.error.message})`);
   if (res.status !== 0) {
@@ -97,7 +99,7 @@ function wrangler(args) {
 }
 
 function kvKeys(namespaceId) {
-  const out = wrangler(['kv', 'key', 'list', '--namespace-id', namespaceId, '--prefix', 'contact:']);
+  const out = wrangler(['kv', 'key', 'list', '--remote', '--namespace-id', namespaceId, '--prefix', 'contact:']);
   const start = out.indexOf('[');
   if (start < 0) fail('KV のキー一覧を読み取れませんでした');
   const parsed = JSON.parse(out.slice(start));
@@ -106,7 +108,7 @@ function kvKeys(namespaceId) {
 
 function kvGet(namespaceId, key) {
   if (!/^contact:[\w:.+-]+$/.test(key)) fail(`不正なキーです: ${key}`);
-  const out = wrangler(['kv', 'key', 'get', '--namespace-id', namespaceId, key]);
+  const out = wrangler(['kv', 'key', 'get', '--remote', '--namespace-id', namespaceId, key]);
   try {
     return JSON.parse(out.trim());
   } catch {
@@ -133,6 +135,9 @@ function nextIds() {
 
 const normTitle = s => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
 
+// 件名などは誰でも書ける入力。改行や制御文字で偽の行を作れないようにする。
+const oneLine = s => s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ');
+
 function printWarnings(entries, catalog, planned) {
   const active = Object.values(entries).filter(e => e.status !== '破棄');
   for (const entry of active) {
@@ -141,7 +146,7 @@ function printWarnings(entries, catalog, planned) {
       for (const other of active) {
         if (other === entry || other.key < entry.key) continue;
         if (normTitle(other.record?.title) === title) {
-          console.log(`WARN: 件名が重複しています (${entry.key} / ${other.key}): ${entry.record?.title ?? ''}`);
+          console.log(oneLine(`WARN: 件名が重複しています (${entry.key} / ${other.key}): ${entry.record?.title ?? ''}`));
         }
       }
     }
@@ -174,7 +179,7 @@ if (!command || command === '--help' || command === '-h') {
     state.entries[key] = {
       key,
       status: '受付',
-      lessonId: record.lesson || '',
+      lessonId: '', // record.lesson は問い合わせの対象教材。作る教材の id は set --lesson で割り当てる
       firstSeenAt: new Date().toISOString(),
       record,
     };
@@ -186,7 +191,7 @@ if (!command || command === '--help' || command === '-h') {
     .sort((a, b) => a.key.localeCompare(b.key));
   for (const entry of shown) {
     const r = entry.record ?? {};
-    console.log(`${entry.key} [${entry.status}] ${r.received_at ?? '-'} kind=${r.kind ?? '-'} lesson=${entry.lessonId || r.lesson || '-'} ${r.title ?? ''}`);
+    console.log(oneLine(`${entry.key} [${entry.status}] ${r.received_at ?? '-'} kind=${r.kind ?? '-'} lesson=${entry.lessonId || '-'} target=${r.lesson || '-'} ${r.title ?? ''}`));
   }
   console.log(`requests ${shown.length} (new ${added}), state: ${statePath}`);
   printWarnings(state.entries, catalogIds(), nextIds());
